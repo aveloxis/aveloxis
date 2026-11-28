@@ -11,7 +11,7 @@ require (
 	github.com/jackc/pgx/v5 v5.11.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/spf13/cobra v1.10.2
-	github.com/spf13/pflag v1.0.10
+	github.com/spf13/pflag v1.1.0
 	github.com/wasilibs/go-pgquery v0.0.0-20261117022153-47142ee672c1
 	golang.org/x/net v0.62.0
 	golang.org/x/oauth2 v0.37.0

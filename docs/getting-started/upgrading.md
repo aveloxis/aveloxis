@@ -166,6 +166,48 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.239: pages, counts, the digest and SBOM annotations show what the stored advisory says. One new table, made by the migrate; two new configuration keys, both with defaults.**
+
+Until this release the severity, score, summary, details, CVE, aliases and references shown for a finding were a copy written on that finding by the scan that found it. From this release they are read from the advisory store (0.29.237) through the finding's reference to its advisory.
+
+**What you will see change once, at the deploy.** Two findings for the same advisory always show the same values now. Before, a finding whose detail fetch had failed kept an empty copy (severity `UNKNOWN`, no summary) while another repository's finding for the same advisory was filled. Such findings now show the best value known for the advisory, so a repository's critical count can rise at the deploy with no new finding. As the drain (0.29.238) fetches each advisory's record, text that was cut at 2,000 bytes on the copy is stored whole; lists still show the 2,000-byte excerpt.
+
+**How an advisory change reaches a cached page.** A repository's cached answers have no time limit, and an advisory is not one repository's row. A write that changes what a page shows of an advisory records that in `aveloxis_ops.advisory_owed`, and a loop in `serve`, the settler, replaces the cached pages of every repository that holds the advisory, in batches of 500 repositories. A page follows a change within the pass in progress, the settler's interval (`collection.advisory_settle_minutes`, 5) and the pass that settles it. The settler cannot be turned off.
+
+**The first fill is held, then settled once.** After the 0.29.237 migrate nearly every advisory changes once, when the drain fetches its record. The page replacements owed by an advisory's first record wait until the drain's first pass is complete, or until `collection.advisory_first_fill_hold_hours` (24) after the migrate, whichever is first. Watch for `advisory first-fill hold ended` in the log, followed by `advisory settler: cached pages replaced for the holders of changed advisories`; at that moment the cached pages of every repository with findings are replaced once. Any other change during the hold, a withdrawal for example, settles at the usual interval.
+
+**`heal-vulnerabilities --rescore-only`** rescores the advisory store. It no longer changes the copy on each finding and no longer replaces cached pages itself: a running `serve` settles its changes. Run with no `serve`, the changes wait for the next start.
+
+Nothing to run by hand. The two supply-chain views change definition and are rebuilt by the migrate, with or without `--skip-views`.
+
+**0.29.238 adds the advisory drain. Three new columns, made by the migrate; one new configuration key, `collection.advisory_drain`, on when unset.** After the 0.29.237 migrate the advisory store holds what the findings held: text cut at 2,000 bytes, no affected versions, no publication or withdrawal time. The drain is a loop in `serve` that fetches the record from OSV for every stored advisory that has none, one request at a time. It needs no action.
+
+What to watch for: at start, `advisory drain` with `on=true`; when the first pass over the store ends, `advisory drain: pass complete` with `initial_pass=true` and its counts (`filled`, `not_found`, `failed`). On a fleet with tens of thousands of advisories the first pass takes hours. A stopped `serve` resumes the pass where it was. After the first pass the loop rests an hour between passes and picks up advisories stored since.
+
+A fetch that fails is retried in a later pass, after 1, 4, 9 hours and so on, up to a week. An advisory OSV answers not-found for twice, a day or more apart, is marked `upstream_gone` and is not asked for again; nothing about its findings changes.
+
+To turn the loop off, set `"advisory_drain": false` in the `collection` block. Advisories without a record then keep what they have until a scan of a repository that holds them fetches their detail.
+
+**0.29.237 adds the advisory store: four tables, one index and one foreign key, all made by the migrate. No configuration change.** Until this release an advisory existed only as values copied onto every finding. It is now stored once, in `aveloxis_data.advisories` with its aliases (`advisory_aliases`), the packages and versions it names (`advisory_affected`) and the earlier forms of its text (`advisory_history`); each finding names its advisory through a foreign key, `fk_repo_deps_vulnerabilities_advisory`. Nothing a page or an API answer shows changes in this release.
+
+What the migrate does, in order: it builds `idx_repo_deps_vulns_vuln_id` on the findings (`CONCURRENTLY`); it fills the store from the findings, 10,000 findings at a time (an interrupted migrate starts the fill again from the beginning, which is safe: it never overwrites a row); it adds the key and validates it. On a database with millions of findings each of the three takes minutes. The fill ends with the log line `advisory store seeded from the finding copies`.
+
+Before the migrate, stop every process that writes findings: `aveloxis stop all`, and any `aveloxis heal-vulnerabilities` or `aveloxis collect` that is still running. A process from the previous release has its finding writes refused once the key exists.
+
+After the migrate, this query answers `t`:
+
+```sql
+SELECT convalidated FROM pg_constraint WHERE conname = 'fk_repo_deps_vulnerabilities_advisory';
+```
+
+Rolling back: a binary older than 0.29.237 fails every finding batch that names an advisory the store does not hold. Either do not roll back, or drop the key first; the next migrate of this release adds it again:
+
+```sql
+ALTER TABLE aveloxis_data.repo_deps_vulnerabilities DROP CONSTRAINT fk_repo_deps_vulnerabilities_advisory;
+```
+
+**0.29.236 has no schema change and no configuration change.** One change in what the binary does: the git walk stores every parent link of a commit in `commit_parents`. Before this release, a link whose parent commit was written in a later batch (the walk writes 500 commits at a time, a child before its parent) was skipped without an error or a log line, so a repository's first collection stored about 98% of its links. Nothing was wrong with the commits themselves. There is nothing to run: every collection walks the whole default branch, so each repository's next collection writes the links that are missing. Expect `commit_parents` to gain rows for repositories that have been collected only once.
+
 **0.29.235 changes documentation and one test file. No schema change, no configuration change, no change in what the binary does.** The shell examples in these pages are written for a shell that reads `#` as a comment, which bash does and an interactive zsh with default options (the macOS default shell) does not. Before pasting or typing any of them in zsh, run `setopt interactive_comments`. Without it zsh reads each comment as part of a command: pasted whole, an example is often refused with a parse error and nothing runs; typed line by line, the words after a `#` reach the command as arguments or stop the line, and a comment line with an unpaired apostrophe swallowed the lines under it. This release removes the two worst cases. Comment lines no longer hold an unpaired apostrophe or backticks (19 lines in ten pages): in the upgrade recipe of [Running as a service](../guide/running-as-a-service.md) such a line swallowed the assignments, the install, the stop and the migrate, and only `ack-deploy` (with an empty `-c`) and the start of the target ran. And the comment after `aveloxis migrate --skip-views` in the four steps above no longer holds a command in backticks, which the same shell ran: a plain `aveloxis migrate`, with the line's own command not run. The other comments stand as they were, so the `setopt` line is still needed. The commented systemd timer example in the troubleshooting guide no longer puts a comment after the `OnCalendar` value (systemd has no comments after a value).
 
 **0.29.234 changes what a failed scancode install reports. No schema change and no configuration change.** When `aveloxis install-tools`, `aveloxis upgrade-tools` or the monthly tool update installs or upgrades scancode but cannot hold pluggy below 1.7, that is now a failure: the two commands exit non-zero with the retry command, and the monthly update logs a WARN (with the retry command, unless the step ran out of time). In 0.29.230 to 0.29.233 it was a printed warning and a success, so `aveloxis install-tools && aveloxis start all` went on with a scancode that might not start. A scancode environment built before pluggy 1.7.0 still starts after such a failure; `scancode --version` tells you which case you have. The retry command is:

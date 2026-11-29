@@ -9,6 +9,13 @@
 #
 # The scan and vulnerability answers.
 repo_deps_vulnerabilities
+# What an advisory says (0.29.239): the severity, score, text, CVE, source,
+# references and aliases every finding list, count and SBOM annotation
+# shows are read from the advisory store through the finding's reference.
+# An advisory is not a repository's row, so its writers do not stamp: they
+# OWE a stamp (aveloxis_ops.advisory_owed) and the settler pays it.
+advisories
+advisory_aliases
 # The coverage record (0.29.197): the coverage state on the vulnerability
 # list and the statistics answers.
 repo_dependency_coverage

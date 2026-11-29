@@ -1413,6 +1413,79 @@ Raw SBOM (Software Bill of Materials) scan results.
 
 ---
 
+### Advisories (0.29.237)
+
+An advisory is stored once, whatever number of repositories hold a finding for it. A finding in `repo_deps_vulnerabilities` names its advisory by `vuln_id`. These tables are not per repository.
+
+#### advisories
+
+One row per advisory identifier.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `vuln_id` | TEXT (PK) | OSV | The advisory's identifier at its source of record (`GHSA-...`, `PYSEC-...`, `MAL-...`, `CVE-...`). |
+| `fill_state` | TEXT | Computed | Where the row's content came from: `seeded` (copied by the migrate from the values once kept on every finding), `stub` (the identifier alone: the detail could not be fetched), `full` (a fetched record), `upstream_gone` (the source answered not-found on separate days). A fetched record always replaces a `seeded` or `stub` row. A stub never replaces anything. A fetched record replaces a `full` row only when its `modified_at` is newer, or when the stored row was read by an older decoder. |
+| `gone_from_state` | TEXT | Computed | For an `upstream_gone` row, the state it was entered from, and returns to when a query answer names the identifier again. NULL otherwise. |
+| `not_found_at` | TIMESTAMPTZ | Computed | When the source first answered not-found for the identifier, while that is not yet confirmed. Cleared when a query answer names the identifier. |
+| `decoder_format` | INTEGER | Computed | Version of the decoder that read the fetched record. 0 for a row that is not `full`. |
+| `source` | TEXT | Computed | The advisory's source of record: `osv.dev`. |
+| `cve_id` | TEXT | OSV | The first CVE among the aliases, in the record's order. Empty when there is none. |
+| `severity` | TEXT | OSV | `CRITICAL`, `HIGH`, `MEDIUM`, `LOW` or `UNKNOWN`. The advisory database's own label when it gives one, otherwise derived from the score. |
+| `cvss_score` | DOUBLE PRECISION | Computed | CVSS base score computed from `cvss_vector` (v3.0, v3.1 and v2). 0 means no score: a v4-only vector is kept and not scored. |
+| `cvss_vector` | TEXT | OSV | The CVSS vector. |
+| `summary` | TEXT | OSV | One-line description. |
+| `details` | TEXT | OSV | The full description. A `seeded` row holds the excerpt that was copied (cut at 2,000 bytes). |
+| `vuln_references` | JSONB | OSV | The record's links, each with a type and a URL. |
+| `published_at` | TIMESTAMPTZ | OSV | When the source first published the record. |
+| `modified_at` | TIMESTAMPTZ | OSV | When the source last changed the record. NULL for a row that is not `full`. |
+| `withdrawn_at` | TIMESTAMPTZ | OSV | When the source withdrew the record. NULL for an advisory that is not withdrawn. |
+| `malicious` | BOOLEAN | Computed | The identifier or an alias is a malicious-package record (`MAL-`). |
+| `affected_digest` | TEXT | Computed | SHA-256 of the affected entries in a canonical form: only entries with a `package_key`, each with its ranges, events and enumerated versions, everything sorted. Two records with one digest match the same repositories at the same versions. Empty when no entry has a key. |
+| `fetched_at` | TIMESTAMPTZ | Computed | When the fetched record was stored. |
+| `fetch_failures` | INTEGER | Computed | 0.29.238. How many fetches by the advisory drain have failed in a row. Reset when a record is stored. |
+| `fetch_retry_at` | TIMESTAMPTZ | Computed | 0.29.238. When the drain may ask for the advisory again: after *n* failures in a row, *n* squared hours later, at most a week; a day after a not-found. NULL when nothing is pending. |
+| `created_at` | TIMESTAMPTZ | Computed | When the row was first written. |
+| `updated_at` | TIMESTAMPTZ | Computed | When the row was last written. |
+
+#### advisory_aliases
+
+The other identifiers an advisory is known by, as its source of record lists them. Replaced whole when a fetched record is stored.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `vuln_id` | TEXT (PK, FK -> advisories) | OSV | The advisory. |
+| `alias` | TEXT (PK) | OSV | Another identifier for it, a CVE for example. |
+| `ordinal` | INTEGER | Computed | Position of the alias in the record, from 1. |
+
+#### advisory_affected
+
+Each affected entry of a fetched record, whole. Filled only from fetched records. A writer replaces only the rows of its own `source`.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `vuln_id` | TEXT (PK, FK -> advisories) | OSV | The advisory. |
+| `source` | TEXT (PK) | Computed | The source that listed the entry: `osv.dev`. |
+| `ordinal` | INTEGER (PK) | Computed | Position of the entry in the record, from 1. |
+| `ecosystem` | TEXT | OSV | The ecosystem as the source names it (`PyPI`, `crates.io`, `Debian:12`). |
+| `package_name` | TEXT | OSV | The package as the source names it. |
+| `package_purl` | TEXT | OSV | The entry's purl, when the source gives one. |
+| `package_key` | TEXT | Computed | The package key the inventory, the lockfile rows and the findings carry for the same package (`ecosystem|name`, folded). Empty when no repository can hold the package by key: a Linux distribution's package or a git range, for example. |
+| `ranges` | JSONB | OSV | Every range of the entry: its `type` (`SEMVER`, `ECOSYSTEM` or `GIT`), its `repo` for a git range, and its `events` (`introduced`, `fixed`, `last_affected`, `limit`). |
+| `versions` | JSONB | OSV | The versions the entry enumerates as affected. |
+
+#### advisory_history
+
+Every earlier form of an advisory's displayed values. A row is written when a fetched record replaces a stored row that had content.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `history_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
+| `vuln_id` | TEXT (FK -> advisories) | Computed | The advisory. |
+| `variant` | JSONB | Computed | The earlier form: `source`, `cve_id`, `severity`, `cvss_score`, `cvss_vector`, `summary`, `details`, `references` and `aliases` (in the record's order). |
+| `variant_digest` | TEXT | Computed | MD5 of the variant's text. Unique with `vuln_id`, so one form is recorded once. |
+| `modified_at` | TIMESTAMPTZ | Computed | The `modified_at` the advisory had in that form. NULL for a form that was not a fetched record. |
+| `recorded_at` | TIMESTAMPTZ | Computed | When the form was replaced. |
+
 ### Libraries
 
 #### libraries
@@ -2149,6 +2222,20 @@ row; nothing distrusts a host by itself.
 | `distrusted_by` | TEXT | Administrator | Who. |
 | `note` | TEXT | Administrator | Why, in their words. |
 
+### Owed advisory work (0.29.239)
+
+#### advisory_owed
+
+Work an advisory write leaves for a loop in `serve`. A repository's cached pages show what its advisories say, and an advisory is not one repository's row: a write that changes a displayed value of an advisory adds a row here, and the settler replaces the cached pages of every repository holding that advisory, then deletes the rows it took. One row per change; rows are never merged when written.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `owed_id` | BIGSERIAL (PK) | Auto-generated | Primary key. The settler deletes by this key, exactly the rows it took. |
+| `kind` | TEXT | The advisory write | `stamp`: the cached pages of the advisory's holders must be replaced. `relink` is reserved for a later release. |
+| `vuln_id` | TEXT | The advisory write | The advisory that changed. |
+| `held_cause` | TEXT | The advisory write | Empty, or the hold the row waits for: `advisory_hold_initial_fill` on a row owed by an advisory's first fetched record while the first-fill hold lasts. The hold is a row of `program_markers` with that name; it has ended when its `completed_at` is set. |
+| `created_at` | TIMESTAMPTZ | Computed | When the change was written. |
+
 ### Background walks (v0.29.173)
 
 #### program_markers
@@ -2164,6 +2251,7 @@ row with `completed_at` set is finished and is never walked again.
 |---|---|---|---|
 | `marker` | TEXT (PK) | The walk | Which walk, and over what. |
 | `cursor_id` | BIGINT | The walk | The largest surrogate key visited so far. |
+| `cursor_text` | TEXT | The walk | 0.29.238. The position of a walk over a text key: the advisory drain's, the last advisory identifier attempted in the pass in progress. Empty for a walk over a surrogate key. |
 | `bound_id` | BIGINT | The walk, at its first step | The largest surrogate key the table had when the walk began. Rows above it were written after the walk began and need nothing from it. |
 | `rows_done` | BIGINT | The walk | Rows visited that could be handled (for the fill: keyed, or already keyed). |
 | `rows_skipped` | BIGINT | The walk | Rows visited that could not (for the fill: no ecosystem or no name, left with no key). |

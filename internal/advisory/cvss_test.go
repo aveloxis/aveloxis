@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-package collector
+package advisory
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // TestCVSSV3BaseScoreAgainstSpecVectors pins the v3.x implementation
@@ -38,7 +41,7 @@ func TestCVSSV3BaseScoreAgainstSpecVectors(t *testing.T) {
 		{"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N", 0.0},
 	}
 	for _, tc := range cases {
-		got, ok := cvssBaseScore(tc.vector)
+		got, ok := BaseScore(tc.vector)
 		if !ok {
 			t.Errorf("%s: not parseable, want score %.1f", tc.vector, tc.want)
 			continue
@@ -54,8 +57,8 @@ func TestCVSSV3BaseScoreAgainstSpecVectors(t *testing.T) {
 // scored 6.5 — higher than AV:N + AC:L at 5.3 — even though lower
 // attack complexity is strictly worse. The real formula is monotonic.
 func TestCVSSV3FixesTheNonMonotonicBucket(t *testing.T) {
-	lowComplexity, ok1 := cvssBaseScore("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N")
-	highComplexity, ok2 := cvssBaseScore("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N")
+	lowComplexity, ok1 := BaseScore("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N")
+	highComplexity, ok2 := BaseScore("CVSS:3.1/AV:N/AC:H/PR:N/UI:N/S:U/C:L/I:N/A:N")
 	if !ok1 || !ok2 {
 		t.Fatal("reference vectors must parse")
 	}
@@ -78,7 +81,7 @@ func TestCVSSV2BaseScoreAgainstGuideVectors(t *testing.T) {
 		{"AV:N/AC:L/Au:N/C:N/I:N/A:N", 0.0}, // zero impact
 	}
 	for _, tc := range cases {
-		got, ok := cvssBaseScore(tc.vector)
+		got, ok := BaseScore(tc.vector)
 		if !ok {
 			t.Errorf("%s: not parseable, want score %.1f", tc.vector, tc.want)
 			continue
@@ -101,36 +104,48 @@ func TestCVSSUnparseableYieldsNoScoreNeverAGuess(t *testing.T) {
 		"CVSS:3.1/AV:X/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H", // invalid metric value
 		"total garbage",
 	} {
-		if score, ok := cvssBaseScore(vector); ok {
+		if score, ok := BaseScore(vector); ok {
 			t.Errorf("%q: parsed to %.1f, want ok=false (no score, never a guess)", vector, score)
 		}
 	}
 }
 
 // TestOldBucketTableIsGone is the negative tripwire: the six-value
-// substring lookup must not return. The distinctive shape was the pair
-// of magic returns 5.3 and 6.5 adjacent to strings.Contains checks in
-// a function named parseCVSSScore.
+// substring lookup must not return. The distinctive shape was a function
+// named parseCVSSScore returning 5.3, 6.5 or 9.8 straight from a substring
+// match. It reads every non-test file of this package, where the scoring
+// lives since 0.29.237 (it named vulnerability.go and cvss.go of
+// internal/collector before; a needle that names a file the code has left
+// passes for ever).
 func TestOldBucketTableIsGone(t *testing.T) {
-	src, err := os.ReadFile("vulnerability.go")
+	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(src), "func parseCVSSScore") {
-		t.Error("parseCVSSScore is back in vulnerability.go — v0.27.23 replaced the bucket table with cvssBaseScore (cvss.go); scores must be computed, not guessed")
-	}
-	for _, f := range []string{"vulnerability.go", "cvss.go"} {
-		src, err := os.ReadFile(f)
+	read := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The old code's signature move: returning 5.3 straight from a
-		// substring match. cvss.go legitimately never contains a bare
-		// "return 5.3" / "return 6.5" — its scores come out of arithmetic.
+		read++
+		src := srctest.StripGoComments(string(raw))
+		if strings.Contains(src, "func parseCVSSScore") {
+			t.Errorf("parseCVSSScore is back in %s: v0.27.23 replaced the bucket table with BaseScore; scores must be computed, not guessed", f)
+		}
+		// The scores come out of arithmetic: no bare "return 5.3".
 		for _, needle := range []string{"return 5.3", "return 6.5", "return 9.8"} {
-			if strings.Contains(string(src), needle) {
-				t.Errorf("%s contains %q — hardcoded score buckets must not return", f, needle)
+			if strings.Contains(src, needle) {
+				t.Errorf("%s contains %q: hardcoded score buckets must not return", f, needle)
 			}
 		}
+	}
+	// Guard the denominator: the package has at least its three files.
+	srctest.MinCount(t, "source files of internal/advisory read", read, 3)
+	if _, ok := BaseScore("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"); !ok {
+		t.Fatal("BaseScore no longer scores a v3.1 vector")
 	}
 }

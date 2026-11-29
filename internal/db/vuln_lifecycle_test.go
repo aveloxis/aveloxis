@@ -52,7 +52,7 @@ func TestVulnUpsertRefreshesLifecycle(t *testing.T) {
 	// Counts feed dashboards — they must show live exposure only. Since
 	// v0.29.70 the counting statement is CountRepoVulnerabilityClasses
 	// (vuln_exposure.go); the runtime assertion below also pins it.
-	if !strings.Contains(mustReadFileStr(t, "vuln_exposure.go"), "WHERE repo_id = $1 AND resolved_at IS NULL") {
+	if !strings.Contains(srctest.StripGoComments(mustReadFileStr(t, "vuln_exposure.go")), "WHERE v.repo_id = $1 AND v.resolved_at IS NULL") {
 		t.Error("CountRepoVulnerabilityClasses must filter resolved_at IS NULL (live exposure)")
 	}
 	if !strings.Contains(src, "resolved_at IS NULL") {

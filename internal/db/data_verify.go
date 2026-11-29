@@ -482,8 +482,8 @@ func (s *PostgresStore) postSchemaProbes(ctx context.Context, opts VerifyOptions
 	}
 	var unknownSev, totalVulns int64
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COUNT(*) FILTER (WHERE severity = 'UNKNOWN' OR severity = ''), COUNT(*)
-		FROM aveloxis_data.repo_deps_vulnerabilities WHERE resolved_at IS NULL`).Scan(&unknownSev, &totalVulns); err != nil {
+		SELECT COUNT(*) FILTER (WHERE a.severity = 'UNKNOWN' OR a.severity = ''), COUNT(*)
+		FROM `+findingsWithAdvisorySQL+` WHERE v.resolved_at IS NULL`).Scan(&unknownSev, &totalVulns); err != nil {
 		probeErr("severity fill (vulnerabilities)", err)
 	} else if totalVulns > 0 {
 		known := 100 * float64(totalVulns-unknownSev) / float64(totalVulns)

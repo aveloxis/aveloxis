@@ -1,35 +1,35 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-// Package collector — cvss.go implements the CVSS base-score formulas so
-// stored scores are spec-conformant instead of approximated.
+package advisory
+
+// cvss.go implements the CVSS base-score formulas so stored scores are
+// spec-conformant instead of approximated (moved here from
+// internal/collector in 0.29.237).
 //
-// v0.27.23 replaces the old parseCVSSScore, which substring-matched vector
+// v0.27.23 replaced the old parseCVSSScore, which substring-matched vector
 // components and returned one of six hardcoded buckets (9.8 / 7.5 / 6.5 /
-// 5.3 / 5.0 / 4.0). Those buckets were not even monotonic — an AV:N vector
+// 5.3 / 5.0 / 4.0). Those buckets were not even monotonic: an AV:N vector
 // WITHOUT AC:L scored 6.5, higher than AV:N + AC:L at 5.3, despite lower
-// attack complexity being strictly worse. Every stored cvss_score before
-// v0.27.23 is an approximation; rows heal on each repo's next scan and via
-// `aveloxis heal-vulnerabilities --rescore-only`.
+// attack complexity being strictly worse.
 //
 // Implemented: CVSS v3.0 / v3.1 (identical base-score formula; the spec's
-// §7.5 "Roundup" applies to both) and CVSS v2 (old CVE-only records).
-// NOT implemented: CVSS v4 — its scoring is a MacroVector equivalence-set
+// section 7.5 "Roundup" applies to both) and CVSS v2 (old CVE-only records).
+// NOT implemented: CVSS v4. Its scoring is a MacroVector equivalence-set
 // lookup, not a formula; a v4-only vector yields NO score rather than a
 // guess. The severity LABEL still arrives via OSV database_specific.
-package collector
 
 import (
 	"math"
 	"strings"
 )
 
-// cvssBaseScore computes the base score for a CVSS vector string.
+// BaseScore computes the base score for a CVSS vector string.
 // Returns (score, true) for a parseable v3.0/v3.1/v2 vector and
 // (0, false) for anything else — v4, malformed, or empty. Callers
 // treat ok=false as "no score" (stored as 0, the column's no-score
 // sentinel), never as a guessed value.
-func cvssBaseScore(vector string) (float64, bool) {
+func BaseScore(vector string) (float64, bool) {
 	switch {
 	case strings.HasPrefix(vector, "CVSS:3.0/"), strings.HasPrefix(vector, "CVSS:3.1/"):
 		return cvssV3BaseScore(vector)

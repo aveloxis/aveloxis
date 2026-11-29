@@ -422,14 +422,14 @@ func (s *PostgresStore) GetRepoStatsBatch(ctx context.Context, repoIDs []int64) 
 	// repo_id is in the requested set, so this stays cheap. Predicates
 	// mirror CountRepoVulnerabilities exactly (see doc comment above).
 	rows5, err := s.pool.Query(ctx, `
-		SELECT repo_id,
+		SELECT v.repo_id,
 		       COUNT(*) FILTER (WHERE TRUE`+exposurePredicateSQL+`),
 		       COUNT(*) FILTER (WHERE `+criticalSQL+exposurePredicateSQL+`),
 		       COUNT(*) FILTER (WHERE `+unknownVersionSQL+`)
-		FROM aveloxis_data.repo_deps_vulnerabilities
-		WHERE repo_id = ANY($1)
-		  AND resolved_at IS NULL
-		GROUP BY repo_id`, repoIDs)
+		FROM `+findingsWithAdvisorySQL+`
+		WHERE v.repo_id = ANY($1)
+		  AND v.resolved_at IS NULL
+		GROUP BY v.repo_id`, repoIDs)
 	if err != nil {
 		return nil, fmt.Errorf("batch vulnerability counts: %w", err)
 	}

@@ -1902,6 +1902,102 @@ CREATE INDEX IF NOT EXISTS idx_repo_deps_vulns_cve_id
     ON aveloxis_data.repo_deps_vulnerabilities (cve_id)
     WHERE cve_id != '';
 
+-- The advisory store (0.29.237; the second part of the vulnerability
+-- program). An advisory is an entity of its own: one row per identifier,
+-- whatever number of repositories hold a finding for it. Until this release
+-- its text, severity and aliases existed only as copies on every finding.
+--
+-- fill_state says where the row's content came from: 'seeded' (from the
+-- finding copies, by the migrate), 'stub' (the identifier alone: the detail
+-- could not be fetched), 'full' (a fetched record) or 'upstream_gone' (the
+-- source answered not-found on separate days; gone_from_state is the state
+-- it was entered from and returns to). A full record always replaces a
+-- seeded or stub row; a stub never replaces anything; full over full
+-- applies only for a newer modified_at, or an older decoder_format.
+-- not_found_at is a first not-found that has not yet been confirmed.
+-- affected_digest is the digest of the affected entries in the canonical
+-- form the matcher reads; it is compared before and after a write to tell
+-- whether the holders must be matched again.
+-- malicious is a stored fact the tier is computed from: the identifier or
+-- an alias is a malicious-package record (MAL-).
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisories (
+    vuln_id          TEXT PRIMARY KEY,
+    fill_state       TEXT NOT NULL DEFAULT 'stub'
+                     CHECK (fill_state IN ('seeded', 'stub', 'full', 'upstream_gone')),
+    gone_from_state  TEXT CHECK (gone_from_state IS NULL OR gone_from_state IN ('seeded', 'stub', 'full')),
+    not_found_at     TIMESTAMPTZ,
+    decoder_format   INTEGER NOT NULL DEFAULT 0,
+    source           TEXT NOT NULL DEFAULT '',
+    cve_id           TEXT NOT NULL DEFAULT '',
+    severity         TEXT NOT NULL DEFAULT 'UNKNOWN',
+    cvss_score       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    cvss_vector      TEXT NOT NULL DEFAULT '',
+    summary          TEXT NOT NULL DEFAULT '',
+    details          TEXT NOT NULL DEFAULT '',
+    vuln_references  JSONB NOT NULL DEFAULT '[]',
+    published_at     TIMESTAMPTZ,
+    modified_at      TIMESTAMPTZ,
+    withdrawn_at     TIMESTAMPTZ,
+    malicious        BOOLEAN NOT NULL DEFAULT FALSE,
+    affected_digest  TEXT NOT NULL DEFAULT '',
+    fetched_at       TIMESTAMPTZ,
+    -- The drain's backoff for this identifier: how many fetches have failed
+    -- in a row, and when it may be asked again. Reset by a stored record.
+    fetch_failures   INTEGER NOT NULL DEFAULT 0,
+    fetch_retry_at   TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- advisory_aliases: the other identifiers an advisory is known by, as its
+-- source of record lists them (OSV's alone in this release), in the
+-- record's order (ordinal). The index on alias is how a catalogue entry for
+-- a CVE finds the advisories it means.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_aliases (
+    vuln_id TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    alias   TEXT NOT NULL,
+    ordinal INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (vuln_id, alias)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_aliases_alias
+    ON aveloxis_data.advisory_aliases (alias);
+
+-- advisory_affected: each affected entry of a fetched record, whole: the
+-- package (the source's ecosystem name, its name and purl, and the package
+-- key every inventory table carries), every range with its type, repository
+-- and events, and the versions enumerated as affected. Filled only from
+-- fetched records, never from the finding copies. A writer replaces only
+-- the rows of its own source.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_affected (
+    vuln_id      TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    source       TEXT NOT NULL,
+    ordinal      INTEGER NOT NULL,
+    ecosystem    TEXT NOT NULL DEFAULT '',
+    package_name TEXT NOT NULL DEFAULT '',
+    package_purl TEXT NOT NULL DEFAULT '',
+    package_key  TEXT NOT NULL DEFAULT '',
+    ranges       JSONB NOT NULL DEFAULT '[]',
+    versions     JSONB NOT NULL DEFAULT '[]',
+    PRIMARY KEY (vuln_id, source, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_affected_package_key
+    ON aveloxis_data.advisory_affected (package_key)
+    WHERE package_key <> '';
+
+-- advisory_history: every earlier form of an advisory's displayed values
+-- (the columns once copied onto each finding). variant_digest is the
+-- arbiter: a variant is too large for an index entry, and a seeded variant
+-- has no modified time.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_history (
+    history_id     BIGSERIAL PRIMARY KEY,
+    vuln_id        TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    variant        JSONB NOT NULL,
+    variant_digest TEXT NOT NULL,
+    modified_at    TIMESTAMPTZ,
+    recorded_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (vuln_id, variant_digest)
+);
+
 CREATE TABLE IF NOT EXISTS aveloxis_data.repo_sbom_scans (
     rsb_id           BIGSERIAL PRIMARY KEY,
     repo_id          BIGINT REFERENCES aveloxis_data.repos(repo_id) ON UPDATE CASCADE ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
@@ -2644,16 +2740,36 @@ CREATE TABLE IF NOT EXISTS aveloxis_ops.deploy_ack (
 -- program_markers (v0.29.173): one row per background walk that runs to an
 -- end and must not start over: where it is (cursor_id), where it stops
 -- (bound_id, fixed when it begins), what it did, and when it finished. The
--- first is the package-key fill, one row per table it walks.
+-- first is the package-key fill, one row per table it walks. cursor_text
+-- (0.29.238) is the position of a walk over a text key (the advisory
+-- drain's, over the advisory identifier).
 CREATE TABLE IF NOT EXISTS aveloxis_ops.program_markers (
     marker       TEXT PRIMARY KEY,
     cursor_id    BIGINT NOT NULL DEFAULT 0,
+    cursor_text  TEXT NOT NULL DEFAULT '',
     bound_id     BIGINT NOT NULL DEFAULT 0,
     rows_done    BIGINT NOT NULL DEFAULT 0,
     rows_skipped BIGINT NOT NULL DEFAULT 0,
     started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ
+);
+
+-- advisory_owed (0.29.239): work an advisory write leaves for a loop. One
+-- row per change, never merged at write time (a uniqueness rule would let a
+-- writer's change ride on a row the consumer is about to delete, and lose
+-- it). kind 'stamp': the cached pages of every repository holding the
+-- advisory must be replaced, because the write changed a value they show.
+-- held_cause names the first-fill hold the row waits for ('' = none): while
+-- that hold lasts the settler leaves the row. The consumer deletes exactly
+-- the rows it took, by owed_id, never by a bound: writers commit out of
+-- sequence order.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_owed (
+    owed_id    BIGSERIAL PRIMARY KEY,
+    kind       TEXT NOT NULL CHECK (kind IN ('stamp', 'relink')),
+    vuln_id    TEXT NOT NULL,
+    held_cause TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- package_repository_hosts (v0.29.185; summary/70, 4.5, D14): every package

@@ -13,6 +13,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // TestRunDataVerificationOnScratchDB (AVELOXIS_TEST_DB): the battery
@@ -82,10 +84,10 @@ func TestBatchSingleStatsAgreementSeeded(t *testing.T) {
 		if resolved {
 			resolvedAt = "NOW()"
 		}
-		mustExecRetry(ctx, t, store, fmt.Sprintf(`
+		mustExecRetry(ctx, t, store, fmt.Sprintf(testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 				(repo_id, vuln_id, package_name, severity, dependency_kind, resolved_at)
-			VALUES ($1, $2, 'pkg', 'HIGH', $3, %s)`, resolvedAt), repoID, vulnID, kind)
+			VALUES ($1, $2, 'pkg', 'HIGH', $3, %s)`), resolvedAt), repoID, vulnID, kind)
 	}
 	seed(fmt.Sprintf("GHSA-cur-%d", suffix), "direct", false)
 	seed(fmt.Sprintf("GHSA-res-%d", suffix), "direct", true)

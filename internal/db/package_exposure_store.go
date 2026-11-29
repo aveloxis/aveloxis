@@ -180,12 +180,12 @@ const packageFindingsSQL = packageFindingsAllSQL + ` AND v.closed_reason IS NULL
 // packageFindingsAllSQL is the base before that filter. No %s: both users
 // append their own tail.
 const packageFindingsAllSQL = `
-	SELECT v.ecosystem, v.package_name, v.repo_id, v.vuln_id, v.cve_id,
-	       v.severity, v.cvss_score, v.fixed_version, v.dependency_kind,
+	SELECT v.ecosystem, v.package_name, v.repo_id, v.vuln_id, a.cve_id,
+	       a.severity, a.cvss_score, v.fixed_version, v.dependency_kind,
 	       v.first_detected_at, v.resolved_at,
 	       (v.resolved_at IS NULL) AS current,
 	       ` + purlVersionSQL + ` AS scanned_version
-	  FROM aveloxis_data.repo_deps_vulnerabilities v
+	  FROM ` + findingsWithAdvisorySQL + `
 	 WHERE v.ecosystem <> '' AND v.package_name <> ''` + notSelfFindingSQL
 
 // packageReasonedClosuresSQL counts, per package, the findings that closed

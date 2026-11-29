@@ -12,6 +12,8 @@ import (
 	"sort"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // The store's small reads and purges that no DB-tier test reached
@@ -397,7 +399,7 @@ func TestVulnerabilityVectorsAndRepositoriesAreListedDistinct(t *testing.T) {
 		repo   int64
 		vector string
 	}{{a, vecB}, {a, vecA}, {b, vecA}, {b, ""}} {
-		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector) VALUES ($1, $2, 'zz-paths', $3)`, r.repo, fmt.Sprintf("%s-%d", tag, i), r.vector)
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector) VALUES ($1, $2, 'zz-paths', $3)`), r.repo, fmt.Sprintf("%s-%d", tag, i), r.vector)
 	}
 	vectors, err := store.ListDistinctVulnVectors(ctx)
 	if err != nil {

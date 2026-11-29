@@ -19,6 +19,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/mailer"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // TestDigestWindow pins the pure window semantics: first run opens one
@@ -156,12 +157,12 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		pool.Exec(ctx, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE repo_id = $1`, repoID)
 		pool.Exec(ctx, `DELETE FROM aveloxis_data.repos WHERE repo_id = $1`, repoID)
 	})
-	if _, err := pool.Exec(ctx, `
+	if _, err := pool.Exec(ctx, testdb.WithSeededAdvisories(`
 		INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 		    (repo_id, vuln_id, package_name, package_purl, severity, summary, first_detected_at, last_seen_at)
 		VALUES ($1, 'GHSA-digest-test', 'digestpkg', 'pkg:pypi/digestpkg@1.0.0', 'CRITICAL', 'digest test finding', NOW(), NOW())
 		ON CONFLICT (repo_id, vuln_id, package_purl) DO UPDATE
-		    SET resolved_at = NULL, first_detected_at = NOW()`, repoID); err != nil {
+		    SET resolved_at = NULL, first_detected_at = NOW()`), repoID); err != nil {
 		t.Fatal(err)
 	}
 

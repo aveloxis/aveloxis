@@ -83,6 +83,22 @@ func (c convergenceContract) key() string { return c.Pkg + "." + c.Decl }
 
 var convergenceContracts = []convergenceContract{
 
+	{Pkg: "internal/scheduler", Decl: "runAdvisorySettler",
+		// 0.29.239, owed stamps: "the loop is self-draining". The test
+		// drives passes over the real store until nothing is owed: every
+		// holder stamped once per pass, the rows taken and no others
+		// deleted, a row written during a pass settled by the next, a pass
+		// that dies between batches settled again.
+		DrivingTests: []string{"TestAdvisorySettlerConverges"}},
+	{Pkg: "internal/scheduler", Decl: "runAdvisoryDrain",
+		// 0.29.238, the advisory drain: "each pass is self-draining". The
+		// test drives passes to their end with an identifier the source
+		// answers not-found for and one whose fetch always fails: every
+		// pass ends, the not-found one leaves the candidate set after a
+		// second answer a day later, and the rest are filled by one
+		// request each.
+		DrivingTests: []string{"TestAdvisoryDrainPassConverges"}},
+
 	{Pkg: "cmd/aveloxis", Decl: "dedupReposCmd",
 		// "re-run until 0 pairs": the e2e asserts the merged pair drops
 		// out of the candidate set (findPairByLowerGit → nil).

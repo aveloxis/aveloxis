@@ -2972,6 +2972,33 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// release", and the first lockfile phase after the deploy writes them.
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_read_at", "TIMESTAMPTZ")
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_unread_reason", "TEXT")
+	// 0.29.237 (summary/70, 5.1): the advisory store's index, seed and
+	// foreign key.
+	migrateAdvisoryStore(ctx, pg, logger, errs)
+}
+
+// migrateAdvisoryStore runs the advisory store's migrate steps
+// (advisory_seed.go has each of them and the reasons for their order): the
+// findings index; the seed from the finding copies, ledgered (the ledger
+// records completion only: an interrupted seed starts again at the first
+// window, which is safe because every statement has a real arbiter and
+// none overwrites a row); the foreign key with its orphan passes.
+func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	// 0.29.238: a text cursor for a walk over a text key (the advisory
+	// drain). The table exists on every fleet since 0.29.173, so the
+	// column needs its own guard.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.program_markers", "cursor_text", "TEXT NOT NULL DEFAULT ''")
+	ensureAdvisoryFindingsIndex(ctx, pg, logger, errs)
+	runOnce(ctx, pg, logger, errs, "v0.29.237 seed the advisory store from the finding copies", func(errs *[]error) {
+		seedAdvisoryStoreStep(ctx, pg, logger, errs)
+	})
+	ensureAdvisoryForeignKey(ctx, pg, logger, errs)
+	// 0.29.239: the first-fill hold starts with the deploy that seeds the
+	// store (advisory_owed.go). Started once; a later migrate finds it.
+	if err := pg.StartAdvisoryFirstFillHold(ctx); err != nil {
+		logger.Error("schema migration error", "step", "start the advisory first-fill hold", "error", err)
+		*errs = append(*errs, fmt.Errorf("start the advisory first-fill hold: %w", err))
+	}
 }
 
 // MigrateAdvisoryLockID is the postgres advisory-lock id used by

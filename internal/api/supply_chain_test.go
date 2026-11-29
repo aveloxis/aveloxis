@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/db"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // v0.29.60: the supply-chain endpoints' request contract, with a bare
@@ -79,11 +80,11 @@ func TestSupplyChainPackageVersionDetail(t *testing.T) {
 	cleanup()
 	t.Cleanup(cleanup)
 	for i, v := range []string{"1.1.11", "1.1.11", "2.0.1"} {
-		if _, err := pool.Exec(ctx, `
+		if _, err := pool.Exec(ctx, testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			  (repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score,
 			   dependency_kind, first_detected_at, last_seen_at, tool_source, data_source)
-			VALUES ($1, $2, $3, $4, 'npm', 'HIGH', 7.0, 'transitive', NOW(), NOW(), 'aveloxis', 'test')`,
+			VALUES ($1, $2, $3, $4, 'npm', 'HIGH', 7.0, 'transitive', NOW(), NOW(), 'aveloxis', 'test')`),
 			fx.repoID, fmt.Sprintf("GHSA-API-%d", i), pkg, "pkg:npm/"+pkg+"@"+v); err != nil {
 			t.Fatal(err)
 		}

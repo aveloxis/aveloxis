@@ -34,9 +34,21 @@ const (
 	exposurePredicateSQLv = ` AND COALESCE(v.dependency_kind, '') <> 'self' AND NOT (COALESCE(v.version_resolution, '') = 'unpinned' AND COALESCE(v.ecosystem, '') <> 'githubactions')`
 )
 
+// findingsWithAdvisorySQL is the FROM clause of every reader that shows or
+// ranks by what an advisory says (0.29.239; summary/70, 5.2): a finding
+// (v) with its advisory (a), through the finding's reference. The severity,
+// the score, the vector, the text, the CVE, the aliases and the references
+// are the advisory's, read from a; the copies of them on the finding are
+// read by nothing but the writer and the proof for dropping them. Every
+// finding has an advisory (a validated foreign key), so the join loses no
+// row.
+const findingsWithAdvisorySQL = `aveloxis_data.repo_deps_vulnerabilities v
+		JOIN aveloxis_data.advisories a ON a.vuln_id = v.vuln_id`
+
 // criticalSQL is the one "critical" rule the counts share
-// (vulnclass.IsCritical, in SQL).
-const criticalSQL = `(severity = 'CRITICAL' OR cvss_score >= 9.0)`
+// (vulnclass.IsCritical, in SQL), over the advisory (alias a of
+// findingsWithAdvisorySQL).
+const criticalSQL = `(a.severity = 'CRITICAL' OR a.cvss_score >= 9.0)`
 
 // VulnClassCounts are a repository's CURRENT findings by class.
 type VulnClassCounts struct {
@@ -54,8 +66,8 @@ func (s *PostgresStore) CountRepoVulnerabilityClasses(ctx context.Context, repoI
 		       COUNT(*) FILTER (WHERE `+criticalSQL+exposurePredicateSQL+`),
 		       COUNT(*) FILTER (WHERE `+unknownVersionSQL+`),
 		       COUNT(*) FILTER (WHERE `+criticalSQL+` AND `+unknownVersionSQL+`)
-		FROM aveloxis_data.repo_deps_vulnerabilities
-		WHERE repo_id = $1 AND resolved_at IS NULL`, repoID).
+		FROM `+findingsWithAdvisorySQL+`
+		WHERE v.repo_id = $1 AND v.resolved_at IS NULL`, repoID).
 		Scan(&c.Exposure, &c.Critical, &c.UnknownVersion, &c.UnknownVersionCritical)
 	if err != nil {
 		return VulnClassCounts{}, fmt.Errorf("counting vulnerabilities: %w", err)

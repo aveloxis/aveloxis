@@ -703,6 +703,27 @@ func (s *Scheduler) Run(ctx context.Context) {
 		runPackageKeyFill(ctx, s.store, s.logger, keyFillRows, packageKeyFillPause)
 	})
 
+	// 0.29.238: the advisory drain (summary/70, 5.1). It fetches a record
+	// for every stored advisory that has none, one request at a time, in
+	// passes, and rests between them. It claims no collection job. The
+	// effective values are logged here, where they are used.
+	drainOn := s.cfg.Collection.AdvisoryDrainValue()
+	s.logger.Info("advisory drain", "on", drainOn, "advisories_per_batch", advisoryDrainBatch, "rest_between_passes", advisoryDrainIdle)
+	safego.Go(s.logger, "advisory-drain", func() {
+		runAdvisoryDrain(ctx, s.store, collector.FetchAdvisoryForStore, s.logger, drainOn, advisoryDrainIdle)
+	})
+
+	// 0.29.239: the advisory settler (summary/70, 5.3). It replaces the
+	// cached pages of the repositories holding an advisory whose displayed
+	// values changed. Always on: a cached page has no time limit. The
+	// effective values are logged here, where they are used.
+	settleEvery, holdBound := s.cfg.Collection.AdvisorySettleInterval(), s.cfg.Collection.AdvisoryFirstFillHold()
+	s.logger.Info("advisory settler", "every", settleEvery, "first_fill_hold_bound", holdBound,
+		"owed_rows_per_pass", advisorySettleTake, "repositories_per_transaction", advisorySettleRepoBatch)
+	safego.Go(s.logger, "advisory-settler", func() {
+		runAdvisorySettler(ctx, s.store, s.logger, settleEvery, holdBound)
+	})
+
 	// v0.29.189: the repository host check (summary/70, 4.5, D14). It looks
 	// at each package repository host once an interval and records what it
 	// sees for the administrator's page. Observation only (SR-7). The

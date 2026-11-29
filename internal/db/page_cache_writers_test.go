@@ -42,7 +42,15 @@ import (
 //     collection (operator, 2026-10-28, D6/D7 — a per-contributor stamp
 //     fans out across the fleet);
 //   - unread:    it writes only columns no cached answer reads (named in the
-//     reason).
+//     reason);
+//   - owed:      it writes an advisory, which is no repository's row: when a
+//     displayed value changed it writes an owed stamp in its own
+//     transaction (aveloxis_ops.advisory_owed; 0.29.239, operator decision
+//     D13) and the settler stamps every holder. What this test checks is
+//     PLACEMENT (the owed write is in the function); that a displayed
+//     change owes and that no change does not is each owed writer's own
+//     runtime pair, and that the settler converges is in the convergence
+//     registry.
 //
 // A new writer of these tables fails this test until it is classified here.
 
@@ -105,7 +113,13 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"RecordInventoryAttempt":           {"stamps", "an analysis that did not replace the inventory: the coverage object's second line (0.29.197)"},
 	"recordLockfileReadingOn":          {"stamps", "how an analysis's reading of the lockfiles ended: the coverage object's lockfiles_unread, which the pages' caution is drawn from (0.29.214). The one place the statement is sent, on the pool (RecordLockfileReading) or inside the snapshot replace's transaction (0.29.215); the statement stamps in itself"},
 	"MarkStaleVulnerabilitiesResolved": {"stamps", "a vulnerability scan; stamps only when rows were resolved"},
-	"UpdateCVSSScoreForVector":         {"stamps", "heal-vulnerabilities --rescore-only"},
+	"UpdateCVSSScoreForVector":         {"owed", "heal-vulnerabilities --rescore-only: a command process; a running serve settles its stamps (TestTheRescoreOwesAStamp)"},
+	"upsertOneAdvisory":                {"owed", "a fetched record stored by a scan or the drain (TestAnAdvisoryWriteOwesAStampWhenADisplayedValueChanged, TestFirstFillStampsAreHeld)"},
+	"clearAdvisoryNotFound":            {"unread", "not_found_at, fill_state, gone_from_state, updated_at: no cached answer reads them"},
+	"RecordAdvisoryFetchFailure":       {"unread", "fetch_failures, fetch_retry_at, updated_at: the drain's bookkeeping"},
+	"RecordAdvisoryNotFound":           {"unread", "not_found_at, fill_state, gone_from_state, fetch_retry_at, updated_at: no cached answer reads them"},
+	"seedAdvisoriesFromFindings":       {"migrate", "the seed of the advisory store"},
+	"seedOrphanAdvisories":             {"migrate", "the orphan pass around the foreign key"},
 	"ReplaceScorecard":                 {"stamps", "the job's scorecard phase and run-scorecard"},
 	"ReplaceScancodeSnapshot":          {"stamps", "the decoupled scancode worker"},
 	"HealUnknownLibyear":               {"stamps", "heal-libyear --apply"},
@@ -471,6 +485,13 @@ func TestPageCacheTableWritersAreCovered(t *testing.T) {
 		case "helper":
 			if !strings.Contains(bodies[cov.reason], fn+"(") || !strings.Contains(bodies[cov.reason], "stampRepoCacheStateSQL") {
 				t.Errorf("%s is classified as a helper of %s, which must call it and stamp", fn, cov.reason)
+			}
+		case "owed":
+			if !strings.Contains(sqlOf(bodies[fn], values), "INSERT INTO aveloxis_ops.advisory_owed") {
+				t.Errorf("%s is classified as owing a stamp but no statement of it inserts into aveloxis_ops.advisory_owed", fn)
+			}
+			if cov.reason == "" {
+				t.Errorf("%s is classified owed without a reason", fn)
 			}
 		case "job", "processor", "drain", "migrate", "fleet", "unread":
 			if cov.reason == "" {

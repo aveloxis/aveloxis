@@ -40,6 +40,8 @@ package collector
 import (
 	"sync"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/advisory"
 )
 
 const (
@@ -67,7 +69,7 @@ type osvQueryEntry struct {
 }
 
 type osvDetailEntry struct {
-	vuln     *osvVuln
+	vuln     *advisory.Record
 	storedAt time.Time
 }
 
@@ -160,7 +162,7 @@ func (c *OSVCache) putAnswer(purl string, ids []string, askedAt time.Time) {
 // The returned pointer is SHARED with the cache and every concurrent
 // scan — READ-ONLY by contract (v0.27.40): an in-place normalization
 // here becomes a data race plus cross-scan cache poisoning.
-func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
+func (c *OSVCache) GetDetail(id string) (*advisory.Record, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -179,8 +181,8 @@ func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
 
 // PutDetail stores a successfully fetched vuln detail. Callers must
 // NOT put failed fetches (there is nothing to put — the contract is
-// enforced by the *osvVuln parameter being the fetched value).
-func (c *OSVCache) PutDetail(id string, v *osvVuln) {
+// enforced by the *advisory.Record parameter being the fetched value).
+func (c *OSVCache) PutDetail(id string, v *advisory.Record) {
 	if c == nil || v == nil {
 		return
 	}

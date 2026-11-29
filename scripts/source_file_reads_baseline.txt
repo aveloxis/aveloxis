@@ -218,8 +218,6 @@ internal/collector/collect_uses_staged_test.go internal/collector/collector.go
 internal/collector/collection_order_test.go internal/collector/staged.go
 internal/collector/commit_daily_fold_test.go internal/collector/facade.go
 internal/collector/contributors_progress_test.go internal/collector/staged.go
-internal/collector/cvss_test.go internal/collector/cvss.go
-internal/collector/cvss_test.go internal/collector/vulnerability.go
 internal/collector/distribution/scan_complete_test.go internal/collector/distribution/scanner.go
 internal/collector/distribution/scan_complete_test.go internal/collector/distribution/worker.go
 internal/collector/distribution/scanner_short_circuit_test.go internal/collector/distribution/scanner.go

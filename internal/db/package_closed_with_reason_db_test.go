@@ -8,6 +8,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // A closure with a reason is not a resolution (summary/70, 4.2). The package
@@ -29,11 +31,11 @@ func TestPackageReadsLeaveOutReasonedClosures(t *testing.T) {
 	old := time.Now().Add(-60 * 24 * time.Hour)
 	closed := time.Now().Add(-24 * time.Hour)
 	seed := func(repo int64, name, vuln, ver, sev string, cvss float64, resolved *time.Time, reason *string) {
-		mustExecRetry(ctx, t, store, `
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			  (repo_id, vuln_id, cve_id, package_name, package_purl, ecosystem, severity, cvss_score,
 			   fixed_version, dependency_kind, first_detected_at, last_seen_at, resolved_at, closed_reason, tool_source, data_source)
-			VALUES ($1, $2, '', $3, $4, 'npm', $5, $6, '', 'direct', $7, NOW(), $8, $9, 'aveloxis', 'test')`,
+			VALUES ($1, $2, '', $3, $4, 'npm', $5, $6, '', 'direct', $7, NOW(), $8, $9, 'aveloxis', 'test')`),
 			repo, vuln, name, "pkg:npm/"+name+"@"+ver, sev, cvss, old, resolved, reason)
 	}
 	changed, determined := "version_changed", "version_determined"

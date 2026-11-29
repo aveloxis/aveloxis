@@ -33,6 +33,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // listingRows are six repositories with a queue row and two repo_info
@@ -568,9 +570,9 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 		if resolved {
 			at = time.Now()
 		}
-		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			(repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score, dependency_kind, first_detected_at, last_seen_at, resolved_at, tool_source, data_source)
-			VALUES ($1, $2, $3, $4, $5, 'HIGH', $6, $7, $10::timestamptz - make_interval(days => $8), NOW(), $9, 'aveloxis', 'test')`,
+			VALUES ($1, $2, $3, $4, $5, 'HIGH', $6, $7, $10::timestamptz - make_interval(days => $8), NOW(), $9, 'aveloxis', 'test')`),
 			repo, fmt.Sprintf("GHSA-%s-%d", tag, n), pkg, purl, eco, score, kind, days, at, seededAt)
 	}
 	a, b, c, d, e := tag+"-a", tag+"-b", tag+"-c", tag+"-d", tag+"-e"

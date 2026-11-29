@@ -535,6 +535,36 @@ type CollectionConfig struct {
 	// MaxPackageKeyFillRows, is refused at load. Read through
 	// PackageKeyFillRowsOrDefault.
 	PackageKeyFillRows *int `json:"package_key_fill_rows,omitempty"`
+
+	// AdvisoryDrain (0.29.238; summary/70, 5.1) turns the advisory drain
+	// on or off: the standing loop in serve that fetches a record from
+	// OSV for every advisory the store holds without one (rows seeded by
+	// the 0.29.237 migrate, and identifiers a scan stored when their
+	// detail could not be fetched). Unset is ON. Off, those rows keep
+	// what they have until a scan of a repository that holds them fetches
+	// their detail. Read through AdvisoryDrainValue, never the raw field.
+	AdvisoryDrain *bool `json:"advisory_drain,omitempty"`
+
+	// AdvisorySettleMinutes (0.29.239; summary/70, 5.3) is the rest, in
+	// minutes, between two passes of the advisory settler: the loop in
+	// serve that replaces the cached pages of every repository holding an
+	// advisory whose displayed values changed. A cached page follows such
+	// a change within the pass in progress, this interval and the settling
+	// pass. Unset is DefaultAdvisorySettleMinutes. 0 or negative is refused
+	// at load: cached answers have no time limit, so with the settler off
+	// they would stop following advisory changes with no bound. Read
+	// through AdvisorySettleInterval.
+	AdvisorySettleMinutes *int `json:"advisory_settle_minutes,omitempty"`
+
+	// AdvisoryFirstFillHoldHours (0.29.239; summary/70, 5.3) bounds the
+	// first-fill hold: after the migrate that seeds the advisory store,
+	// the page replacements owed by an advisory's FIRST fetched record
+	// wait until the drain's first pass is complete, or until this many
+	// hours after that migrate, whichever is first, and are then settled
+	// once. Unset is DefaultAdvisoryFirstFillHoldHours. 0 means no hold.
+	// Negative, or above MaxAdvisoryFirstFillHoldHours, is refused at
+	// load. Read through AdvisoryFirstFillHold.
+	AdvisoryFirstFillHoldHours *int `json:"advisory_first_fill_hold_hours,omitempty"`
 	// RepositoryHostCheckHours (0.29.189; summary/70, 4.5, D14) is how often
 	// serve looks at each package repository host for signs that it has
 	// been abandoned or taken over (it no longer resolves, it resolves to
@@ -1504,6 +1534,15 @@ func (c *CollectionConfig) DistributionTrackingStartInterval() time.Duration {
 	return time.Duration(c.DistributionTrackingStartIntervalSec) * time.Second
 }
 
+// AdvisoryDrainValue is the effective advisory-drain setting: unset means
+// on. The single default layer of the knob (SR-10).
+func (c *CollectionConfig) AdvisoryDrainValue() bool {
+	if c.AdvisoryDrain == nil {
+		return true
+	}
+	return *c.AdvisoryDrain
+}
+
 // VulnScanTransitiveValue returns the effective transitive-scan
 // setting. nil (absent from aveloxis.json) means the v0.27.136
 // default: TRUE. An explicit false is the opt-out escape hatch.
@@ -1894,6 +1933,14 @@ func (c *Config) validate() error {
 		if err := validateMavenRepositoryURL(*u); err != nil {
 			return fmt.Errorf("collection.repository_host_threat_list_url %s — use an https URL of a list of host names, or an empty string to turn the threat-list signal off", err)
 		}
+	}
+	if m := c.Collection.AdvisorySettleMinutes; m != nil && (*m <= 0 || *m > MaxAdvisorySettleMinutes) {
+		return fmt.Errorf("collection.advisory_settle_minutes is %d — use 1 to %d (unset: %d). The settler cannot be turned off: cached repository pages have no time limit, so without it they would stop following advisory changes",
+			*m, MaxAdvisorySettleMinutes, DefaultAdvisorySettleMinutes)
+	}
+	if h := c.Collection.AdvisoryFirstFillHoldHours; h != nil && (*h < 0 || *h > MaxAdvisoryFirstFillHoldHours) {
+		return fmt.Errorf("collection.advisory_first_fill_hold_hours is %d — use 0 (no hold) to %d (unset: %d)",
+			*h, MaxAdvisoryFirstFillHoldHours, DefaultAdvisoryFirstFillHoldHours)
 	}
 	if h := c.Collection.RepositoryHostCheckHours; h != nil && (*h < 0 || *h > MaxSupplyChainRefreshHours) {
 		return fmt.Errorf("collection.repository_host_check_hours is %d — use a number of hours between 1 and %d, 0 for no check, or omit it for the default of %d",
@@ -2311,6 +2358,46 @@ func (c *CollectionConfig) ManifestReadMemoryLimit() int64 {
 		n = *c.ManifestReadMemoryMB
 	}
 	return int64(n) << 20
+}
+
+// The advisory settler's interval. The default is five minutes: a page then
+// follows an advisory change within a few minutes, and the changes one wave
+// of scans makes to an advisory are settled as one stamp per holder, not
+// one per scan. The maximum is a day.
+const (
+	DefaultAdvisorySettleMinutes = 5
+	MaxAdvisorySettleMinutes     = 24 * 60
+)
+
+// AdvisorySettleInterval is the effective rest between two passes of the
+// advisory settler. The single default layer.
+func (c *CollectionConfig) AdvisorySettleInterval() time.Duration {
+	n := DefaultAdvisorySettleMinutes
+	if c.AdvisorySettleMinutes != nil {
+		n = *c.AdvisorySettleMinutes
+	}
+	return time.Duration(n) * time.Minute
+}
+
+// The first-fill hold's bound. The default is a day: the drain asks for one
+// advisory at a time, and the fleet measured on 2026-11-28 held 29,193
+// advisories, which at one to four requests a second is two to eight hours;
+// a day leaves three times the slowest of those. A fleet with more
+// advisories, or a slower link, raises it: advisories divided by the
+// requests a second its drain makes. The maximum is thirty days.
+const (
+	DefaultAdvisoryFirstFillHoldHours = 24
+	MaxAdvisoryFirstFillHoldHours     = 30 * 24
+)
+
+// AdvisoryFirstFillHold is the effective bound of the first-fill hold. The
+// single default layer.
+func (c *CollectionConfig) AdvisoryFirstFillHold() time.Duration {
+	n := DefaultAdvisoryFirstFillHoldHours
+	if c.AdvisoryFirstFillHoldHours != nil {
+		n = *c.AdvisoryFirstFillHoldHours
+	}
+	return time.Duration(n) * time.Hour
 }
 
 // DefaultPackageKeyFillRows: one step is one round trip of at most this many

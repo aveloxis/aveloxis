@@ -29,6 +29,9 @@ var frozenCollectionKeys = []string{
 	"osv_rejected_queries_per_batch",
 	"osv_pages_per_query",
 	"package_key_fill_rows",
+	"advisory_drain",                 // 0.29.238 (deliberate addition)
+	"advisory_settle_minutes",        // 0.29.239 (deliberate addition)
+	"advisory_first_fill_hold_hours", // 0.29.239 (deliberate addition)
 	"repository_host_check_hours",
 	"manifest_read_cpu_seconds",
 	"manifest_read_memory_mb",

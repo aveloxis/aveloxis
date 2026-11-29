@@ -74,9 +74,9 @@ func SeveritiesAtOrAbove(min string) []string {
 func (s *PostgresStore) GetNewVulnerabilityFindings(ctx context.Context, since time.Time, minSeverity string, includeTransitive, includeDev bool) ([]VulnDigestItem, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT v.repo_id, r.repo_owner, r.repo_name, v.vuln_id,
-		       COALESCE(v.severity, 'UNKNOWN'), COALESCE(v.package_purl, ''),
-		       COALESCE(v.summary, ''), v.first_detected_at
-		FROM aveloxis_data.repo_deps_vulnerabilities v
+		       a.severity, COALESCE(v.package_purl, ''),
+		       a.summary, v.first_detected_at
+		FROM `+findingsWithAdvisorySQL+`
 		JOIN aveloxis_data.repos r ON r.repo_id = v.repo_id
 		-- v0.29.166: the window reads when the finding ENTERED EXPOSURE,
 		-- or first detection where there is no such time (a row written
@@ -90,8 +90,8 @@ func (s *PostgresStore) GetNewVulnerabilityFindings(ctx context.Context, since t
 		  -- advisories (v0.27.29) and unpinned dependencies' unknown-version
 		  -- advisories (v0.29.70) are not new exposure to act on.
 		  `+exposurePredicateSQLv+`
-		  AND UPPER(COALESCE(v.severity, 'UNKNOWN')) = ANY($2)
-		ORDER BY CASE UPPER(COALESCE(v.severity, 'UNKNOWN'))
+		  AND UPPER(a.severity) = ANY($2)
+		ORDER BY CASE UPPER(a.severity)
 		           WHEN 'CRITICAL' THEN 4 WHEN 'HIGH' THEN 3
 		           WHEN 'MEDIUM' THEN 2 WHEN 'LOW' THEN 1 ELSE 0
 		         END DESC,

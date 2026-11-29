@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aveloxis/aveloxis/internal/testdb"
 	"github.com/aveloxis/aveloxis/internal/vulnclass"
 )
 
@@ -55,11 +56,11 @@ func TestVulnClassAgreesWithTheSQLPredicates(t *testing.T) {
 						if resolved {
 							resolvedAt = time.Now()
 						}
-						mustExecRetry(ctx, t, store, `
+						mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 							INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 								(repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score,
 								 dependency_kind, version_resolution, resolved_at)
-							VALUES ($1, $2, 'p', $3, $4, $5, $6, $7, $8, $9)`,
+							VALUES ($1, $2, 'p', $3, $4, $5, $6, $7, $8, $9)`),
 							repoID, id, "pkg:generic/"+id, eco, sev.label, sev.score,
 							kind, res, resolvedAt)
 						want++
@@ -73,11 +74,11 @@ func TestVulnClassAgreesWithTheSQLPredicates(t *testing.T) {
 	type verdict struct{ exposure, unknown, critical bool }
 	sqlSays := map[string]verdict{}
 	rows, err := store.pool.Query(ctx, `
-		SELECT vuln_id,
-		       (resolved_at IS NULL`+exposurePredicateSQL+`),
+		SELECT v.vuln_id,
+		       (v.resolved_at IS NULL`+exposurePredicateSQL+`),
 		       (`+unknownVersionSQL+`),
 		       `+criticalSQL+`
-		FROM aveloxis_data.repo_deps_vulnerabilities WHERE repo_id = $1`, repoID)
+		FROM `+findingsWithAdvisorySQL+` WHERE v.repo_id = $1`, repoID)
 	if err != nil {
 		t.Fatal(err)
 	}

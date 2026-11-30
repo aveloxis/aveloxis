@@ -76,6 +76,11 @@ jobs:
           go test ./internal/collector/ -run TestLiveCrandbForCommonmark -count=1 -v
           go test ./internal/collector/ -run TestLiveOSVMatchesAVersionSentWithAName -count=1 -v
           go test ./internal/collector/ -run TestLiveMavenForCommonsLang -count=1 -v
+          # 0.29.260: the enrichment sources (CISA's KEV catalogue, the
+          # EPSS score file, the CVE list's release entry) through the real
+          # request path and parsers. Added in 0.29.242 and never
+          # scheduled; found by TestEveryNetworkGatedTestIsScheduled.
+          go test ./internal/collector/ -run TestLiveEnrichmentSources -count=1 -v
           go test ./internal/platform/ecosystems/ -run TestLiveEcosystemsLookupForSeaborn -count=1 -v
           go test ./internal/platform/gitlab/ -run TestLiveGitLabRepoInfoForGitLabRunner -count=1 -v
           go test ./internal/platform/github/ -run TestLiveGraphQLListingAndPRBatchParityFields -count=1 -v

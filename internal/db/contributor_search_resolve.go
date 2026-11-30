@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -292,17 +293,40 @@ func (s *PostgresStore) RenameContributorGhLogin(ctx context.Context, cntrbID, n
 		}
 		defer tx.Rollback(ctx)
 
-		// Capture stored gh_login before update for audit log.
+		// Capture stored gh_login before update for audit log. The same
+		// read reports the logins stored for this GitHub user id that the
+		// statements below replace and the history does not hold yet
+		// (contributor_observed.go), so that a rename whose old
+		// login is already recorded costs nothing more.
 		var oldGhLogin string
+		obs := observation{platform: int16(model.PlatformGitHub), userID: ghUserID, login: newLogin}
+		var rep observedReport
 		if err := tx.QueryRow(ctx, `
-			SELECT COALESCE(gh_login, '')
+			WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS address,
+			                    $5::text AS login, $6::smallint AS github, $7::smallint AS gitlab,
+			                    $8::uuid AS det_id)
+			SELECT COALESCE(gh_login, ''),`+replacedLoginsReportSQL+`
 			FROM aveloxis_data.contributors
-			WHERE cntrb_id = $1::uuid`, cntrbID).Scan(&oldGhLogin); err != nil {
+			WHERE cntrb_id = $1::uuid`, append([]any{cntrbID}, obs.obsArgs()...)...,
+		).Scan(append([]any{&oldGhLogin}, rep.loginDest()...)...); err != nil {
 			if !errors.Is(err, pgx.ErrNoRows) {
 				return fmt.Errorf("read stored gh_login: %w", err)
 			}
 			// Row missing — race; let candidate scan handle it.
 			oldGhLogin = ""
+			rep = observedReport{}
+		}
+
+		// The replaced logins are recorded BEFORE the merge below, while
+		// the identity's contributor is as the read found it, in a
+		// savepoint of its own under the step's lock bound. An optional
+		// step: its failure is reported and the rename goes on.
+		if len(rep.replacedLogins) > 0 {
+			var tally observedTally
+			if fatal := keepReplacedLoginsInTx(ctx, tx, obs, rep.replacedLogins, &tally); fatal != nil {
+				return fmt.Errorf("replaced-login step: %w", fatal)
+			}
+			tally.report(s.logger, "rename by GitHub user id")
 		}
 
 		// Reuse the v0.20.2 merge machinery so a rename that lands

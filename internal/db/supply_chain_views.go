@@ -36,13 +36,19 @@ import (
 // (schema aveloxis_data). The ONE list: the builder, the probe, the refresh,
 // the deploy checklist's count query (SupplyChainViewNamesSQLList) and the
 // tests that keep matviews.sql and matviewNames free of them all read it.
-var supplyChainViewNames = []string{"explorer_package_exposure", "explorer_package_advisory"}
+var supplyChainViewNames = []string{"explorer_package_exposure", "explorer_package_advisory", "explorer_package_usage"}
 
-// SupplyChainViewNamesSQLList renders the pair for an SQL IN list:
-// 'explorer_package_exposure', 'explorer_package_advisory'.
+// SupplyChainViewNamesSQLList renders, for an SQL IN list, the two views
+// the set had before 0.29.253:
+// 'explorer_package_exposure', 'explorer_package_advisory'. Its only
+// readers are deploy ladders of releases that had those two, whose text is
+// frozen (operators ran it, and it says "must print 2"): a view added to
+// the set later must not change what they print, so this is the first two
+// names and not the list.
 func SupplyChainViewNamesSQLList() string {
-	quoted := make([]string, 0, len(supplyChainViewNames))
-	for _, n := range supplyChainViewNames {
+	const historical = 2
+	quoted := make([]string, 0, historical)
+	for _, n := range supplyChainViewNames[:historical] {
 		quoted = append(quoted, "'"+n+"'")
 	}
 	return strings.Join(quoted, ", ")
@@ -58,6 +64,8 @@ func supplyChainViewDefs() []supplyChainView {
 	return []supplyChainView{
 		{supplyChainViewNames[0], PackageExposureMatviewSQL(), "(ecosystem, package_name)"},
 		{supplyChainViewNames[1], PackageAdvisoryMatviewSQL(), "(ecosystem, package_name, vuln_id)"},
+		// 0.29.253: repositories declaring each package (package_usage.go).
+		{supplyChainViewNames[2], PackageUsageMatviewSQL(), "(package_key)"},
 	}
 }
 
@@ -77,6 +85,44 @@ func supplyChainViewCreateSQL(i int) string {
 func supplyChainViewIndexSQL(i int) string {
 	v := supplyChainViewDefs()[i]
 	return fmt.Sprintf("CREATE UNIQUE INDEX idx_%s_pkg ON aveloxis_data.%s %s", v.name, v.name, v.index)
+}
+
+// supplyChainLookupIndexes are the non-unique indexes the readers need
+// beside each view's unique key.
+//
+// The exposure view by package key (0.29.264; review round 1, C1): a
+// package's profile asks whether any exposure row holds a key, and without
+// this index that question read the view whole.
+var supplyChainLookupIndexes = []struct{ view, columns string }{
+	{"explorer_package_exposure", "(package_key)"},
+}
+
+// supplyChainViewLookupIndexSQL is the statement for the i-th of
+// supplyChainLookupIndexes. IF NOT EXISTS: it is run after every build of
+// the views, and a view that was not rebuilt keeps the index it has.
+func supplyChainViewLookupIndexSQL(i int) string {
+	d := supplyChainLookupIndexes[i]
+	return fmt.Sprintf("CREATE INDEX IF NOT EXISTS idx_%s_key ON aveloxis_data.%s %s", d.view, d.view, d.columns)
+}
+
+// ensureSupplyChainLookupIndexes builds each lookup index whose view
+// exists. A failure is returned with the view's name: the readers work
+// without the index, slower.
+func ensureSupplyChainLookupIndexes(ctx context.Context, pg *PostgresStore) error {
+	present, err := supplyChainViewsPresentSet(ctx, pg)
+	if err != nil {
+		return fmt.Errorf("probing for supply-chain views: %w", err)
+	}
+	var failed []error
+	for i := range supplyChainLookupIndexes {
+		if !present[supplyChainLookupIndexes[i].view] {
+			continue
+		}
+		if _, err := pg.pool.Exec(ctx, supplyChainViewLookupIndexSQL(i)); err != nil {
+			failed = append(failed, fmt.Errorf("lookup index of %s: %w", supplyChainLookupIndexes[i].view, err))
+		}
+	}
+	return errors.Join(failed...)
 }
 
 // The two refresh statements for the i-th of supplyChainViewNames.
@@ -121,6 +167,12 @@ func CreateSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slog
 	if err != nil {
 		return fmt.Errorf("probing for supply-chain views: %w", err)
 	}
+	// Read BEFORE the build begins: a fill that completes while the views
+	// are being built did not key every row they were built from.
+	keyed, err := pg.packageKeysFilledForUsage(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the package key fills: %w", err)
+	}
 	var failed []error
 	for i, v := range supplyChainViewDefs() {
 		if ctx.Err() != nil {
@@ -133,6 +185,18 @@ func CreateSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slog
 			continue
 		}
 		logger.Info("supply-chain view created", "view", v.name, "duration", time.Since(start).Truncate(time.Millisecond))
+	}
+	if err := ensureSupplyChainLookupIndexes(ctx, pg); err != nil && ctx.Err() == nil { // a shutdown is not a failure
+		// Not a failed view: every view above is built and answers
+		// without the index (review round 2: counted as one, it failed
+		// the migrate with "the previous views stay in place", which was
+		// false, and kept the keyed mark from being written).
+		logger.Warn("a supply-chain lookup index could not be built; package profiles are answered without it, slower, until the next `aveloxis migrate`", "error", err)
+	}
+	if len(failed) == 0 {
+		if err := pg.setFleetUsageKeyed(ctx, keyed); err != nil {
+			return fmt.Errorf("recording whether the supply-chain views are keyed: %w", err)
+		}
 	}
 	return errors.Join(failed...)
 }
@@ -167,6 +231,10 @@ func CreateSupplyChainViewsIfMissing(ctx context.Context, pg *PostgresStore, log
 	if err != nil {
 		return false, fmt.Errorf("probing for supply-chain views: %w", err)
 	}
+	keyed, err := pg.packageKeysFilledForUsage(ctx)
+	if err != nil {
+		return false, fmt.Errorf("reading the package key fills: %w", err)
+	}
 	builtCount := 0
 	var failed []error
 	for i, v := range supplyChainViewDefs() {
@@ -188,6 +256,19 @@ func CreateSupplyChainViewsIfMissing(ctx context.Context, pg *PostgresStore, log
 	if builtCount == 0 && len(failed) == 0 {
 		logger.Info("supply-chain views already exist, left alone at startup (their data refreshes on collection.supply_chain_refresh_hours; a changed definition lands on the next `aveloxis migrate`)",
 			"views", len(present))
+	}
+	if builtCount > 0 {
+		if err := ensureSupplyChainLookupIndexes(ctx, pg); err != nil && ctx.Err() == nil { // a shutdown is not a failure
+			logger.Warn("a supply-chain lookup index could not be built; package profiles are answered without it, slower, until the next `aveloxis migrate`", "error", err)
+		}
+	}
+	// The whole set built here is as keyed as the fills were when this
+	// began. A partial build records nothing: the members that existed may
+	// be older than the fills, and the next refresh decides.
+	if builtCount == len(supplyChainViewNames) && len(failed) == 0 {
+		if err := pg.setFleetUsageKeyed(ctx, keyed); err != nil {
+			return true, fmt.Errorf("recording whether the supply-chain views are keyed: %w", err)
+		}
 	}
 	return builtCount == len(supplyChainViewNames), errors.Join(failed...)
 }
@@ -226,6 +307,10 @@ func RefreshSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slo
 		logger.Info("no supply-chain views in this database — nothing to refresh (`aveloxis migrate` or the next `aveloxis serve` start builds them; the API aggregates live meanwhile)")
 		return nil
 	}
+	keyed, err := pg.packageKeysFilledForUsage(ctx)
+	if err != nil {
+		return fmt.Errorf("reading the package key fills: %w", err)
+	}
 	var failed []error
 	for i, name := range supplyChainViewNames {
 		if !present[name] {
@@ -245,6 +330,14 @@ func RefreshSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slo
 		"views", len(present), "total_duration", time.Since(start).Truncate(time.Millisecond), "failed", len(failed))
 	if len(failed) > 0 {
 		return boundedJoin(fmt.Sprintf("supply-chain view refresh left %d of %d views stale", len(failed), len(present)), failed, partialFailureSample)
+	}
+	// Every view exists and refreshed: the views are as keyed as the fills
+	// were when this began. With a member missing nothing is recorded; the
+	// build that adds it does.
+	if len(present) == len(supplyChainViewNames) {
+		if err := pg.setFleetUsageKeyed(ctx, keyed); err != nil {
+			return fmt.Errorf("recording whether the supply-chain views are keyed: %w", err)
+		}
 	}
 	return nil
 }

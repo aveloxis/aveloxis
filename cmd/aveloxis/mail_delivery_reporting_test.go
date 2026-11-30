@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ import (
 func TestDigestMailerAdapterReportsSkips(t *testing.T) {
 	items := []db.VulnDigestItem{{RepoOwner: "o", RepoName: "r", VulnID: "GHSA-1", Severity: "CRITICAL", PackagePurl: "pkg:npm/x@1", Summary: "s"}}
 	disabled := digestMailerAdapter{mailer.New(mailer.Config{}, nil)}
-	if err := disabled.SendVulnerabilityDigest("ops@example.com", time.Now(), items); !mailer.IsSkip(err) {
+	if err := disabled.SendVulnerabilityDigest("ops@example.com", time.Now(), nil, items, 0); !mailer.IsSkip(err) {
 		t.Errorf("adapter over a disabled mailer = %v, want a skip error", err)
 	}
 	if err := disabled.Deliverable("ops@example.com"); err == nil {
@@ -31,7 +32,7 @@ func TestDigestMailerAdapterReportsSkips(t *testing.T) {
 	configured := digestMailerAdapter{mailer.New(mailer.Config{GmailUser: "ops@example.com", GmailAppPassword: "abcdefghijklmnop"}, nil)}
 	// ErrRecipientSkipped, not just any skip: ErrNotConfigured here would
 	// mean the adapter lost the configured mailer.
-	if err := configured.SendVulnerabilityDigest("sec@example.com, ops@example.com", time.Now(), items); !errors.Is(err, mailer.ErrRecipientSkipped) {
+	if err := configured.SendVulnerabilityDigest("sec@example.com, ops@example.com", time.Now(), nil, items, 0); !errors.Is(err, mailer.ErrRecipientSkipped) {
 		t.Errorf("adapter with a list-valued operator_email = %v, want ErrRecipientSkipped (no SMTP attempt)", err)
 	}
 	if err := configured.Deliverable("sec@example.com, ops@example.com"); !errors.Is(err, mailer.ErrRecipientSkipped) {
@@ -63,5 +64,56 @@ func TestTestMailReportsWhatItDidNotSend(t *testing.T) {
 	valid := `{"mail": {"gmail_user": "ops@example.com", "gmail_app_password": "abcdefghijklmnop"}}`
 	if err := run(t, valid, "sec@example.com, ops@example.com"); !errors.Is(err, mailer.ErrRecipientSkipped) {
 		t.Errorf("test-mail with a list recipient = %v, want ErrRecipientSkipped", err)
+	}
+}
+
+// The store's digest item and the mailer's are two types, joined by one
+// copy (digestMailItems). A field left out of the copy compiles and passes
+// both sides' own tests. Every field the mailer's item has is set to a
+// distinct value on the store's item, by name, and must arrive.
+func TestDigestAdapterCarriesEveryField(t *testing.T) {
+	var src db.VulnDigestItem
+	sv := reflect.ValueOf(&src).Elem()
+	mt := reflect.TypeOf(mailer.VulnDigestItem{})
+	for i := 0; i < mt.NumField(); i++ {
+		name := mt.Field(i).Name
+		f := sv.FieldByName(name)
+		if !f.IsValid() {
+			t.Fatalf("the mailer's digest item has %s and the store's has not: the copy cannot fill it", name)
+		}
+		switch f.Kind() {
+		case reflect.String:
+			f.SetString("value of " + name)
+		case reflect.Bool:
+			f.SetBool(true)
+		case reflect.Slice:
+			f.Set(reflect.ValueOf([]string{"value of " + name}))
+		default:
+			t.Fatalf("field %s has kind %s, which this test does not set: extend it", name, f.Kind())
+		}
+	}
+	got := digestMailItems([]db.VulnDigestItem{src})
+	if len(got) != 1 {
+		t.Fatalf("%d items copied, want 1", len(got))
+	}
+	gv := reflect.ValueOf(got[0])
+	for i := 0; i < mt.NumField(); i++ {
+		name := mt.Field(i).Name
+		if !reflect.DeepEqual(gv.Field(i).Interface(), sv.FieldByName(name).Interface()) {
+			t.Errorf("the copy lost %s: %v, want %v", name, gv.Field(i).Interface(), sv.FieldByName(name).Interface())
+		}
+	}
+	if mt.NumField() < 11 {
+		t.Errorf("the mailer's digest item has %d fields; it had 11 when the top section was added", mt.NumField())
+	}
+}
+
+// The digest's planner is given the mailer's own item cap, through the
+// adapter (review round 3: nothing held the wiring, and a planner given 0
+// records every flagged finding past the cap as mailed without naming it).
+func TestTheDigestAdapterHandsThePlannerTheMailersItemCap(t *testing.T) {
+	a := digestMailerAdapter{mailer.New(mailer.Config{}, nil)}
+	if got := a.ItemLimit(); got != mailer.DigestBodyMaxItems || got <= 0 {
+		t.Errorf("the adapter's item limit is %d, want the mailer's cap %d", got, mailer.DigestBodyMaxItems)
 	}
 }

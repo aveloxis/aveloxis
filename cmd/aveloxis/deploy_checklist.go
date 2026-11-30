@@ -37,6 +37,33 @@ func withStartNote(prev []deployStep, note string) []deployStep {
 	return withNoteOn(prev, "aveloxis start all", note)
 }
 
+// skipViewsMigrate is the migrate step of an ordinary ladder.
+const skipViewsMigrate = "aveloxis migrate --skip-views"
+
+// withPlainMigrate is prev with its one skip-views migrate step turned into a
+// plain `aveloxis migrate` (note prepended to its description) and check
+// placed directly after it: the ladder of a release that changes a
+// materialized view definition. prev is copied, never edited; a ladder that
+// does not have exactly one skip-views migrate step panics at package
+// initialisation.
+func withPlainMigrate(prev []deployStep, note string, check deployStep) []deployStep {
+	out := make([]deployStep, 0, len(prev)+1)
+	turned := 0
+	for _, st := range prev {
+		if st.cmd == skipViewsMigrate {
+			st = deployStep{"aveloxis migrate", note + st.desc}
+			turned++
+			out = append(out, st, check)
+			continue
+		}
+		out = append(out, st)
+	}
+	if turned != 1 {
+		panic(fmt.Sprintf("deploy checklist: the previous ladder has %d `%s` steps, want exactly one to turn into a plain migrate", turned, skipViewsMigrate))
+	}
+	return out
+}
+
 // withNoteOn is prev with note prepended to the description of its one step
 // whose command is cmd (0.29.207: what must be done before the stop is said
 // on the stop step). prev is copied, never edited; a ladder with no such
@@ -744,6 +771,58 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.237": v029237DeployChecklist,
 	"0.29.238": v029238DeployChecklist,
 	"0.29.239": v029239DeployChecklist,
+	"0.29.240": v029240DeployChecklist,
+	"0.29.241": v029241DeployChecklist,
+	"0.29.242": v029242DeployChecklist,
+	"0.29.243": v029243DeployChecklist,
+	"0.29.244": v029244DeployChecklist,
+	"0.29.245": v029245DeployChecklist,
+	"0.29.246": v029246DeployChecklist,
+	"0.29.247": v029247DeployChecklist,
+	"0.29.248": v029248DeployChecklist,
+	"0.29.249": v029249DeployChecklist,
+	"0.29.250": v029250DeployChecklist,
+	"0.29.251": v029251DeployChecklist,
+	"0.29.252": v029252DeployChecklist,
+	"0.29.253": v029253DeployChecklist,
+	"0.29.254": v029254DeployChecklist,
+	"0.29.255": v029255DeployChecklist,
+	"0.29.256": v029256DeployChecklist,
+	"0.29.257": v029257DeployChecklist,
+	"0.29.258": v029258DeployChecklist,
+	"0.29.259": v029259DeployChecklist,
+	"0.29.260": v029260DeployChecklist,
+	"0.29.261": v029261DeployChecklist,
+	"0.29.262": v029262DeployChecklist,
+	"0.29.263": v029263DeployChecklist,
+	"0.29.264": v029264DeployChecklist,
+	"0.29.265": v029265DeployChecklist,
+	"0.29.266": v029266DeployChecklist,
+	"0.29.267": v029267DeployChecklist,
+	"0.29.268": v029268DeployChecklist,
+	"0.29.269": v029269DeployChecklist,
+	"0.29.270": v029270DeployChecklist,
+	"0.29.271": v029271DeployChecklist,
+	"0.29.272": v029272DeployChecklist,
+	"0.29.273": v029273DeployChecklist,
+	"0.29.274": v029274DeployChecklist,
+	"0.29.275": v029275DeployChecklist,
+	"0.29.276": v029276DeployChecklist,
+	"0.29.277": v029277DeployChecklist,
+	"0.29.278": v029278DeployChecklist,
+	"0.29.279": v029279DeployChecklist,
+	"0.29.280": v029280DeployChecklist,
+	"0.29.281": v029281DeployChecklist,
+	"0.29.282": v029282DeployChecklist,
+	"0.29.283": v029283DeployChecklist,
+	"0.29.284": v029284DeployChecklist,
+	"0.29.285": v029285DeployChecklist,
+	"0.29.286": v029286DeployChecklist,
+	"0.29.287": v029287DeployChecklist,
+	"0.29.288": v029288DeployChecklist,
+	"0.29.289": v029289DeployChecklist,
+	"0.29.290": v029290DeployChecklist,
+	"0.29.291": v029291DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -2140,6 +2219,216 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // upgrade and the monthly update; repo_labor rows record their scc version;
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
+
+// v029291DeployChecklist — 0.29.291: one rule for the login a reader shows for a contributor (the first non-empty of
+// cntrb_login, gh_login, gl_username), in the API and in three 8Knot views: a PLAIN migrate.
+var v029291SkipViewsBase = withStartNote(v029290DeployChecklist, "0.29.291: the REST API's login for a contributor is now the first non-empty of cntrb_login, gh_login and gl_username (a contributor known only by a GitLab username showed an empty login), and hiding automation accounts tests that login. No configuration change. Still not for deployment: the Maven and Gradle corrections to 0.29.286 follow.")
+
+// v029291DeployChecklist is the base with a PLAIN migrate and a check: three
+// 8Knot view definitions changed (their login label), and only a plain
+// migrate applies a changed definition. The NEXT release builds on
+// v029291SkipViewsBase, not on this, so it does not inherit the rebuild.
+var v029291DeployChecklist = withPlainMigrate(v029291SkipViewsBase,
+	"0.29.291: NOT --skip-views. This release changes the definition of three 8Knot views (explorer_contributor_actions with its alias augur_new_contributors, explorer_new_contributors, explorer_contributor_recent_actions): their login column is the first non-empty of cntrb_login, gh_login and gl_username. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild, so allow that time, and run it on every database. Column names, types and order are unchanged. ",
+	deployStep{`psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_contributor_actions', 'explorer_new_contributors', 'explorer_contributor_recent_actions') AND definition LIKE '%gl_username%'"`, "must print 3: the three views carry the new login label. A smaller number means the migrate ran with --skip-views or did not finish; run the plain migrate again before starting"})
+
+// v029290DeployChecklist — 0.29.290: tests only: the test of the contributor steps' lock bound fails, and asks for the
+// privilege, where the test database role may not set deadlock_timeout (it skipped by name before).
+var v029290DeployChecklist = withStartNote(v029289DeployChecklist, "0.29.290: no new table or column and nothing to run by hand. Still not for deployment: the Maven and Gradle corrections to 0.29.286 follow.")
+
+// v029289DeployChecklist — 0.29.289: the correction to 0.29.284 (review round 11, High): a later address or a replaced login
+// is kept only for the contributor row created for that forge user id, so a row reached by a matching
+// login keeps neither. Plus four smaller corrections to the same steps.
+var v029289DeployChecklist = withStartNote(v029288DeployChecklist, "0.29.289: no new table or column and nothing to run by hand. DO NOT run `aveloxis migrate-cntrb-ids` to widen what this release keeps: that command can move a row onto another person's id. The Maven and Gradle corrections to 0.29.286 are still to come; do not deploy until the release that carries them.")
+
+// v029288DeployChecklist — 0.29.288: a GitLab git author is no longer stored under its human name in cntrb_login (the
+// operator, 2026-11-29: "That is not the intent and never was"): it is an email-only contributor,
+// found again by its address. Existing rows are not written.
+var v029288DeployChecklist = withStartNote(v029287DeployChecklist, "0.29.288: no new table or column and nothing to run by hand. Commit and contributor counts of GitLab repositories can rise: commits by an address that had no contributor row are now attributed to one. DO NOT DEPLOY any release from 0.29.284 until the release that corrects it is named in these notes.")
+
+// v029287DeployChecklist — 0.29.287: review round 11's fixes to the GitLab profile lookup (a user that gets no answer rests
+// with a growing delay; a blank instance is never recorded; the instance is compared without its
+// scheme), two collect --analysis log lines, and tests for every untested block of the Maven reader.
+var v029287DeployChecklist = withStartNote(v029286DeployChecklist, "0.29.287: no new table or column and nothing to run by hand. DO NOT DEPLOY this release or any from 0.29.284: review found a defect in how 0.29.284 decides whose address an alias is, and regressions in the Maven and Gradle readers of 0.29.286; both are being corrected in the releases that follow.")
+
+// v029286DeployChecklist — 0.29.286: the Maven and Gradle readers corrected against the real tools (the harness of
+// 0.29.280): profile activation and the default profile's switch-off, management by type and
+// classifier, Gradle's order between gradle.properties and ext; one new version_reason.
+var v029286DeployChecklist = withStartNote(v029285DeployChecklist, "0.29.286: no new table or column and nothing to run by hand. Stored dependency versions of Maven and Gradle repositories change at their next collection: some are corrected and some are withdrawn with the new reason profile_not_determined, so finding counts for those repositories can move in both directions.")
+
+// v029285DeployChecklist — 0.29.285: review round 10 on 0.29.283: the GitLab profile lookup asks only the GitLab instance it
+// first asked for this database, runs after the GitHub half and ends its pass at a lookup with no
+// answer; one digest sentence; stale documentation of the enrichment.
+var v029285DeployChecklist = withStartNote(v029284DeployChecklist, "0.29.285: no new table or column and nothing to run by hand. If gitlab.base_url has ever been changed on this database, read the upgrade note of this version: the GitLab profile lookup records the instance it first asks and stays off for any other.")
+
+// v029284DeployChecklist — 0.29.284: a later address a forge reports for a contributor it names by number is kept as an
+// alias, and a login an observation replaces is kept in the login history: the hardened form of what
+// 0.29.216 built and 0.29.217 took out (summary/70, 5.11; the operator's design of 2026-11-29).
+var v029284DeployChecklist = withStartNote(v029283DeployChecklist, "0.29.284: no new table or column. BEFORE DEPLOYING run the two read-only measurement queries in the upgrade note of this version on each database, and read their counts: this release starts writing contributor alias rows and login-history rows.")
+
+// v029283DeployChecklist — 0.29.283: the fresh review of 0.29.277 to 0.29.282 (5 Medium, 17 Low): the GitHub profile lookup
+// requires GitHub evidence and GitLab members are looked up on GitLab by id (the operator's decisions
+// of 2026-11-29); the enrichment work directory is one this process made; collect --analysis words.
+var v029283DeployChecklist = withStartNote(v029282DeployChecklist, "0.29.283: no new table or column and nothing to run by hand. The enrichment tick now also makes up to 100 requests to the configured GitLab instance, for GitLab members with no company and no location.")
+
+// v029282DeployChecklist — 0.29.282: a temporary analysis clone that failed to be made is removed (it was left when the
+// clone was to be retained for scorecard, which a stop during the clone made happen).
+var v029282DeployChecklist = withStartNote(v029281DeployChecklist, "0.29.282: no new table or column and nothing to run by hand.")
+
+// v029281DeployChecklist — 0.29.281: collect gains --analysis (dependency analysis, SBOMs, vulnerability scan), their settings
+// owned by one constructor the scheduler shares; data-test passes it to a binary that has it.
+var v029281DeployChecklist = withStartNote(v029280DeployChecklist, "0.29.281: no new table or column and nothing to run by hand. One new flag, collect --analysis, off by default.")
+
+// v029280DeployChecklist — 0.29.280: test tooling only: a harness that runs the real Maven and Gradle over generated
+// build trees and compares them with the readers (summary/70, 5.11).
+var v029280DeployChecklist = withStartNote(v029279DeployChecklist, "0.29.280: test tooling only; no new table or column and nothing to run by hand.")
+
+// v029279DeployChecklist — 0.29.279: EUVD is read from its one file of the whole exploited list as well as its paged
+// walk (the operator's decision of 2026-11-29: the walk stays, for the GHSA aliases).
+var v029279DeployChecklist = withStartNote(v029278DeployChecklist, "0.29.279: no new table or column and nothing to run by hand. With euvd in collection.exploited_catalogues each load makes one more request to the same host, for the file of the whole list.")
+
+// v029278DeployChecklist — 0.29.278: two contributor corrections the operator approved on 2026-11-29 (no identity row
+// for an identity with no forge user id; the GitHub profile lookup leaves out a contributor known
+// only from another forge) and the three lint findings that predate this chunk.
+var v029278DeployChecklist = withStartNote(v029277DeployChecklist, "0.29.278: no new table or column and nothing to run by hand. Fewer contributors are offered for the GitHub profile lookup: one known only from another forge is left out.")
+
+// v029277DeployChecklist — 0.29.277: four operator decisions of 2026-11-29 (each digest section has its own item
+// budget and a waiting flagged finding is named first in the ordinary one; serve removes the
+// enrichment work directories of dead processes; EUVD's terms recorded; two skips approved).
+var v029277DeployChecklist = withStartNote(v029276DeployChecklist, "0.29.277: no new table or column and nothing to run by hand. One digest mail can now name up to 100 findings (50 in each section). At its start serve removes the enrichment work directories of serve processes that no longer run; two containers that share one temporary directory must each set their own TMPDIR first.")
+
+// v029276DeployChecklist — 0.29.276: review round 8 of chunk 2 (the versions written after the loop closed, 0.29.271 to 0.29.275; nothing above Low): a full re-link batch that grew is seen, any successful view refresh ends a failed one's rest.
+var v029276DeployChecklist = withStartNote(v029275DeployChecklist, "0.29.276: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. No change an operator acts on: two corrections to behaviour added in 0.29.273 (a re-link batch first taken full, and the rest a failed view refresh takes), and tests.")
+
+// v029275DeployChecklist — 0.29.275: chunk 2, an owed test: a real digest run hands the mailer's item limit to the planner (database tier). Test only.
+var v029275DeployChecklist = withStartNote(v029274DeployChecklist, "0.29.275: NO NEW TABLE, no new column, nothing to run by hand, and no change in behaviour: this version adds a test.")
+
+// v029274DeployChecklist — 0.29.274: the snapshot data test of chunk 2 (0.29.235 to 0.29.273 over a database of real analysed repositories): PASSED after one fix, a second migrate that rewrote a marker's time.
+var v029274DeployChecklist = withStartNote(v029273DeployChecklist, "0.29.274: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. A second `aveloxis migrate` on the same release now leaves the database exactly as the first did; it used to rewrite the time on one row of aveloxis_ops.program_markers.")
+
+// v029273DeployChecklist — 0.29.273: chunk 2 after the review loop: the remaining open rows of rounds 1, 2 and 4 (the advisory feed tolerates a line out of order or dated in the future; a resumed re-link batch that grew is walked again; a failed requested view refresh rests before it is tried again).
+var v029273DeployChecklist = withStartNote(v029272DeployChecklist, "0.29.273: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. A requested refresh of the supply-chain views that fails is tried again after 1, 4, 9 hours (never later than the scheduled refresh), where it was tried every five minutes; while it rests, package views keep their earlier picture and the log says so at WARN.")
+
+// v029272DeployChecklist — 0.29.272: chunk 2 after the review loop: open rows of round 1 (a panic in an advisory read no longer closes a finding or hangs a scan; the score file is bounded by what it unpacks to) and one owed test.
+var v029272DeployChecklist = withStartNote(v029271DeployChecklist, "0.29.272: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. A scan no longer hangs, and no longer closes a finding unread, when reading an advisory record panics. The EPSS score file is refused when it unpacks to more than 256 MB (the real file is about 13 MB) or when anything follows its gzip stream; a refused file is logged and the scores of the last load stay.")
+
+// v029271DeployChecklist — 0.29.271: review round 7 of chunk 2 (summary/70 N3; the fourth round with nothing above Low, which ends the review loop): a band reset writes only to the record it began, the digest's last-sent time never moves back, advisory-sources confirm exits non-zero when the source is busy.
+var v029271DeployChecklist = withStartNote(v029270DeployChecklist, "0.29.271: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. For a script that runs `aveloxis advisory-sources confirm SOURCE --yes`: the command now exits non-zero when nothing was applied because serve was loading that source; it exited 0 before. Correction to the 0.29.270 note: to redo an interrupted reset of the likely band from an earlier release, change collection.likely_lower_percent and back, not the upper value (the upper one flips every fact twice across the fleet).")
+
+// v029270DeployChecklist — 0.29.270: review round 6 of chunk 2 (summary/70 N3; the third round with nothing above Low): an interrupted reset of the likely band is finished at the next start, a stop ends the CVE archive read, five missing tests.
+var v029270DeployChecklist = withStartNote(v029269DeployChecklist, "0.29.270: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. If you have ever changed collection.likely_upper_percent or collection.likely_lower_percent and that start of serve was stopped or failed while it logged about the band: some advisories kept the old band's value of the likely fact. Releases before this one never finished such a reset. To finish one now, change either value and start serve, then change it back and start again; each start logs that the facts were set again. A stop of serve during the weekly CVE record read now ends the read and removes its files; it used to exit and leave about 1.4 GB.")
+
+// v029269DeployChecklist — 0.29.269: review round 5 of chunk 2 (summary/70 N3; the second round with nothing above Low, and the first whole-chunk pass since round 1): a rollback needs the older release's migrate, leftover work directories are reported, documentation corrections.
+var v029269DeployChecklist = withStartNote(v029268DeployChecklist, "0.29.269: NO NEW TABLE, no new column on an upgraded database, nothing to run by hand. Deploy the backend before the web GUI. ROLLBACK: after this migrate, rolling back to a release before 0.29.252 needs that release's `aveloxis migrate` before its start; without it the older `api` answers 500 on fleet package pages (the package view now holds rows with null figures that the older binary cannot read). At start `serve` warns about enrichment work directories other serve processes left in the system's temporary directory: one left by a serve that was killed is never removed and can hold about 1.5 GB; delete those that belong to no running serve. Correction to the 0.29.268 note: a flagged finding that waits for a later digest is counted in the ordinary section only when it is also new in that digest's window.")
+
+// v029268DeployChecklist — 0.29.268: review round 4 of chunk 2 (summary/70 N3; the first round with nothing above Low): a withheld network error names its operation, a waiting digest key waits by its oldest finding, documentation corrections.
+var v029268DeployChecklist = withStartNote(v029267DeployChecklist, "0.29.268: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. For a network that filters outbound traffic: the weekly CVE record file is downloaded from the host GitHub redirects a release download to (GitHub chooses its name; it has been under githubusercontent.com), which the 0.29.242 note did not list; allow it or the CVE load fails each week. Corrections to the 0.29.267 note: a flagged finding that waits for a later digest is counted in that digest's ordinary section, not named there, and if its flag clears before its turn no mail names it; the log line about a catalogue with no completed load is written once per finding, in the run that records it.")
+
+// v029267DeployChecklist — 0.29.267: review round 3 of chunk 2 (summary/70 N3): the digest mail says how many flagged findings wait and names the longest detected first; a stale source mark is removed at start; documentation corrections.
+var v029267DeployChecklist = withStartNote(v029266DeployChecklist, "0.29.267: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. The vulnerability digest: when more malicious or known-exploited findings are new than one digest names (50), the subject and the body now say how many wait, and the next digests name them, longest detected first. Corrections to what earlier notes and the configuration reference said, none of them a change in behaviour: switching an enrichment source off (collection.exploited_catalogues, collection.epss_scores, collection.cve_records_days) stops its loads and removes nothing it loaded, and no command clears it; the advisory feed reads about 2 MB every 15 minutes, not a few hundred kilobytes; unconsumed re-link work is deleted after 12 recollection intervals by default, not two; with collection.package_key_fill_rows set to 0, re-linking never starts; the digest stamp's owner file protects one database from another only while every database of the host user runs 0.29.266 or later.")
+
+// v029266DeployChecklist — 0.29.266: review round 2 of chunk 2 (summary/70 N3): the digest's stamp file belongs to one database, a first load is over when it was recorded, the top section records only what a mail named, the re-link pass's clock starts after its batch.
+var v029266DeployChecklist = withStartNote(v029265DeployChecklist, "0.29.266: NO NEW TABLE, no new column, nothing to run by hand. Deploy the backend before the web GUI. Four changes to the vulnerability digest and one correction to earlier notes. (1) The stamp file ~/.aveloxis/vuln-digest-last now has a companion, vuln-digest-last.owner, naming the database the time belongs to; serve takes the stamp only when it is its own database's. 0.29.264 and 0.29.265 read the stamp at every start, so two serve processes of one user on two databases advanced each other's window and findings in between were never mailed: if you ran either of those two releases with two databases under one user, findings first detected between the two digests' times may not have been mailed. Do not delete either file. (2) A catalogue whose first load took longer than collection.advisory_first_fill_hold_hours used to have its whole backlog mailed when it loaded at last; it is recorded without mailing now. (3) A digest names at most 50 malicious or known-exploited findings; the rest are named by the next digests (they used to be counted once and never named). (4) `aveloxis advisory-sources confirm epss` is refused when collection.epss_scores is off. Corrections to earlier notes: the line about a fleet package read computed live is logged by the api process, not serve; the 0.29.256 note lists eight purl shapes, not four; the copied-column check of data-verify is a FAIL when it cannot read the findings.")
+
+// v029265DeployChecklist — 0.29.265: review round 1 of chunk 2: Low findings (summary/70 N3). The advisory view gains a column.
+var v029265DeployChecklist = withStartNote(v029264DeployChecklist, "0.29.265: NO NEW TABLE. This migrate rebuilds the three supply-chain views, with or without --skip-views (the advisory view gains a column, so a view left from any earlier release is now detected and answered live until the migrate runs). Deploy the backend before the web GUI. For an operator: `aveloxis advisory-sources confirm SOURCE` refuses a catalogue that collection.exploited_catalogues does not list, before contacting it; an error or log line about a failed download names the address that was asked for and never the address it was redirected to; scripts/enable_perf_telemetry.sql also refuses a database that does not accept connections.")
+
+// v029264DeployChecklist — 0.29.264: review round 1 of chunk 2: the eight Medium findings (summary/70 N3). No new table; the exposure view gains an
+// index.
+var v029264DeployChecklist = withStartNote(v029263DeployChecklist, "0.29.264: NO NEW TABLE. This migrate rebuilds the three supply-chain views (with or without --skip-views) and builds one more index on the package view. Deploy the backend before the web GUI. Four things change for an operator. First, the vulnerability digest again writes its stamp file ~/.aveloxis/vuln-digest-last after every digest: do NOT delete that file, because a release before 0.29.248 started after a rollback reads only it; 0.29.248 to 0.29.263 did not write it. Second, a CVE list load that cannot remove the file it unpacked now fails and names the file (0.29.263 said so and did not do it). Third, a re-link of repositories after an advisory change resumes where it stopped after a restart, and asks OSV each question once per pass instead of once per repository. Fourth, the package list and profile no longer read both package views whole for each request.")
+
+// v029263DeployChecklist — 0.29.263: the CVE list loader reports a temporary file it could not remove; lint findings in this chunk's code fixed.
+// No schema change.
+var v029263DeployChecklist = withStartNote(v029262DeployChecklist, "0.29.263: NO SCHEMA CHANGE. Deploy the backend before the web GUI. One behaviour changes: when the CVE list load cannot remove the file it unpacked into its work directory (several hundred megabytes), the load now fails and its error names the file to delete; before, the failure was discarded and a file could be left behind at every load.")
+
+// v029262DeployChecklist — 0.29.262: a test pins the collection queue's claim order: priority, then how long a job has been due (summary/70, 5.11).
+// Test only.
+var v029262DeployChecklist = withStartNote(v029261DeployChecklist, "0.29.262: NO SCHEMA CHANGE and no change to what the binary does: this version adds one test. Deploy the backend before the web GUI.")
+
+// v029261DeployChecklist — 0.29.261: scripts/enable_perf_telemetry.sql checks that the database exists before it changes a setting, and a refusal is a
+// failing exit status (summary/70, 5.11). No schema change; no change to the binary.
+var v029261DeployChecklist = withStartNote(v029260DeployChecklist, "0.29.261: NO SCHEMA CHANGE and no change to the binary. Deploy the backend before the web GUI. The optional script scripts/enable_perf_telemetry.sql now refuses a database name that no database on the server has, before changing any setting, and every refusal ends psql with exit status 3 (it used to exit 0). A wrapper that ran the script and ignored its output will now see a refusal as a failure.")
+
+// v029260DeployChecklist — 0.29.260: a tripwire that every network-gated test is scheduled in the canary workflow; one live test of this chunk was
+// not (summary/70, 5.11). No schema change; no change to the binary's behaviour.
+var v029260DeployChecklist = withStartNote(v029259DeployChecklist, "0.29.260: NO SCHEMA CHANGE and no change to what the binary does. Deploy the backend before the web GUI. This version adds a test and one line to the weekly network-canary workflow, which now also checks the enrichment sources (KEV, EPSS, the CVE list's release entry) against the live services.")
+
+// v029259DeployChecklist — 0.29.259: the vulnerability scan reads a repository's dependencies in a total order, so a finding's declared requirement is
+// the same on every scan (summary/70, 5.11). No schema change.
+var v029259DeployChecklist = withStartNote(v029258DeployChecklist, "0.29.259: NO SCHEMA CHANGE. Deploy the backend before the web GUI. A package that a repository declares in several manifests with different ranges now always gives its findings the requirement of the same declaration (the first by the manifest's path); before, it could differ between two scans of one inventory. On the first scan after the deploy some findings may therefore show another declared requirement than before. Nothing else changes.")
+
+// v029258DeployChecklist — 0.29.258: the package list's order is total; an intermittent test of the fetch's stop, explained and fixed (summary/70,
+// 5.11). No schema change.
+var v029258DeployChecklist = withStartNote(v029257DeployChecklist, "0.29.258: NO SCHEMA CHANGE. Deploy the backend before the web GUI. Two packages of one name in two ecosystems now always come in the same order in the package list (the ecosystem is the last key of every sort), so a row no longer moves between two pages of one list. Nothing else changes.")
+
+// v029257DeployChecklist — 0.29.257: the statistics carry the flagged, own-package and tier counts; the built-in tile and the showcase alert in words
+// (summary/70, 8.4, N4). No schema change.
+var v029257DeployChecklist = withStartNote(v029256DeployChecklist, "0.29.257: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The repository page of the built-in web GUI and the public showcase pages now show an alert, in words, when a repository has a current finding on a malicious package or a known-exploited advisory; regenerate the showcase after the deploy as usual to show it there. The statistics answer gains one nested object; see Changes for API clients in 0.29.257. `aveloxis data-verify` compares the two statistics reads on every new count, and samples repositories that hold a flagged or withdrawn finding as well.")
+
+// v029256DeployChecklist — 0.29.256: the scanned version as a stored column on a finding (summary/70, 5.7). One column; two views change definition.
+var v029256DeployChecklist = withStartNote(v029255DeployChecklist, "0.29.256: ONE NEW COLUMN: repo_deps_vulnerabilities.scanned_version, added by the migrate (nullable, no rewrite of the table). The two package views read it and are rebuilt by this migrate, with or without --skip-views. Deploy the backend before the web GUI. The findings key fill that serve runs in the background also gives existing findings their scanned version; if that fill had already completed on this database under an earlier release, existing rows keep reading their version from the purl, which gives the same answer except in the four cases listed in the upgrade notes for 0.29.256.")
+
+// v029255DeployChecklist — 0.29.255: the registry lookup's status on a finding's row (summary/70, 8.2). No schema change.
+var v029255DeployChecklist = withStartNote(v029254DeployChecklist, "0.29.255: NO SCHEMA CHANGE. Deploy the backend before the web GUI. Each finding of a direct dependency in a repository's vulnerability answer gains libyear_status; see Changes for API clients in 0.29.255. Nothing else changes.")
+
+// v029254DeployChecklist — 0.29.254: the package profile: marks on advisory rows, the version-not-determined repository list, time to close
+// (summary/70, 8.5). No schema change.
+var v029254DeployChecklist = withStartNote(v029253DeployChecklist, "0.29.254: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The package profile answer gains fields and one list; see Changes for API clients in 0.29.254. Nothing else changes.")
+
+// v029253DeployChecklist — 0.29.253: repositories declaring a package: a third supply-chain view, the declaring count and sort, packages that are
+// only declared (summary/70, 8.5, 5.7). One new view; one view changes definition.
+var v029253DeployChecklist = withStartNote(v029252DeployChecklist, "0.29.253: NO NEW TABLE; ONE NEW VIEW. This migrate builds the new supply-chain view explorer_package_usage and rebuilds the other two (one gains a column), with or without --skip-views; until it has run, fleet package reads aggregate live, which is slower, and serve says so once. Deploy the backend before the web GUI. The package list gains repositories declaring and lists packages that are only declared, so its total grows. That count reads not known, and no declared-only package is listed, until the package key fill that serve runs in the background has completed and the views have been refreshed after it; serve requests that refresh itself. If collection.supply_chain_refresh_hours is 0, run `aveloxis refresh-views --set supply-chain` once after the log line `package-key fill complete` for repo_deps_vulnerabilities.")
+
+// v029252DeployChecklist — 0.29.252: the package list: packages flagged only on undetermined versions, exposure by evidence grade, a second lead by
+// tier, dates on both leads (summary/70, 8.5). The supply-chain views change definition.
+var v029252DeployChecklist = withStartNote(v029251DeployChecklist, "0.29.252: NO NEW TABLE. The supply-chain view of packages changes definition (fourteen columns appended) and is rebuilt by this migrate, with or without --skip-views; until it has run, fleet package reads aggregate live, which is slower, and serve says so once. Deploy the backend before the web GUI. Four fields of the package list can now be null, for a kind of row that did not exist before; see Changes for API clients in 0.29.252.")
+
+// v029251DeployChecklist — 0.29.251: the proof for dropping the finding copies (a data-verify check and a tripwire) and the SBOM exports' enrichment
+// (summary/70, 5.9, 5.8, 8.8). No schema change.
+var v029251DeployChecklist = withStartNote(v029250DeployChecklist, "0.29.251: NO SCHEMA CHANGE. Deploy the backend before the web GUI. Two things change for an operator. First, `aveloxis data-verify` gains a check that reads every finding and reports whether its copies of the advisory columns hold anything the advisory store lacks; it is a WARN at worst and never fails the battery, and its counts are the proof for a later column drop only after the advisory fill has completed its first pass. Second, the SBOM exports with findings change their wording and their ratings; see Changes for API clients in 0.29.251.")
+
+// v029250DeployChecklist — 0.29.250: time to close on the repository's vulnerability answer (summary/70, 8.3). No schema change.
+var v029250DeployChecklist = withStartNote(v029249DeployChecklist, "0.29.250: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The vulnerability answer of a repository gains the time_to_close object; see Changes for API clients in 0.29.250. Nothing else changes.")
+
+// v029249DeployChecklist — 0.29.249: the package views: the two marks, the highest exploit probability, two sort keys; the views' severity and CVE
+// votes deleted (summary/70, 8.5, 5.7). The two supply-chain views change definition.
+var v029249DeployChecklist = withStartNote(v029248DeployChecklist, "0.29.249: NO NEW TABLE. The two supply-chain views change definition (eight columns appended) and are rebuilt by this migrate, with or without --skip-views; until it has run, fleet package reads aggregate live, which is slower, and serve says so once. Deploy the backend before the web GUI. The package list gains the counts of repositories where a package is malicious or has an exploited advisory, the highest exploit probability, and the sort keys exploited and probability. No existing figure of the list changes.")
+
+// v029248DeployChecklist — 0.29.248: the digest's top section, mailed once by a stored record, and the digest's state in the database
+// (summary/70, 5.4, D15). Two tables.
+var v029248DeployChecklist = withStartNote(v029247DeployChecklist, "0.29.248: TWO NEW TABLES (aveloxis_ops.vuln_digest_state, aveloxis_ops.vuln_digest_sent), made by this migrate. FROM THIS RELEASE the operator digest has a TOP SECTION: findings whose advisory marks a malicious package or is listed as known exploited are mailed once each, ahead of the rest, whatever their severity. The first digest run after this start records the findings already flagged and does NOT mail them; the same holds for the first load of each exploitation catalogue. The digest's last-sent time moves from the file ~/.aveloxis/vuln-digest-last into the database; serve reads that file once, at this start, so start serve as the user who ran it before.")
+
+// v029247DeployChecklist — 0.29.247: each source's own statement on every finding (source_values), and three uncached routes: a repository's
+// exploit-probability scores, the settings behind the likely label, one advisory's full text (summary/70, 5.3, 8.6).
+var v029247DeployChecklist = withStartNote(v029246DeployChecklist, "0.29.247: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The API gains source_values on every vulnerability row and three routes that are not cached: /api/v1/repos/{id}/vulnerability-scores, /api/v1/vulnerability-settings and /api/v1/advisories/{id}. See Changes for API clients in 0.29.247. Nothing else changes.")
+
+// v029246DeployChecklist — 0.29.246: the ticker's feed (summary/70, 5.5): OSV's modified lists read every quarter hour, new and changed advisories
+// fetched; the supply-chain views refreshed on request. No schema change.
+var v029246DeployChecklist = withStartNote(v029245DeployChecklist, "0.29.246: NO SCHEMA CHANGE. FROM THIS RELEASE serve makes ONE MORE KIND OF OUTBOUND REQUEST, anonymously: every 15 minutes it reads the top of OSV's per-ecosystem lists of modified advisories from osv-vulnerabilities.storage.googleapis.com (a few hundred kilobytes in all) and asks api.osv.dev for each advisory that is new or changed, about 350 a day. Allow that host on an egress-filtered network, or set collection.advisory_ticker to false. The first read after this start only notes where each list stands; nothing is fetched for what already exists. With 0.29.245 this completes re-linking: a new advisory for a package reaches the repositories that hold it within minutes, once the package-key fills are complete.")
+
+// v029245DeployChecklist — 0.29.245: re-linking (summary/70, 5.5): a new or changed advisory is matched against the repositories that hold its
+// package at once, by a package-scoped pass of the scan. One table, one configuration key.
+var v029245DeployChecklist = withStartNote(v029244DeployChecklist, "0.29.245: ONE NEW TABLE (aveloxis_ops.advisory_relink_pending), made by this migrate, and ONE NEW CONFIGURATION KEY with a default: collection.advisory_ticker (true). FROM THIS RELEASE, when an advisory is new or the packages and versions it affects change, serve matches the repositories that hold one of its packages against it at once, one repository at a time, instead of at each repository's next scan. It starts only when the three package-key fills are complete (log line: advisory re-linker: waiting for the package-key fills); until then scans carry every change, as before. Expect additional OSV requests from serve in step with advisory changes. Set advisory_ticker to false to keep the earlier behaviour.")
+
+// v029244DeployChecklist — 0.29.244: a package key on every finding, with its index and fill, and the advisory write's record of what must be
+// re-linked (summary/70, 5.5). One column, one index; nothing changes on any page.
+var v029244DeployChecklist = withStartNote(v029243DeployChecklist, "0.29.244: ONE NEW COLUMN (aveloxis_data.repo_deps_vulnerabilities.package_key) and ONE NEW INDEX on it, both made by this migrate; the index is built concurrently and takes as long as one pass over the findings table. After the start, the package-key fill of 0.29.173 walks a third table, the findings, once, in the background (log line: package-key fill complete, table repo_deps_vulnerabilities). Nothing changes on any page.")
+
+// v029243DeployChecklist — 0.29.243: the OSV client is under the outbound-address rule and the redirect rule of the hardened request path
+// (summary/70, 5.6). No schema change.
+var v029243DeployChecklist = withStartNote(v029242DeployChecklist, "0.29.243: NO SCHEMA CHANGE. The requests serve and heal-vulnerabilities make to api.osv.dev now go through the same outbound-address rule as registry requests: a redirect to a private, loopback or link-local address, to a URL with credentials, or off http and https is refused. On a host that reaches OSV through an internal mirror or a rewriting proxy at a private address, add that host to collection.private_network_hosts before the start, or vulnerability scans will fail with a refused address.")
+
+// v029242DeployChecklist — 0.29.242: the enrichment sources are loaded (summary/70, 5.6, 5.3): KEV, EPSS, CVE records, EUVD (off), with the
+// mass-clear guard, the per-source hold and the advisory-sources command. One table, eight configuration keys.
+var v029242DeployChecklist = withStartNote(v029241DeployChecklist, "0.29.242: ONE NEW TABLE (aveloxis_ops.advisory_source_state), made by this migrate, and EIGHT NEW CONFIGURATION KEYS, all with defaults (see the configuration reference: exploited_catalogues, epss_scores, cve_records_days, advisory_source_hours, likely_upper_percent, likely_lower_percent, source_clear_share_percent, source_clear_min). FROM THIS RELEASE serve makes NEW OUTBOUND REQUESTS, anonymously: www.cisa.gov (the known-exploited catalogue, daily), epss.empiricalsecurity.com (exploit-probability scores, daily), and api.github.com then github.com release downloads (the CVE records file, about 700 MB, weekly, unpacked under the system temporary directory: keep about 1.5 GB free there). Allow these hosts on an egress-filtered network, or switch a source off with its key. ENISA EUVD is built and OFF: read its terms, then add euvd to exploited_catalogues. After the first loads, findings can show known exploited and likely, and their tier changes with it; the cached pages of the repositories concerned are replaced once per source when its first load completes. If serve logs that a source's removals are HELD, see `aveloxis advisory-sources`.")
+
+// v029241DeployChecklist — 0.29.241: the withdrawn class, the tier and the advisory's stored facts on every finding (summary/70, 5.4, 8.2); an
+// omission is checked for a withdrawal before it closes a finding. No schema change.
+var v029241DeployChecklist = withStartNote(v029240DeployChecklist, "0.29.241: NO SCHEMA CHANGE. Deploy the backend before the web GUI. FROM THIS RELEASE a finding whose advisory was withdrawn by its source is class withdrawn: it leaves the current, resolved, own-package and version-not-determined counts, the digest, the package pages and both SBOM annotations, and counts.resolved can go DOWN when a withdrawal is learned after a finding closed. Before a finding closes because a complete OSV answer omitted its advisory, the scan now reads that advisory once (unless the store already settles it): expect extra GET /v1/vulns requests in scans that close findings, and, when OSV cannot be read, findings kept open for one more cycle with the scan recorded as partial. The vulnerability list puts malicious-package findings first, then advisories listed as exploited. The API gains fields and counts keys; see Changes for API clients in 0.29.241.")
+
+// v029240DeployChecklist — 0.29.240: the stored facts of an advisory (summary/70, 5.3, 5.6): exploited with its sources, likely, cve_rejected, derived
+// from what each source says of an identifier. Four tables, four columns; no loader yet, so every fact is false.
+var v029240DeployChecklist = withStartNote(v029239DeployChecklist, "0.29.240: FOUR NEW TABLES (aveloxis_data.advisory_assertions, advisory_scores, cve_records; aveloxis_ops.advisory_settings) and FOUR NEW COLUMNS on aveloxis_data.advisories (exploited, exploited_sources, likely, cve_rejected), all made by this migrate. Nothing to run by hand and nothing changes on any page yet: the tables are filled by the source loaders of a later release in this series, and until then every one of the four facts is false or empty.")
 
 // v029239DeployChecklist — 0.29.239: every reader takes what an advisory says from the advisory store (summary/70, 5.2), and an advisory change reaches
 // cached pages through owed stamps and the settler (5.3, D13). One table, two configuration keys.

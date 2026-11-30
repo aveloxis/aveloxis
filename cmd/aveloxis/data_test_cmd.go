@@ -157,12 +157,18 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 			// and then crashed in the (since-fixed) column-fill diff;
 			// regenerating the report must not cost another hour.
 			if diffOnly {
+				// What each side's collect did about the analysis phases, as
+				// the collecting run recorded it (unknown when it did not).
+				analysis, err := readDataTestAnalysis(workDir)
+				if err != nil {
+					return err
+				}
 				report, colReport, err := runRowCountDiff(ctx, logger, primaryCfg)
 				if err != nil {
 					return fmt.Errorf("runRowCountDiff: %w", err)
 				}
 				reportPath := filepath.Join(workDir, "report.md")
-				if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", ")); err != nil {
+				if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis); err != nil {
 					return fmt.Errorf("writeReport: %w", err)
 				}
 				logger.Info("report written (diff-only)", "path", reportPath,
@@ -208,6 +214,18 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 				return nil
 			}
 
+			// collect --analysis goes only to a side whose binary has the
+			// flag (data_test_analysis.go): each binary is asked, before
+			// anything is provisioned, and the answers are recorded for the
+			// report and for a later --diff-only one.
+			analysis, err := probeDataTestAnalysis(ctx, logger, binaries)
+			if err != nil {
+				return fmt.Errorf("probeDataTestAnalysis: %w", err)
+			}
+			if err := recordDataTestAnalysis(workDir, analysis); err != nil {
+				return err
+			}
+
 			// Phase 2: provision both scratch DBs (sequential — the
 			// admin connection is short-lived, no concurrency benefit).
 			for _, side := range dataTestSides {
@@ -233,7 +251,7 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 					if err := dtRunAddRepo(ctx, logger, side.name, binary, cfg, repoURL); err != nil {
 						return fmt.Errorf("dtRunAddRepo(%s): %w", side.name, err)
 					}
-					if err := dtRunCollect(ctx, logger, side.name, binary, cfg, repoURL); err != nil {
+					if err := dtRunCollect(ctx, logger, side.name, binary, cfg, repoURL, analysis[i] == dtAnalysisRan); err != nil {
 						return fmt.Errorf("dtRunCollect(%s): %w", side.name, err)
 					}
 				}
@@ -250,7 +268,7 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 
 			// Phase 5: report
 			reportPath := filepath.Join(workDir, "report.md")
-			if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", ")); err != nil {
+			if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis); err != nil {
 				return fmt.Errorf("writeReport: %w", err)
 			}
 			logger.Info("report written", "path", reportPath,
@@ -618,7 +636,9 @@ func dtRunAddRepo(ctx context.Context, logger *slog.Logger, side, binary, cfgPat
 
 // dtRunCollect invokes `<binary> collect <url> -c <cfg> --full` — a
 // one-shot, FULL-history collection. Streams output live. This is
-// the long phase (~30 min for a moderate repo).
+// the long phase (~30 min for a moderate repo). With analysis (the side's
+// binary has the flag: probeDataTestAnalysis) it adds --analysis, so the
+// dependency analysis, SBOMs and vulnerability scan run too.
 //
 // --full is essential. The scratch DBs are fresh — `last_collected`
 // is NULL — but `aveloxis collect` defaults to the incremental
@@ -641,11 +661,21 @@ func dtRunAddRepo(ctx context.Context, logger *slog.Logger, side, binary, cfgPat
 // repository of the standing set). The
 // signal quality is worth it; the whole point of the harness is to
 // surface FK / data-loss regressions.
-func dtRunCollect(ctx context.Context, logger *slog.Logger, side, binary, cfgPath, repoURL string) error {
-	logger.Info("running collect --full (this is the long phase)", "repo_url", platform.RedactURLUserinfo(repoURL))
-	cmd := exec.CommandContext(ctx, binary, "-c", cfgPath, "collect", repoURL, "--full")
+func dtRunCollect(ctx context.Context, logger *slog.Logger, side, binary, cfgPath, repoURL string, analysis bool) error {
+	logger.Info("running collect --full (this is the long phase)", "repo_url", platform.RedactURLUserinfo(repoURL), "analysis", analysis)
+	cmd := exec.CommandContext(ctx, binary, dtCollectArgs(cfgPath, repoURL, analysis)...)
 	cmd.Stdout, cmd.Stderr = sideTaggedOutputs(side)
 	return cmd.Run()
+}
+
+// dtCollectArgs is the argument list of one side's collect: always --full
+// (see dtRunCollect), and --analysis only when that side's binary has it.
+func dtCollectArgs(cfgPath, repoURL string, analysis bool) []string {
+	args := []string{"-c", cfgPath, "collect", repoURL, "--full"}
+	if analysis {
+		args = append(args, "--"+collectAnalysisFlag)
+	}
+	return args
 }
 
 // runRowCountDiff connects to both scratch DBs and runs the
@@ -681,13 +711,14 @@ func runRowCountDiff(ctx context.Context, logger *slog.Logger, cfg *config.Confi
 
 // writeReport renders a markdown report grouping rows by status
 // (FAIL first so the operator sees regressions immediately).
-func writeReport(path string, report *db.RowCountDiffReport, colReport *db.ColumnFillDiffReport, releasedTag, repoURL string) error {
+func writeReport(path string, report *db.RowCountDiffReport, colReport *db.ColumnFillDiffReport, releasedTag, repoURL string, analysis dataTestAnalysis) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# aveloxis data-test report\n\n")
 	fmt.Fprintf(&b, "- **Released tag**: %s (in `%s`)\n", releasedTag, dataTestSides[dataTestReleased].dbname)
 	fmt.Fprintf(&b, "- **Local version**: working tree (in `%s`)\n", dataTestSides[dataTestNew].dbname)
 	fmt.Fprintf(&b, "- **Test repo**: %s\n", repoURL)
 	fmt.Fprintf(&b, "- **Schemas**: %s\n", strings.Join(report.Schemas, ", "))
+	writeAnalysisNote(&b, analysis)
 	fmt.Fprintf(&b, "- **Generated**: %s\n\n", time.Now().UTC().Format(time.RFC3339))
 
 	var failed, flagged, passed []db.RowCountDiffRow

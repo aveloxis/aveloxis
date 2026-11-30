@@ -100,6 +100,11 @@ type Store interface {
 	GetRepoInventoryNotes(ctx context.Context, repoID int64) ([]model.InventoryNote, error)
 	// SetVulnScanLastRun marks the repository as scanned now.
 	SetVulnScanLastRun(ctx context.Context, repoID int64) error
+	// ConfirmFindings records, for open findings a re-link found present
+	// and unchanged ("vuln_id|package_purl"), the asked-at time of the
+	// answer that confirmed them (by purl), and nothing else: not the
+	// last-seen time, and no cache stamp.
+	ConfirmFindings(ctx context.Context, repoID int64, keys []string, askedAt map[string]time.Time) error
 }
 
 // Universe is what linking needs to know about a repository's scan targets.
@@ -133,6 +138,29 @@ type Universe struct {
 	// re-ask (Outcome.Reask): whatever that pass reports, there is no
 	// further one, so it marks the repository scanned.
 	FinalPass bool
+	// OmittedCheck (0.29.241; summary/70, 5.4) is asked, before anything
+	// closes, about the advisories of open findings that a COMPLETE answer
+	// for their own purl omitted, each with the latest time such an answer
+	// was asked. OSV leaves a withdrawn advisory out of its answers, so
+	// that omission alone does not say the dependency moved past the
+	// advisory. It returns the advisories that are withdrawn (their
+	// findings stay open; the class says withdrawn) and those it could not
+	// read (their findings are held for this cycle: a failed read is not
+	// "not withdrawn"). An advisory in neither set closes. Nil keeps the
+	// rule without the check. Findings whose dependency left the build
+	// are never asked about.
+	OmittedCheck func(ctx context.Context, askedAt map[string]time.Time) (withdrawn, unread map[string]bool)
+	// Scope (0.29.245; summary/70, 5.5) makes the pass a RE-LINK of the
+	// packages with these keys, for the ticker: Targets are the
+	// repository's targets for those packages alone, built by the scan's
+	// own builder. A re-link differs from a scan in three ways, and in
+	// nothing else. It looks at, and closes, only open findings of a
+	// package in the scope. It never marks the repository scanned. And a
+	// finding it reports that is open and unchanged is confirmed (only the
+	// asked-at time of its last decision moves) instead of written, since
+	// a write would move the last-seen time and replace the cached pages
+	// of every holder of a popular advisory on every pass. nil is a scan.
+	Scope map[string]bool
 }
 
 // Pair is one advisory at one purl.
@@ -184,6 +212,13 @@ type Outcome struct {
 	// existing finding open is half of "not decided"; the other half is not
 	// calling the package checked.
 	NotEvaluable int
+	// Withdrawn (0.29.241) is the number of open findings left open because
+	// their advisory is withdrawn (Universe.OmittedCheck). They are decided,
+	// not held, and do not make a scan partial.
+	Withdrawn int
+	// Confirmed (0.29.245) is the number of findings a re-link found open
+	// and unchanged and did not write.
+	Confirmed int
 	// Reask (0.29.171) are target purls whose answer the scan holds is
 	// OLDER than the answer that last decided one of their findings, so it
 	// was refused for that finding. The caller asks about them again, live,
@@ -270,14 +305,27 @@ func WithAnswers(ctx context.Context, store Store, repoID int64, u Universe, fin
 		return out, fmt.Errorf("reading the findings' last decisions: %w", err)
 	}
 	out.guard, out.Reask = guard, reask
+	// A re-link writes only what differs from the stored finding.
+	var confirm []string
+	if u.Scope != nil {
+		findings, confirm = splitUnchanged(plan.open, findings)
+	}
 	if len(findings) > 0 {
 		if err := store.InsertVulnerabilityBatch(ctx, repoID, findings); err != nil {
 			return out, fmt.Errorf("storing vulnerabilities: %w", err)
 		}
 		out.Written = len(findings)
 	}
+	if len(confirm) > 0 {
+		if err := store.ConfirmFindings(ctx, repoID, confirm, guard.AnswerAskedAt); err != nil {
+			return out, fmt.Errorf("confirming unchanged findings: %w", err)
+		}
+		out.Confirmed = len(confirm)
+	}
 	out.Held, out.IncompleteTargets, out.NotEvaluable = len(plan.held), plan.incompleteTargets, len(u.NotEvaluable)
-	out.closeWith(ctx, store, repoID, append(plan.seen, plan.held...), u.UnsendableNames, u.DependenciesUnknown, plan.reasons)
+	out.Withdrawn = len(plan.withdrawn)
+	keep := append(append(plan.seen, plan.held...), plan.withdrawn...)
+	out.closeWith(ctx, store, repoID, keep, u.UnsendableNames, u.DependenciesUnknown, plan.reasons)
 	if plan.nothingAnswered {
 		out.Exit = NothingAnswered
 		return out, nil
@@ -286,10 +334,41 @@ func WithAnswers(ctx context.Context, store Store, repoID int64, u Universe, fin
 	// word: its caller asks and links once more, and that pass (FinalPass)
 	// marks. Marking here left a fresh mark behind a scan that then failed
 	// while asking again.
-	if len(out.Reask) == 0 || u.FinalPass {
+	// A re-link is not a scan: it never marks.
+	if u.Scope == nil && (len(out.Reask) == 0 || u.FinalPass) {
 		out.mark(ctx, store, repoID)
 	}
 	return out, nil
+}
+
+// splitUnchanged separates the findings a re-link reports into those to
+// write and those that are open and carry exactly what is stored, which
+// are returned by their SeenKey. "Unchanged" is the whole row a write
+// would carry about the finding itself: its fixed and introduced versions
+// (an advisory that gained a fix makes its findings changed), the
+// declaration, how the version was resolved, and the dependency's kind and
+// scope.
+func splitUnchanged(open []model.OpenFinding, findings []*model.VulnerabilityRow) (write []*model.VulnerabilityRow, confirm []string) {
+	stored := make(map[string]model.OpenFinding, len(open))
+	for _, f := range open {
+		stored[f.VulnID+"|"+f.Purl] = f
+	}
+	for _, v := range findings {
+		k := SeenKey(v)
+		f, isOpen := stored[k]
+		scope := v.DependencyScope
+		if v.DependencyKind != model.DependencyKindSelf {
+			scope = model.StoredScope(v.DependencyScope)
+		}
+		if isOpen && f.FixedVersion == v.FixedVersion && f.IntroducedVersion == v.IntroducedVersion &&
+			f.DeclaredRequirement == v.DeclaredRequirement && f.VersionResolution == v.VersionResolution &&
+			f.Kind == v.DependencyKind && f.DependencyScope == scope {
+			confirm = append(confirm, k)
+			continue
+		}
+		write = append(write, v)
+	}
+	return write, confirm
 }
 
 // closurePlan is what a scan knows, before it writes, about the findings
@@ -301,7 +380,12 @@ type closurePlan struct {
 	// held: SeenKey of each open finding the scan does not report and must
 	// not close, because an answer for its package is not complete. They
 	// are not in closing and take no label.
-	held              []string
+	held []string
+	// open: the open findings as read (within the scope, for a re-link).
+	open []model.OpenFinding
+	// withdrawn: SeenKey of each open finding a complete answer omitted
+	// whose advisory is withdrawn. Not in closing, not held.
+	withdrawn         []string
 	incompleteTargets int  // not counting targets of kind self
 	nothingAnswered   bool // there are targets, and none has a complete answer
 }
@@ -332,6 +416,13 @@ func planClosures(ctx context.Context, store Store, repoID int64, u Universe, fi
 	plan.incompleteTargets, plan.nothingAnswered = hold.incompleteNonSelf, hold.nothingAnswered
 	for _, f := range open {
 		k := f.VulnID + "|" + f.Purl
+		// A re-link looks only at findings of the packages it re-links.
+		if u.Scope != nil {
+			if key, _, ok := pkgid.KeyOfPurl(f.Purl); !ok || !u.Scope[key] {
+				continue
+			}
+		}
+		plan.open = append(plan.open, f)
 		if reported[k] {
 			continue
 		}
@@ -344,7 +435,53 @@ func planClosures(ctx context.Context, store Store, repoID int64, u Universe, fi
 			plan.reasons[k] = reason
 		}
 	}
+	plan.checkOmitted(ctx, u)
 	return plan, nil
+}
+
+// checkOmitted takes out of the closing candidates the findings that a
+// complete answer for their own purl omitted and whose advisory is
+// withdrawn, or could not be read (Universe.OmittedCheck).
+func (plan *closurePlan) checkOmitted(ctx context.Context, u Universe) {
+	if u.OmittedCheck == nil {
+		return
+	}
+	// A candidate whose purl is a target has a complete answer: holds()
+	// kept back those whose answer is not.
+	target := make(map[string]time.Time, len(u.Targets))
+	for _, t := range u.Targets {
+		target[t.Purl] = t.AskedAt
+	}
+	askedAt := map[string]time.Time{}
+	for _, f := range plan.closing {
+		at, isTarget := target[f.Purl]
+		if !isTarget {
+			continue
+		}
+		if have, seen := askedAt[f.VulnID]; !seen || at.After(have) {
+			askedAt[f.VulnID] = at
+		}
+	}
+	if len(askedAt) == 0 {
+		return
+	}
+	withdrawn, unread := u.OmittedCheck(ctx, askedAt)
+	closing := plan.closing[:0]
+	for _, f := range plan.closing {
+		k := f.VulnID + "|" + f.Purl
+		_, isTarget := target[f.Purl]
+		switch {
+		case isTarget && withdrawn[f.VulnID]:
+			plan.withdrawn = append(plan.withdrawn, k)
+			delete(plan.reasons, k)
+		case isTarget && unread[f.VulnID]:
+			plan.held = append(plan.held, k)
+			delete(plan.reasons, k)
+		default:
+			closing = append(closing, f)
+		}
+	}
+	plan.closing = closing
 }
 
 // close is closeWith for the exits that have no answers: it labels the
@@ -448,6 +585,13 @@ func (h holdIndex) holds(vulnID, purl string) bool {
 // wrong write.
 func decisionGuard(ctx context.Context, store Store, repoID int64, u Universe, findings []*model.VulnerabilityRow, closing []model.OpenFinding) (model.DecisionGuard, []string, error) {
 	guard := model.DecisionGuard{TargetsReadAt: u.TargetsReadAt, AnswerAskedAt: map[string]time.Time{}}
+	if u.Scope != nil {
+		guard.ScopeKeys = make([]string, 0, len(u.Scope))
+		for k := range u.Scope {
+			guard.ScopeKeys = append(guard.ScopeKeys, k)
+		}
+		sort.Strings(guard.ScopeKeys)
+	}
 	for _, t := range u.Targets {
 		// An answer that is not complete closes nothing (the hold rule),
 		// so it has no place in the close's guard.

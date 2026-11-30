@@ -78,7 +78,8 @@ const advisoryMaliciousOfArgsSQL = `($1 LIKE 'MAL-%' OR EXISTS (SELECT 1 FROM un
 // in one transaction, under the identifier lock every advisory writer
 // takes first, have no such order to get wrong.
 const readAdvisoryForWriteSQL = `
-	SELECT a.fill_state, a.affected_digest, a.modified_at, (` + advisoryVariantSQL + `)::text, ` + advisoryDisplayedSQL + `::text
+	SELECT CASE WHEN a.fill_state = 'upstream_gone' THEN COALESCE(a.gone_from_state, 'stub') ELSE a.fill_state END,
+	       a.affected_digest, a.modified_at, (` + advisoryVariantSQL + `)::text, ` + advisoryDisplayedSQL + `::text
 	FROM aveloxis_data.advisories a WHERE a.vuln_id = $1
 	FOR NO KEY UPDATE OF a`
 
@@ -178,7 +179,8 @@ func (s *PostgresStore) GetAdvisoryStates(ctx context.Context, ids []string) (ma
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT vuln_id, fill_state, modified_at, decoder_format,
-		       (not_found_at IS NOT NULL OR fill_state = 'upstream_gone')
+		       (not_found_at IS NOT NULL OR fill_state = 'upstream_gone'), withdrawn_at, fetched_at,
+		       COALESCE(fetch_retry_at > NOW(), FALSE)
 		FROM aveloxis_data.advisories WHERE vuln_id = ANY($1::text[])`, ids)
 	if err != nil {
 		return nil, err
@@ -187,7 +189,7 @@ func (s *PostgresStore) GetAdvisoryStates(ctx context.Context, ids []string) (ma
 	for rows.Next() {
 		var id string
 		var st model.AdvisoryState
-		if err := rows.Scan(&id, &st.FillState, &st.ModifiedAt, &st.DecoderFormat, &st.NotFoundPending); err != nil {
+		if err := rows.Scan(&id, &st.FillState, &st.ModifiedAt, &st.DecoderFormat, &st.NotFoundPending, &st.WithdrawnAt, &st.FetchedAt, &st.InBackoff); err != nil {
 			return nil, err
 		}
 		out[id] = st
@@ -329,6 +331,13 @@ func upsertOneAdvisory(ctx context.Context, tx pgx.Tx, r *model.AdvisoryRecord, 
 			return err
 		}
 		counts.Stubs += int(tag.RowsAffected())
+		if tag.RowsAffected() > 0 {
+			// A new row, known by its identifier alone: what the sources
+			// already say of that identifier is its facts from the start.
+			if _, err := recomputeAdvisoryFacts(ctx, tx, []string{r.VulnID}, factStampByCaller, ""); err != nil {
+				return err
+			}
+		}
 		return nil
 	}
 	var refs any
@@ -405,8 +414,23 @@ func upsertOneAdvisory(ctx context.Context, tx pgx.Tx, r *model.AdvisoryRecord, 
 			return err
 		}
 	}
+	// The owed re-link (summary/70, 5.5): recorded here, by whichever
+	// writer's record changed what the advisory affects, and never inferred
+	// by the ticker from its own write (a scan or the drain may apply a new
+	// version first).
+	if advisoryWriteOwesRelink(existed, oldState, oldDigest, r.AffectedDigest) {
+		if _, err := tx.Exec(ctx, oweAdvisoryRelinkSQL, r.VulnID); err != nil {
+			return err
+		}
+	}
+	// The stored facts, derived from the source-identifier set as it is
+	// now: a new advisory inherits what the sources already say of its
+	// identifiers, and a removed alias takes its facts with it.
+	if _, err := recomputeAdvisoryFacts(ctx, tx, []string{r.VulnID}, factStampByCaller, ""); err != nil {
+		return err
+	}
 	// The owed stamp (summary/70, 5.3), in this transaction and after the
-	// row and its aliases are written: what the pages of the advisory's
+	// row, its aliases and its facts are written: what the pages of the advisory's
 	// holders show has changed, or it has not. An advisory that did not
 	// exist has no holder yet; its first finding's own write stamps that
 	// repository.
@@ -417,6 +441,50 @@ func upsertOneAdvisory(ctx context.Context, tx pgx.Tx, r *model.AdvisoryRecord, 
 		}
 	}
 	return nil
+}
+
+// advisoryWriteOwesRelink decides whether a stored fetched record changed
+// what repositories must be matched against. oldState is the state the row
+// had (for an upstream-gone row, the state it was entered from); the
+// digests are of the affected entries in canonical form, "" when no entry
+// can be held by key.
+//
+//	not stored before       owes when the record has keyed entries: no holder has a finding yet
+//	seeded                  never: its findings came from answers that already applied those ranges
+//	stub                    owes when the record has keyed entries
+//	a fetched record        owes when the digest differs, in either direction
+//
+// A stub that is inserted owes nothing and does not come here.
+func advisoryWriteOwesRelink(existed bool, oldState, oldDigest, newDigest string) bool {
+	switch {
+	case !existed, oldState == model.AdvisoryStub:
+		return newDigest != ""
+	case oldState == model.AdvisorySeeded:
+		return false
+	default:
+		return oldDigest != newDigest
+	}
+}
+
+// oweAdvisoryRelinkSQL records an owed re-link for advisory $1 when
+// re-linking is on (advisory_settings.relink_on). One row per change,
+// never merged; the consumer coalesces.
+const oweAdvisoryRelinkSQL = `
+	INSERT INTO aveloxis_ops.advisory_owed (kind, vuln_id)
+	SELECT 'relink', $1
+	WHERE EXISTS (SELECT 1 FROM aveloxis_ops.advisory_settings st WHERE st.singleton AND st.relink_on)
+	ON CONFLICT (owed_id) DO NOTHING`
+
+// SetAdvisoryRelink turns the recording of owed re-links on or off. serve
+// sets it at start.
+func (s *PostgresStore) SetAdvisoryRelink(ctx context.Context, on bool) error {
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		_, err := s.pool.Exec(ctx, `
+			INSERT INTO aveloxis_ops.advisory_settings (singleton, relink_on) VALUES (TRUE, $1)
+			ON CONFLICT (singleton) DO UPDATE SET relink_on = EXCLUDED.relink_on, updated_at = NOW()
+			WHERE advisory_settings.relink_on IS DISTINCT FROM EXCLUDED.relink_on`, on)
+		return err
+	})
 }
 
 // clearAdvisoryNotFound: a query answer that names an identifier is proof

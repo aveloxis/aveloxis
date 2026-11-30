@@ -36,6 +36,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
+	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
 	"github.com/aveloxis/aveloxis/internal/platform/github"
 )
@@ -710,7 +711,7 @@ func (r *CommitResolver) ensureContributor(ctx context.Context, login string, gh
 
 	// Create alias using the actual cntrb_id (may differ from desiredID
 	// if the login already existed under a different UUID).
-	if commitEmail != "" && !IsNoreplyEmail(commitEmail) && !IsAutomationEmail(commitEmail) {
+	if !model.NeverAnAliasEmail(commitEmail) {
 		if err := r.store.EnsureContributorAlias(ctx, actualID, commitEmail, "aveloxis-commit-resolver", "GitHub API"); err != nil {
 			// Round-8 burn-down: a cancelled context is a `stop serve`, not a
 			// defect. Only the log is suppressed — surrounding behaviour is
@@ -727,7 +728,7 @@ func (r *CommitResolver) ensureContributor(ctx context.Context, login string, gh
 // ensureAlias creates an alias for a commit email when we resolved the login
 // but don't have a gh_user_id (resolved via DB lookup or Search API).
 func (r *CommitResolver) ensureAlias(ctx context.Context, login, commitEmail string, result *ResolveResult) {
-	if commitEmail == "" || IsNoreplyEmail(commitEmail) || IsAutomationEmail(commitEmail) {
+	if model.NeverAnAliasEmail(commitEmail) {
 		return
 	}
 	// Look up the contributor by login to get their cntrb_id.

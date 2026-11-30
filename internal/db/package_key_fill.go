@@ -47,17 +47,19 @@ type PackageKeyFillTable string
 const (
 	PackageKeyFillInventory PackageKeyFillTable = "repo_deps_libyear"
 	PackageKeyFillLockfile  PackageKeyFillTable = "repo_lockfile_packages"
+	// PackageKeyFillFindings (0.29.244): the findings, keyed by purl.
+	PackageKeyFillFindings PackageKeyFillTable = "repo_deps_vulnerabilities"
 )
 
 // PackageKeyFillTables is the order the scheduler's loop walks them in.
-var PackageKeyFillTables = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile}
+var PackageKeyFillTables = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile, PackageKeyFillFindings}
 
 // The statements, one literal per table: the write-policy analyzer reads
 // literals and cannot judge a statement assembled from a table name.
 const (
 	fillInventoryBoundSQL = `SELECT COALESCE(MAX(repo_deps_libyear_id), 0) FROM aveloxis_data.repo_deps_libyear`
 	fillInventoryPageSQL  = `
-		SELECT repo_deps_libyear_id, COALESCE(package_manager, ''), COALESCE(name, '')
+		SELECT repo_deps_libyear_id, COALESCE(package_manager, ''), COALESCE(name, ''), ''
 		FROM aveloxis_data.repo_deps_libyear
 		WHERE repo_deps_libyear_id > $1 AND repo_deps_libyear_id <= $2
 		ORDER BY repo_deps_libyear_id LIMIT $3`
@@ -67,14 +69,56 @@ const (
 
 	fillLockfileBoundSQL = `SELECT COALESCE(MAX(lockfile_pkg_id), 0) FROM aveloxis_data.repo_lockfile_packages`
 	fillLockfilePageSQL  = `
-		SELECT lockfile_pkg_id, COALESCE(ecosystem, ''), COALESCE(package_name, '')
+		SELECT lockfile_pkg_id, COALESCE(ecosystem, ''), COALESCE(package_name, ''), ''
 		FROM aveloxis_data.repo_lockfile_packages
 		WHERE lockfile_pkg_id > $1 AND lockfile_pkg_id <= $2
 		ORDER BY lockfile_pkg_id LIMIT $3`
 	fillLockfileWriteSQL = `
 		UPDATE aveloxis_data.repo_lockfile_packages SET package_key = $2
 		WHERE lockfile_pkg_id = $1 AND package_key IS NULL`
+
+	// The findings: the ecosystem, the name and, third, the purl, which
+	// is what the key is computed from when it reads (findingPackageKey).
+	fillFindingsBoundSQL = `SELECT COALESCE(MAX(vuln_id_seq), 0) FROM aveloxis_data.repo_deps_vulnerabilities`
+	fillFindingsPageSQL  = `
+		SELECT vuln_id_seq, COALESCE(ecosystem, ''), COALESCE(package_name, ''), COALESCE(package_purl, '')
+		FROM aveloxis_data.repo_deps_vulnerabilities
+		WHERE vuln_id_seq > $1 AND vuln_id_seq <= $2
+		ORDER BY vuln_id_seq LIMIT $3`
+	// 0.29.256: the same pass gives the row its scanned version ($3, never
+	// NULL: "" is "the purl has none"), including a row whose key is
+	// already there or cannot be computed ($2 NULL).
+	fillFindingsWriteSQL = `
+		UPDATE aveloxis_data.repo_deps_vulnerabilities
+		   SET package_key = COALESCE(package_key, $2), scanned_version = COALESCE(scanned_version, $3)
+		 WHERE vuln_id_seq = $1 AND (package_key IS NULL OR scanned_version IS NULL)`
 )
+
+// packageKeyOfFillRow is the key of one row a fill reads: the inventory's
+// and the lockfile's from the manager and the name, a finding's by
+// findingPackageKey.
+func packageKeyOfFillRow(table PackageKeyFillTable, ecosystem, name, purl string) string {
+	if table == PackageKeyFillFindings {
+		return findingPackageKey(purl, ecosystem, name)
+	}
+	return packageKeyOrEmpty(ecosystem, name)
+}
+
+// PackageKeyFillsComplete reports whether every table's fill has run to
+// its end. The ticker's fan-out looks repositories up by the key and has no
+// other lookup, so it runs only then (summary/70, 5.5).
+func (s *PostgresStore) PackageKeyFillsComplete(ctx context.Context) (bool, error) {
+	for _, table := range PackageKeyFillTables {
+		p, err := s.GetPackageKeyFillProgress(ctx, table)
+		if err != nil {
+			return false, err
+		}
+		if !p.Complete {
+			return false, nil
+		}
+	}
+	return true, nil
+}
 
 // packageKeyFillMarkerSQL is the statement that writes the fill's marker
 // with its bound, for a table packageKeyFillSQL accepts.
@@ -95,6 +139,8 @@ func packageKeyFillSQL(table PackageKeyFillTable) (bound, page, write string, er
 		return fillInventoryBoundSQL, fillInventoryPageSQL, fillInventoryWriteSQL, nil
 	case PackageKeyFillLockfile:
 		return fillLockfileBoundSQL, fillLockfilePageSQL, fillLockfileWriteSQL, nil
+	case PackageKeyFillFindings:
+		return fillFindingsBoundSQL, fillFindingsPageSQL, fillFindingsWriteSQL, nil
 	}
 	return "", "", "", fmt.Errorf("package-key fill: %q is not a table it walks", table)
 }
@@ -191,18 +237,19 @@ func (s *PostgresStore) FillPackageKeysStep(ctx context.Context, table PackageKe
 			return err
 		}
 		type item struct {
-			id  int64
-			key string
+			id      int64
+			key     string
+			version string
 		}
 		var page []item
 		for rows.Next() {
 			var id int64
-			var eco, name string
-			if err := rows.Scan(&id, &eco, &name); err != nil {
+			var eco, name, purl string
+			if err := rows.Scan(&id, &eco, &name, &purl); err != nil {
 				rows.Close()
 				return err
 			}
-			page = append(page, item{id, packageKeyOrEmpty(eco, name)})
+			page = append(page, item{id, packageKeyOfFillRow(table, eco, name, purl), findingScannedVersion(purl)})
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
@@ -222,10 +269,18 @@ func (s *PostgresStore) FillPackageKeysStep(ctx context.Context, table PackageKe
 		for _, it := range page {
 			if it.key == "" {
 				unkeyable++
+			} else {
+				keyed++
+			}
+			args := []any{it.id, it.key}
+			if table == PackageKeyFillFindings {
+				// Every finding is written: one with no key still gets
+				// its scanned version.
+				args = []any{it.id, nullIfEmptyString(it.key), it.version}
+			} else if it.key == "" {
 				continue
 			}
-			keyed++
-			b.Queue(writeSQL, it.id, it.key)
+			b.Queue(writeSQL, args...)
 		}
 		if b.Len() > 0 {
 			if err := tx.SendBatch(ctx, b).Close(); err != nil {

@@ -71,6 +71,7 @@ func TestSupplyChainPackageVersionDetail(t *testing.T) {
 		for _, q := range []string{
 			`DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1`,
 			`DELETE FROM aveloxis_data.repo_lockfile_packages WHERE package_name = $1`,
+			`DELETE FROM aveloxis_data.advisories WHERE vuln_id = 'GHSA-API-MAL' AND $1 <> ''`,
 		} {
 			if _, err := pool.Exec(context.Background(), q, pkg); err != nil {
 				t.Logf("cleanup %q: %v", q, err)
@@ -88,6 +89,19 @@ func TestSupplyChainPackageVersionDetail(t *testing.T) {
 			fx.repoID, fmt.Sprintf("GHSA-API-%d", i), pkg, "pkg:npm/"+pkg+"@"+v); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// 0.29.254: the same package declared with no version elsewhere in the
+	// repository, matched by a malicious-package advisory.
+	if _, err := pool.Exec(ctx, testdb.WithSeededAdvisories(`
+		INSERT INTO aveloxis_data.repo_deps_vulnerabilities
+		  (repo_id, vuln_id, package_name, package_purl, ecosystem, severity, dependency_kind, version_resolution,
+		   first_detected_at, last_seen_at, tool_source, data_source)
+		VALUES ($1, 'GHSA-API-MAL', $2, $3, 'npm', 'UNKNOWN', 'direct', 'unpinned', NOW(), NOW(), 'aveloxis', 'test')`),
+		fx.repoID, pkg, "pkg:npm/"+pkg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE aveloxis_data.advisories SET malicious = TRUE WHERE vuln_id = 'GHSA-API-MAL'`); err != nil {
+		t.Fatal(err)
 	}
 	for _, path := range []string{"a/package-lock.json", "b/package-lock.json"} {
 		if _, err := pool.Exec(ctx, `
@@ -125,9 +139,46 @@ func TestSupplyChainPackageVersionDetail(t *testing.T) {
 				Lockfiles *int   `json:"lockfiles"`
 			} `json:"version_detail"`
 		} `json:"repos"`
+		Package    map[string]json.RawMessage `json:"package"`
+		Advisories []struct {
+			VulnID            string `json:"vuln_id"`
+			Malicious         *bool  `json:"malicious"`
+			Repos             int    `json:"repos"`
+			ReposUndetermined *int   `json:"repos_undetermined"`
+		} `json:"advisories"`
+		Undetermined *struct {
+			Total int `json:"total"`
+			Repos []struct {
+				RepoID    int64 `json:"repo_id"`
+				Malicious bool  `json:"malicious"`
+			} `json:"repos"`
+		} `json:"repos_undetermined"`
+		TimeToClose *struct {
+			Start      string                     `json:"start"`
+			BySeverity map[string]json.RawMessage `json:"by_severity"`
+		} `json:"time_to_close"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		t.Fatalf("decode: %v: %.300s", err, raw)
+	}
+	// 0.29.254: the profile's new parts are sent, by name.
+	if n := len(body.Advisories); n != 4 || body.Advisories[n-1].VulnID != "GHSA-API-MAL" || body.Advisories[n-1].Malicious == nil || !*body.Advisories[n-1].Malicious ||
+		body.Advisories[n-1].Repos != 0 || body.Advisories[n-1].ReposUndetermined == nil || *body.Advisories[n-1].ReposUndetermined != 1 {
+		t.Errorf("advisories = %+v, want the three at a known version and, last, the malicious one held only where no version is determined", body.Advisories)
+	}
+	if body.Undetermined == nil || body.Undetermined.Total != 1 || len(body.Undetermined.Repos) != 1 || body.Undetermined.Repos[0].RepoID != fx.repoID || !body.Undetermined.Repos[0].Malicious {
+		t.Errorf("repos_undetermined = %+v, want the fixture repository, for its malicious mark", body.Undetermined)
+	}
+	if body.TimeToClose == nil || body.TimeToClose.Start != "first_detected_here" || len(body.TimeToClose.BySeverity) != 5 {
+		t.Errorf("time_to_close = %+v, want the object with its five severities", body.TimeToClose)
+	}
+	for _, field := range []string{"repos_declaring", "malicious_repos_undetermined", "urgent_advisory", "exposed_in_use", "pct_unresolved"} {
+		if _, sent := body.Package[field]; !sent {
+			t.Errorf("the package object has no %q", field)
+		}
+	}
+	if string(body.Package["malicious_repos_undetermined"]) != "1" {
+		t.Errorf("malicious_repos_undetermined = %s, want 1", body.Package["malicious_repos_undetermined"])
 	}
 	if len(body.Repos) != 1 || body.Repos[0].RepoID != fx.repoID || body.Repos[0].Findings != 3 {
 		t.Fatalf("repos = %+v, want the fixture repository with 3 open findings", body.Repos)

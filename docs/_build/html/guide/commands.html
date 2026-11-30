@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.291 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=4ccd386b"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,18 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -814,9 +831,9 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -1076,6 +1093,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1256,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1271,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1707,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1789,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -1930,7 +1981,7 @@
 </tr>
 <tr class="row-odd"><td><p>Supply-chain view refresh</p></td>
 <td><p>Every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24)</p></td>
-<td><p>Refreshes the two Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses</p></td>
+<td><p>Refreshes the three Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses</p></td>
 </tr>
 <tr class="row-even"><td><p>Stale lock recovery</p></td>
 <td><p>Every 5 minutes</p></td>
@@ -2249,13 +2300,36 @@ records and the file); keep it with the request record.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
 <td><p>Also load API keys from Augur’s <code class="docutils literal notranslate"><span class="pre">augur_operations.worker_oauth</span></code> table.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--analysis</span></code></p></td>
+<td><p>boolean</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
+<td><p>After each repository’s collection (whether or not every part of it succeeded, as for a job of <code class="docutils literal notranslate"><span class="pre">serve</span></code>), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below.</p></td>
+</tr>
 </tbody>
 </table>
+</section>
+<section id="what-collect-runs-and-analysis">
+<h3>What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code><a class="headerlink" href="#what-collect-runs-and-analysis" title="Link to this heading"></a></h3>
+<p>Without <code class="docutils literal notranslate"><span class="pre">--analysis</span></code>, <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs the forge (API) collection, the facade (bare clone and <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span></code>) and commit resolution. It does not run dependency analysis, SBOM generation, the vulnerability scan or OpenSSF Scorecard, so the tables those phases fill are not written.</p>
+<p>With <code class="docutils literal notranslate"><span class="pre">--analysis</span></code>, each repository collected also gets, in the scheduler’s order:</p>
+<ol class="arabic simple">
+<li><p><strong>dependency analysis</strong> (dependencies, libyear, lockfile packages, scc), on a temporary full clone made from the bare clone under <code class="docutils literal notranslate"><span class="pre">aveloxis-analysis</span></code> in the system temp dir and removed when the analysis ends;</p></li>
+<li><p><strong>SBOM generation</strong> (CycloneDX and SPDX);</p></li>
+<li><p>the <strong>vulnerability scan</strong>.</p></li>
+</ol>
+<p>The phases use the same settings as <code class="docutils literal notranslate"><span class="pre">serve</span></code> (<code class="docutils literal notranslate"><span class="pre">collection.vuln_scan_transitive</span></code>, <code class="docutils literal notranslate"><span class="pre">collection.dev_build_deps</span></code>, <code class="docutils literal notranslate"><span class="pre">collection.github_actions_deps</span></code>, the GitHub key pool for the lookups GitHub hosts); both build them through one constructor, and <code class="docutils literal notranslate"><span class="pre">collect</span></code> logs the effective values once at start. A phase that fails is logged and does not stop the ones after it. A repository with no bare clone (the facade could not fetch it) is not analysed; that is recorded in its coverage record, and SBOMs and the scan still run, as in a scheduler job.</p>
+<ul class="simple">
+<li><p><strong>Network.</strong> These phases contact the package registries (libyear) and OSV.dev (the scan) from the host <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs on.</p></li>
+<li><p><strong>Scorecard is not run.</strong> OpenSSF Scorecard is a remote run with its own concurrency limits, which only <code class="docutils literal notranslate"><span class="pre">serve</span></code> applies (see also <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code>).</p></li>
+</ul>
 </section>
 <section id="id4">
 <h3>Examples<a class="headerlink" href="#id4" title="Link to this heading"></a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Incremental collection (only new data since last run)</span>
 aveloxis<span class="w"> </span>collect<span class="w"> </span>https://github.com/chaoss/augur
+
+<span class="c1"># Full collection, then dependency analysis, SBOMs and the vulnerability scan</span>
+aveloxis<span class="w"> </span>collect<span class="w"> </span>--full<span class="w"> </span>--analysis<span class="w"> </span>https://github.com/chaoss/augur
 
 <span class="c1"># Full historical collection</span>
 aveloxis<span class="w"> </span>collect<span class="w"> </span>--full<span class="w"> </span>https://github.com/chaoss/augur
@@ -2429,10 +2503,10 @@ are left as they are.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate
 </pre></div>
 </div>
-<p>Creates 173 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the two supply-chain views:</p>
+<p>Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the three supply-chain views:</p>
 <ul class="simple">
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (113 tables + 22 materialized views) – all collected data</p></li>
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code></strong> (56 tables) – operational state</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (120 tables + 23 materialized views) – all collected data</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code></strong> (62 tables) – operational state</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code></strong> (4 tables) – scancode per-file license/copyright results</p></li>
 </ul>
 <p>Also performs a data cleanup pass that nullifies garbage timestamps (year &lt; 1970) across all tables, preventing BC-era dates from poisoning queries.</p>
@@ -2622,6 +2696,15 @@ aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w"> </span>--limit
 </table>
 <p>Run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span></code> afterwards. Collision pairs are left for
 <code class="docutils literal notranslate"><span class="pre">merge-cntrb-collisions</span></code>.</p>
+<p><strong>Do not run this to make more contributors keep observed addresses and
+replaced logins</strong> (0.29.284 keeps them only for the row at a forge user’s
+deterministic id). The command moves a row to the deterministic id of an
+identity row that points at it and does not test how that identity was
+linked. A row that a login match linked to another person’s forge account
+is moved onto that account’s id, and from then on that person’s addresses
+and replaced logins are kept for the row. With several identity rows on one
+contributor the target is whichever the query meets first. See
+<a class="reference internal" href="../architecture/contributor-resolution.html#r5-email-aliasing"><span class="std std-ref">R5</span></a>.</p>
 </section>
 <hr class="docutils" />
 <section id="aveloxis-merge-cntrb-collisions">
@@ -2717,11 +2800,11 @@ this command, then <code class="docutils literal notranslate"><span class="pre">
 <p>Manually refreshes the materialized views this database has — both sets, or one.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>refresh-views<span class="w">                     </span><span class="c1"># both sets (--set all)</span>
 aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>8knot<span class="w">         </span><span class="c1"># the 20 views in matviews.sql (8Knot / analytics)</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>supply-chain<span class="w">  </span><span class="c1"># explorer_package_exposure + explorer_package_advisory (seconds)</span>
+aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>supply-chain<span class="w">  </span><span class="c1"># the three supply-chain views (seconds)</span>
 aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--aggregates<span class="w">        </span><span class="c1"># + the dm_repo_* / dm_repo_group_* aggregate tables</span>
 </pre></div>
 </div>
-<p>Uses <code class="docutils literal notranslate"><span class="pre">REFRESH</span> <span class="pre">MATERIALIZED</span> <span class="pre">VIEW</span> <span class="pre">CONCURRENTLY</span></code> where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the 8Knot set weekly (default Saturday; <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code>, which can also disable it) and the supply-chain pair every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24; <code class="docutils literal notranslate"><span class="pre">0</span></code> disables the schedule). A refresh keeps each view’s definition: a release that changes an 8Knot view needs a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, which re-creates that set; every migrate re-creates the supply-chain pair.</p>
+<p>Uses <code class="docutils literal notranslate"><span class="pre">REFRESH</span> <span class="pre">MATERIALIZED</span> <span class="pre">VIEW</span> <span class="pre">CONCURRENTLY</span></code> where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the 8Knot set weekly (default Saturday; <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code>, which can also disable it) and the three supply-chain views every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24; <code class="docutils literal notranslate"><span class="pre">0</span></code> disables the schedule). A refresh keeps each view’s definition: a release that changes an 8Knot view needs a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, which re-creates that set; every migrate re-creates the three supply-chain views.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--aggregates</span></code> (v0.28.18) additionally runs the <code class="docutils literal notranslate"><span class="pre">dm_</span></code> aggregate pass after the views — the same per-repo loop the weekly rebuild runs unless <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_skip_dm_aggregates</span></code> is set. It is off by default because that pass runs for hours to days at fleet scale; with the skip knob on, this flag is the only way the <code class="docutils literal notranslate"><span class="pre">dm_</span></code> tables update. The pass holds a database advisory lock for its whole duration — if the weekly scheduler rebuild (or another <code class="docutils literal notranslate"><span class="pre">--aggregates</span></code> run) is already in it, the command exits nonzero with <code class="docutils literal notranslate"><span class="pre">another</span> <span class="pre">dm_</span> <span class="pre">aggregate</span> <span class="pre">rebuild</span> <span class="pre">is</span> <span class="pre">already</span> <span class="pre">running</span></code> instead of interleaving two DELETE+INSERT passes over tables that have no unique key.</p>
 <p>Both halves keep going past a failing view or repo but <strong>exit nonzero</strong> when any failed (v0.28.18): the error names the first ten failures with the full count, the rest of the pass’s work stands, and a view failure does not skip the aggregate pass. Scripts wrapping the command will see exits they never saw before — that is the point; re-run after fixing the named view or repo.</p>
 </section>
@@ -3362,11 +3445,26 @@ rebuilds only the indexes it builds itself; since 0.29.146 repository rows
 with no owner or no name, a WARN: a URL that is not a repository’s, such as
 an organization page, stored by an earlier release’s add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge’s own account pages,
-also a WARN: a sign-in page stored as a redirect target),
+also a WARN: a sign-in page stored as a redirect target; since 0.29.251
+<code class="docutils literal notranslate"><span class="pre">finding</span> <span class="pre">copies</span> <span class="pre">hold</span> <span class="pre">nothing</span> <span class="pre">the</span> <span class="pre">advisory</span> <span class="pre">store</span> <span class="pre">lacks</span></code>, described below),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector’s 5% line, batch-vs-single stats agreement), and fill rates
 (report-only unless floors are set).</p>
+<p><strong>The finding-copies check (0.29.251).</strong> Each finding still carries its own
+copy of nine things its advisory says: summary, details, severity, score,
+vector, aliases, CVE, references and source. Every reader takes them from
+the advisory store; the copies are to be dropped by a later release. This
+check reads every finding and says, per column, how many copies are
+<code class="docutils literal notranslate"><span class="pre">empty</span></code> (they carry nothing), <code class="docutils literal notranslate"><span class="pre">equal</span></code> to the store, <code class="docutils literal notranslate"><span class="pre">explained</span></code> (equal to a
+form the advisory had earlier, kept in its history) or <code class="docutils literal notranslate"><span class="pre">fail</span></code> (a value the
+store holds nowhere, or a finding with no advisory). A non-zero <code class="docutils literal notranslate"><span class="pre">fail</span></code> is
+reported as a WARN and names up to 20 findings; it does not fail the
+battery, because the release that drops the columns first saves such
+values into the history. The counts are the proof for that drop only once
+the advisory fill has completed its first pass over the store, and the
+check says so when it has not. With <code class="docutils literal notranslate"><span class="pre">collection.advisory_drain</span></code> off that
+pass never completes, so the proof cannot be produced.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>data-verify<span class="w">                          </span><span class="c1"># full battery, human report</span>
 aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--json<span class="w">                   </span><span class="c1"># automation form</span>
 aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--sample<span class="w"> </span><span class="m">500</span><span class="w">             </span><span class="c1"># wider drift/equality sample</span>
@@ -3673,6 +3771,48 @@ aveloxis<span class="w"> </span>staging-stats<span class="w"> </span>--repo<span
 </div>
 <p>Use it to confirm the <code class="docutils literal notranslate"><span class="pre">staging_retention_hours</span></code> cleanup is working and to
 spot repos whose staged rows aren’t being processed.</p>
+</section>
+<hr class="docutils" />
+<section id="aveloxis-advisory-sources">
+<h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code><a class="headerlink" href="#aveloxis-advisory-sources" title="Link to this heading"></a></h2>
+<p>Lists the four enrichment sources (0.29.242), whether or not the
+configuration loads them: CISA’s catalogue of known exploited
+vulnerabilities (<code class="docutils literal notranslate"><span class="pre">kev</span></code>), the EPSS exploit-probability scores (<code class="docutils literal notranslate"><span class="pre">epss</span></code>), the
+CVE records (<code class="docutils literal notranslate"><span class="pre">cve</span></code>) and ENISA’s exploited list (<code class="docutils literal notranslate"><span class="pre">euvd</span></code>). For each it shows
+the file last read, when it was last read successfully (a look at an
+unchanged file counts; a source never loaded shows “never”), and whether
+removals are held.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>advisory-sources<span class="w">               </span><span class="c1"># the state of every source</span>
+aveloxis<span class="w"> </span>advisory-sources<span class="w"> </span>confirm<span class="w"> </span>kev<span class="w">   </span><span class="c1"># apply a source&#39;s current file, removals included</span>
+</pre></div>
+</div>
+<section id="aveloxis-advisory-sources-confirm">
+<h3><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code><a class="headerlink" href="#aveloxis-advisory-sources-confirm" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span> <span class="pre">SOURCE</span></code> applies the current file of <code class="docutils literal notranslate"><span class="pre">kev</span></code>,
+<code class="docutils literal notranslate"><span class="pre">epss</span></code> or <code class="docutils literal notranslate"><span class="pre">euvd</span></code>, removals included, after showing what it would clear.</p>
+<p><strong>Held removals.</strong> A file that would clear more advisory facts than
+<code class="docutils literal notranslate"><span class="pre">collection.source_clear_share_percent</span></code>, and at least
+<code class="docutils literal notranslate"><span class="pre">collection.source_clear_min</span></code>, has its additions applied and its removals
+held: a catalogue that has lost part of itself must not un-flag the fleet
+without a person saying so. While removals are held, <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs an error on
+every load of that source and the affected facts stay set, so a page can show
+“known exploited” for an advisory the catalogue no longer lists. Look at the
+source. When the removals are right (a score-model revision, a real cleanup
+of the catalogue), run <code class="docutils literal notranslate"><span class="pre">confirm</span></code>: it fetches the source’s current file,
+checks it, prints how many facts it would clear against the database as it is
+now, and applies it when you type <code class="docutils literal notranslate"><span class="pre">yes</span></code> (<code class="docutils literal notranslate"><span class="pre">--yes</span></code> skips the question). It
+takes the same lock as <code class="docutils literal notranslate"><span class="pre">serve</span></code>’s loader, so a load cannot land between its
+fetch and its apply. A running <code class="docutils literal notranslate"><span class="pre">serve</span></code> then replaces the cached pages of the
+repositories concerned; with no <code class="docutils literal notranslate"><span class="pre">serve</span></code> running they wait for the next start.</p>
+<p><code class="docutils literal notranslate"><span class="pre">kev</span></code>, <code class="docutils literal notranslate"><span class="pre">epss</span></code> and <code class="docutils literal notranslate"><span class="pre">euvd</span></code> can be confirmed. <code class="docutils literal notranslate"><span class="pre">cve</span></code> only adds and updates
+records and never holds anything. <code class="docutils literal notranslate"><span class="pre">confirm</span></code> is refused, before anything is
+contacted, for a catalogue that <code class="docutils literal notranslate"><span class="pre">collection.exploited_catalogues</span></code> does not
+list (0.29.265) and for <code class="docutils literal notranslate"><span class="pre">epss</span></code> when <code class="docutils literal notranslate"><span class="pre">collection.epss_scores</span></code> is off
+(0.29.266). When <code class="docutils literal notranslate"><span class="pre">serve</span></code> is loading the same source at that moment,
+nothing is applied and the command exits non-zero (0.29.271; it exited 0
+before): run it again when the load has ended. Declining at the prompt
+exits 0.</p>
+</section>
 </section>
 <hr class="docutils" />
 <section id="aveloxis-distribution-stats">

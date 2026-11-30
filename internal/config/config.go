@@ -486,7 +486,7 @@ type CollectionConfig struct {
 	MatviewRebuildSkipDMAggregates bool `json:"matview_rebuild_skip_dm_aggregates"`
 
 	// SupplyChainRefreshHours is the scheduler's cadence for refreshing the
-	// two Aveloxis-owned supply-chain views (explorer_package_exposure,
+	// Aveloxis-owned supply-chain views (three since 0.29.253: explorer_package_exposure,
 	// explorer_package_advisory), which the GUI's dependencies page reads
 	// through the API. They are apart from the 8Knot set above in every
 	// way: built by every migrate and by serve when missing regardless of
@@ -565,6 +565,46 @@ type CollectionConfig struct {
 	// Negative, or above MaxAdvisoryFirstFillHoldHours, is refused at
 	// load. Read through AdvisoryFirstFillHold.
 	AdvisoryFirstFillHoldHours *int `json:"advisory_first_fill_hold_hours,omitempty"`
+
+	// AdvisoryTicker (0.29.245; summary/70, 5.5) turns re-linking on or
+	// off: when an advisory is new or what it affects changed, the
+	// repositories holding its package are matched against it at once,
+	// without waiting for their next scan. Unset is ON. Off, nothing is
+	// recorded for re-linking and scans carry every change, as before.
+	// Read through AdvisoryTickerValue.
+	AdvisoryTicker *bool `json:"advisory_ticker,omitempty"`
+
+	// The enrichment sources (0.29.242; summary/70, 5.6). Each is read
+	// through its accessor, the single default layer.
+	//
+	// ExploitedCatalogues names the exploitation catalogues serve loads:
+	// "kev" (CISA's catalogue of known exploited vulnerabilities) and
+	// "euvd" (ENISA's exploited list). Unset is ["kev"]; an empty list
+	// loads none. EUVD is not on by default. Its terms were read on
+	// 2026-11-29 (ENISA's legal notice: reproduction with ENISA credited;
+	// no API terms, key or stated rate limit); configuration.md has them.
+	ExploitedCatalogues *[]string `json:"exploited_catalogues,omitempty"`
+	// EPSSScores turns the daily exploit-probability scores on or off.
+	// Unset is ON. Off, no advisory is "likely".
+	EPSSScores *bool `json:"epss_scores,omitempty"`
+	// CVERecordsDays is how often the bulk file of CVE records is
+	// downloaded (about 700 MB) to learn which CVEs are rejected. Unset is
+	// DefaultCVERecordsDays; 0 turns it off.
+	CVERecordsDays *int `json:"cve_records_days,omitempty"`
+	// AdvisorySourceHours is how often the catalogues and the scores are
+	// loaded. Unset is DefaultAdvisorySourceHours.
+	AdvisorySourceHours *int `json:"advisory_source_hours,omitempty"`
+	// LikelyUpperPercent and LikelyLowerPercent are the band of the
+	// "likely" fact, in percent of exploit probability: set when the
+	// score reaches the upper value, cleared only below the lower one.
+	LikelyUpperPercent *float64 `json:"likely_upper_percent,omitempty"`
+	LikelyLowerPercent *float64 `json:"likely_lower_percent,omitempty"`
+	// SourceClearSharePercent and SourceClearMin are the mass-clear guard:
+	// a load that would clear at least SourceClearMin facts and more than
+	// SourceClearSharePercent of the facts its source accounts for has
+	// its removals held for the operator's confirmation.
+	SourceClearSharePercent *float64 `json:"source_clear_share_percent,omitempty"`
+	SourceClearMin          *int     `json:"source_clear_min,omitempty"`
 	// RepositoryHostCheckHours (0.29.189; summary/70, 4.5, D14) is how often
 	// serve looks at each package repository host for signs that it has
 	// been abandoned or taken over (it no longer resolves, it resolves to
@@ -1942,6 +1982,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("collection.advisory_first_fill_hold_hours is %d — use 0 (no hold) to %d (unset: %d)",
 			*h, MaxAdvisoryFirstFillHoldHours, DefaultAdvisoryFirstFillHoldHours)
 	}
+	if err := c.Collection.validateAdvisorySources(); err != nil {
+		return err
+	}
 	if h := c.Collection.RepositoryHostCheckHours; h != nil && (*h < 0 || *h > MaxSupplyChainRefreshHours) {
 		return fmt.Errorf("collection.repository_host_check_hours is %d — use a number of hours between 1 and %d, 0 for no check, or omit it for the default of %d",
 			*h, MaxSupplyChainRefreshHours, DefaultRepositoryHostCheckHours)
@@ -2398,6 +2441,143 @@ func (c *CollectionConfig) AdvisoryFirstFillHold() time.Duration {
 		n = *c.AdvisoryFirstFillHoldHours
 	}
 	return time.Duration(n) * time.Hour
+}
+
+// The exploitation catalogues a configuration may name.
+const (
+	CatalogueKEV  = "kev"
+	CatalogueEUVD = "euvd"
+)
+
+// The enrichment sources' defaults, each with its reason.
+const (
+	// The catalogue and the score file are published once a day.
+	DefaultAdvisorySourceHours = 24
+	MaxAdvisorySourceHours     = 7 * 24
+	// The CVE file is about 700 MB and a record's state changes rarely: a
+	// week bounds how long a newly rejected CVE goes unmarked without a
+	// daily download of that size.
+	DefaultCVERecordsDays = 7
+	MaxCVERecordsDays     = 90
+	// The band. 10% is the reference threshold of the score's own
+	// published evaluation; on 2026-11-28 it marked 686 of the 18,754
+	// scored CVEs production's findings carry (3.7%). The lower value is
+	// half of it: over three consecutive daily files no score crossed
+	// from above 10% to below 5%, and one crossed 10% itself.
+	DefaultLikelyUpperPercent = 10.0
+	DefaultLikelyLowerPercent = 5.0
+	// The guard. On ordinary days a source's file clears one fact or none
+	// (measured on the same files); 5% and 20 are far above that and far
+	// below a file that has lost a real part of itself.
+	DefaultSourceClearSharePercent = 5.0
+	DefaultSourceClearMin          = 20
+)
+
+func (c *CollectionConfig) validateAdvisorySources() error {
+	if c.ExploitedCatalogues != nil {
+		seen := map[string]bool{}
+		for _, name := range *c.ExploitedCatalogues {
+			if name != CatalogueKEV && name != CatalogueEUVD {
+				return fmt.Errorf("collection.exploited_catalogues names %q — use %q, %q, both, or an empty list for none", name, CatalogueKEV, CatalogueEUVD)
+			}
+			if seen[name] {
+				return fmt.Errorf("collection.exploited_catalogues names %q twice", name)
+			}
+			seen[name] = true
+		}
+	}
+	if d := c.CVERecordsDays; d != nil && (*d < 0 || *d > MaxCVERecordsDays) {
+		return fmt.Errorf("collection.cve_records_days is %d — use 1 to %d, 0 for no CVE records, or omit it for the default of %d", *d, MaxCVERecordsDays, DefaultCVERecordsDays)
+	}
+	if h := c.AdvisorySourceHours; h != nil && (*h < 1 || *h > MaxAdvisorySourceHours) {
+		return fmt.Errorf("collection.advisory_source_hours is %d — use 1 to %d (unset: %d); turn a source off with exploited_catalogues or epss_scores", *h, MaxAdvisorySourceHours, DefaultAdvisorySourceHours)
+	}
+	upper, lower := c.LikelyBand()
+	if !(upper > 0 && upper <= 1) || !(lower >= 0 && lower <= upper) {
+		return fmt.Errorf("collection.likely_upper_percent is %v and likely_lower_percent is %v — use 0 <= lower <= upper <= 100 with upper above 0 (unset: %v and %v)",
+			upper*100, lower*100, DefaultLikelyUpperPercent, DefaultLikelyLowerPercent)
+	}
+	if p := c.SourceClearSharePercent; p != nil && !(*p > 0 && *p <= 100) {
+		return fmt.Errorf("collection.source_clear_share_percent is %v — use a value above 0 and at most 100 (unset: %v). 100 holds no load", *p, DefaultSourceClearSharePercent)
+	}
+	if m := c.SourceClearMin; m != nil && *m < 1 {
+		return fmt.Errorf("collection.source_clear_min is %d — use 1 or more (unset: %d)", *m, DefaultSourceClearMin)
+	}
+	return nil
+}
+
+// AdvisoryTickerValue is the effective re-linking setting: unset means on.
+func (c *CollectionConfig) AdvisoryTickerValue() bool {
+	return c.AdvisoryTicker == nil || *c.AdvisoryTicker
+}
+
+// relinkAgeOutCycles is how many recollection cycles a re-link row may
+// wait before it is deleted: one cycle in which every holder is scanned,
+// and one more for a scan that was running late or failed once.
+const relinkAgeOutCycles = 2
+
+// RelinkAgeOut is the age past which unconsumed re-link work is deleted:
+// relinkAgeOutCycles recollection intervals, taken over the interval
+// stretched by the archived multiplier, so that an archived holder has
+// been scanned too. One value for every row.
+func (c *CollectionConfig) RelinkAgeOut() time.Duration {
+	return time.Duration(relinkAgeOutCycles*c.ArchivedRecollectMultiplierValue()) * c.RecollectAfterDuration()
+}
+
+// ExploitedCatalogueList is the effective list of exploitation catalogues.
+func (c *CollectionConfig) ExploitedCatalogueList() []string {
+	if c.ExploitedCatalogues == nil {
+		return []string{CatalogueKEV}
+	}
+	return append([]string{}, *c.ExploitedCatalogues...)
+}
+
+// EPSSScoresValue is the effective exploit-probability setting.
+func (c *CollectionConfig) EPSSScoresValue() bool {
+	return c.EPSSScores == nil || *c.EPSSScores
+}
+
+// CVERecordsInterval is how often the CVE file is loaded; 0 is off.
+func (c *CollectionConfig) CVERecordsInterval() time.Duration {
+	n := DefaultCVERecordsDays
+	if c.CVERecordsDays != nil {
+		n = *c.CVERecordsDays
+	}
+	return time.Duration(n) * 24 * time.Hour
+}
+
+// AdvisorySourceInterval is how often the catalogues and scores are loaded.
+func (c *CollectionConfig) AdvisorySourceInterval() time.Duration {
+	n := DefaultAdvisorySourceHours
+	if c.AdvisorySourceHours != nil {
+		n = *c.AdvisorySourceHours
+	}
+	return time.Duration(n) * time.Hour
+}
+
+// LikelyBand is the effective band as probabilities from 0 to 1.
+func (c *CollectionConfig) LikelyBand() (upper, lower float64) {
+	u, l := DefaultLikelyUpperPercent, DefaultLikelyLowerPercent
+	if c.LikelyUpperPercent != nil {
+		u = *c.LikelyUpperPercent
+	}
+	if c.LikelyLowerPercent != nil {
+		l = *c.LikelyLowerPercent
+	}
+	return u / 100, l / 100
+}
+
+// SourceClearGuard is the effective mass-clear guard: the share as a
+// fraction from 0 to 1, and the minimum count.
+func (c *CollectionConfig) SourceClearGuard() (share float64, min int) {
+	p, m := DefaultSourceClearSharePercent, DefaultSourceClearMin
+	if c.SourceClearSharePercent != nil {
+		p = *c.SourceClearSharePercent
+	}
+	if c.SourceClearMin != nil {
+		m = *c.SourceClearMin
+	}
+	return p / 100, m
 }
 
 // DefaultPackageKeyFillRows: one step is one round trip of at most this many

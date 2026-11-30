@@ -26,10 +26,11 @@ import (
 // new repository-scoped GET must either go through cachedRepoGET or be added
 // here with a reason.
 var uncachedRepoGETs = map[string]string{
-	"handleRepoStats":             "cheap (the queue row's cached counts) and shows the live collecting state",
-	"handleRepoStarState":         "per caller (the caller's own star)",
-	"handleContributorsElsewhere": "reads other repositories' activity, which this repository's state does not cover; keeps its 60 s cache",
-	"handleRepoByID":              "one row; Augur-compatible lookup",
+	"handleRepoStats":               "cheap (the queue row's cached counts) and shows the live collecting state",
+	"handleRepoStarState":           "per caller (the caller's own star)",
+	"handleContributorsElsewhere":   "reads other repositories' activity, which this repository's state does not cover; keeps its 60 s cache",
+	"handleRepoByID":                "one row; Augur-compatible lookup",
+	"handleRepoVulnerabilityScores": "exploit-probability scores move with every daily file and a cached answer has no time limit (0.29.247; the cached list carries the likely fact instead); bounded at db.RepoExploitScoresMax rows",
 	// The Augur-compatible metric routes (metrics.go) are not called by the
 	// GUI; their clients and windows are outside this cache's contract.
 	"handleIssuesNew": "Augur metric", "handleIssuesClosed": "Augur metric", "handleIssuesActive": "Augur metric",

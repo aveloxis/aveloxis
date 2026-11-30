@@ -131,12 +131,18 @@ package manifest
 //	    here; Maven's reactor is the one it was started on. And a fetched
 //	    pom's parent or import that is a project of the build is asked of
 //	    the repositories here, where Maven's reactor serves it.
-//	D2  (M8) a profile activated by a property, the JDK, the OS or a file
-//	    is taken to be inactive, and may be active in the default build
-//	    (<jdk>[11,)</jdk> on a current JDK; <property><name>!skip</name>).
-//	    activeByDefault is taken to hold, where Maven drops it as soon as
-//	    another profile of the same pom is activated. A profile's modules
-//	    and repositories are not read.
+//	D2  (M8) CLOSED for the reader in 0.29.277, and not for this
+//	    reference: the reader decides a <property> and a <file> activation
+//	    as Maven does, drops activeByDefault beside an active profile of
+//	    the same pom, withholds what a <jdk> or <os> profile would decide
+//	    (profile_not_determined), and reads an active profile's modules
+//	    (pom_profiles.go; the evidence is the build-tool harness, and the
+//	    pins pom_profiles_test.go). This reference still takes a profile to
+//	    be active exactly when it is active by default. The trees generated
+//	    here hold one profile to a pom, with no activation, by a property
+//	    that would have to be set, or by default: the three shapes for
+//	    which the two rules give one answer, so the comparison stands. A
+//	    profile's repositories are read by neither.
 //	D3  (M8) a fetched pom carries no profiles (RemotePom has none): a
 //	    profile of a parent or BOM that came from a repository is not seen.
 //	D4  (M9) a mirror or a settings.xml of the machine is not known; the
@@ -1618,36 +1624,75 @@ type oracleGradle struct {
 	paths *gradleTree
 }
 
+// oracleScope is what is known at one directory, every part a map of its
+// own, copied (0.29.277: whose property a name is).
+//
+// vars and lost are everything known there, written out flat: lost are the
+// names that are assigned and whose value is not known. every and everyLost
+// are the part of it that is a property of EVERY project: the root's
+// gradle.properties, and what the build files above assign inside their
+// allprojects and subprojects blocks (onto, ontoLost: kept apart too, to
+// hand down). rootProps are the root's gradle.properties; root is what the
+// root's own build file leaves, and seen the root a "rootProject." names
+// here (none in the root's own directory).
 type oracleScope struct {
+	vars      map[string]string
+	lost      map[string]bool
+	every     map[string]string
+	everyLost map[string]bool
+	onto      map[string]string
+	ontoLost  map[string]bool
+	rootProps map[string]string
+	root      *oracleFlat
+	seen      *oracleFlat
+	libs      map[string][]gradleDecl
+}
+
+// oracleFlat is one scope written out flat.
+type oracleFlat struct {
 	vars map[string]string
-	libs map[string][]gradleDecl
+	lost map[string]bool
+}
+
+// oracleCopy is a copy of a map, never nil.
+func oracleCopy[V any](m map[string]V) map[string]V {
+	out := map[string]V{}
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
 }
 
 func (s oracleScope) copy() oracleScope {
-	out := oracleScope{vars: map[string]string{}, libs: map[string][]gradleDecl{}}
-	for k, v := range s.vars {
-		out.vars[k] = v
-	}
-	for k, v := range s.libs {
-		out.libs[k] = v
-	}
-	return out
+	return oracleScope{vars: oracleCopy(s.vars), lost: oracleCopy(s.lost), every: oracleCopy(s.every), everyLost: oracleCopy(s.everyLost),
+		onto: oracleCopy(s.onto), ontoLost: oracleCopy(s.ontoLost), rootProps: oracleCopy(s.rootProps), root: s.root, seen: s.seen, libs: oracleCopy(s.libs)}
 }
 
-// with is vars with what one source assigned: the names it left with two
-// values are not known after it, whatever was known before.
-func oracleWith(vars map[string]string, own map[string]string, gone map[string]bool) map[string]string {
-	out := map[string]string{}
-	for k, v := range vars {
-		out[k] = v
-	}
+// oracleWith is vars and lost with what one source assigned: the names it
+// left with two values are not known after it, whatever was known before,
+// and a name it gives a value is known again.
+func oracleWith(vars map[string]string, lost map[string]bool, own map[string]string, gone map[string]bool) (map[string]string, map[string]bool) {
+	out, outLost := oracleCopy(vars), oracleCopy(lost)
 	for k := range gone {
 		delete(out, k)
+		outLost[k] = true
 	}
 	for k, v := range own {
 		out[k] = v
+		delete(outLost, k)
 	}
-	return out
+	return out, outLost
+}
+
+// outer is what a file read here with vars and lost known is given: the
+// flat scope, and behind it the part that is every project's, with the
+// root's scope (gradleVars.find asks the three).
+func (s oracleScope) outer(vars map[string]string, lost map[string]bool) *gradleVars {
+	every := &gradleVars{own: oracleCopy(s.every), gone: oracleCopy(s.everyLost), every: true}
+	if s.seen != nil {
+		every.rootScope = &gradleVars{own: oracleCopy(s.seen.vars), gone: oracleCopy(s.seen.lost)}
+	}
+	return &gradleVars{own: oracleCopy(vars), gone: oracleCopy(lost), parent: every}
 }
 
 func (o *oracleGradle) file(path string) (string, bool) {
@@ -1659,12 +1704,13 @@ func (o *oracleGradle) file(path string) (string, bool) {
 	return string(data), err == nil
 }
 
-func (o *oracleGradle) read(content string, vars map[string]string, libs map[string][]gradleDecl) *gradleBuild {
+// read is one file read with vars and lost known in the scope s.
+func (o *oracleGradle) read(content string, s oracleScope, vars map[string]string, lost map[string]bool, libs map[string][]gradleDecl) *gradleBuild {
 	var l *gradleLibs
 	if len(libs) > 0 {
 		l = &gradleLibs{own: libs}
 	}
-	return readGradleBuildWith(content, (*gradleVars)(nil).push(oracleWith(vars, nil, nil), nil), l)
+	return readGradleBuildWith(content, s.outer(vars, lost), l)
 }
 
 func (o *oracleGradle) within(path string) bool {
@@ -1687,9 +1733,9 @@ func (o *oracleGradle) within(path string) bool {
 // S2 (the reader's limits, shared here and reported): a script does not see
 // what the file that applies it assigned before the apply, and a script
 // applied by a script is read before all of it, wherever it is applied.
-func (o *oracleGradle) applied(applies []string, dir string, vars map[string]string, depth int, seen map[string]bool, assigned map[string]*string) map[string]string {
+func (o *oracleGradle) applied(applies []string, dir string, s oracleScope, vars map[string]string, lost map[string]bool, depth int, seen map[string]bool, assigned map[string]*string) (map[string]string, map[string]bool) {
 	if depth >= gradleApplyDepth {
-		return vars
+		return vars, lost
 	}
 	for _, written := range applies {
 		p := o.paths.applyPath(written, dir)
@@ -1701,9 +1747,9 @@ func (o *oracleGradle) applied(applies []string, dir string, vars map[string]str
 		if !ok || !o.within(p) {
 			continue
 		}
-		first := o.read(content, vars, nil)
-		vars = o.applied(first.applies, filepath.Dir(p), vars, depth+1, seen, assigned)
-		script := o.read(content, vars, nil)
+		first := o.read(content, s, vars, lost, nil)
+		vars, lost = o.applied(first.applies, filepath.Dir(p), s, vars, lost, depth+1, seen, assigned)
+		script := o.read(content, s, vars, lost, nil)
 		own, gone := script.result()
 		// The last script that assigns a name answers for it: with its
 		// value where it sets a property of the project at its top (the
@@ -1721,21 +1767,21 @@ func (o *oracleGradle) applied(applies []string, dir string, vars map[string]str
 		for name := range gone {
 			assigned[name] = nil
 		}
-		vars = oracleAfter(vars, script)
+		vars, lost = oracleWith(vars, lost, own, gone)
 	}
-	return vars
+	return vars, lost
 }
 
 // readOrdered reads a file after its scripts: its assignments, rule S1 over
 // them, then its declarations (the file reader's two passes, which are
 // shared, with the reference's rule between them).
-func (o *oracleGradle) readOrdered(content string, vars map[string]string, libs map[string][]gradleDecl, assigned map[string]*string) *gradleBuild {
+func (o *oracleGradle) readOrdered(content string, s oracleScope, vars map[string]string, lost map[string]bool, libs map[string][]gradleDecl, assigned map[string]*string) *gradleBuild {
 	var l *gradleLibs
 	if len(libs) > 0 {
 		l = &gradleLibs{own: libs}
 	}
 	toks := gradleTokens(content)
-	b := &gradleBuild{outer: (*gradleVars)(nil).push(oracleWith(vars, nil, nil), nil), own: map[string]string{}, conflicted: map[string]bool{},
+	b := &gradleBuild{outer: s.outer(vars, lost), own: map[string]string{}, conflicted: map[string]bool{},
 		libs: l, reads: map[string]gradleRead{}, setAt: map[string]int{}}
 	b.walk(toks, false)
 	oracleOrder(b, assigned)
@@ -1757,30 +1803,45 @@ func oracleOrder(b *gradleBuild, assigned map[string]*string) *gradleBuild {
 	return b
 }
 
-// oracleAfter is vars with what the file read as b leaves known.
-func oracleAfter(vars map[string]string, b *gradleBuild) map[string]string {
-	own, gone := b.result()
-	return oracleWith(vars, own, gone)
-}
-
-// withFile is vars with what the build or settings file at p assigns, read
-// with the scripts it applies known.
-func (o *oracleGradle) withFile(p, dir string, s oracleScope, libs map[string][]gradleDecl) oracleScope {
+// fileRead is the build or settings file at p read with the scripts it
+// applies known: the reading, and what the scripts left known.
+func (o *oracleGradle) fileRead(p, dir string, s oracleScope, libs map[string][]gradleDecl) (b *gradleBuild, vars map[string]string, lost map[string]bool, ok bool) {
 	content, ok := o.file(p)
 	if !ok {
-		return s
+		return nil, nil, nil, false
 	}
-	pre := o.read(content, s.vars, nil)
+	pre := o.read(content, s, s.vars, s.lost, nil)
 	assigned := map[string]*string{}
-	vars := o.applied(pre.applies, dir, s.vars, 0, map[string]bool{p: true}, assigned)
-	s.vars = oracleAfter(vars, o.readOrdered(content, vars, libs, assigned))
+	vars, lost = o.applied(pre.applies, dir, s, s.vars, s.lost, 0, map[string]bool{p: true}, assigned)
+	return o.readOrdered(content, s, vars, lost, libs, assigned), vars, lost, true
+}
+
+// withFile is s with what the settings file at p assigns: one scope.
+func (o *oracleGradle) withFile(p, dir string, s oracleScope) oracleScope {
+	if b, vars, lost, ok := o.fileRead(p, dir, s, nil); ok {
+		own, gone := b.result()
+		s.vars, s.lost = oracleWith(vars, lost, own, gone)
+	}
+	return s
+}
+
+// withBuildAbove is s with what the build file at p, of the directory
+// above, leaves: what it sets on its own project is known below (vars), and
+// what it sets on the projects below, inside an allprojects or subprojects
+// block, is handed down apart (onto).
+func (o *oracleGradle) withBuildAbove(p, dir string, s oracleScope, libs map[string][]gradleDecl) oracleScope {
+	if b, vars, lost, ok := o.fileRead(p, dir, s, libs); ok {
+		self, selfGone, onto, ontoGone := b.resultByProject()
+		s.vars, s.lost = oracleWith(vars, lost, self, selfGone)
+		s.onto, s.ontoLost = oracleWith(s.onto, s.ontoLost, onto, ontoGone)
+	}
 	return s
 }
 
 // at is what is known at dir.
 func (o *oracleGradle) at(dir string) oracleScope {
 	dir = filepath.Clean(dir)
-	s := oracleScope{vars: map[string]string{}, libs: map[string][]gradleDecl{}}
+	s := oracleScope{}.copy()
 	if !o.within(dir) {
 		return s
 	}
@@ -1789,7 +1850,10 @@ func (o *oracleGradle) at(dir string) oracleScope {
 		s = o.at(up).copy()
 		aboveLibs := s.libs
 		for _, name := range []string{"build.gradle", "build.gradle.kts"} {
-			s = o.withFile(filepath.Join(up, name), up, s, aboveLibs)
+			s = o.withBuildAbove(filepath.Join(up, name), up, s, aboveLibs)
+		}
+		if o.paths.rootOf(up) == up {
+			s.root = &oracleFlat{vars: s.vars, lost: s.lost}
 		}
 	}
 	// buildSrc: its sources, twice.
@@ -1807,15 +1871,34 @@ func (o *oracleGradle) at(dir string) oracleScope {
 	for round := 0; round < 2; round++ {
 		for _, p := range src {
 			if content, ok := o.file(p); ok {
-				s.vars = oracleAfter(s.vars, o.read(content, s.vars, nil))
+				own, gone := o.read(content, s, s.vars, s.lost, nil).result()
+				s.vars, s.lost = oracleWith(s.vars, s.lost, own, gone)
 			}
 		}
 	}
-	if content, ok := o.file(filepath.Join(dir, "gradle.properties")); ok {
-		s.vars = oracleWith(s.vars, gradleProperties(content), nil)
+	// The project's own properties, the nearest last: the root's
+	// gradle.properties (every project's), the directory's own, and what
+	// the files above assign on the projects below them.
+	isRoot := o.paths.rootOf(dir) == dir
+	if !isRoot {
+		s.vars, s.lost = oracleWith(s.vars, s.lost, s.rootProps, nil)
+		s.every, s.everyLost = oracleWith(s.every, s.everyLost, s.rootProps, nil)
+		s.seen = s.root
+	} else {
+		s.rootProps, s.root, s.seen = map[string]string{}, nil, nil
 	}
+	if content, ok := o.file(filepath.Join(dir, "gradle.properties")); ok {
+		props := gradleProperties(content)
+		s.vars, s.lost = oracleWith(s.vars, s.lost, props, nil)
+		if isRoot {
+			s.every, s.everyLost = oracleWith(s.every, s.everyLost, props, nil)
+			s.rootProps = props
+		}
+	}
+	s.vars, s.lost = oracleWith(s.vars, s.lost, s.onto, s.ontoLost)
+	s.every, s.everyLost = oracleWith(s.every, s.everyLost, s.onto, s.ontoLost)
 	for _, name := range []string{"settings.gradle", "settings.gradle.kts"} {
-		s = o.withFile(filepath.Join(dir, name), dir, s, nil)
+		s = o.withFile(filepath.Join(dir, name), dir, s)
 	}
 	entries, _ := os.ReadDir(filepath.Join(dir, "gradle"))
 	for _, e := range entries {
@@ -1825,7 +1908,7 @@ func (o *oracleGradle) at(dir string) oracleScope {
 		}
 		if content, ok := o.file(filepath.Join(dir, "gradle", e.Name())); ok {
 			vars, libs := readGradleCatalogue(name, content)
-			s.vars = oracleWith(s.vars, vars, nil)
+			s.vars, s.lost = oracleWith(s.vars, s.lost, vars, nil)
 			merged := map[string][]gradleDecl{}
 			for k, v := range s.libs {
 				merged[k] = v
@@ -1841,16 +1924,13 @@ func (o *oracleGradle) at(dir string) oracleScope {
 
 // declared is what the build file at path declares.
 func (o *oracleGradle) declared(path string) []model.LibyearDep {
-	content, ok := o.file(path)
+	dir := filepath.Dir(path)
+	s := o.at(dir)
+	b, _, _, ok := o.fileRead(path, dir, s, s.libs)
 	if !ok {
 		return nil
 	}
-	dir := filepath.Dir(path)
-	s := o.at(dir)
-	pre := o.read(content, s.vars, nil)
-	assigned := map[string]*string{}
-	vars := o.applied(pre.applies, dir, s.vars, 0, map[string]bool{path: true}, assigned)
-	return o.readOrdered(content, vars, s.libs, assigned).libyearDeps()
+	return b.libyearDeps()
 }
 
 // oracleGradleTree makes one random Gradle clone: properties, a settings
@@ -1865,7 +1945,14 @@ func oracleGradleTree(rng *rand.Rand) (files map[string]string, builds []string)
 	scripts := []string{"common", "other", "third", "s4", "s5", "s6"}
 	assign := func() string {
 		n, v := pick(names), pick(vals)
-		switch rng.Intn(7) {
+		switch rng.Intn(9) {
+		case 7:
+			// 0.29.277: on every project, the file's own too.
+			return "allprojects {\n  ext." + n + " = \"" + v + "\"\n}\n"
+		case 8:
+			// A declaration written for the projects below, which reads a
+			// name as one of them does.
+			return "subprojects {\n  ext." + n + " = '" + pick(vals[:3]) + "'\n  dependencies {\n    implementation \"g:below:$" + pick(names) + "\"\n  }\n}\n"
 		case 0:
 			return "ext." + n + " = \"" + v + "\"\n"
 		case 1:
@@ -1911,6 +1998,10 @@ func oracleGradleTree(rng *rand.Rand) (files map[string]string, builds []string)
 			}
 			if rng.Intn(6) == 0 {
 				fmt.Fprintf(&sb, "  implementation group: 'g', name: 'f%d', version: %s\n", i, n)
+			}
+			if rng.Intn(6) == 0 {
+				// 0.29.277: the root project's own, whatever this one has.
+				fmt.Fprintf(&sb, "  implementation \"g:r%d:${rootProject.ext.%s}\"\n", i, n)
 			}
 		}
 		if rng.Intn(2) == 0 {

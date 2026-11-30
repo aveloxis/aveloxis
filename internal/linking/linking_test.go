@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,14 @@ type fakeStore struct {
 	insertErr    error
 	closeErr     error
 	markErr      error
+	confirmed    []string
+}
+
+func (f *fakeStore) ConfirmFindings(_ context.Context, _ int64, keys []string, _ map[string]time.Time) error {
+	f.calls = append(f.calls, "confirm")
+	f.confirmed = append([]string{}, keys...)
+	sort.Strings(f.confirmed)
+	return nil
 }
 
 func (f *fakeStore) InsertVulnerabilityBatch(_ context.Context, _ int64, rows []*model.VulnerabilityRow) error {

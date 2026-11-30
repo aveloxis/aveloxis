@@ -161,11 +161,16 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 	}{
 		// Its entries over the pom's own and its imports; its import AFTER
 		// the pom's (g:z stays the first BOM's, g:w is the profile's BOM's).
-		"active by default":       {byDefault, map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
-		"no activation":           {"", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activeByDefault false":   {"<activation><activeByDefault>false</activeByDefault></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activated by a JDK":      {"<activation><jdk>[11,)</jdk></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activated by a property": {"<activation><property><name>!skip</name></property></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		"active by default":     {byDefault, map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
+		"no activation":         {"", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		// 0.29.277. A property that is not set activates "!skip" in the
+		// default build, as the build-tool harness saw Maven do: the profile
+		// is applied as a default one is. (Until then: 2.0, 5.0, 1.1, 3.0
+		// and none.)
+		"activated by a property": {"<activation><property><name>!skip</name></property></activation>", map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
+		// A property the build is not given does not activate "skip".
+		"not activated by a property": {"<activation><property><name>skip</name></property></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
 	} {
 		got := r6Versions(t, pom(profile(c.activation, inner)), "pom.xml", &r8Counting{})
 		for dep, want := range c.want {
@@ -173,6 +178,20 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 				t.Errorf("a profile %s: %s at %q (%s), want %q", name, dep, d.Version, d.VersionReason, want)
 			}
 		}
+	}
+	// 0.29.277. Which JDK builds is the machine's: what the profile would
+	// change is not determined, and no version is stored for it. What it
+	// cannot change is: g:z is the pom's own first import's, which the
+	// profile's import comes after. (Until then the profile was taken to be
+	// off: 2.0, 5.0, 1.1, 3.0 and none.)
+	got := r6Versions(t, pom(profile("<activation><jdk>[11,)</jdk></activation>", inner)), "pom.xml", &r8Counting{})
+	for _, dep := range []string{"g:x", "g:own", "g:prop", "g:w"} {
+		if d := got[dep]; d.Version != "" || d.VersionReason != model.VersionReasonProfileNotDetermined {
+			t.Errorf("a profile activated by a JDK: %s at %q (%s), want no version and %s", dep, d.Version, d.VersionReason, model.VersionReasonProfileNotDetermined)
+		}
+	}
+	if d := got["g:z"]; d.Version != "3.0" || d.VersionReason != "" {
+		t.Errorf("a profile activated by a JDK: g:z at %q (%s), want the first import's 3.0", d.Version, d.VersionReason)
 	}
 	// A module below takes the parent's model with the profile in it, and
 	// its own entry still outranks it.
@@ -182,7 +201,7 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 		"m/pom.xml": "<project><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>m</artifactId><dependencyManagement><dependencies>" +
 			r4dep("g", "x", "4.0") + "</dependencies></dependencyManagement><dependencies>" + r4dep("g", "x", "") + r4dep("g", "y", "") + "</dependencies></project>",
 	}
-	got := r6Versions(t, oneBuild(files), "m/pom.xml", &r8Counting{})
+	got = r6Versions(t, oneBuild(files), "m/pom.xml", &r8Counting{})
 	if x, y := got["g:x"], got["g:y"]; x.Version != "4.0" || y.Version != "9" {
 		t.Errorf("below a parent whose default profile manages g:x and g:y at 9: g:x at %q, g:y at %q; want the module's own 4.0 and the profile's 9", x.Version, y.Version)
 	}

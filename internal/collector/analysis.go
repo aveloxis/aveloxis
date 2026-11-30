@@ -156,12 +156,21 @@ func (ac *AnalysisCollector) AnalyzeRepo(ctx context.Context, repoID int64) (*An
 
 	// Create temporary full clone from the bare repo (local clone, no network).
 	workDir := filepath.Join(ac.tempDir, fmt.Sprintf("repo_%d_%d", repoID, time.Now().UnixNano()))
-	if !ac.RetainClone {
-		defer func() {
-			_ = os.RemoveAll(workDir)
-			ac.logger.Info("removed temporary analysis clone", "path", workDir)
-		}()
-	}
+	// The clone is removed here unless it was handed to the caller
+	// (result.ClonePath, set at the end under RetainClone). Until 0.29.282
+	// RetainClone skipped this altogether, so a clone that FAILED, which is
+	// handed to no one, stayed: git removes its own target when it fails by
+	// itself, not when a stop kills it.
+	defer func() {
+		if result.ClonePath != "" {
+			return
+		}
+		if err := os.RemoveAll(workDir); err != nil {
+			ac.logger.Warn("the temporary analysis clone could not be removed; it can be deleted by hand", "path", workDir, "error", err)
+			return
+		}
+		ac.logger.Info("removed temporary analysis clone", "path", workDir)
+	}()
 
 	ac.logger.Info("creating temporary full clone for analysis",
 		"repo_id", repoID, "bare", barePath, "workdir", workDir)
@@ -1160,10 +1169,10 @@ func recordInventoryAttempt(ctx context.Context, store inventoryAttemptStore, lo
 }
 
 // RecordAnalysisSkippedForNoClone records, in the coverage record, that a
-// repository's analysis did not run because it has no clone. It is for the
-// scheduler, whose own guard returns before the analysis is entered (it also
-// skips the scorecard). The scheduler does not log this as a failure: it has
-// already logged why there is no clone. Going through here keeps one writer
+// repository's analysis did not run because it has no clone. It is for a
+// caller whose own guard returns before the analysis is entered: the
+// scheduler's job (which also skips the scorecard, and has already logged
+// why there is no clone) and AnalysisPhases.RunAll. Going through here keeps one writer
 // of the attempt columns and one set of rules for it (nothing on shutdown; a
 // failure to record is a WARN and no more).
 func RecordAnalysisSkippedForNoClone(ctx context.Context, store inventoryAttemptStore, logger *slog.Logger, repoID int64) {

@@ -58,7 +58,15 @@ func (r faultRow) Scan(dest ...any) error {
 	return nil
 }
 
-func (f *faultTx) QueryRow(_ context.Context, _ string, _ ...any) pgx.Row {
+func (f *faultTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
+	// The rename-recovery UPDATE reports through RETURNING, so it is a
+	// QueryRow too; the contributors INSERT is the other one.
+	if strings.Contains(sql, "SET gh_login") {
+		if f.renameCode != "" {
+			return faultRow{err: &pgconn.PgError{Code: f.renameCode, Message: "injected"}}
+		}
+		return faultRow{}
+	}
 	if f.insertCode != "" {
 		return faultRow{err: &pgconn.PgError{Code: f.insertCode, ConstraintName: f.insertConstraint, Message: "injected"}}
 	}
@@ -99,7 +107,7 @@ func TestContributorDeadlockAbortsTheBatchForRetry(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tx := tc.tx
 			sp := 0
-			err := s.upsertOneContributor(ctx, &tx, "alice", contrib, idents, tc.renamedTo, noCapture, &sp)
+			err := s.upsertOneContributor(ctx, &tx, "alice", contrib, idents, tc.renamedTo, noCapture, &sp, observationOf(contrib, idents), &observedTally{})
 			var pgErr *pgconn.PgError
 			if tc.wantCode != "" {
 				if !errors.As(err, &pgErr) || pgErr.Code != tc.wantCode {

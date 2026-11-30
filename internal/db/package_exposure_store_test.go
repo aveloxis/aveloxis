@@ -87,11 +87,11 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 		if e.CohortRepos != 4 || e.ReposUnresolved != 4 || e.Findings != 7 || e.FindingsUnresolved != 6 {
 			t.Errorf("%s: repos=%d unresolved_repos=%d findings=%d unresolved=%d, want 4/4/7/6", label, e.CohortRepos, e.ReposUnresolved, e.Findings, e.FindingsUnresolved)
 		}
-		if math.Abs(e.PctUnresolved-85.7) > 0.05 || math.Abs(e.PctTransitive-85.7) > 0.05 {
-			t.Errorf("%s: pct_unresolved=%v pct_transitive=%v, want 85.7/85.7 (6 of 7 rows each)", label, e.PctUnresolved, e.PctTransitive)
+		if !(math.Abs(pf(e.PctUnresolved)-85.7) <= 0.05 && math.Abs(pf(e.PctTransitive)-85.7) <= 0.05) {
+			t.Errorf("%s: pct_unresolved=%v pct_transitive=%v, want 85.7/85.7 (6 of 7 rows each)", label, pf(e.PctUnresolved), pf(e.PctTransitive))
 		}
-		if e.WorstSeverity != "HIGH" || e.MaxCVSS != 7.5 || e.Advisories != 2 {
-			t.Errorf("%s: worst=%q max_cvss=%v advisories=%d, want HIGH/7.5/2", label, e.WorstSeverity, e.MaxCVSS, e.Advisories)
+		if ps(e.WorstSeverity) != "HIGH" || pf(e.MaxCVSS) != 7.5 || e.Advisories != 2 {
+			t.Errorf("%s: worst=%q max_cvss=%v advisories=%d, want HIGH/7.5/2", label, ps(e.WorstSeverity), pf(e.MaxCVSS), e.Advisories)
 		}
 		if e.DistinctVersionsInUse != 5 || e.ModalVersion != "3.1.2" || e.ModalVersionSharePct == nil || *e.ModalVersionSharePct != 50 {
 			t.Errorf("%s: versions=%d modal=%q share=%v, want 5 / 3.1.2 / 50 (2 of 4 repos with a current version)", label, e.DistinctVersionsInUse, e.ModalVersion, e.ModalVersionSharePct)
@@ -180,10 +180,7 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 	if err := CreateSupplyChainViews(ctx, store, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatalf("building the supply-chain views: %v", err)
 	}
-	t.Cleanup(func() {
-		cleanupExecRetry(context.Background(), store, `DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_package_advisory`)
-		cleanupExecRetry(context.Background(), store, `DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_package_exposure`)
-	})
+	dropSupplyChainViewsAtEnd(t, store)
 	fleet, fleetLive, err := store.GetPackageExposure(ctx, "npm", pkg, nil)
 	if err != nil {
 		t.Fatalf("matview profile: %v", err)
@@ -334,7 +331,7 @@ func TestLeaderboardAggregatesOnce(t *testing.T) {
 	pages := 0
 	for _, in := range keyedBuilders()["packageExposureListSQL"].domain {
 		source, _ := strconv.Atoi(in[0])
-		page, count, err := packageExposureListSQL(source, in[1] == "true", in[2] == "true", in[3])
+		page, count, err := packageExposureListSQL(source, in[1] == "true", in[2] == "true", in[3] == "true", in[4])
 		if err != nil {
 			t.Fatal(err)
 		}

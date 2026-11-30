@@ -6,8 +6,10 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
+	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -17,6 +19,9 @@ import (
 type ContributorResolver struct {
 	store *PostgresStore
 	cache map[contributorKey]string // platform+userID -> cntrb_id UUID string
+	// What the alias step did over this resolver's life
+	// (contributor_observed.go), reported as its problems double.
+	observed observedTally
 }
 
 type contributorKey struct {
@@ -74,13 +79,26 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 		// Read the fields alongside cntrb_id (free) and heal in place
 		// when the row is empty and the caller has values; the cache
 		// makes this a once-per-run check per identity.
+		//
+		// The same read also reports the contributor's stored address and
+		// who holds the observed one as an alias (R5), so that
+		// an address already kept costs this path nothing: the alias step
+		// below is sent only for an address that is new for the
+		// contributor. The contributors row is joined LEFT so that the
+		// lookup answers exactly as it did.
 		var haveNodeID, haveType string
+		obs := observation{platform: platformID, userID: userID, login: login, address: email}
+		var rep observedReport
 		err := r.store.pool.QueryRow(ctx, `
-			SELECT cntrb_id::text, COALESCE(node_id, ''), COALESCE(user_type, '')
-			FROM aveloxis_data.contributor_identities
+			WITH obs AS (SELECT $1::smallint AS platform_id, $2::bigint AS user_id, $3::text AS address,
+			                    $4::uuid AS det_id)
+			SELECT ident.cntrb_id::text, COALESCE(node_id, ''), COALESCE(user_type, ''),`+observedAddressReportSQL+`
+			FROM aveloxis_data.contributor_identities ident
+			LEFT JOIN aveloxis_data.contributors ON contributors.cntrb_id = ident.cntrb_id
 			WHERE platform_id = $1 AND platform_user_id = $2`,
-			platformID, userID,
-		).Scan(&cntrbID, &haveNodeID, &haveType)
+			platformID, userID, obs.usableAddress(), obs.deterministicID(),
+		).Scan(append([]any{&cntrbID, &haveNodeID, &haveType}, rep.addressDest()...)...)
+		rep.known = err == nil
 
 		if err == nil {
 			if (haveNodeID == "" && nodeID != "") || (haveType == "" && userType != "") {
@@ -114,6 +132,7 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 					return cntrbID, nil
 				}
 			}
+			r.keepObservedAddress(ctx, cntrbID, obs, &rep)
 			r.cache[key] = cntrbID
 			return cntrbID, nil
 		}
@@ -270,7 +289,12 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 		// operator, 2026-11-21; SR-11 fill-only): the address on the row
 		// is the first one observed, and a later one never replaces it.
 		// Both arms preferred the incoming one before. The incoming one is
-		// not kept elsewhere by this path (0.29.217; chunk 2 work).
+		// not kept elsewhere by this insert: a contributor this resolution
+		// makes keeps no alias from it (R5): the next observation of the
+		// forge user finds the identity row at step 2, which keeps a new
+		// address for the row at the forge user's deterministic id, as
+		// this one is. A row that step 2.5 linked by its login is not, and
+		// keeps none then either.
 		if userID > 0 {
 			err = tx.QueryRow(ctx, `
 				INSERT INTO aveloxis_data.contributors
@@ -343,6 +367,24 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 	return cntrbID, nil
 }
 
+// keepObservedAddress is the alias step of a resolution that found the
+// contributor by a forge user id it already had (step 2): an address that
+// is new for the contributor is kept as its alias (R5). It never changes
+// the resolution: a step that fails or cannot have its lock is counted and
+// reported, and the caller caches the contributor either way, so that one
+// address is tried once in a resolver's life and again on the next
+// collection.
+//
+// The resolutions that find the contributor by its login (step 2.5) or
+// make it (step 3) do not call this, and for a contributor that step 2.5
+// once linked to the forge user by its login the report and the statements
+// refuse: it is not the row at that forge user's deterministic id.
+func (r *ContributorResolver) keepObservedAddress(ctx context.Context, cntrbID string, obs observation, rep *observedReport) {
+	before := r.observed.problems()
+	r.store.keepObservedAddressOnPool(ctx, cntrbID, obs, rep, &r.observed)
+	r.observed.reportAtDoublings(r.store.logger, "contributor resolver", before)
+}
+
 // EnrichmentCooldown is the minimum interval between enrichment attempts for
 // the same contributor. Users with genuinely empty GitHub profiles (no company,
 // no location) would otherwise be re-enriched on every collection pass, wasting
@@ -356,17 +398,39 @@ const EnrichmentCooldown = "30 days"
 // The cntrb_last_enriched_at filter prevents re-enriching users with genuinely
 // empty GitHub profiles on every pass — they are retried after 30 days in case
 // the user updates their profile.
+//
+// The logins are for a lookup on GITHUB (the enrichment's GitHub half), and
+// a login is offered only with GitHub evidence FOR THAT LOGIN (0.29.283;
+// the operator's decision of 2026-11-29, "require GitHub evidence"; SR-6):
+// gh_login, or a GitHub identity row with a forge user id, carries it
+// (compared without case). Nothing on a row says which forge it was first
+// seen on, and a GitLab project's git contributors are stored with the git
+// author's NAME as the login and no other evidence, so a row with no
+// evidence is not GitHub's to look up: the same-named GitHub account is
+// another person, whose profile and GitHub identity the enrichment wrote
+// onto the row (0.29.278 left out only rows with GitLab evidence, which
+// those have none of). A login-only contributor gets its GitHub identity
+// from the commit resolver and the address search, not from here. A GitLab
+// member is looked up on GitLab by its id (GetThinGitLabContributors).
+//
+// A row with an EMPTY cntrb_login is not offered, even a numbered GitHub user
+// with its login in gh_login. The caller writes GitHub's answer back BY
+// LOGIN (UpsertContributorBatch's arbiter is cntrb_login, and
+// MarkContributorEnriched stamps WHERE cntrb_login = the login), and neither
+// statement can reach such a row: the answer lands on whichever row holds
+// the login in cntrb_login (another person), or makes a second row for the
+// same person, and the row asked about is never stamped. It becomes eligible
+// when the answer is written back by the row's id and user number;
+// TestANumberedRowWithAnEmptyCntrbLoginIsNotOfferedForGitHubEnrichment holds
+// it out until then.
 func (r *ContributorResolver) GetThinContributorLogins(ctx context.Context, limit int) ([]string, error) {
 	rows, err := r.store.pool.Query(ctx, `
-		SELECT cntrb_login FROM aveloxis_data.contributors
-		WHERE COALESCE(cntrb_deleted, 0) = 0
-			AND cntrb_login != ''
-			AND (cntrb_company = '' OR cntrb_company IS NULL)
-			AND (cntrb_location = '' OR cntrb_location IS NULL)
-			AND (cntrb_last_enriched_at IS NULL
-			     OR cntrb_last_enriched_at < NOW() - INTERVAL '`+EnrichmentCooldown+`')
-		ORDER BY data_collection_date DESC NULLS LAST
-		LIMIT $1`, limit)
+		SELECT c.cntrb_login FROM aveloxis_data.contributors c
+		WHERE `+thinContributorSQL+`
+			AND c.cntrb_login != ''
+			AND `+gitHubEvidenceForLoginSQL+`
+		ORDER BY c.data_collection_date DESC NULLS LAST
+		LIMIT $1`, limit, int16(model.PlatformGitHub))
 	if err != nil {
 		return nil, err
 	}
@@ -383,6 +447,120 @@ func (r *ContributorResolver) GetThinContributorLogins(ctx context.Context, limi
 		}
 	}
 	return logins, rows.Err()
+}
+
+// thinContributorSQL is "a live contributor the enrichment has something
+// to ask about", over c: no company and no location, and not asked within
+// the cooldown. One spelling for the GitHub and the GitLab half.
+const thinContributorSQL = `COALESCE(c.cntrb_deleted, 0) = 0
+			AND (c.cntrb_company = '' OR c.cntrb_company IS NULL)
+			AND (c.cntrb_location = '' OR c.cntrb_location IS NULL)
+			AND (c.cntrb_last_enriched_at IS NULL
+			     OR c.cntrb_last_enriched_at < NOW() - INTERVAL '` + EnrichmentCooldown + `')`
+
+// gitHubEvidenceForLoginSQL is "the stored login is a GitHub login", over
+// c, with the GitHub platform id as $2. An identity row with no forge user
+// id is evidence of nothing (releases before 0.29.278 wrote such rows).
+// It is two-valued, so that NOT of it is its opposite: a NULL gh_login is
+// no evidence and not "unknown", and a row with no login has none (two
+// empty logins are not a match; review round 10).
+const gitHubEvidenceForLoginSQL = `(COALESCE(c.cntrb_login, '') <> '' AND (
+			     LOWER(COALESCE(c.gh_login, '')) = LOWER(c.cntrb_login)
+			     OR EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
+			                 WHERE i.cntrb_id = c.cntrb_id AND i.platform_id = $2
+			                   AND i.platform_user_id > 0
+			                   AND LOWER(i.login) = LOWER(c.cntrb_login))))`
+
+// ErrNoGitLabInstance is ClaimGitLabEnrichmentInstance's refusal of a blank
+// instance.
+var ErrNoGitLabInstance = errors.New("no GitLab instance to record")
+
+// gitLabEnrichmentInstanceMarker is the program_markers row that holds the
+// GitLab instance the GitLab half of the enrichment asks.
+const gitLabEnrichmentInstanceMarker = "gitlab-enrichment-instance"
+
+// ClaimGitLabEnrichmentInstance records base as the GitLab instance the
+// enrichment's GitLab half asks, when none is recorded, and returns the
+// one that is recorded: base itself the first time, and whatever the first
+// call recorded ever after.
+//
+// A gl_id is a number of ONE GitLab instance, and nothing on a contributor
+// row says which. The half asks the configured instance for the ids the
+// rows carry, so after gitlab.base_url is pointed at another instance the
+// same numbers are other people there, and their answers pass every check
+// the lookup has (review round 10). The caller runs the half only while
+// the configured instance is the recorded one.
+func (s *PostgresStore) ClaimGitLabEnrichmentInstance(ctx context.Context, base string) (string, error) {
+	if strings.TrimSpace(base) == "" {
+		// The owning layer refuses it (SR-18): a blank instance recorded
+		// here would refuse every real one for good.
+		return "", ErrNoGitLabInstance
+	}
+	var recorded string
+	err := s.pool.QueryRow(ctx, `
+		INSERT INTO aveloxis_ops.program_markers (marker, cursor_text) VALUES ($1, $2)
+		ON CONFLICT (marker) DO UPDATE SET updated_at = NOW()
+		RETURNING cursor_text`, gitLabEnrichmentInstanceMarker, base).Scan(&recorded)
+	return recorded, err
+}
+
+// ThinGitLabContributor is a contributor offered for the GitLab profile
+// lookup: its row, and the GitLab user id the lookup is made by.
+type ThinGitLabContributor struct {
+	CntrbID  string
+	GitLabID int64
+}
+
+// GetThinGitLabContributors returns the thin contributors to look up on
+// GitLab (0.29.283; worklist item 62): those with a GitLab user id and no
+// GitHub evidence for their login (the GitHub half has those). The lookup
+// is by the numeric id, which is exact; a row with a GitLab username and no
+// id is not offered, and neither is a git author's name.
+func (s *PostgresStore) GetThinGitLabContributors(ctx context.Context, limit int) ([]ThinGitLabContributor, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.cntrb_id::text, c.gl_id FROM aveloxis_data.contributors c
+		WHERE `+thinContributorSQL+`
+			AND c.gl_id IS NOT NULL AND c.gl_id > 0
+			AND NOT `+gitHubEvidenceForLoginSQL+`
+		ORDER BY c.data_collection_date DESC NULLS LAST, c.cntrb_id
+		LIMIT $1`, limit, int16(model.PlatformGitHub))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ThinGitLabContributor
+	for rows.Next() {
+		var c ThinGitLabContributor
+		if err := rows.Scan(&c.CntrbID, &c.GitLabID); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// RecordGitLabProfile writes what GitLab answered for a contributor's
+// GitLab user id and stamps the enrichment cooldown, in one statement. The
+// statement itself requires the row to carry that id (SR-18: no caller can
+// write a profile onto a row that is not that GitLab user's), fills only a
+// company or location that is empty, and leaves a deleted row alone. Empty
+// values stamp the cooldown and fill nothing: the lookup's "no such user",
+// or a profile with neither field; a stored empty value stays as it is,
+// the empty string or NULL (review round 10: the first form turned the
+// empty string into NULL). It
+// returns the rows written (0 or 1).
+func (s *PostgresStore) RecordGitLabProfile(ctx context.Context, cntrbID string, gitLabID int64, company, location string) (int64, error) {
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE aveloxis_data.contributors
+		   SET cntrb_company = CASE WHEN COALESCE(cntrb_company, '') = '' AND $3 <> '' THEN $3 ELSE cntrb_company END,
+		       cntrb_location = CASE WHEN COALESCE(cntrb_location, '') = '' AND $4 <> '' THEN $4 ELSE cntrb_location END,
+		       cntrb_last_enriched_at = NOW()
+		 WHERE cntrb_id = $1::uuid AND gl_id = $2 AND COALESCE(cntrb_deleted, 0) = 0`,
+		cntrbID, gitLabID, company, location)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
 }
 
 // MarkContributorEnriched sets cntrb_last_enriched_at to NOW() for the given

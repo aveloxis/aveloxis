@@ -190,4 +190,6 @@ func TestAnOversizedPomIsAReadFailure(t *testing.T) {
 }
 
 // pomProperties are the properties of the pom's default build (pomProps.base).
-func pomProperties(content string) map[string]string { return pomPropertiesOf(content).base }
+func pomProperties(content string) map[string]string {
+	return pomPropertiesOf(content, pomProfileEnv{}).base
+}

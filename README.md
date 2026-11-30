@@ -104,7 +104,7 @@ Then run migrations:
 aveloxis migrate
 ```
 
-This creates 178 tables (117 in `aveloxis_data`, 57 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
+This creates 186 tables (120 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
 
 ### OAUTH App Setup
 You will need a github OAUTH application for login to work on the web view. And there's nothing available without login. You can also use GitLab's OAUTH, or configure both. 
@@ -392,7 +392,7 @@ The settings most operators tune (defaults shown for reference):
 | `collection.listing_mode` | `"graphql"` | Default since v0.26.0; `"rest"` restores the repo-wide REST issue/PR scans. |
 | `collection.threading_mode` | `"single"` | Set to `"sharded"` with `pr_child_mode=graphql` to parallelize large-repo PR batches (v0.18.3+). |
 | `collection.matview_rebuild_day` | `"saturday"` | Or `"disabled"` to turn off the weekly 8Knot view rebuild. |
-| `collection.supply_chain_refresh_hours` | `24` | Cadence of the two supply-chain views' refresh (seconds each); `0` turns the schedule off (`aveloxis refresh-views --set supply-chain` still works). |
+| `collection.supply_chain_refresh_hours` | `24` | Cadence of the three supply-chain views' refresh (seconds each); `0` turns the schedule off (`aveloxis refresh-views --set supply-chain` still works). |
 | `web.dev_mode` | `false` | Set `true` for local HTTP development (see Development Mode below): plain-HTTP cookies, and loopback email confirmation links when `mail.site_url` is unset. Never enable in production. |
 | `log_level` | `"info"` | `debug` / `info` / `warn` / `error`. |
 
@@ -545,13 +545,13 @@ Combine with `aveloxis prioritize <url>` if you want the re-collection to start 
 aveloxis migrate
 ```
 
-Creates 178 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the two supply-chain views the GUI reads:
-- **`aveloxis_data`** (117 tables + 22 materialized views) — all collected data plus analytics views
-- **`aveloxis_ops`** (57 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
+Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
+- **`aveloxis_data`** (120 tables + 23 materialized views) — all collected data plus analytics views
+- **`aveloxis_ops`** (62 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
 - **`aveloxis_scan`** (4 tables) — scancode per-file license/copyright results and history
 - **`aveloxis_augur_data`** (6 views) — Augur compatibility layer for 8Knot. Contains views that alias Aveloxis column names to Augur conventions (e.g., `star_count` → `stars_count`, `pr_number` → `pr_src_number`). Only tables with column name differences have views here; identical tables resolve via search_path fallback to `aveloxis_data`.
 
-Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also creates the 20 8Knot materialized views (when `collection.materialized_views` is enabled, the default) and re-creates the two supply-chain views from their Go definition (always, with or without `--skip-views`; seconds) and runs a data cleanup pass that fixes any garbage timestamps (e.g., year 0001 BC from uninitialized fields) by setting them to NULL.
+Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also creates the 20 8Knot materialized views (when `collection.materialized_views` is enabled, the default) and re-creates the three supply-chain views from their Go definition (always, with or without `--skip-views`; seconds) and runs a data cleanup pass that fixes any garbage timestamps (e.g., year 0001 BC from uninitialized fields) by setting them to NULL.
 
 **8Knot integration:** Set `AUGUR_SCHEMA=aveloxis_augur_data,aveloxis_data` (no space after comma) in 8Knot's `.env`. The two-schema search path resolves Augur-named columns from `aveloxis_augur_data` first, then falls through to `aveloxis_data` for tables with identical schemas. For existing Augur databases, use `AUGUR_SCHEMA=augur_data` as before — the compatibility schema is not needed.
 
@@ -859,7 +859,7 @@ GitHub and GitLab implement the same `platform.Client` interface with 7 sub-inte
 | `EventCollector` | `ListIssueEvents`, `ListPREvents` | GitLab uses resource events API |
 | `MessageCollector` | `ListIssueComments`, `ListPRComments`, `ListReviewComments` | GitLab review comments use `/merge_requests/:iid/discussions` with diff position filtering |
 | `ReleaseCollector` | `ListReleases` | |
-| `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors` |
+| `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors`; a git author of the second has no username and is yielded with an empty login |
 
 All methods use Go 1.23 iterators (`iter.Seq2`) for memory-efficient streaming pagination.
 
@@ -951,7 +951,7 @@ When `collection.materialized_views` is enabled (the default), Aveloxis creates 
 | `explorer_repo_files` | Latest SCC file listing per repo (most recent analysis date) |
 | `issue_reporter_created_at` | Legacy issue reporter view |
 
-Two further materialized views, `explorer_package_exposure` and `explorer_package_advisory`, are **Aveloxis-owned** (v0.29.61): the GUI's dependencies page reads them through the API, nothing in 8Knot does, and they have their own lifecycle — every `aveloxis migrate` re-creates them from their Go definition (seconds), `aveloxis serve` builds them when missing regardless of `collection.materialized_views`, and refreshes them every `collection.supply_chain_refresh_hours` (default 24), never inside the weekly 8Knot rebuild. See [Materialized views → Supply-chain package views](docs/architecture/materialized-views.md).
+Three further materialized views, `explorer_package_exposure`, `explorer_package_advisory` and `explorer_package_usage`, are **Aveloxis-owned** (v0.29.61): the GUI's dependencies page reads them through the API, nothing in 8Knot does, and they have their own lifecycle — every `aveloxis migrate` re-creates them from their Go definition (seconds), `aveloxis serve` builds them when missing regardless of `collection.materialized_views`, and refreshes them every `collection.supply_chain_refresh_hours` (default 24), never inside the weekly 8Knot rebuild. See [Materialized views → Supply-chain package views](docs/architecture/materialized-views.md).
 
 **Optional:** `collection.materialized_views` (default `true`) says whether this deployment has the views at all. With it `false`, neither `aveloxis serve` nor `aveloxis migrate` creates or rebuilds them. Views that already exist are kept, and `aveloxis refresh-views` and the weekly rebuild still refresh whatever exists — they ask the database catalog which views are present, not this setting — so the option prevents creation and rebuild by migration, not refreshes of views already there. Everything that follows assumes they are enabled.
 
@@ -961,8 +961,8 @@ Two further materialized views, `explorer_package_exposure` and `explorer_packag
 
 Four schemas in PostgreSQL: two with full parity to Augur's `augur_data` and `augur_operations`, a dedicated schema for ScanCode results, and one carrying the Augur-compatibility views:
 
-- **`aveloxis_data`** (117 tables + 22 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the two supply-chain views.
-- **`aveloxis_ops`** (57 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
+- **`aveloxis_data`** (120 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
+- **`aveloxis_ops`** (62 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
 - **`aveloxis_scan`** (4 tables) — ScanCode per-file license and copyright detection: `scancode_scans` (scan metadata), `scancode_file_results` (per-file SPDX license, copyrights, holders, packages as JSONB), plus `_history` tables for both.
 - **`aveloxis_augur_data`** (views only, no tables) — Augur-compatibility views for 8Knot: `repo`, `repo_info`, `issues`, `pull_requests`, `releases`, `message`. Only the entities whose column names differ from Augur's need a view; 8Knot reads with `search_path = aveloxis_augur_data,aveloxis_data` so everything else resolves straight through to the real tables.
 
@@ -1061,7 +1061,7 @@ Both platforms collect the same data types. Most fields have full parity; known 
 | PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` + resource events | `pull_request_events` |
 | Releases | `/repos/{o}/{r}/releases` | `/projects/{id}/releases` | `releases` |
 | Repo Info (metadata) | GraphQL API (counts, community profile, license, status) | `/projects/{id}?statistics=true` + `/issues_statistics` + MR counts via `X-Total` | `repo_info` (latest) + `repo_info_history` |
-| Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` | `contributors` + `contributor_identities` |
+| Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` (git authors: a name and an address, no username; stored by the address with an empty `cntrb_login`, none stored without a usable address) | `contributors` + `contributor_identities` |
 | Clone Stats | `/traffic/clones` | `/projects/{id}/statistics` (daily HTTP clone and pull counts for the last 30 days, at least the Reporter role, no unique counts) | `repo_clones` |
 | Traffic: views, top paths and referrers, 14-day and weekly unique visitors and cloners (v0.29.118) | `/traffic/views` (daily and weekly), `/traffic/clones?per=week`, `/traffic/popular/paths`, `/traffic/popular/referrers` | Not available via API | `repo_views` + `repo_traffic_paths` + `repo_traffic_referrers` + `repo_traffic_windows` + `repo_traffic_weeks` |
 | Commits (git) | `git clone --bare` + `git log --numstat` (default branch) | Same | `commits` + `commit_parents` + `commit_messages` |

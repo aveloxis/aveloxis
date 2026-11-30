@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.291 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=4ccd386b"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,18 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -814,9 +831,9 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -1076,6 +1093,10 @@
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1256,7 @@
 <li class="toctree-l2"><a class="reference internal" href="materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1271,7 @@
 <li class="toctree-l2"><a class="reference internal" href="materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1707,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1789,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -2432,6 +2483,7 @@ trees of the repository are unaffected: a broken fixture pom is its own tree.</p
 <p><strong>No budgets inside the readers.</strong> 0.29.195 to 0.29.212 counted work, and later memory and remote requests, inside the Maven and Gradle readers and refused a file or a tree past an allowance. Those allowances are gone: they refused an honest build of 3,000 Gradle projects, and one of them could give a dependency the wrong version. What remains inside the readers is what a single file’s correctness needs: the largest build file read (8 MiB), the length of a parent chain (32), the size of an interpolated value.</p>
 <p><strong>A pom that is not known.</strong> A managed version is taken from a parent or a BOM only if every pom Maven would consult before it is known not to manage the artifact. A parent or BOM is looked for at its <code class="docutils literal notranslate"><span class="pre">relativePath</span></code> and then by its coordinates, before any package repository is asked. From 0.29.216 the lookup by coordinates is only among the poms of a build: the poms joined by <code class="docutils literal notranslate"><span class="pre">&lt;modules&gt;</span></code> entries, in either direction. Two builds are looked in: the build of the pom that names the coordinates, and (0.29.217) the build of the pom being read. The second matters for a parent that is used through <code class="docutils literal notranslate"><span class="pre">relativePath</span></code> and that no pom lists as a module: by the first rule alone it is a build of its own, and a BOM it imports from the build its child belongs to was not found. This stands for what Maven resolves without a repository, the projects of the build being run; which build Maven is run on is not known here. When the two builds together hold two poms with the coordinates, neither is taken. A pom elsewhere in the repository (a test fixture, an example, an archetype template, a vendored build) is never taken, whatever coordinates it gives itself; 0.29.215 took any one pom of the repository with the coordinates, and a fixture that called itself a published parent had its versions stored. A pom fetched from a repository is part of no build of the clone, so its parent and its imports are asked of the repositories and nothing of the clone is taken for them. A repository whose parent or BOM sits in the clone without being a module of the build now gets the published pom, or <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code>.</p>
 <p>A pom whose content is not known withholds: its lookup failed; its repository is refused; it was never asked for (a snapshot, a version range, <code class="docutils literal notranslate"><span class="pre">LATEST</span></code> or <code class="docutils literal notranslate"><span class="pre">RELEASE</span></code>, a coordinate that cannot be resolved or that no request can be built from, no repository configured, a repository the build declares that is not asked: <code class="docutils literal notranslate"><span class="pre">http</span></code>, credentials, <code class="docutils literal notranslate"><span class="pre">mavenLocal</span></code>, or <code class="docutils literal notranslate"><span class="pre">collection.declared_repository_fetch</span></code> off); it is in the build and could not be read (poms declared ISO-8859-1, Windows-1252, US-ASCII or XML 1.1 are read; other declared encodings, such as ISO-8859-15, are not, and withhold); two poms of the build carry its coordinates; it lies beyond a chain of 32 parents or 32 nested imports, or in a parent or import cycle. So does a pom that manages the artifact at a version it cannot give. The dependency then has no version and <code class="docutils literal notranslate"><span class="pre">version_reason</span></code> says why. A pom that every repository answered “not found” for does not withhold: that is an answer. A tree in which anything was withheld is reported not whole.</p>
+<p><strong>Profiles since 0.29.286.</strong> The rules below were checked against Maven itself, and four of them were wrong before. (1) A profile is evaluated: one activated by a property is decided on the assumption that no <code class="docutils literal notranslate"><span class="pre">-D</span></code> property is given (<code class="docutils literal notranslate"><span class="pre">!x</span></code> is active, a named value is not); one activated by a file is decided from the clone, in the directory of the pom being built, and never by following a path or a link out of the clone. (2) A default profile is off when another profile of the same pom is active; a child’s active profile leaves its parent’s default on. (3) A profile activated by the JDK, the operating system or a property of the building machine cannot be decided from a repository: what it would change, and what a default profile beside it sets, has no version and the reason <code class="docutils literal notranslate"><span class="pre">profile_not_determined</span></code>. (4) The <code class="docutils literal notranslate"><span class="pre">&lt;modules&gt;</span></code> of a default profile are joined into the build. A dependency managed by type or classifier takes only an entry of the same type and classifier. The paragraph that follows describes 0.29.216 to 0.29.285.</p>
 <p><strong>Profiles (0.29.216).</strong> The build that is read is Maven’s default build. A profile with <code class="docutils literal notranslate"><span class="pre">&lt;activeByDefault&gt;true&lt;/activeByDefault&gt;</span></code> is applied as Maven applies it: its properties, its managed entries and its imports. Any other profile changes nothing, because which profiles a build activates (by property, JDK, operating system or file) is not known here. 0.29.215 withheld every version a profile might manage; those versions are back. <code class="docutils literal notranslate"><span class="pre">profile_managed</span></code> means one thing: a pom’s own profile that is active by default declares the dependency with a version, so that pom’s own declaration of it with no version is not given the managed version. A module below that declares the dependency itself is not affected (0.29.217; 0.29.215 and 0.29.216 withheld its version too). The <code class="docutils literal notranslate"><span class="pre">&lt;modules&gt;</span></code> of a default profile are not joined into the build, so a parent or BOM listed only there is not found by its coordinates. A <code class="docutils literal notranslate"><span class="pre">&lt;properties&gt;</span></code> element inside a profile’s <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;</span></code> or <code class="docutils literal notranslate"><span class="pre">&lt;reporting&gt;</span></code> is a plugin’s: it is not the profile’s and not the pom’s, and is not read (0.29.218; 0.29.217 took it for a property of the pom, so it stood over the pom’s own properties written after <code class="docutils literal notranslate"><span class="pre">&lt;profiles&gt;</span></code>). The reader of a single file finds where a profile, its <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;</span></code> and its <code class="docutils literal notranslate"><span class="pre">&lt;reporting&gt;</span></code> end by the first closing tag of that name, so this holds up to that tag only (see the known differences). <code class="docutils literal notranslate"><span class="pre">&lt;activeByDefault&gt;</span></code> is read wherever it stands in the profile and in any case (0.29.217). Maven also deactivates default profiles when another profile of the same pom is activated; that cannot be known, and the default build is what is modelled.</p>
 <p>Known differences from Maven: a pom listed by two aggregators joins both builds; a fetched pom finds nothing in the clone, where Maven’s reactor would serve a module of the running build; profiles activated by JDK, operating system, file or property are taken as inactive; the modules a default profile lists are not part of the build; a pom of the repository whose file is not named <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> and that is reached only through a <code class="docutils literal notranslate"><span class="pre">relativePath</span></code> finds no parent or BOM in the repository by coordinates; where a plugin’s configuration inside a profile’s <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;</span></code> itself holds a <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;</span></code> element (the fabric8 docker-maven-plugin’s <code class="docutils literal notranslate"><span class="pre">&lt;images&gt;&lt;image&gt;&lt;build&gt;</span></code>) or a <code class="docutils literal notranslate"><span class="pre">&lt;profile&gt;</span></code> element (the spring-boot-maven-plugin’s <code class="docutils literal notranslate"><span class="pre">&lt;configuration&gt;&lt;profiles&gt;&lt;profile&gt;</span></code>), the reader of a single file takes the profile’s build, or the profile, to end at that inner closing tag, and a plugin-configuration <code class="docutils literal notranslate"><span class="pre">&lt;properties&gt;</span></code> element written after it is still read as a property (the profile’s, or the pom’s), where Maven reads it as the plugin’s.</p>
 <p><strong>Gradle (0.29.215, corrected in 0.29.216).</strong> Two mechanisms are told apart. <em>Platforms</em> (<code class="docutils literal notranslate"><span class="pre">platform</span></code>, <code class="docutils literal notranslate"><span class="pre">enforcedPlatform</span></code>): the highest recommended version wins, by Gradle’s version ordering (numeric parts numerically, a number above a word, and <code class="docutils literal notranslate"><span class="pre">dev</span></code> &lt; other words &lt; <code class="docutils literal notranslate"><span class="pre">rc</span></code> &lt; <code class="docutils literal notranslate"><span class="pre">snapshot</span></code> &lt; <code class="docutils literal notranslate"><span class="pre">final</span></code> &lt; <code class="docutils literal notranslate"><span class="pre">ga</span></code> &lt; <code class="docutils literal notranslate"><span class="pre">release</span></code> &lt; <code class="docutils literal notranslate"><span class="pre">sp</span></code>); one enforced version overrides; a platform that could not be obtained leaves a dependency with NO written version not determined. <em>The Spring dependency-management plugin</em> (<code class="docutils literal notranslate"><span class="pre">mavenBom</span></code> imports and Spring Boot’s own BOM): BOMs apply in order, Boot’s first, and the last that manages the artifact answers; explicit <code class="docutils literal notranslate"><span class="pre">dependency</span></code> entries override imports; only a BOM that is not known AFTER the answer withholds. When both mechanisms manage one artifact at different versions, or two versions cannot be ordered, the version is not determined (<code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code>). A value longer than is read gives <code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>.</p>

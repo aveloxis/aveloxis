@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Configuration &mdash; Aveloxis 0.29.291 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=4ccd386b"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,18 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -814,9 +831,9 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -1076,6 +1093,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1256,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1271,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1707,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1789,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -1947,6 +1998,18 @@ a half against its own reference table below:</p>
 <span class="w">    </span><span class="nt">&quot;osv_rejected_queries_per_batch&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;osv_pages_per_query&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;package_key_fill_rows&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">1000</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;advisory_drain&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;advisory_settle_minutes&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;advisory_first_fill_hold_hours&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">24</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;advisory_ticker&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;exploited_catalogues&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;kev&quot;</span><span class="p">],</span>
+<span class="w">    </span><span class="nt">&quot;epss_scores&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;cve_records_days&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">7</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;advisory_source_hours&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">24</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;likely_upper_percent&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">10</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;likely_lower_percent&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;source_clear_share_percent&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5</span><span class="p">,</span>
+<span class="w">    </span><span class="nt">&quot;source_clear_min&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">20</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;repository_host_check_hours&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">24</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;manifest_read_cpu_seconds&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">180</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;manifest_read_memory_mb&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">2048</span><span class="p">,</span>
@@ -2225,7 +2288,7 @@ a half against its own reference table below:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code></p></td>
 <td><p>boolean</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
-<td><p>Whether this deployment HAS the 20 8Knot materialized views (the two supply-chain views are not governed by this — see <code class="docutils literal notranslate"><span class="pre">supply_chain_refresh_hours</span></code>). They are derived data for 8Knot and the analytics queries; a deployment that never reads them can set this to <code class="docutils literal notranslate"><span class="pre">false</span></code> and skip building them on every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>. Setting it <code class="docutils literal notranslate"><span class="pre">false</span></code> does not DROP views that already exist — that is an operator action, not a config one — so a deployment that turns it off keeps refreshing the views it already built, by the weekly schedule and by <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span></code> alike. Both ask the database what it has: on a database without the 8Knot set they say so and do nothing.</p></td>
+<td><p>Whether this deployment HAS the 20 8Knot materialized views (the three supply-chain views are not governed by this — see <code class="docutils literal notranslate"><span class="pre">supply_chain_refresh_hours</span></code>). They are derived data for 8Knot and the analytics queries; a deployment that never reads them can set this to <code class="docutils literal notranslate"><span class="pre">false</span></code> and skip building them on every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>. Setting it <code class="docutils literal notranslate"><span class="pre">false</span></code> does not DROP views that already exist — that is an operator action, not a config one — so a deployment that turns it off keeps refreshing the views it already built, by the weekly schedule and by <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span></code> alike. Both ask the database what it has: on a database without the 8Knot set they say so and do nothing.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code></p></td>
 <td><p>string</p></td>
@@ -2270,7 +2333,7 @@ a half against its own reference table below:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">24</span></code></p></td>
-<td><p>v0.29.61: how often <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the two Aveloxis-owned supply-chain views (<code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> — the GUI’s dependencies page reads them through the API). Independent of <code class="docutils literal notranslate"><span class="pre">materialized_views</span></code> and <code class="docutils literal notranslate"><span class="pre">matview_rebuild_day</span></code>: every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates the pair from its Go definition and <code class="docutils literal notranslate"><span class="pre">serve</span></code> builds it when missing, on every deployment; the refresh runs CONCURRENTLY and takes seconds at fleet scale, never pausing collection. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> still refreshes them); a negative value, or one above 2,562,047 (where the hours no longer fit a Go duration), is refused at load. Default 24 because the profile’s <code class="docutils literal notranslate"><span class="pre">median_days_open</span></code> has day resolution and exposure counts move as repositories are re-collected over days.</p></td>
+<td><p>v0.29.61: how often <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the three Aveloxis-owned supply-chain views (<code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> — the GUI’s dependencies page reads them through the API). Independent of <code class="docutils literal notranslate"><span class="pre">materialized_views</span></code> and <code class="docutils literal notranslate"><span class="pre">matview_rebuild_day</span></code>: every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates the pair from its Go definition and <code class="docutils literal notranslate"><span class="pre">serve</span></code> builds it when missing, on every deployment; the refresh runs CONCURRENTLY and takes seconds at fleet scale, never pausing collection. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> still refreshes them); a negative value, or one above 2,562,047 (where the hours no longer fit a Go duration), is refused at load. Default 24 because the profile’s <code class="docutils literal notranslate"><span class="pre">median_days_open</span></code> has day resolution and exposure counts move as repositories are re-collected over days.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.osv_rejected_queries_per_batch</span></code></p></td>
 <td><p>integer</p></td>
@@ -2286,6 +2349,66 @@ a half against its own reference table below:</p>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">1000</span></code></p></td>
 <td><p>v0.29.173: the rows one step of the package-key fill visits. From 0.29.172 every dependency row is stored with a package key; rows written earlier, in repositories that are not analysed again (archived, gone, failing), have none. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> gives them one, once per database: it walks the dependency inventory and the lockfile packages from start to end, one step a second, and remembers where it is, so a restart resumes and a finished fill never starts over. The start log line <code class="docutils literal notranslate"><span class="pre">package-key</span> <span class="pre">fill</span></code> shows the effective value and <code class="docutils literal notranslate"><span class="pre">package-key</span> <span class="pre">fill</span> <span class="pre">complete</span></code> reports each table. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the fill off (the rows then get a key only when their repository is analysed again). Negative values and values above 50,000 are refused at load.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.advisory_drain</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>0.29.238: the advisory drain, a loop in <code class="docutils literal notranslate"><span class="pre">serve</span></code> that fetches a record from OSV for every stored advisory that has none: the rows the 0.29.237 migrate filled from the findings, and the identifiers a scan stored when their detail could not be fetched. It asks for one advisory at a time, walks the store in passes, and rests an hour between passes. A fetch that fails is retried later, after 1, 4, 9 hours and so on up to a week. An advisory OSV answers not-found for twice, a day or more apart, is marked <code class="docutils literal notranslate"><span class="pre">upstream_gone</span></code> and not asked for again by the drain (the feed asks again if OSV lists it as modified, and a scan that names it restores it); its findings are unaffected. <code class="docutils literal notranslate"><span class="pre">false</span></code> turns the loop off: those advisories then keep what they have until a scan of a repository that holds them fetches their detail. That includes an advisory the feed tried to fetch and could not, of which only an empty row was kept: with the drain off, nothing asks for it again once it has left the feed’s 24 hours of overlap.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.advisory_settle_minutes</span></code></p></td>
+<td><p>integer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">5</span></code></p></td>
+<td><p>0.29.239: the rest between two passes of the advisory settler. Since that release a repository’s pages show what the stored advisory says, and a cached page has no time limit. When an advisory’s displayed values change (a new severity, a corrected summary, a withdrawal), the settler replaces the cached pages of every repository that holds it. A page follows such a change within the pass in progress, this interval, and the pass that settles it. <code class="docutils literal notranslate"><span class="pre">1</span></code> to <code class="docutils literal notranslate"><span class="pre">1440</span></code>. <code class="docutils literal notranslate"><span class="pre">0</span></code> is refused: the settler cannot be turned off.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.advisory_first_fill_hold_hours</span></code></p></td>
+<td><p>integer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">24</span></code></p></td>
+<td><p>0.29.239: the bound of the first-fill hold. After the migrate that fills the advisory store, nearly every advisory changes once, when the drain fetches its record. Replacing every repository’s pages as that goes would replay them once per pass for hours. The replacements owed by an advisory’s first record therefore wait until the drain’s first pass is complete, or until this many hours after that migrate, whichever is first, and are settled once. Any other change settles at the usual interval meanwhile. Size it as the number of advisories divided by the requests a second the drain makes (one at a time; the fleet measured for the default held about 29,000 advisories). <code class="docutils literal notranslate"><span class="pre">0</span></code> means no hold; at most <code class="docutils literal notranslate"><span class="pre">720</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.advisory_ticker</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>0.29.245: re-linking. When an advisory is new, or the packages and versions it affects change, <code class="docutils literal notranslate"><span class="pre">serve</span></code> matches the repositories that hold one of its packages against it at once, one repository at a time, without waiting for each repository’s next scan. It starts once the background package-key fills are complete (it finds repositories by that key; with <code class="docutils literal notranslate"><span class="pre">collection.package_key_fill_rows:</span> <span class="pre">0</span></code>, or after a fill step fails until <code class="docutils literal notranslate"><span class="pre">serve</span></code> is restarted, they never complete and re-linking never starts), and it uses the same OSV requests a scan makes, for those packages only. From 0.29.246 the same key switches the feed: every 15 minutes <code class="docutils literal notranslate"><span class="pre">serve</span></code> reads the top of OSV’s per-ecosystem lists of modified advisories (anonymous, from <code class="docutils literal notranslate"><span class="pre">osv-vulnerabilities.storage.googleapis.com</span></code>) and fetches what is new or changed. <code class="docutils literal notranslate"><span class="pre">false</span></code>: nothing is read and nothing is recorded for re-linking; a change reaches a repository at its next scan, as before 0.29.245.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.exploited_catalogues</span></code></p></td>
+<td><p>list of strings</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[&quot;kev&quot;]</span></code></p></td>
+<td><p>0.29.242: the exploitation catalogues <code class="docutils literal notranslate"><span class="pre">serve</span></code> loads. <code class="docutils literal notranslate"><span class="pre">kev</span></code> is CISA’s catalogue of known exploited vulnerabilities, read anonymously from cisa.gov. <code class="docutils literal notranslate"><span class="pre">euvd</span></code> is ENISA’s European Vulnerability Database exploited list, read from its public API at one request a second; it is not on by default. Each load reads the list’s one file of every entry (0.29.279; each entry by its CVE and EUVD identifier) and then walks the paged list, which carries each entry’s other identifiers (GHSA). A completed walk replaces what the catalogue listed with the identifiers of the file and the walk together. A walk that fails part-way adds the identifiers of the file and of the pages it read, removes nothing, and the load is reported as failed. If the file cannot be read, a warning is logged and the walk alone is used. Its terms as read on 2026-11-29: the EUVD site publishes no terms of its own for the API and links to ENISA’s legal notice, which allows reproduction of the site’s material, data included, provided ENISA is credited, and gives no warranty of accuracy; the API page asks for no key and states no rate limit beyond 100 records a request; the site’s robots file excludes nothing. Aveloxis names the catalogue wherever it shows the flag, which is the credit. Read the notice yourself before turning it on: it can change. An advisory any enabled catalogue lists is shown as “known exploited”, with the catalogues named. <code class="docutils literal notranslate"><span class="pre">[]</span></code> loads none. Removing a catalogue from the list stops its loads and removes nothing: what it listed at its last load stays “known exploited” under its name and is still applied to new advisories. The digest still mails on it when the catalogue had completed a load; for one that only ever added entries part-way (an EUVD walk that never finished, with or without the list’s file), findings are recorded and never mailed. No command clears it (<code class="docutils literal notranslate"><span class="pre">advisory-sources</span> <span class="pre">confirm</span></code> is refused for a catalogue that is not listed).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.epss_scores</span></code></p></td>
+<td><p>bool</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code></p></td>
+<td><p>0.29.242: load the daily EPSS exploit-probability file (about 3 MB, anonymous). A score is kept only for a CVE some stored advisory carries. <code class="docutils literal notranslate"><span class="pre">false</span></code>: the file is no longer loaded. On a database that never loaded it, no advisory is “likely”; on one that did, the scores of the last load stay, with their date, and are applied to any advisory that carries a CVE the store already held then; an advisory for a CVE first seen later gets no score.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.cve_records_days</span></code></p></td>
+<td><p>integer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">7</span></code></p></td>
+<td><p>0.29.242: how often, in days, the bulk file of CVE records is downloaded from the CVE programme’s GitHub releases to learn which CVEs are rejected. The file is about 700 MB and is unpacked on disk in a per-process directory under the system’s temporary directory, which needs about 1.5 GB free while a load runs. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the download off; what an earlier load recorded as rejected stays (for the CVEs the store held then). <code class="docutils literal notranslate"><span class="pre">1</span></code> to <code class="docutils literal notranslate"><span class="pre">90</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.advisory_source_hours</span></code></p></td>
+<td><p>integer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">24</span></code></p></td>
+<td><p>0.29.242: how often the catalogues and the scores are loaded. They are published daily. <code class="docutils literal notranslate"><span class="pre">1</span></code> to <code class="docutils literal notranslate"><span class="pre">168</span></code>. A source that fails is tried again after 1, 4, 9 hours and so on, at most one interval.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.likely_upper_percent</span></code></p></td>
+<td><p>number</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">10</span></code></p></td>
+<td><p>0.29.242: an advisory becomes “likely” when the highest EPSS score among its CVEs reaches this percentage. 10% is the reference threshold of EPSS’s own published evaluation.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.likely_lower_percent</span></code></p></td>
+<td><p>number</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">5</span></code></p></td>
+<td><p>0.29.242: a “likely” advisory stops being so only when that score falls below this percentage, so a score near the upper value does not move the label, and every page that shows it, with each daily file. At most the upper value. When either value changes, the next <code class="docutils literal notranslate"><span class="pre">serve</span></code> start sets every label again from the upper value alone.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.source_clear_share_percent</span></code></p></td>
+<td><p>number</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">5</span></code></p></td>
+<td><p>0.29.242: the mass-clear guard. A source’s file that would clear more than this share of the advisory facts that source accounts for (and at least <code class="docutils literal notranslate"><span class="pre">source_clear_min</span></code>) has its additions applied and its removals held until <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code>. On ordinary days a file clears one fact or none. <code class="docutils literal notranslate"><span class="pre">100</span></code> holds nothing. Also the floor of the score file’s size: a file with this share fewer rows than the one before it is refused as incomplete.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.source_clear_min</span></code></p></td>
+<td><p>integer</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
+<td><p>0.29.242: the least number of facts a load must clear to be held, so that a source accounting for a handful of advisories is not held over one removal.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.repository_host_check_hours</span></code></p></td>
 <td><p>integer</p></td>
@@ -2376,7 +2499,7 @@ a half against its own reference table below:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.enrich_interval_minutes</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">30</span></code></p></td>
-<td><p>Cadence (minutes) of the thin-contributor profile enrichment ticker. Each tick processes one batch of up to 14,000 thin contributors via <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{login}</span></code>. With 14K candidates and 73 keys, even 60 minutes is well under the rate budget. From 0.29.71 to 0.29.119 it also aged <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">api</span></code>’s cached answers; since 0.29.120 it does not (they are valid until the repository is collected again, and a name filled in between collections shows after the next collection).</p></td>
+<td><p>Cadence (minutes) of the thin-contributor profile enrichment ticker. Each tick processes one batch of up to 14,000 thin contributors on GitHub via <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{login}</span></code>, and then up to 100 GitLab members on the configured GitLab instance via <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/:id</span></code> (0.29.283). With 14K candidates and 73 keys, even 60 minutes is well under the rate budget. From 0.29.71 to 0.29.119 it also aged <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">api</span></code>’s cached answers; since 0.29.120 it does not (they are valid until the repository is collected again, and a name filled in between collections shows after the next collection).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.search_resolve_interval_minutes</span></code></p></td>
 <td><p>integer</p></td>
@@ -3588,8 +3711,9 @@ not dump the entire findings table into one email.</p></li>
 shutdown, is retried with the SAME window on the next check (nothing
 is dropped); the window only advances after a successful send or a
 quiet evaluation. That holds on the very first run too: a first run
-whose query or send fails pins its window in the stamp file (v0.29.29
-for a send, v0.29.50 for the query).</p></li>
+whose query or send fails pins its window (v0.29.29 for a send,
+v0.29.50 for the query; in the database since 0.29.248, in the stamp
+file before).</p></li>
 <li><p>The digest only starts when it could be delivered. With the mailer
 disabled, or an <code class="docutils literal notranslate"><span class="pre">operator_email</span></code> that is not one deliverable address
 (a comma list, say), <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> logs
@@ -3598,10 +3722,40 @@ digest queries. The mailer is built at startup, so fix the config and
 restart <code class="docutils literal notranslate"><span class="pre">serve</span></code> (v0.29.29; v0.29.28 logged “enabled” and retried
 hourly, and earlier releases advanced the window and never mailed
 those findings).</p></li>
-<li><p>The email body itemizes up to 50 findings (most severe first) and
-always states the total; the state lives in
-<code class="docutils literal notranslate"><span class="pre">~/.aveloxis/vuln-digest-last</span></code>.</p></li>
-<li><p>Findings enter the digest by <code class="docutils literal notranslate"><span class="pre">first_detected_at</span></code>, so a finding is
+<li><p>The email body itemizes up to 100 findings, 50 in each of its two
+sections (the top section first; the ordinary section most severe
+first, after any flagged finding that waits, see below), and states the
+totals of what the mail carries. Of the top section one digest names at most 50; when more are new, the subject and the body say how many wait, and the next digests name them, longest detected first (0.29.267). The ordinary section names at most 50 as well, on a budget of its own (0.29.277; before, a full top section left it no line). A finding that waits is named in the top section when its turn comes. In the digest it waits through, it is also named in the ordinary section, first there and with what it is flagged as, if it is new in that digest’s window, at or above the severity floor, and passes <code class="docutils literal notranslate"><span class="pre">mail.vuln_digest_include_transitive</span></code> and <code class="docutils literal notranslate"><span class="pre">mail.vuln_digest_include_dev</span></code>; otherwise its only sign there is the count of findings to follow, and if its flag clears before its turn, no mail names it. The ordinary section’s 50 lines go to waiting findings first: when 50 or more of them are new in the window, the other findings of that window, critical ones included, are counted in that digest and not named, and waiting findings past the 50th are not named there either. The subject counts a waiting finding listed below both among the “other new” and among those “to follow”. One whose repository leaves the collection queue while it waits is recorded and never named. The digest’s state
+lives in the database (<code class="docutils literal notranslate"><span class="pre">aveloxis_ops.vuln_digest_state</span></code>) since
+0.29.248, so two <code class="docutils literal notranslate"><span class="pre">serve</span></code> processes share one window; until then it was
+the file <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/vuln-digest-last</span></code>, which the first start on
+0.29.248 reads. The file is still written after every digest, for a
+release before 0.29.248 started after a rollback; a file newer than
+the stored time advances it at a start, when the owner file beside it
+(<code class="docutils literal notranslate"><span class="pre">vuln-digest-last.owner</span></code>) names this database (0.29.266). Two <code class="docutils literal notranslate"><span class="pre">serve</span></code> processes on ONE
+database still both mail a digest that is due: run the digest from
+one of them.</p></li>
+<li><p><strong>A gap in the ordinary section.</strong> The ordinary section lists findings
+by the time their scan’s write began. A finding whose write was still
+open while a digest ran is not seen by that digest, and the next one
+starts after it: such a finding is in no digest’s ordinary section.
+This is as old as the digest (v0.27.12) and concerns the writes in
+flight at the moment a digest runs. The top section goes by its own
+record and is not affected; the vulnerabilities pages show every
+finding.</p></li>
+<li><p><strong>The top section (0.29.248).</strong> Findings whose advisory marks a
+malicious package, or is listed as known exploited, are mailed once
+each, ahead of everything else, whatever their severity and whatever
+the two include settings say: a malicious-package record carries no
+severity. They are mailed by a stored record, not by a time window, so
+a late detection, a changed interval or a mail outage cannot lose one.
+The first digest run after the upgrade records the findings already
+flagged and does not mail them; so does the first load of each
+exploitation catalogue. A finding flagged again after its flag cleared
+is mailed again. A finding about the repository’s own published
+package is never in this section.</p></li>
+<li><p>Findings enter the ordinary section by the time they entered exposure
+(their first detection, for one that was exposure from the start), so a finding is
 reported once when first seen — re-scans of the same vulnerability
 do not re-notify.</p></li>
 </ul>

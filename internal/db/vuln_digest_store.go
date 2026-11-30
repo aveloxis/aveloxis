@@ -22,6 +22,15 @@ type VulnDigestItem struct {
 	PackagePurl     string
 	Summary         string
 	FirstDetectedAt time.Time
+	// 0.29.248: what the mail needs to word an item of the top section.
+	// Class and Tier are the finding's (vulnclass); Malicious, Exploited
+	// and ExploitedSources its advisory's facts. The ordinary section's
+	// reader fills them too.
+	Class            string
+	Tier             string
+	Malicious        bool
+	Exploited        bool
+	ExploitedSources []string
 }
 
 // severityRank orders OSV severities for the digest floor. UNKNOWN
@@ -75,7 +84,8 @@ func (s *PostgresStore) GetNewVulnerabilityFindings(ctx context.Context, since t
 	rows, err := s.pool.Query(ctx, `
 		SELECT v.repo_id, r.repo_owner, r.repo_name, v.vuln_id,
 		       a.severity, COALESCE(v.package_purl, ''),
-		       a.summary, v.first_detected_at
+		       a.summary, v.first_detected_at,
+		       `+vulnClassSQL+`, `+vulnTierSQL+`, a.malicious, a.exploited, a.exploited_sources
 		FROM `+findingsWithAdvisorySQL+`
 		JOIN aveloxis_data.repos r ON r.repo_id = v.repo_id
 		-- v0.29.166: the window reads when the finding ENTERED EXPOSURE,
@@ -83,7 +93,7 @@ func (s *PostgresStore) GetNewVulnerabilityFindings(ctx context.Context, since t
 		-- before that release). First detection alone cannot serve: a
 		-- successor carries its predecessor's.
 		WHERE COALESCE(v.entered_exposure_at, v.first_detected_at) > $1
-		  AND v.resolved_at IS NULL
+		  AND `+liveFindingSQL+`
 		  AND ($3 OR COALESCE(v.dependency_kind, '') IS DISTINCT FROM 'transitive')
 		  AND ($4 OR COALESCE(v.dependency_scope, '') NOT IN ('dev','test','build','optional','peer'))
 		  -- Exposure only (exposurePredicateSQL): the repo's own release
@@ -106,7 +116,8 @@ func (s *PostgresStore) GetNewVulnerabilityFindings(ctx context.Context, since t
 	for rows.Next() {
 		var it VulnDigestItem
 		if err := rows.Scan(&it.RepoID, &it.RepoOwner, &it.RepoName, &it.VulnID,
-			&it.Severity, &it.PackagePurl, &it.Summary, &it.FirstDetectedAt); err != nil {
+			&it.Severity, &it.PackagePurl, &it.Summary, &it.FirstDetectedAt,
+			&it.Class, &it.Tier, &it.Malicious, &it.Exploited, &it.ExploitedSources); err != nil {
 			return nil, fmt.Errorf("scan digest item: %w", err)
 		}
 		items = append(items, it)

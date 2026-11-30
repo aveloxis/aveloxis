@@ -86,7 +86,16 @@ type gradleTree struct {
 // one more link.
 type gradleKnown struct {
 	vars *gradleVars
-	libs *gradleLibs
+	// onto (0.29.277) is the run of what the build files above assign ON
+	// the project here, inside their allprojects and subprojects blocks: the
+	// nearest file's first. Such a property is the project's own, and comes
+	// before its gradle.properties (at). rootProps are the root's
+	// gradle.properties, which are every project's own too; rootVars what
+	// the root's own build file leaves, which rootProject.x names.
+	onto      *gradleVars
+	rootProps map[string]string
+	rootVars  *gradleVars
+	libs      *gradleLibs
 	// platforms are the BOMs the build files above apply to the projects
 	// below them (allprojects, subprojects).
 	platforms *gradleList[gradleDecl]
@@ -406,8 +415,42 @@ func (t *gradleTree) at(dir string) *gradleKnown {
 	mark := len(t.unreadParts)
 	defer func() { k.unread = t.firstUnread(mark, k.unread) }()
 	t.buildSrc(k, filepath.Join(dir, "buildSrc"))
+	// The project's own properties, over what it inherits from the projects
+	// above (0.29.277; until then a directory's gradle.properties was the
+	// one layer in front, and what the files above assign came after it,
+	// whichever project they assign it on). The nearest last:
+	//
+	//   - the root's gradle.properties, which Gradle sets on EVERY project:
+	//     a project has the name itself, and does not look above for it;
+	//   - the directory's own gradle.properties;
+	//   - what the build files above assign on this project inside their
+	//     allprojects and subprojects blocks (onto), which run after the
+	//     properties files are loaded.
+	isRoot := t.rootOf(dir) == dir
+	switch {
+	case !isRoot && (len(k.rootProps) > 0 || k.rootVars != nil):
+		k.vars = &gradleVars{own: k.rootProps, parent: k.vars, every: true, rootScope: k.rootVars}
+	case isRoot && k.rootVars != nil:
+		// A build of its own inside another: the root above is not its
+		// root, and rootProject.x here is this project's own (a scope
+		// that settles nothing leaves the name to the plain lookup).
+		k.vars = &gradleVars{parent: k.vars, rootScope: &gradleVars{}}
+	}
+	if isRoot {
+		k.rootProps, k.rootVars = nil, nil
+	}
 	if content, ok := t.content(filepath.Join(dir, "gradle.properties")); ok {
-		k.vars = k.vars.push(gradleProperties(content), nil)
+		props := gradleProperties(content)
+		if under := k.vars; len(props) > 0 {
+			k.vars = under.push(props, nil)
+			if isRoot {
+				k.vars.every, k.rootProps = true, props
+			}
+		}
+	}
+	if k.onto != nil {
+		k.vars = k.vars.pushSeg(k.onto)
+		k.vars.every = true
 	}
 	for _, name := range []string{"settings.gradle", "settings.gradle.kts"} {
 		p := filepath.Join(dir, name)
@@ -448,7 +491,11 @@ func (t *gradleTree) below(up string) *gradleKnown {
 			pre := t.scan(p, content, k.vars, nil)
 			vars := t.applied(pre.applies, up, k.vars, 0, newGradleSeen(p), nil)
 			b := t.scanAfter(p, content, vars, k.vars, true, above.libs)
-			k.vars = vars.push(b.result())
+			// What the file sets on its own project is inherited below;
+			// what it sets on the projects below is their own (at).
+			self, selfGone, onto, ontoGone := b.resultByProject()
+			k.vars = vars.push(self, selfGone)
+			k.onto = k.onto.push(onto, ontoGone)
 			t.noteRepositories(p, b)
 			var nearer []string
 			for _, r := range b.repos {
@@ -465,6 +512,13 @@ func (t *gradleTree) below(up string) *gradleKnown {
 			}
 			k.shared = k.shared.with(nearer, nil)
 			k.platforms = k.platforms.with(nil, platforms)
+		}
+	}
+	if t.rootOf(up) == up {
+		// What rootProject.x names in the projects below. Never nil: a
+		// root that assigns nothing is still the root.
+		if k.rootVars = k.vars; k.rootVars == nil {
+			k.rootVars = &gradleVars{}
 		}
 	}
 	k.unread = t.firstUnread(mark, k.unread)

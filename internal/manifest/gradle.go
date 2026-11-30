@@ -244,6 +244,15 @@ type gradleBuild struct {
 	// inShared is set while the walk is inside an allprojects or
 	// subprojects block.
 	inShared bool
+	// anyBelow: the file assigns something inside such a block (a name of
+	// own behind gradleBelowScope).
+	anyBelow bool
+	// lost is set by a lookup of a name that IS assigned and whose value is
+	// not known: assigned twice with different values, in this file or in
+	// one above (gradleVars.gone). The reader of a version clears it before
+	// and asks after, to say why a version it could not read has none
+	// (model.VersionReasonValueNotRead).
+	lost bool
 	// repos are the entries of the file's repositories blocks; repoSeen
 	// the kind and address of each, so an entry is looked for in one step.
 	repos    []gradleRepo
@@ -666,7 +675,35 @@ type gradleVars struct {
 	// part of (what one applied script and the scripts it applies leave
 	// behind: gradleBundle). The link holds no assignments itself.
 	seg *gradleVars
+	// every (0.29.277): what this link holds is a property of EVERY project
+	// it is known to, set on the project itself and not inherited from the
+	// one above: the root's gradle.properties, and the run of what the
+	// build files above assign inside allprojects and subprojects blocks
+	// (gradleKnown.onto). A project's own property hides its parent's, so
+	// a declaration written for the projects below asks these before the
+	// file's own assignments (gradleEveryScope).
+	every bool
+	// rootScope, on the link a project below the root takes the root's
+	// gradle.properties with, is what the ROOT project's own build file
+	// leaves: what rootProject.ext.x names (gradleRootScope).
+	rootScope *gradleVars
 }
+
+// The scopes a name can be asked of a chain in, beside the plain one: the
+// name is written behind the scope's mark. No variable's name holds a NUL.
+const (
+	// gradleEveryScope: only the links that are properties of every
+	// project (gradleVars.every).
+	gradleEveryScope = "\x00every:"
+	// gradleRootScope: the root project's own scope (gradleVars.rootScope);
+	// not settled when the chain is the root's own, or knows no root.
+	gradleRootScope = "\x00root:"
+	// gradleBelowScope marks, in a build file's own assignments, the ones
+	// made inside an allprojects or subprojects block: they set the
+	// property on the projects BELOW the file, and are kept apart from the
+	// ones that set it on the file's own project (gradleBuild.set).
+	gradleBelowScope = "\x00below:"
+)
 
 // push is s with one more layer in front. Empty maps add nothing.
 func (s *gradleVars) push(own map[string]string, gone map[string]bool) *gradleVars {
@@ -693,7 +730,39 @@ func (s *gradleVars) get(name string) (value string, ok bool, layers int) {
 
 // find is get, and whether a layer settled the name (has it, or lost it):
 // a shared run that does not is passed through to what is behind it.
+//
+// A name written behind gradleRootScope or gradleEveryScope is asked in
+// that scope.
 func (s *gradleVars) find(name string) (value string, ok, settled bool, layers int) {
+	if bare, scoped := strings.CutPrefix(name, gradleRootScope); scoped {
+		for ; s != nil; s = s.parent {
+			layers++
+			if s.rootScope != nil {
+				v, has, done, n := s.rootScope.find(bare)
+				return v, has, done, layers + n
+			}
+		}
+		return "", false, false, layers
+	}
+	if bare, scoped := strings.CutPrefix(name, gradleEveryScope); scoped {
+		for ; s != nil; s = s.parent {
+			layers++
+			switch {
+			case !s.every:
+			case s.seg != nil:
+				if v, has, done, n := s.seg.find(bare); done {
+					return v, has, true, layers + n
+				}
+			case s.gone[bare]:
+				return "", false, true, layers
+			default:
+				if v, has := s.own[bare]; has {
+					return v, true, true, layers
+				}
+			}
+		}
+		return "", false, false, layers
+	}
 	for ; s != nil; s = s.parent {
 		if s.seg != nil {
 			v, has, done, n := s.seg.find(name)
@@ -726,20 +795,96 @@ func (b *gradleBuild) sure() map[string]int {
 // result is what the file leaves known below it, as a layer's two maps:
 // what it assigns, less the names it assigned twice differently, and those
 // names.
+//
+// The assignments made inside an allprojects or subprojects block
+// (gradleBelowScope) are part of it under their plain names: this is what a
+// script that is not a project's build file leaves (an applied script, a
+// settings file, a source of buildSrc), which is one scope as it was before
+// 0.29.277. A name such a script gives one value for its own project and
+// another for the ones below is not known.
 func (b *gradleBuild) result() (own map[string]string, gone map[string]bool) {
-	if len(b.own) == 0 && len(b.conflicted) == 0 {
-		return nil, nil
+	self, selfGone, below, belowGone := b.resultByProject()
+	if len(below) == 0 && len(belowGone) == 0 {
+		return self, selfGone
 	}
-	if len(b.conflicted) == 0 {
-		return b.own, nil
+	own, gone = make(map[string]string, len(self)+len(below)), make(map[string]bool, len(selfGone)+len(belowGone))
+	for k := range selfGone {
+		gone[k] = true
 	}
-	own = make(map[string]string, len(b.own))
-	for k, v := range b.own {
-		if !b.conflicted[k] {
-			own[k] = v
+	for k := range belowGone {
+		gone[k] = true
+	}
+	for k, v := range self {
+		own[k] = v
+	}
+	for k, v := range below {
+		if earlier, has := own[k]; has && earlier != v {
+			gone[k] = true
+			continue
 		}
+		own[k] = v
 	}
-	return own, b.conflicted
+	for k := range gone {
+		delete(own, k)
+	}
+	if len(gone) == 0 {
+		gone = nil
+	}
+	return own, gone
+}
+
+// resultByProject is what a project's build file leaves, by the project it
+// is left ON (0.29.277): self and selfGone are the properties of the file's
+// own project, which the projects below inherit when they have none of the
+// name themselves; below and belowGone the ones the file sets on every
+// project below it, inside an allprojects or subprojects block, which are
+// those projects' own.
+func (b *gradleBuild) resultByProject() (self map[string]string, selfGone map[string]bool, below map[string]string, belowGone map[string]bool) {
+	if len(b.own) == 0 && len(b.conflicted) == 0 {
+		return nil, nil, nil, nil
+	}
+	if !b.anyBelow {
+		if len(b.conflicted) == 0 {
+			return b.own, nil, nil, nil
+		}
+		self = make(map[string]string, len(b.own))
+		for k, v := range b.own {
+			if !b.conflicted[k] {
+				self[k] = v
+			}
+		}
+		return self, b.conflicted, nil, nil
+	}
+	for k, v := range b.own {
+		if b.conflicted[k] {
+			continue
+		}
+		if bare, is := strings.CutPrefix(k, gradleBelowScope); is {
+			if below == nil {
+				below = map[string]string{}
+			}
+			below[bare] = v
+			continue
+		}
+		if self == nil {
+			self = map[string]string{}
+		}
+		self[k] = v
+	}
+	for k := range b.conflicted {
+		if bare, is := strings.CutPrefix(k, gradleBelowScope); is {
+			if belowGone == nil {
+				belowGone = map[string]bool{}
+			}
+			belowGone[bare] = true
+			continue
+		}
+		if selfGone == nil {
+			selfGone = map[string]bool{}
+		}
+		selfGone[k] = true
+	}
+	return self, selfGone, below, belowGone
 }
 
 // gradleLibs are the catalogues' library accessors known at a directory: a
@@ -1358,12 +1503,17 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 	if args[0].kind == 'i' && len(args) >= 2 && args[1].kind == 'p' && (args[1].text == ":" || args[1].text == "=") {
 		fields := map[string]string{}
 		written := map[string]string{}
+		versionLost := false
 		for _, part := range gradleSplit(args) {
 			if len(part) < 3 || part[0].kind != 'i' {
 				continue
 			}
-			v, w, _ := b.value(part[2:])
+			b.lost = false
+			v, w, known := b.value(part[2:])
 			fields[part[0].text], written[part[0].text] = v, w
+			if part[0].text == "version" {
+				versionLost = !known && b.lost
+			}
 		}
 		if written["name"] == "" {
 			return
@@ -1372,7 +1522,13 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 		if written["version"] != "" {
 			w += ":" + written["version"]
 		}
+		before := len(b.decls)
 		b.add(config, fields["group"], fields["name"], fields["version"], w, platform)
+		if versionLost && len(b.decls) > before {
+			// The version is a variable the build assigns twice with
+			// different values: it has none, and that is said.
+			b.decls[len(b.decls)-1].reason = model.VersionReasonValueNotRead
+		}
 		return
 	}
 	// Coordinates, one or several.
@@ -1493,9 +1649,13 @@ func (b *gradleBuild) coordinate(config string, toks []gradleTok, platform bool)
 		if at := strings.LastIndexByte(parts[len(parts)-1], '@'); at >= 0 && len(parts) == 3 {
 			raw = raw[:strings.LastIndexByte(raw, '@')]
 		}
+		b.lost = false
 		if v, ok := b.interpolate(raw); ok {
 			version = v
-		} else if b.writtenWithUnread(raw) {
+		} else if b.writtenWithUnread(raw) || b.lost {
+			// Written with a variable whose value was not read, or that the
+			// build assigns twice with different values (0.29.277: the
+			// second had no reason).
 			before := len(b.decls)
 			b.add(config, group, artifact, "", strings.ReplaceAll(written, "\x00", "$"), platform)
 			if len(b.decls) > before {
@@ -1620,25 +1780,101 @@ func gradleVarName(expr string) string {
 	return e
 }
 
+// lookup is the value of the variable an expression names.
+//
+// Whose property a name is (0.29.277; the build-tool harness is the
+// evidence, build_tools_gradle_test.go). Gradle looks a name up on the
+// project the script runs for, and only then on the projects above it:
+//
+//   - rootProject.x is the ROOT project's own (gradleRootScope), whatever
+//     the project that names it has under the name;
+//   - at the top of a build file the project is the file's own: what the
+//     file assigns outside allprojects and subprojects blocks (and inside
+//     allprojects), then what is known from outside, the nearest first
+//     (gradleTree.at: what the files above assign ON this project, its
+//     gradle.properties, the root's, and what the projects above have);
+//   - inside an allprojects or subprojects block the project is one BELOW
+//     the file: what the file assigns in such blocks, then what every
+//     project has of its own (gradleEveryScope), and only then the file's
+//     own project's properties, which the one below inherits.
 func (b *gradleBuild) lookup(expr string) (string, bool) {
 	name := gradleVarName(expr)
+	rooted := gradleNamesRoot(expr)
+	if rooted {
+		if v, ok, settled := b.outside(gradleRootScope + name); settled {
+			return v, ok
+		}
+	}
+	// A name written rootProject.x that the root's scope did not settle is
+	// read as the file's own project's, also inside a block for the
+	// projects below: in the root's own build file that is the root.
+	if b.inShared && !rooted {
+		if b.conflicted[gradleBelowScope+name] {
+			b.lost = true
+			return "", false
+		}
+		if v, ok := b.own[gradleBelowScope+name]; ok {
+			return v, true
+		}
+		if v, ok, settled := b.outside(gradleEveryScope + name); settled {
+			return v, ok
+		}
+	}
 	if b.conflicted[name] {
+		b.lost = true
 		return "", false
 	}
 	if v, ok := b.own[name]; ok {
 		return v, true
 	}
-	v, ok, _ := b.outer.get(name)
-	if _, seen := b.reads[name]; !seen {
-		b.reads[name] = gradleRead{value: v, ok: ok}
-	}
+	v, ok, _ := b.outside(name)
 	return v, ok
+}
+
+// outside asks what is known from outside the file for a name, in a scope
+// when the name is written with one, and notes what it was given (reads).
+// settled: a layer has the name, or has lost it.
+func (b *gradleBuild) outside(name string) (value string, ok, settled bool) {
+	value, ok, settled, _ = b.outer.find(name)
+	if _, seen := b.reads[name]; !seen {
+		b.reads[name] = gradleRead{value: value, ok: ok}
+	}
+	if settled && !ok {
+		b.lost = true
+	}
+	return value, ok, settled
+}
+
+// gradleNamesRoot reports an expression that names a property of the root
+// project: rootProject.x, rootProject.ext.x, rootProject.extra["x"].
+func gradleNamesRoot(expr string) bool {
+	return strings.HasPrefix(strings.TrimSpace(expr), "rootProject.")
 }
 
 // set gives a variable its value. A second, different value in the same
 // file makes it unknown: the two are usually the branches of a condition,
 // and choosing one would be a guess.
+//
+// Inside a subprojects block the value is set on the projects below, and
+// not on the file's own; inside an allprojects block on both
+// (gradleBelowScope, 0.29.277: until then every assignment of a file was
+// one scope, and a subprojects block changed the root project's own
+// versions).
 func (b *gradleBuild) set(name, value string) {
+	if !b.inShared {
+		b.setOn(name, value)
+		return
+	}
+	b.anyBelow = true
+	b.setOn(gradleBelowScope+name, value)
+	if !b.inSubOnly {
+		b.setOn(name, value)
+	}
+}
+
+// setOn is set for one project's name (the plain name, or the name behind
+// gradleBelowScope).
+func (b *gradleBuild) setOn(name, value string) {
 	if b.conflicted[name] {
 		return
 	}

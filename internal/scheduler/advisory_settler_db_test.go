@@ -182,7 +182,7 @@ func TestAdvisorySettlerConverges(t *testing.T) {
 	// batches; deleting with the first would lose the rest).
 	h := f.hooks()
 	h.failBatch = 2
-	if _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err == nil {
+	if _, _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err == nil {
 		t.Fatal("the pass that died reported no error")
 	}
 	if got := f.owed(t); got != 4 {
@@ -197,7 +197,7 @@ func TestAdvisorySettlerConverges(t *testing.T) {
 	// that row is a different row and must survive the pass's delete.
 	h = f.hooks()
 	h.duringPass = func() { f.owe(t, f.id(2)) }
-	more, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2)
+	more, _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2)
 	if err != nil || more {
 		t.Fatalf("pass 2: more %v, err %v", more, err)
 	}
@@ -218,7 +218,7 @@ func TestAdvisorySettlerConverges(t *testing.T) {
 
 	// Pass 3 settles that row: only the holder of the second advisory.
 	h = f.hooks()
-	if _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err != nil {
+	if _, _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err != nil {
 		t.Fatal(err)
 	}
 	if len(h.stamps) != 1 || h.stamps[f.repos[4]] != 1 {
@@ -229,7 +229,7 @@ func TestAdvisorySettlerConverges(t *testing.T) {
 	}
 	// Pass 4: nothing owed, nothing stamped.
 	h = f.hooks()
-	if more, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err != nil || more || h.batches != 0 {
+	if more, _, err := advisorySettlePass(ctx, h, logger, time.Hour, 100, 2); err != nil || more || h.batches != 0 {
 		t.Errorf("a pass with nothing owed: more %v, err %v, %d stamp batches", more, err, h.batches)
 	}
 }
@@ -243,7 +243,7 @@ func TestAdvisorySettlerRunsOnWhileMoreIsOwed(t *testing.T) {
 	}
 	h := f.hooks()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	more, err := advisorySettlePass(context.Background(), h, logger, time.Hour, 2, 100)
+	more, _, err := advisorySettlePass(context.Background(), h, logger, time.Hour, 2, 100)
 	if err != nil || !more || f.owed(t) != 3 {
 		t.Fatalf("a pass limited to 2 rows of 5: more %v, err %v, %d left; want more, 3 left", more, err, f.owed(t))
 	}
@@ -253,7 +253,7 @@ func TestAdvisorySettlerRunsOnWhileMoreIsOwed(t *testing.T) {
 	go func() {
 		// An interval of an hour: if the loop rested after a full take the
 		// test would time out.
-		runAdvisorySettlerWith(ctx, h, logger, time.Hour, time.Hour, 2, 100)
+		runAdvisorySettlerWith(ctx, h, logger, time.Hour, time.Hour, 0, 2, 100, nil)
 		close(done)
 	}()
 	deadline := time.After(20 * time.Second)
@@ -307,7 +307,7 @@ func TestAdvisoryFirstFillHoldKnobEndToEnd(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := f.hooks()
-			if _, err := advisorySettlePass(ctx, h, slog.New(slog.NewTextHandler(io.Discard, nil)), cfg.Collection.AdvisoryFirstFillHold(), 100, 100); err != nil {
+			if _, _, err := advisorySettlePass(ctx, h, slog.New(slog.NewTextHandler(io.Discard, nil)), cfg.Collection.AdvisoryFirstFillHold(), 100, 100); err != nil {
 				t.Fatal(err)
 			}
 			if settled := f.owed(t) == 0; settled != tc.wantSettled {

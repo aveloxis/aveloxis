@@ -1856,11 +1856,21 @@ func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []m
 	// Keep the richest data (longest non-empty fields win).
 	merged := make(map[string]*model.Contributor)
 	var identMap = make(map[string][]model.ContributorIdentity)
+	// The address each login's FIRST entry with a forge user id carried,
+	// read before the merge below mixes entries: the alias step may keep
+	// an address only for the forge user it came with, and an entry with
+	// no user id (a git author name) may share the login (R5).
+	identifiedAddr := make(map[string]observation)
 
 	for i := range contribs {
 		c := &contribs[i]
 		if c.Login == "" {
 			continue
+		}
+		if o := observationOf(c, c.Identities); o.usableAddress() != "" {
+			if _, seen := identifiedAddr[c.Login]; !seen {
+				identifiedAddr[c.Login] = o
+			}
 		}
 		existing, ok := merged[c.Login]
 		if !ok {
@@ -1946,6 +1956,10 @@ func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []m
 		// in the savepoint name.
 		var spCounter int
 
+		// What the alias and replaced-login steps of this attempt did,
+		// reported once after the commit (contributor_observed.go).
+		var tally observedTally
+
 		// Acquire contributor locks in a DETERMINISTIC order (sorted by login)
 		// across every concurrent worker. Without this, the map iteration order
 		// is random, so two workers whose batches both touch popular shared
@@ -1977,7 +1991,15 @@ func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []m
 		renamedTo := s.knownRenames(ctx, tx, merged, logins)
 
 		for _, login := range logins {
-			if err := s.upsertOneContributor(ctx, tx, login, merged[login], identMap[login], renamedTo, captureErr, &spCounter); err != nil {
+			// The observation is the merged identities' forge user; its
+			// address is the one that came with that same user, or none.
+			obs := observationOf(nil, identMap[login])
+			if a, ok := identifiedAddr[login]; ok && a.platform == obs.platform && a.userID == obs.userID {
+				obs.address = a.address
+			} else {
+				obs.address = ""
+			}
+			if err := s.upsertOneContributor(ctx, tx, login, merged[login], identMap[login], renamedTo, captureErr, &spCounter, obs, &tally); err != nil {
 				return err
 			}
 		}
@@ -2001,6 +2023,7 @@ func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []m
 			}
 			return commitErr
 		}
+		tally.report(s.logger, "contributor batch")
 		return nil
 	})
 }
@@ -2100,7 +2123,16 @@ func (s *PostgresStore) knownRenames(ctx context.Context, tx pgx.Tx, merged map[
 // current-display-name mirror. Same shape as v0.22.12's
 // RenameContributorGhLogin, expressed here so it runs inside the batch
 // transaction.
+//
+// It RETURNS what the alias and replaced-login steps decide by
+// (contributor_observed.go): the row's address after this write, whether
+// the row is soft-deleted, who holds the observed address as an alias, and
+// the stored logins not yet in the history. Those reads are under this
+// statement's snapshot, so the gh_login it replaces is among them.
 const renameRecoveryUpdateSQL = `
+	WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
+	                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
+	                    $15::uuid AS det_id)
 	UPDATE aveloxis_data.contributors
 	SET gh_login        = $2,
 	    cntrb_email     = COALESCE(NULLIF(cntrb_email, ''),     $3),
@@ -2110,7 +2142,26 @@ const renameRecoveryUpdateSQL = `
 	    cntrb_canonical = COALESCE(NULLIF(cntrb_canonical, ''), $7),
 	    tool_version    = $8,
 	    data_collection_date = NOW()
-	WHERE cntrb_id = $1::uuid`
+	WHERE cntrb_id = $1::uuid
+	RETURNING` + observedAddressReportSQL + `,` + replacedLoginsReportSQL
+
+// relabelRenamed sends renameRecoveryUpdateSQL for the stored row id and
+// reads its report. A row that is no longer there changes nothing and is
+// not a failure, as when the statement returned no rows before it
+// reported: the report is then unknown and the steps do nothing.
+func relabelRenamed(ctx context.Context, tx pgx.Tx, id string, contrib *model.Contributor, obs observation, rep *observedReport) error {
+	args := append([]any{id, contrib.Login, contrib.Email,
+		contrib.FullName, contrib.Company, contrib.Location,
+		contrib.Canonical, ToolVersion}, obs.obsArgs()...)
+	*rep = observedReport{}
+	err := tx.QueryRow(ctx, renameRecoveryUpdateSQL, args...).Scan(append(rep.addressDest(), rep.loginDest()...)...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		*rep = observedReport{}
+		return nil
+	}
+	rep.known = err == nil
+	return err
+}
 
 // The savepoint statements of the contributor batch: one savepoint per
 // contributor (cntrb_sp_N) and one per identity row (ident_sp_N), N the
@@ -2136,8 +2187,14 @@ func identSavepointReleaseSQL(n uint) string { return fmt.Sprintf("RELEASE SAVEP
 // means "done or skipped" (skips are already captured via captureErr);
 // a non-nil return aborts the whole batch (savepoint machinery itself
 // failed, so the transaction is unusable).
-func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, login string, contrib *model.Contributor, idents []model.ContributorIdentity, renamedTo map[string]string, captureErr func(kind, login string, e error), spCounter *int) error {
+//
+// obs is the forge user and the address this contributor was observed
+// with, and tally takes what the alias and replaced-login steps did with
+// it once the row and its identities are written (keepObservedInTx).
+func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, login string, contrib *model.Contributor, idents []model.ContributorIdentity, renamedTo map[string]string, captureErr func(kind, login string, e error), spCounter *int, obs observation, tally *observedTally) error {
 	var cntrb_id string
+	// What the statement that writes the row reports for the two steps.
+	var rep observedReport
 	// v0.23.0: track whether this contributor's row was
 	// rename-recovered so the contributor_login_history rows
 	// for its identities get the correct source tag.
@@ -2209,11 +2266,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// below runs and fails exactly as it did before.
 	if id, ok := desiredCntrbID.(string); ok && renamedTo != nil {
 		if storedLogin, isRename := renamedTo[id]; isRename {
-			if _, updErr := tx.Exec(ctx, renameRecoveryUpdateSQL,
-				id, contrib.Login, contrib.Email,
-				contrib.FullName, contrib.Company, contrib.Location,
-				contrib.Canonical, ToolVersion,
-			); updErr != nil {
+			if updErr := relabelRenamed(ctx, tx, id, contrib, obs, &rep); updErr != nil {
 				// Roll back to the savepoint so the tx is usable. A deadlock
 				// or serialization failure returns (the batch retries);
 				// anything else falls through to the ordinary path: the
@@ -2235,7 +2288,10 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 					"stored_cntrb_login", storedLogin,
 					"new_gh_login", contrib.Login,
 					"cause", "known rename — insert skipped (deterministic cntrb_id already present under the first-observed login)")
-				return s.upsertContributorIdentities(ctx, tx, id, login, contrib, idents, true, captureErr, spCounter)
+				if err := s.upsertContributorIdentities(ctx, tx, id, login, contrib, idents, true, captureErr, spCounter); err != nil {
+					return err
+				}
+				return keepObservedInTx(ctx, tx, id, obs, &rep, tally)
 			}
 		}
 	}
@@ -2244,11 +2300,15 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// fill-only): the address on the row is the first one observed, and a
 	// later one never replaces it (it preferred the incoming one before).
 	// An incoming address that is not the stored one is not kept on the
-	// contributors row, and no alias row is written for it (0.29.217: the
-	// step 0.29.216 added for that was taken out again and is chunk 2 work;
-	// R5 in docs/architecture/contributor-resolution.md). When the
-	// observation carries a platform user id, the identity row's email
-	// takes it in the same call (upsertContributorIdentities).
+	// contributors row. When the observation carries a platform user id,
+	// the identity row's email takes it in the same call
+	// (upsertContributorIdentities), and it is kept as an alias of the
+	// contributor when the identity row of that user id was already this
+	// contributor's AND this row is the one at that user's deterministic
+	// id (keepObservedInTx; R5 in
+	// docs/architecture/contributor-resolution.md): a row this INSERT
+	// reached by its login keeps none. An address that comes with a name
+	// alone is kept nowhere.
 	//
 	// A stored cntrb_email of blanks only counts as present and so stays
 	// (review round 11, C11-5; before 0.29.216 any incoming address
@@ -2267,7 +2327,16 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// An empty incoming value never clears a stored one. The operator's
 	// rule was about cntrb_email; this statement is the column's one
 	// recorded exception to fill-only (writejudge's registry).
+	//
+	// The RETURNING list also reports what the alias and replaced-login
+	// steps decide by (contributor_observed.go), so that an address that
+	// is the stored one or already this contributor's alias, and a login
+	// that did not change, cost no statement beyond this one.
+	rep = observedReport{}
 	err := tx.QueryRow(ctx, `
+		WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
+		                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
+		                    $16::uuid AS det_id)
 		INSERT INTO aveloxis_data.contributors
 			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -2283,12 +2352,13 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			cntrb_created_at = COALESCE(contributors.cntrb_created_at, EXCLUDED.cntrb_created_at),
 			tool_version = EXCLUDED.tool_version,
 			data_collection_date = NOW()
-		RETURNING cntrb_id`,
-		desiredCntrbID,
-		contrib.Login, contrib.Email, contrib.FullName,
-		contrib.Company, contrib.Location, contrib.Canonical, createdAt,
-		ToolVersion,
-	).Scan(&cntrb_id)
+		RETURNING cntrb_id,`+observedAddressReportSQL+`,`+replacedLoginsReportSQL,
+		append([]any{desiredCntrbID,
+			contrib.Login, contrib.Email, contrib.FullName,
+			contrib.Company, contrib.Location, contrib.Canonical, createdAt,
+			ToolVersion}, obs.obsArgs()...)...,
+	).Scan(append([]any{&cntrb_id}, append(rep.addressDest(), rep.loginDest()...)...)...)
+	rep.known = err == nil
 	if err != nil {
 		// v0.22.13: classify the failure to decide between
 		// rename-recovery (recoverable, this person already
@@ -2323,11 +2393,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			// RenameContributorGhLogin, inlined here so it
 			// runs inside the batch tx.
 			existingID := desiredCntrbID.(string)
-			if _, updErr := tx.Exec(ctx, renameRecoveryUpdateSQL,
-				existingID, contrib.Login, contrib.Email,
-				contrib.FullName, contrib.Company, contrib.Location,
-				contrib.Canonical, ToolVersion,
-			); updErr != nil {
+			if updErr := relabelRenamed(ctx, tx, existingID, contrib, obs, &rep); updErr != nil {
 				// Recovery UPDATE itself failed (rare —
 				// would require some other constraint
 				// violation on this row). Roll back and capture;
@@ -2380,7 +2446,10 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 		return relErr
 	}
 
-	return s.upsertContributorIdentities(ctx, tx, cntrb_id, login, contrib, idents, wasRenameRecovery, captureErr, spCounter)
+	if err := s.upsertContributorIdentities(ctx, tx, cntrb_id, login, contrib, idents, wasRenameRecovery, captureErr, spCounter); err != nil {
+		return err
+	}
+	return keepObservedInTx(ctx, tx, cntrb_id, obs, &rep, tally)
 }
 
 // upsertContributorIdentities is the per-identity half of a
@@ -2410,7 +2479,17 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 			return spErr
 		}
 
-		_, identErr := tx.Exec(ctx, `
+		// 0.29.278 (the operator's decision of 2026-11-29): an identity
+		// with no forge user id writes no identity row. The row is keyed
+		// by (platform, user id): with id 0 every such identity of a
+		// platform lands on ONE row, each overwriting its login while its
+		// contributor stays the first one's. v0.27.108 fixed Resolve and
+		// deleted those rows once; this path went on writing them. The
+		// login observation below is still recorded, and the mirror
+		// columns already ask for an id (backfillDenormalizedIdentity).
+		var identErr error
+		if ident.UserID > 0 {
+			_, identErr = tx.Exec(ctx, `
 			INSERT INTO aveloxis_data.contributor_identities
 				(cntrb_id, platform_id, platform_user_id, login, name, email,
 				 avatar_url, profile_url, node_id, user_type, is_admin)
@@ -2421,9 +2500,10 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 				email = COALESCE(NULLIF(EXCLUDED.email,''), contributor_identities.email),
 				avatar_url = EXCLUDED.avatar_url,
 				profile_url = EXCLUDED.profile_url`,
-			cntrb_id, int16(ident.Platform), ident.UserID, ident.Login, ident.Name,
-			ident.Email, ident.AvatarURL, ident.URL, ident.NodeID, ident.Type, ident.IsAdmin,
-		)
+				cntrb_id, int16(ident.Platform), ident.UserID, ident.Login, ident.Name,
+				ident.Email, ident.AvatarURL, ident.URL, ident.NodeID, ident.Type, ident.IsAdmin,
+			)
+		}
 		if identErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {
 				return rbErr
@@ -2450,6 +2530,14 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 		if wasRenameRecovery {
 			historySource = LoginSourceRenameRecovery
 		}
+		//
+		// Written for a row this batch reached by its LOGIN too (a row
+		// that is not at the identity's deterministic id): the login of
+		// another forge user under the row's login is recorded here as
+		// this contributor's observation. The replaced-login step refuses
+		// such a row (contributor_observed.go); this write does not, as
+		// before that step existed. The root fix of login matching owns
+		// it, not this site.
 		if histErr := recordLoginObservation(ctx, tx, cntrb_id, int16(ident.Platform), ident.Login, historySource); histErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {
 				return rbErr
@@ -2473,6 +2561,13 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 		// for backward-compatible queries.
 		// Mirror the identity onto the legacy denormalized columns;
 		// errors are contained in this identity's savepoint below.
+		//
+		// Also for a row this batch reached by its LOGIN: an empty
+		// gh_user_id or gl_id of that row is filled with the number of
+		// whichever forge user was observed under its login. The alias
+		// and replaced-login steps refuse such a row
+		// (contributor_observed.go); this fill does not, as before those
+		// steps existed. The root fix of login matching owns it.
 		backfillErr := backfillDenormalizedIdentity(ctx, tx, cntrb_id, ident)
 		if backfillErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {

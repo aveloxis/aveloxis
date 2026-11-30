@@ -83,6 +83,14 @@ func (c convergenceContract) key() string { return c.Pkg + "." + c.Decl }
 
 var convergenceContracts = []convergenceContract{
 
+	{Pkg: "internal/scheduler", Decl: "runAdvisoryRelinker",
+		// 0.29.245, the re-link consumer: "the loop is self-draining". The
+		// test drives passes to an empty table over a store that honours
+		// the take's limit and the holders' paging: each holder re-linked
+		// once per pass, a repository that always fails handed to the
+		// pending table without keeping the rows, the rows taken deleted
+		// only after the last holder.
+		DrivingTests: []string{"TestAdvisoryRelinkerConverges"}},
 	{Pkg: "internal/scheduler", Decl: "runAdvisorySettler",
 		// 0.29.239, owed stamps: "the loop is self-draining". The test
 		// drives passes over the real store until nothing is owed: every

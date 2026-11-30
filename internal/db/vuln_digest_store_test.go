@@ -45,7 +45,7 @@ func TestGetNewVulnerabilityFindingsQueryContract(t *testing.T) {
 	s := string(src)
 	for _, needle := range []string{
 		"COALESCE(v.entered_exposure_at, v.first_detected_at) > $1", // 0.29.166
-		"v.resolved_at IS NULL",
+		"AND `+liveFindingSQL+`",                                    // 0.29.241: still reported, and the advisory stands
 		"= ANY($2)",
 		"WHEN 'CRITICAL' THEN 4",
 	} {

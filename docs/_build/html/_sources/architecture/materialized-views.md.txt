@@ -3,7 +3,7 @@
 Aveloxis keeps two sets of materialized views under the `aveloxis_data` schema, with different owners, different economics and, since v0.29.61, different lifecycles:
 
 - **The 8Knot set — 20 materialized views + 2 alias views**, defined in `matviews.sql`, built when `collection.materialized_views` is enabled (the default) and absent otherwise (v0.29.57 — they are derived data for [8Knot](https://github.com/oss-aspen/8Knot) and other Augur analytics tools; a deployment that never queries them can skip building them). One statement batch, hours at fleet scale. Their data is refreshed on a weekly cadence (default Saturday — `collection.matview_rebuild_day`) while collection is paused, and on demand via `aveloxis refresh-views --set 8knot`. A refresh keeps each view's definition; a release that changes one applies it with a plain `aveloxis migrate` (without `--skip-views`), which drops and re-creates the whole set. Since v0.29.68 that is enforced in the build: `matviews.sql` is pinned by digest, and a change to it fails the tests until the release that ships it is named and its deploy checklist carries the plain migrate. Alias views read live from their underlying matview and need no refresh. (History: v0.25.5 dropped the duplicate `augur_new_contributors` matview and made `explorer_libyear_all` an alias; v0.25.6 restored `augur_new_contributors` as a plain VIEW alias.)
-- **The supply-chain set — two materialized views**, `explorer_package_exposure` and `explorer_package_advisory`, defined in Go (`internal/db/supply_chain_views.go`) and read by Aveloxis's own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every `aveloxis migrate` re-creates them (with or without `--skip-views`), `aveloxis serve` builds them when missing, and the scheduler refreshes them every `collection.supply_chain_refresh_hours` (default 24) without pausing anything — all of it regardless of `collection.materialized_views`. Documented in full under [Supply-chain package views](#supply-chain-package-views-aveloxis-owned) below.
+- **The supply-chain set — three materialized views**, `explorer_package_exposure`, `explorer_package_advisory` and (0.29.253) `explorer_package_usage`, defined in Go (`internal/db/supply_chain_views.go`) and read by Aveloxis's own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every `aveloxis migrate` re-creates them (with or without `--skip-views`), `aveloxis serve` builds them when missing, and the scheduler refreshes them every `collection.supply_chain_refresh_hours` (default 24) without pausing anything — all of it regardless of `collection.materialized_views`. Documented in full under [Supply-chain package views](#supply-chain-package-views-aveloxis-owned) below.
 
 Nothing else in Aveloxis reads a materialized view: the API's retention, labor, time-series and repository statistics compute live from base tables scoped to the caller.
 
@@ -33,7 +33,7 @@ If the underlying data has changed only modestly since the last rebuild, the mos
 | **Issues** | `explorer_issue_assignments` |
 | **Files / code** | `explorer_repo_files`, `explorer_repo_languages` |
 | **Dependencies** | `explorer_libyear_all`, `explorer_libyear_summary`, `explorer_libyear_detail` |
-| **Supply chain** (Aveloxis-owned; its own lifecycle, see below) | `explorer_package_exposure`, `explorer_package_advisory` |
+| **Supply chain** (Aveloxis-owned; its own lifecycle, see below) | `explorer_package_exposure`, `explorer_package_advisory`, `explorer_package_usage` |
 
 ---
 
@@ -103,6 +103,8 @@ This group is the largest and most analytically valuable. All five "contributor 
 ### `explorer_contributor_actions` (the parent view)
 
 **One row per (contributor, repo, action, timestamp) tuple, with a per-(contributor, repo) rank.** Columns: `cntrb_id`, `created_at`, `repo_id`, `action`, `repo_name`, `login`, `rank`.
+
+The `login` column, here and in `explorer_new_contributors` and `explorer_contributor_recent_actions`, is the contributor's **display login**: the first non-empty of `contributors.cntrb_login`, `gh_login` and `gl_username`, the empty string when the contributor has none, and NULL when the action has no contributor row (a commit whose author was never resolved; `explorer_new_contributors` joins contributors with an inner join and never has a NULL). For the `issue_comment` action of `explorer_contributor_actions` and `explorer_contributor_recent_actions` the `login` is the COMMENTER's display login while `cntrb_id` is the issue reporter's; that is how the views have always been defined. It is a label. Join and group on `cntrb_id`, never on `login`: two contributors can show the same login, and a contributor known only by an address shows none. See [Contributor Resolution](contributor-resolution.md) for the rule.
 
 The `action` column takes one of these values:
 - `commit` — author of a git commit (resolved via `cmt_ght_author_id`)
@@ -367,6 +369,12 @@ What changed internally:
 
 The matview's `cntrb_id` column now contains 3-4× more rows of commit activity per (contributor, repo), but the column itself is still a contributor UUID with the same semantic ("the contributor who performed the action") and the same type (UUID). Downstream queries don't need to change.
 
+### Example: the display login in the contributor-action views
+
+`explorer_contributor_actions` (and its alias `augur_new_contributors`), `explorer_new_contributors` and `explorer_contributor_recent_actions` used to fill `login` from `contributors.cntrb_login` alone. They now fill it with the display login (the first non-empty of `cntrb_login`, `gh_login`, `gl_username`). The column keeps its name, its type (`text`) and its position, and an action with no contributor row still has a NULL `login`. What changes is the value for a contributor whose `cntrb_login` is empty and who has a `gh_login` or a `gl_username`: the row shows that login where it showed an empty string.
+
+This is a changed view DEFINITION, so it reaches an existing database only through a plain `aveloxis migrate`, which drops and re-creates the views from their definitions. `aveloxis migrate --skip-views`, `aveloxis refresh-views` and the weekly rebuild keep the definition a view already has. Until the plain migrate has run, the views go on showing `cntrb_login` alone; nothing fails.
+
 ### Example: v0.25.6 `augur_new_contributors` restoration
 
 v0.25.5 dropped the matview outright. v0.25.6 restored it as a plain VIEW alias — same columns, same content (it's now a transparent SELECT from `explorer_contributor_actions`), no refresh cost. Queries against `augur_new_contributors` work the same as before; the only operator-visible difference is that the alias is queryable live (no rebuild window) and adds zero storage.
@@ -459,6 +467,12 @@ Every column is derived from `repo_deps_vulnerabilities` alone; nothing is fetch
 | `lead_advisory`, `lead_cve`, `lead_severity`, `lead_fixed_version`, `lead_advisory_repos` | the advisory on the most repositories (ties broken by id), its CVE alias, its one label and fixed version, and its repository count | the top row of `explorer_package_advisory` for the package |
 
 **What the complete table tells you:** which libraries the fleet is exposed through, and the shape of that exposure. Sort by `cohort_repos` for reach, by `pct_transitive` for invisibility, by `median_days_open` for neglect, by `distinct_versions_in_use` and a low `modal_version_share_pct` for fragmentation — a package with high transitive share and low modal share is an upgrade nobody owns. The API's leaderboard sorts are exactly these columns.
+
+### `explorer_package_usage`
+
+One row per package key (0.29.253): `package_key` (the folded ecosystem, `|`, the folded name), `ecosystem` (the inventory's spelling of the package manager, which is the spelling a finding stores) and `repos_declaring`, the number of repositories whose inventory declares the package directly. Unique on `package_key`. It is independent of the other two views and joined to `explorer_package_exposure` when a request is answered, by that view's `package_key` column: no view is defined over another. A declaration whose key could not be computed is not in it. A package reached only through lockfiles has no row, and the package list shows 0 for it.
+
+The package list can match a package to its declarations only when the views were built or refreshed after the package keys of the findings and of the inventory were all filled (the one-time fill a `serve` runs after an upgrade). Until then the list shows "repositories declaring" as not known, never 0, and lists no package that is only declared. `serve` asks for a refresh when the fills complete. With `collection.supply_chain_refresh_hours` at `0` that refresh does not happen by itself: run `aveloxis refresh-views --set supply-chain` once.
 
 ### `explorer_package_advisory`
 

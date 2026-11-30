@@ -27,6 +27,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
@@ -34,6 +35,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aveloxis/aveloxis/internal/pkgid"
 	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
@@ -485,13 +487,23 @@ func TestTheRepositoryListingIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 // exposureLess is the documented order of each key of PackageExposureSorts,
 // over the rows the listing returned. A key that is not here fails the test.
 var exposureLess = map[string]func(a, b *PackageExposure) int{
-	"repos":      func(a, b *PackageExposure) int { return exposureThen(b.CohortRepos-a.CohortRepos, 0, a, b) },
-	"unresolved": func(a, b *PackageExposure) int { return exposureThen(b.ReposUnresolved-a.ReposUnresolved, 0, a, b) },
+	"repos": func(a, b *PackageExposure) int { return exposureThen(b.CohortRepos-a.CohortRepos, 0, a, b) },
+	"unresolved": func(a, b *PackageExposure) int {
+		// A package with no finding in the population sorts after one
+		// whose findings are all closed.
+		none := func(e *PackageExposure) int {
+			if e.Findings == 0 {
+				return 1
+			}
+			return 0
+		}
+		return exposureThen(b.ReposUnresolved-a.ReposUnresolved, none(a)-none(b), a, b)
+	},
 	"cvss": func(a, b *PackageExposure) int {
-		return exposureThen(exposureNullsLast(a.MaxCVSS, b.MaxCVSS, a.MaxCVSS == 0, b.MaxCVSS == 0), b.CohortRepos-a.CohortRepos, a, b)
+		return exposureThen(exposureNullsLast(pf(a.MaxCVSS), pf(b.MaxCVSS), a.MaxCVSS == nil || *a.MaxCVSS == 0, b.MaxCVSS == nil || *b.MaxCVSS == 0), b.CohortRepos-a.CohortRepos, a, b)
 	},
 	"transitive": func(a, b *PackageExposure) int {
-		return exposureThen(exposureNullsLast(a.PctTransitive, b.PctTransitive, false, false), b.CohortRepos-a.CohortRepos, a, b)
+		return exposureThen(exposureNullsLast(pf(a.PctTransitive), pf(b.PctTransitive), a.PctTransitive == nil, b.PctTransitive == nil), b.CohortRepos-a.CohortRepos, a, b)
 	},
 	"versions": func(a, b *PackageExposure) int {
 		return exposureThen(b.DistinctVersionsInUse-a.DistinctVersionsInUse, b.CohortRepos-a.CohortRepos, a, b)
@@ -506,12 +518,70 @@ var exposureLess = map[string]func(a, b *PackageExposure) int{
 		}
 		return exposureThen(exposureNullsLast(x, y, a.MedianDaysOpen == nil, b.MedianDaysOpen == nil), b.CohortRepos-a.CohortRepos, a, b)
 	},
+	// 0.29.249: the top group first, each of its four parts by its own
+	// repository count; every other package by repositories.
+	"exploited": func(a, b *PackageExposure) int {
+		group := func(e *PackageExposure) (int, int) {
+			switch {
+			case e.MaliciousRepos > 0:
+				return 1, e.MaliciousRepos
+			case e.MaliciousReposUndetermined > 0:
+				return 2, e.MaliciousReposUndetermined
+			case e.ExploitedRepos > 0:
+				return 3, e.ExploitedRepos
+			case e.ExploitedReposUndetermined > 0:
+				return 4, e.ExploitedReposUndetermined
+			}
+			return 5, e.CohortRepos
+		}
+		ga, na := group(a)
+		gb, nb := group(b)
+		return exposureThen(ga-gb, nb-na, a, b)
+	},
+	"declaring": func(a, b *PackageExposure) int {
+		var x, y float64
+		if a.Declaring != nil {
+			x = float64(*a.Declaring)
+		}
+		if b.Declaring != nil {
+			y = float64(*b.Declaring)
+		}
+		return exposureThen(exposureNullsLast(x, y, a.Declaring == nil, b.Declaring == nil), b.CohortRepos-a.CohortRepos, a, b)
+	},
+	"probability": func(a, b *PackageExposure) int {
+		var x, y float64
+		if a.TopProbability != nil {
+			x = *a.TopProbability
+		}
+		if b.TopProbability != nil {
+			y = *b.TopProbability
+		}
+		return exposureThen(exposureNullsLast(x, y, a.TopProbability == nil, b.TopProbability == nil), b.CohortRepos-a.CohortRepos, a, b)
+	},
 	"name": func(a, b *PackageExposure) int {
 		if c := strings.Compare(a.PackageName, b.PackageName); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Ecosystem, b.Ecosystem)
 	},
+}
+
+// pf and ps read a figure that is nil for a package with no finding in the
+// population (0.29.252). The characterisation tests compare through them,
+// so they still hold the value a package with findings always had; a nil
+// reads as NaN or "(nil)" and fails any comparison with a value.
+func pf(p *float64) float64 {
+	if p == nil {
+		return math.NaN()
+	}
+	return *p
+}
+
+func ps(p *string) string {
+	if p == nil {
+		return "(nil)"
+	}
+	return *p
 }
 
 // exposureNullsLast: the larger first, a NULL last.
@@ -538,7 +608,11 @@ func exposureThen(first, second int, a, b *PackageExposure) int {
 	if second != 0 {
 		return second
 	}
-	return strings.Compare(a.PackageName, b.PackageName)
+	// The last two keys of every order: the name, then the ecosystem.
+	if c := strings.Compare(a.PackageName, b.PackageName); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Ecosystem, b.Ecosystem)
 }
 
 func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
@@ -625,6 +699,36 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 	// cohort does not.
 	finding(outside, "npm", a, "direct", "1.0.0", 3.0, 1, true)
 
+	// 0.29.249: d's advisories mark a malicious package, c's are listed as
+	// exploited, and dX's carry an exploit-probability score, so that the
+	// two keys of that release each have an order of their own.
+	flag := func(pkg, set string) {
+		t.Helper()
+		mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET `+set+`
+			WHERE vuln_id IN (SELECT vuln_id FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1 AND ecosystem = 'npm' AND repo_id = ANY($2))`, pkg, repos)
+	}
+	flag(d, "malicious = TRUE")
+	flag(c, "exploited = TRUE, exploited_sources = '{kev}'")
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.advisory_scores (source_id, score, percentile)
+		SELECT DISTINCT vuln_id, 0.5, 0.9 FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1 AND repo_id = ANY($2)
+		ON CONFLICT (source_id) DO NOTHING`, tag+"-dX", repos)
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.advisory_scores WHERE source_id LIKE $1`, "GHSA-"+tag+"-%")
+	})
+
+	// 0.29.253: cz is declared by two repositories of the cohort and its
+	// findings carry its key, so the declaring key has an order of its
+	// own. The other findings have no key (they were inserted raw), so
+	// their count is not known and they follow in the default order.
+	holdUsageFills(t, store)(true)
+	czKey := pkgid.Key("npm", cz)
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET package_key = $1 WHERE package_name = $2 AND repo_id = ANY($3)`, czKey, cz, repos)
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_libyear (repo_id, name, package_manager, package_key, manifest_path)
+		SELECT r, $2, 'npm', $3, 'package.json' FROM unnest($1::bigint[]) AS r`, cohort[:2], cz, czKey)
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_deps_libyear WHERE package_key = $1`, czKey)
+	})
+
 	if len(exposureLess) != len(PackageExposureSorts) {
 		t.Errorf("PackageExposureSorts has %d keys and this test knows %d", len(PackageExposureSorts), len(exposureLess))
 	}
@@ -648,6 +752,12 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 		"versions":   {"b/npm", "a/npm", "c/npm", "a/pypi", "e/npm", "cz/npm", "d/npm", "dX/npm"},
 		"days":       {"cz/npm", "d/npm", "dX/npm", "c/npm", "b/npm", "a/pypi", "a/npm", "e/npm"},
 		"name":       {"a/npm", "a/pypi", "b/npm", "c/npm", "cz/npm", "d/npm", "dX/npm", "e/npm"},
+		// The malicious package, the exploited one, then the order by
+		// repositories; and the scored package, then that order.
+		"exploited":   {"d/npm", "c/npm", "a/npm", "b/npm", "e/npm", "a/pypi", "cz/npm", "dX/npm"},
+		"probability": {"dX/npm", "a/npm", "b/npm", "e/npm", "c/npm", "a/pypi", "cz/npm", "d/npm"},
+		// The one package with a known count, then the default order.
+		"declaring": {"cz/npm", "a/npm", "b/npm", "e/npm", "c/npm", "a/pypi", "d/npm", "dX/npm"},
 	}
 	seen := map[string]string{}
 	for key, order := range byHand {

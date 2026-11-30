@@ -16,6 +16,12 @@ repo_deps_vulnerabilities
 # OWE a stamp (aveloxis_ops.advisory_owed) and the settler pays it.
 advisories
 advisory_aliases
+# Each source's own statement behind "exploited" and "cve_rejected"
+# (0.29.247, source_values): the row and the time the statement began. A
+# load that changes one of these changes the advisory's stored fact with
+# it, and the fact's change owes the stamp.
+advisory_assertions
+cve_records
 # The coverage record (0.29.197): the coverage state on the vulnerability
 # list and the statistics answers.
 repo_dependency_coverage

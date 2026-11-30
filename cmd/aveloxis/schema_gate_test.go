@@ -131,11 +131,11 @@ func TestStartGuardsDoubleStartBeforeWaiting(t *testing.T) {
 func TestAwaitChildStartup(t *testing.T) {
 	closed := make(chan struct{})
 	close(closed)
-	exited := make(chan error, 1)
+	exited := make(chan struct{}, 1)
 	if got := awaitChildStartup(exited, closed, time.Second); got != childUp {
 		t.Errorf("readiness signalled = %v; want childUp", got)
 	}
-	exited <- nil
+	exited <- struct{}{}
 	if got := awaitChildStartup(exited, make(chan struct{}), time.Second); got != childExited {
 		t.Errorf("an exit with no signal = %v; want childExited", got)
 	}
@@ -143,17 +143,17 @@ func TestAwaitChildStartup(t *testing.T) {
 	// one call passes the priority-less mutant half the time (review round
 	// 3); 64 calls leave it 2^-64.
 	for i := 0; i < 64; i++ {
-		exited <- nil
+		exited <- struct{}{}
 		if got := awaitChildStartup(exited, closed, time.Second); got != childExited {
 			t.Fatalf("an exit beside a readiness signal = %v on call %d; want childExited every time (the process is gone)", got, i)
 		}
 	}
-	if got := awaitChildStartup(make(chan error), make(chan struct{}), 120*time.Millisecond); got != childUnknown {
+	if got := awaitChildStartup(make(chan struct{}), make(chan struct{}), 120*time.Millisecond); got != childUnknown {
 		t.Errorf("neither within the bound = %v; want childUnknown", got)
 	}
 	late := make(chan struct{})
 	go func() { time.Sleep(100 * time.Millisecond); close(late) }()
-	if got := awaitChildStartup(make(chan error), late, 5*time.Second); got != childUp {
+	if got := awaitChildStartup(make(chan struct{}), late, 5*time.Second); got != childUp {
 		t.Errorf("a late readiness signal within the bound = %v; want childUp", got)
 	}
 }

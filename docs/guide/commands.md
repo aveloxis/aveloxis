@@ -38,7 +38,7 @@ The scheduler also runs these background tasks:
 | Org refresh | Every 4 hours | Re-fetches org membership lists |
 | Contributor breadth | Every 15 minutes (config `breadth_interval_minutes`) | Discovers cross-repo contributor activity via GitHub Events API |
 | Materialized view rebuild | Weekly (Saturday) | Pauses collection, refreshes the 20 8Knot materialized views, resumes |
-| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the two Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses |
+| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the three Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses |
 | Stale lock recovery | Every 5 minutes | Re-queues jobs locked for more than 1 hour |
 
 ### Scancode worker tuning
@@ -265,12 +265,31 @@ aveloxis collect [flags] <url> [<url> ...]
 |---|---|---|---|
 | `--full` | boolean | `false` | Full historical collection. Ignores the `days_until_recollect` window and fetches all data from the beginning. |
 | `--augur-keys` | boolean | `false` | Also load API keys from Augur's `augur_operations.worker_oauth` table. |
+| `--analysis` | boolean | `false` | After each repository's collection (whether or not every part of it succeeded, as for a job of `serve`), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below. |
+
+### What `collect` runs, and `--analysis`
+
+Without `--analysis`, `collect` runs the forge (API) collection, the facade (bare clone and `git log`) and commit resolution. It does not run dependency analysis, SBOM generation, the vulnerability scan or OpenSSF Scorecard, so the tables those phases fill are not written.
+
+With `--analysis`, each repository collected also gets, in the scheduler's order:
+
+1. **dependency analysis** (dependencies, libyear, lockfile packages, scc), on a temporary full clone made from the bare clone under `aveloxis-analysis` in the system temp dir and removed when the analysis ends;
+2. **SBOM generation** (CycloneDX and SPDX);
+3. the **vulnerability scan**.
+
+The phases use the same settings as `serve` (`collection.vuln_scan_transitive`, `collection.dev_build_deps`, `collection.github_actions_deps`, the GitHub key pool for the lookups GitHub hosts); both build them through one constructor, and `collect` logs the effective values once at start. A phase that fails is logged and does not stop the ones after it. A repository with no bare clone (the facade could not fetch it) is not analysed; that is recorded in its coverage record, and SBOMs and the scan still run, as in a scheduler job.
+
+- **Network.** These phases contact the package registries (libyear) and OSV.dev (the scan) from the host `collect` runs on.
+- **Scorecard is not run.** OpenSSF Scorecard is a remote run with its own concurrency limits, which only `serve` applies (see also `aveloxis run-scorecard`).
 
 ### Examples
 
 ```bash
 # Incremental collection (only new data since last run)
 aveloxis collect https://github.com/chaoss/augur
+
+# Full collection, then dependency analysis, SBOMs and the vulnerability scan
+aveloxis collect --full --analysis https://github.com/chaoss/augur
 
 # Full historical collection
 aveloxis collect --full https://github.com/chaoss/augur
@@ -425,10 +444,10 @@ are left as they are.
 aveloxis migrate
 ```
 
-Creates 178 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the two supply-chain views:
+Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
 
-- **`aveloxis_data`** (117 tables + 22 materialized views) -- all collected data
-- **`aveloxis_ops`** (57 tables) -- operational state
+- **`aveloxis_data`** (120 tables + 23 materialized views) -- all collected data
+- **`aveloxis_ops`** (62 tables) -- operational state
 - **`aveloxis_scan`** (4 tables) -- scancode per-file license/copyright results
 
 Also performs a data cleanup pass that nullifies garbage timestamps (year < 1970) across all tables, preventing BC-era dates from poisoning queries.
@@ -599,6 +618,16 @@ aveloxis migrate-cntrb-ids --limit 10000 # incremental run
 Run `aveloxis refresh-views` afterwards. Collision pairs are left for
 `merge-cntrb-collisions`.
 
+**Do not run this to make more contributors keep observed addresses and
+replaced logins** (0.29.284 keeps them only for the row at a forge user's
+deterministic id). The command moves a row to the deterministic id of an
+identity row that points at it and does not test how that identity was
+linked. A row that a login match linked to another person's forge account
+is moved onto that account's id, and from then on that person's addresses
+and replaced logins are kept for the row. With several identity rows on one
+contributor the target is whichever the query meets first. See
+[R5](../architecture/contributor-resolution.md#r5-email-aliasing).
+
 ---
 
 ## `aveloxis merge-cntrb-collisions`
@@ -687,11 +716,11 @@ Manually refreshes the materialized views this database has — both sets, or on
 ```bash
 aveloxis refresh-views                     # both sets (--set all)
 aveloxis refresh-views --set 8knot         # the 20 views in matviews.sql (8Knot / analytics)
-aveloxis refresh-views --set supply-chain  # explorer_package_exposure + explorer_package_advisory (seconds)
+aveloxis refresh-views --set supply-chain  # the three supply-chain views (seconds)
 aveloxis refresh-views --aggregates        # + the dm_repo_* / dm_repo_group_* aggregate tables
 ```
 
-Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, which can also disable it) and the supply-chain pair every `collection.supply_chain_refresh_hours` (default 24; `0` disables the schedule). A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set; every migrate re-creates the supply-chain pair.
+Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, which can also disable it) and the three supply-chain views every `collection.supply_chain_refresh_hours` (default 24; `0` disables the schedule). A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set; every migrate re-creates the three supply-chain views.
 
 `--aggregates` (v0.28.18) additionally runs the `dm_` aggregate pass after the views — the same per-repo loop the weekly rebuild runs unless `collection.matview_rebuild_skip_dm_aggregates` is set. It is off by default because that pass runs for hours to days at fleet scale; with the skip knob on, this flag is the only way the `dm_` tables update. The pass holds a database advisory lock for its whole duration — if the weekly scheduler rebuild (or another `--aggregates` run) is already in it, the command exits nonzero with `another dm_ aggregate rebuild is already running` instead of interleaving two DELETE+INSERT passes over tables that have no unique key.
 
@@ -1357,11 +1386,27 @@ rebuilds only the indexes it builds itself; since 0.29.146 repository rows
 with no owner or no name, a WARN: a URL that is not a repository's, such as
 an organization page, stored by an earlier release's add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge's own account pages,
-also a WARN: a sign-in page stored as a redirect target),
+also a WARN: a sign-in page stored as a redirect target; since 0.29.251
+`finding copies hold nothing the advisory store lacks`, described below),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector's 5% line, batch-vs-single stats agreement), and fill rates
 (report-only unless floors are set).
+
+**The finding-copies check (0.29.251).** Each finding still carries its own
+copy of nine things its advisory says: summary, details, severity, score,
+vector, aliases, CVE, references and source. Every reader takes them from
+the advisory store; the copies are to be dropped by a later release. This
+check reads every finding and says, per column, how many copies are
+`empty` (they carry nothing), `equal` to the store, `explained` (equal to a
+form the advisory had earlier, kept in its history) or `fail` (a value the
+store holds nowhere, or a finding with no advisory). A non-zero `fail` is
+reported as a WARN and names up to 20 findings; it does not fail the
+battery, because the release that drops the columns first saves such
+values into the history. The counts are the proof for that drop only once
+the advisory fill has completed its first pass over the store, and the
+check says so when it has not. With `collection.advisory_drain` off that
+pass never completes, so the proof cannot be produced.
 
 ```bash
 aveloxis data-verify                          # full battery, human report
@@ -1693,6 +1738,52 @@ aveloxis staging-stats --repo microsoft/vscode
 
 Use it to confirm the `staging_retention_hours` cleanup is working and to
 spot repos whose staged rows aren't being processed.
+
+---
+
+## `aveloxis advisory-sources`
+
+Lists the four enrichment sources (0.29.242), whether or not the
+configuration loads them: CISA's catalogue of known exploited
+vulnerabilities (`kev`), the EPSS exploit-probability scores (`epss`), the
+CVE records (`cve`) and ENISA's exploited list (`euvd`). For each it shows
+the file last read, when it was last read successfully (a look at an
+unchanged file counts; a source never loaded shows "never"), and whether
+removals are held.
+
+```bash
+aveloxis advisory-sources               # the state of every source
+aveloxis advisory-sources confirm kev   # apply a source's current file, removals included
+```
+
+### `aveloxis advisory-sources confirm`
+
+`aveloxis advisory-sources confirm SOURCE` applies the current file of `kev`,
+`epss` or `euvd`, removals included, after showing what it would clear.
+
+**Held removals.** A file that would clear more advisory facts than
+`collection.source_clear_share_percent`, and at least
+`collection.source_clear_min`, has its additions applied and its removals
+held: a catalogue that has lost part of itself must not un-flag the fleet
+without a person saying so. While removals are held, `serve` logs an error on
+every load of that source and the affected facts stay set, so a page can show
+"known exploited" for an advisory the catalogue no longer lists. Look at the
+source. When the removals are right (a score-model revision, a real cleanup
+of the catalogue), run `confirm`: it fetches the source's current file,
+checks it, prints how many facts it would clear against the database as it is
+now, and applies it when you type `yes` (`--yes` skips the question). It
+takes the same lock as `serve`'s loader, so a load cannot land between its
+fetch and its apply. A running `serve` then replaces the cached pages of the
+repositories concerned; with no `serve` running they wait for the next start.
+
+`kev`, `epss` and `euvd` can be confirmed. `cve` only adds and updates
+records and never holds anything. `confirm` is refused, before anything is
+contacted, for a catalogue that `collection.exploited_catalogues` does not
+list (0.29.265) and for `epss` when `collection.epss_scores` is off
+(0.29.266). When `serve` is loading the same source at that moment,
+nothing is applied and the command exits non-zero (0.29.271; it exited 0
+before): run it again when the load has ended. Declining at the prompt
+exits 0.
 
 ---
 

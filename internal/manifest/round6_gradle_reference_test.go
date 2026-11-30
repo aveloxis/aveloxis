@@ -434,14 +434,38 @@ func (g *refGradle) at(dir string) (refScope, []string) {
 			steps = append(steps, d)
 		}
 	}
-	for i, d := range steps {
-		g.buildSrc(d, &s)
+	// P1 (0.29.277; SEEN in Gradle 9.9.1 by the build-tool harness,
+	// build_tools_gradle_test.go): the gradle.properties of the root of the
+	// build are properties of EVERY project of it. A project below has the
+	// name itself, and its own property hides what a build file above it
+	// assigned with ext (which is the project above's, and only inherited).
+	// So the root's properties are known again at every directory below the
+	// root, over what the build files above left, and under the directory's
+	// own gradle.properties.
+	rootProps := map[string]string{}
+	properties := func(d string) map[string]string {
+		out := map[string]string{}
 		if content, ok := g.text(filepath.Join(d, "gradle.properties")); ok {
 			for _, line := range strings.Split(content, "\n") {
 				if name, value, found := strings.Cut(line, "="); found {
-					s.vars[name] = value
+					out[name] = value
 				}
 			}
+		}
+		return out
+	}
+	for i, d := range steps {
+		g.buildSrc(d, &s)
+		own := properties(d)
+		if g.rootOf(d) == d {
+			rootProps = own
+		} else {
+			for name, value := range rootProps {
+				s.vars[name] = value
+			}
+		}
+		for name, value := range own {
+			s.vars[name] = value
 		}
 		g.catalogue(d, &s)
 		if i == len(steps)-1 {

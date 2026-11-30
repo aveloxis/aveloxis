@@ -132,13 +132,20 @@ func TestASpringPropertyIsTakenOnlyWhereTheFileSurelySetsIt(t *testing.T) {
 		rel       string
 		x, reason string
 	}{
-		"the neighbour: set at the top":    {r8Build(r9Plugins + "ext['x.version'] = '2.17.1'\n" + r9Deps), "build.gradle", "2.17.1", ""},
-		"a value that is not a literal":    {r8Build(r9Plugins + "ext['x.version'] = System.getenv('X') ?: '2.17.1'\n" + r9Deps), "build.gradle", "", notRead},
-		"a call":                           {r8Build(r9Plugins + "ext['x.version'] = computeIt()\n" + r9Deps), "build.gradle", "", notRead},
-		"the two branches of a condition":  {r8Build(r9Plugins + "if (a) {\n ext['x.version'] = '2.17.1'\n} else {\n ext['x.version'] = '2.12.4'\n}\n" + r9Deps), "build.gradle", "", notRead},
-		"under a condition":                {r8Build(r9Plugins + "if (a) {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "", notRead},
-		"twice at the top":                 {r8Build(r9Plugins + "ext['x.version'] = '2.17.1'\next['x.version'] = '2.18.0'\n" + r9Deps), "build.gradle", "", notRead},
-		"inside subprojects, for the root": {r8Build(r9Plugins + "subprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "", notRead},
+		"the neighbour: set at the top":   {r8Build(r9Plugins + "ext['x.version'] = '2.17.1'\n" + r9Deps), "build.gradle", "2.17.1", ""},
+		"a value that is not a literal":   {r8Build(r9Plugins + "ext['x.version'] = System.getenv('X') ?: '2.17.1'\n" + r9Deps), "build.gradle", "", notRead},
+		"a call":                          {r8Build(r9Plugins + "ext['x.version'] = computeIt()\n" + r9Deps), "build.gradle", "", notRead},
+		"the two branches of a condition": {r8Build(r9Plugins + "if (a) {\n ext['x.version'] = '2.17.1'\n} else {\n ext['x.version'] = '2.12.4'\n}\n" + r9Deps), "build.gradle", "", notRead},
+		"under a condition":               {r8Build(r9Plugins + "if (a) {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "", notRead},
+		"twice at the top":                {r8Build(r9Plugins + "ext['x.version'] = '2.17.1'\next['x.version'] = '2.18.0'\n" + r9Deps), "build.gradle", "", notRead},
+		// 0.29.277: a subprojects block sets the property on the projects
+		// below and not on the root (seen in Gradle by the build-tool
+		// harness: "subprojects assigns; the root keeps the value of
+		// gradle.properties"), so the root's BOM keeps its own value. Until
+		// then the reader could not tell whose the assignment was, and gave
+		// no version (value_not_read).
+		"inside subprojects, for the root": {r8Build(r9Plugins + "subprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "2.14.1", ""},
+		"inside allprojects, for the root": {r8Build(r9Plugins + "allprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "", notRead},
 		"an entry of a map":                {r8Build(r9Plugins + "ext.x = [version: '9']\n" + r9Deps), "build.gradle", "2.14.1", ""},
 	} {
 		got := r8Gradle(t, r9Boot(), c.files, c.rel)

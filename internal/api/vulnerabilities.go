@@ -27,6 +27,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/collector"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/pkgid"
 	"github.com/aveloxis/aveloxis/internal/vulnclass"
 )
 
@@ -56,6 +57,23 @@ type vulnJSON struct {
 	FirstDetectedAt   time.Time       `json:"first_detected_at"`
 	LastSeenAt        time.Time       `json:"last_seen_at"`
 	ResolvedAt        *time.Time      `json:"resolved_at,omitempty"` // null = currently affected
+	// 0.29.241 (summary/70, 8.2, 5.4). What the advisory says beyond its
+	// text: when its source withdrew it (the class says whether that makes
+	// the finding withdrawn: a finding closed first and withdrawn later is
+	// closed and shows both dates) and when it was published; and its
+	// stored facts, sent on every row whatever its class. Tier is set for
+	// class exposure alone.
+	WithdrawnAt      *time.Time `json:"withdrawn_at,omitempty"`
+	Published        *time.Time `json:"published,omitempty"`
+	Tier             string     `json:"tier,omitempty"`
+	Malicious        bool       `json:"malicious"`
+	Exploited        bool       `json:"exploited"`
+	ExploitedSources []string   `json:"exploited_sources,omitempty"`
+	Likely           bool       `json:"likely"`
+	CVERejected      bool       `json:"cve_rejected"`
+	// SourceValues (0.29.247; 8.6): what each source says, so that the
+	// value shown names its source and the others are reachable.
+	SourceValues sourceValuesJSON `json:"source_values"`
 
 	// v0.27.11 version-resolution accuracy: the raw manifest
 	// requirement ("apache-airflow>=3.0.0") and how the scanned
@@ -93,6 +111,14 @@ type vulnJSON struct {
 	Class        string `json:"class"`
 	Evidence     string `json:"evidence,omitempty"`
 	ClosedReason string `json:"closed_reason,omitempty"`
+	// LibyearStatus (0.29.255; summary/70, 8.2) is the inventory's
+	// libyear_status for the finding's package, for a direct dependency:
+	// what the registry lookup of the package found. not_on_registry on a
+	// malicious-package finding does not contradict the advisory:
+	// registries delete malicious releases. Absent for a transitive
+	// package (it has no lookup), when the package's declarations
+	// disagree, and when the inventory could not be read.
+	LibyearStatus string `json:"libyear_status,omitempty"`
 }
 
 // scannedVersionFromPurl derives the version a finding was scanned at
@@ -126,6 +152,14 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 		s.serverError(w, r, "handleRepoVulnerabilities", err)
 		return
 	}
+	// 0.29.255: the inventory's lookup status per package, for the rows of
+	// direct dependencies. Best-effort like the chains: when it cannot be
+	// read the field is left off every row and the answer is partial.
+	libyearStatuses, lerr := s.store.GetRepoLibyearStatuses(r.Context(), repoID)
+	if lerr != nil {
+		s.partialAnswer(r, lerr, "libyear status lookup failed", "repo_id", repoID, "error", lerr)
+		libyearStatuses = nil
+	}
 	// v0.27.133 C2: attribution index, built ONCE per request and only
 	// when a transitive finding exists (edges are absent with the knob
 	// off — zero cost on the default path). Best-effort: a lookup
@@ -154,7 +188,9 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 	out := make([]vulnJSON, 0, len(rows))
 	counts := vulnCounts(rows)
 	for _, v := range rows {
-		out = append(out, vulnJSONOf(v))
+		row := vulnJSONOf(v)
+		row.LibyearStatus = libyearStatusFor(v, libyearStatuses)
+		out = append(out, row)
 		// Round-19: CURRENT findings only. The chain index is built
 		// from the CURRENT lockfile edges; a resolved-historical
 		// finding describes an OLDER snapshot, so attaching today's
@@ -199,8 +235,63 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 	} else if in, found := inputs[repoID]; found {
 		in.CurrentExposure = counts["current"]
 		resp["coverage"] = vulnclass.Coverage(in)
+		// 0.29.250 (8.3): time to close, computed over the rows already
+		// read. It needs the repository's first-scan time, so it is left
+		// out with the coverage object when that cannot be read.
+		resp["time_to_close"] = vulnclass.TimeToClose(rows, in.Coverage.FirstScanAt)
 	}
 	s.writeJSON(w, r, resp)
+}
+
+// sourceValuesJSON is a row's values by source. Severity always names the
+// source the displayed severity comes from (in this release the advisory's
+// source of record is the only one that gives a severity). Exploited and
+// CVERejected list the sources behind those two facts, with the identifier
+// each speaks of and the time its statement began; they are absent when no
+// source says so. The exploit-probability score is not here: it is served
+// by its own route and never from a cached answer.
+type sourceValuesJSON struct {
+	Severity    []sourceSeverityJSON  `json:"severity"`
+	Exploited   []sourceStatementJSON `json:"exploited,omitempty"`
+	CVERejected []sourceStatementJSON `json:"cve_rejected,omitempty"`
+}
+
+type sourceSeverityJSON struct {
+	Source     string  `json:"source"`
+	Severity   string  `json:"severity"`
+	CVSSScore  float64 `json:"cvss_score"`
+	CVSSVector string  `json:"cvss_vector,omitempty"`
+}
+
+type sourceStatementJSON struct {
+	Source string    `json:"source"`
+	ID     string    `json:"id"`
+	Since  time.Time `json:"since"`
+}
+
+func sourceStatementsJSON(in []model.SourceStatement) []sourceStatementJSON {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]sourceStatementJSON, len(in))
+	for i, s := range in {
+		out[i] = sourceStatementJSON{Source: s.Source, ID: s.SourceID, Since: s.Since}
+	}
+	return out
+}
+
+// libyearStatusFor is the inventory's lookup status for a finding's
+// package: for a direct dependency whose purl has a package key, the
+// status the repository's declarations of that key agree on.
+func libyearStatusFor(v *model.VulnerabilityRow, statuses map[string]string) string {
+	if v.DependencyKind != model.DependencyKindDirect {
+		return ""
+	}
+	key, _, ok := pkgid.KeyOfPurl(v.PackagePurl)
+	if !ok {
+		return ""
+	}
+	return statuses[key]
 }
 
 // vulnJSONOf is one finding as the API sends it, less the chains the
@@ -221,7 +312,20 @@ func vulnJSONOf(v *model.VulnerabilityRow) vulnJSON {
 		References:  json.RawMessage(v.ReferencesJSON),
 		AdvisoryURL: osvURL, CVEURL: cveURL,
 		FirstDetectedAt: v.FirstDetectedAt, LastSeenAt: v.LastSeenAt,
-		ResolvedAt:          v.ResolvedAt,
+		ResolvedAt:       v.ResolvedAt,
+		WithdrawnAt:      v.WithdrawnAt,
+		Published:        v.PublishedAt,
+		Tier:             string(vulnclass.TierOf(v)),
+		Malicious:        v.Malicious,
+		Exploited:        v.Exploited,
+		ExploitedSources: v.ExploitedSources,
+		Likely:           v.Likely,
+		CVERejected:      v.CVERejected,
+		SourceValues: sourceValuesJSON{
+			Severity:    []sourceSeverityJSON{{Source: v.Source, Severity: v.Severity, CVSSScore: v.CVSSScore, CVSSVector: v.CVSSVector}},
+			Exploited:   sourceStatementsJSON(v.ExploitedBy),
+			CVERejected: sourceStatementsJSON(v.RejectedBy),
+		},
 		DeclaredRequirement: v.DeclaredRequirement,
 		VersionResolution:   v.VersionResolution,
 		DependencyKind:      v.DependencyKind,
@@ -252,21 +356,53 @@ func vulnCounts(rows []*model.VulnerabilityRow) map[string]int {
 	for _, reason := range vulnclass.ClosedReasons {
 		c[vulnclass.ResolvedCountKey(reason)] = 0
 	}
+	// 0.29.241 (summary/70, 8.2). A withdrawn finding is in "withdrawn" and
+	// in no other key. The five tier keys sum to "current". The flagged
+	// counts name findings whose advisory is malicious or exploited
+	// wherever they are; a finding can be both, so the two "anywhere"
+	// counts overlap and are never summed. A finding about the
+	// repository's own published package is in neither "anywhere" count
+	// (its answer is the package's whole history and never closes): it has
+	// its own two keys.
+	for _, k := range []string{"withdrawn", "exploited_current", "malicious_unknown_version", "exploited_unknown_version",
+		"malicious_self", "exploited_self", "malicious_anywhere", "exploited_anywhere"} {
+		c[k] = 0
+	}
+	for _, tier := range vulnclass.Tiers {
+		c[vulnclass.TierCountKey(tier)] = 0
+	}
+	flag := func(on bool, key string) {
+		if on {
+			c[key]++
+		}
+	}
 	for _, v := range rows {
 		critical := vulnclass.IsCritical(v)
 		switch vulnclass.Of(v) {
+		case vulnclass.Withdrawn:
+			c["withdrawn"]++
 		case vulnclass.Closed:
 			c["resolved"]++
 			c[vulnclass.ResolvedCountKey(v.ClosedReason)]++
 		case vulnclass.Self:
 			c["self"]++
+			flag(v.Malicious, "malicious_self")
+			flag(v.Exploited, "exploited_self")
 		case vulnclass.VersionNotDetermined:
 			c["unknown_version"]++
 			if critical {
 				c["unknown_version_critical"]++
 			}
+			flag(v.Malicious, "malicious_unknown_version")
+			flag(v.Malicious, "malicious_anywhere")
+			flag(v.Exploited, "exploited_unknown_version")
+			flag(v.Exploited, "exploited_anywhere")
 		default:
 			c["current"]++
+			c[vulnclass.TierCountKey(vulnclass.TierOf(v))]++
+			flag(v.Malicious, "malicious_anywhere")
+			flag(v.Exploited, "exploited_current")
+			flag(v.Exploited, "exploited_anywhere")
 			if critical {
 				c["critical"]++
 			}

@@ -33,6 +33,7 @@ type advisorySettlerStore interface {
 	AdvisoryHolderRepos(ctx context.Context, vulnIDs []string, afterRepoID int64, limit int) ([]int64, error)
 	StampRepoCacheStates(ctx context.Context, repoIDs []int64) error
 	DeleteOwedAdvisoryRows(ctx context.Context, owedIDs []int64) error
+	DeleteAgedRelinkWork(ctx context.Context, olderThan time.Duration) (owed, pending int64, err error)
 }
 
 // runAdvisorySettler is the advisory settler (summary/70, 5.3, D13): the
@@ -47,19 +48,48 @@ type advisorySettlerStore interface {
 // after its last holder is stamped, a row written during a pass is another
 // row and is taken by the next, and a pass that stops half-way leaves its
 // rows to be taken again (an extra replay, never a loss).
-func runAdvisorySettler(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound time.Duration) {
-	runAdvisorySettlerWith(ctx, store, logger, interval, holdBound, advisorySettleTake, advisorySettleRepoBatch)
+func runAdvisorySettler(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound, relinkAge time.Duration, settled func()) {
+	runAdvisorySettlerWith(ctx, store, logger, interval, holdBound, relinkAge, advisorySettleTake, advisorySettleRepoBatch, settled)
+}
+
+// advisoryRelinkAgeOut deletes re-link work older than relinkAge (0.29.245;
+// summary/70, 5.5). It belongs to the settler, which always runs, so that
+// rows left behind when the ticker is switched off, or while it waits for
+// the key fills, are still removed: by that age every holder has been
+// scanned, and a scan carries the change. Stamp rows are never aged out.
+func advisoryRelinkAgeOut(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, relinkAge time.Duration) {
+	if relinkAge <= 0 {
+		return
+	}
+	owed, pending, err := store.DeleteAgedRelinkWork(ctx, relinkAge)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return // shutdown, not a failure
+		}
+		logger.Warn("advisory settler: could not delete aged re-link work; it is tried again after the rest", "error", err)
+		return
+	}
+	if owed > 0 || pending > 0 {
+		logger.Info("advisory settler: re-link work older than its bound was deleted; the repositories concerned have been scanned since, and a scan carries the change",
+			"owed_rows", owed, "pending_rows", pending, "older_than", relinkAge)
+	}
 }
 
 // runAdvisorySettlerWith is runAdvisorySettler with its two sizes given.
-func runAdvisorySettlerWith(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound time.Duration, take, repoBatch int) {
+func runAdvisorySettlerWith(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound, relinkAge time.Duration, take, repoBatch int, settled func()) {
 	for {
+		advisoryRelinkAgeOut(ctx, store, logger, relinkAge)
 		// A pass that filled its take is followed by the next at once: more
 		// is owed than one pass carries (the release of the first-fill
 		// hold).
-		more, err := advisorySettlePass(ctx, store, logger, holdBound, take, repoBatch)
+		more, stamped, err := advisorySettlePass(ctx, store, logger, holdBound, take, repoBatch)
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return // shutdown, not a failure
+		}
+		// The supply-chain views join the advisory tables, so an advisory
+		// change that reached pages must reach them too (5.3, 5.5).
+		if stamped > 0 && settled != nil {
+			settled()
 		}
 		if err != nil {
 			logger.Warn("advisory settler: a pass stopped; what it took is still owed and is taken again after the rest",
@@ -78,10 +108,10 @@ func runAdvisorySettlerWith(ctx context.Context, store advisorySettlerStore, log
 // advisorySettlePass runs one pass: at most take owed rows, their holders
 // stamped repoBatch at a time. more reports that the pass took as many rows
 // as it may, so more may be owed.
-func advisorySettlePass(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, holdBound time.Duration, take, repoBatch int) (more bool, err error) {
+func advisorySettlePass(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, holdBound time.Duration, take, repoBatch int) (more bool, stamped int, err error) {
 	ended, ran, byBound, err := store.EndAdvisoryFirstFillHold(ctx, holdBound)
 	if err != nil {
-		return false, err
+		return false, stamped, err
 	}
 	if ended {
 		if byBound {
@@ -94,10 +124,10 @@ func advisorySettlePass(ctx context.Context, store advisorySettlerStore, logger 
 	}
 	taken, err := store.TakeOwedAdvisoryStamps(ctx, take)
 	if err != nil {
-		return false, err
+		return false, stamped, err
 	}
 	if len(taken) == 0 {
-		return false, nil
+		return false, stamped, nil
 	}
 	seen := map[string]bool{}
 	var vulnIDs []string
@@ -111,20 +141,20 @@ func advisorySettlePass(ctx context.Context, store advisorySettlerStore, logger 
 	}
 	sort.Strings(vulnIDs)
 	var after int64
-	stamped := 0
+	stamped = 0
 	for {
 		if err := ctx.Err(); err != nil {
-			return false, err
+			return false, stamped, err
 		}
 		repos, err := store.AdvisoryHolderRepos(ctx, vulnIDs, after, repoBatch)
 		if err != nil {
-			return false, err
+			return false, stamped, err
 		}
 		if len(repos) == 0 {
 			break
 		}
 		if err := store.StampRepoCacheStates(ctx, repos); err != nil {
-			return false, err
+			return false, stamped, err
 		}
 		stamped += len(repos)
 		after = repos[len(repos)-1]
@@ -132,9 +162,9 @@ func advisorySettlePass(ctx context.Context, store advisorySettlerStore, logger 
 	// Only now, with the last holder stamped: deleting with the first batch
 	// would lose the rest if the settler died.
 	if err := store.DeleteOwedAdvisoryRows(ctx, owedIDs); err != nil {
-		return false, err
+		return false, stamped, err
 	}
 	logger.Info("advisory settler: cached pages replaced for the holders of changed advisories",
 		"owed_rows", len(owedIDs), "advisories", len(vulnIDs), "repositories", stamped)
-	return len(taken) == take, nil
+	return len(taken) == take, stamped, nil
 }

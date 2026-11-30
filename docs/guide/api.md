@@ -8,6 +8,96 @@ aveloxis api            # listens on api.addr, 127.0.0.1:8383 by default; --addr
 
 The API runs as a separate process alongside `aveloxis serve` (collection) and `aveloxis web` (GUI). All three share the same PostgreSQL database. It refuses to start until `aveloxis migrate` has brought the schema to its own version.
 
+## Changes for API clients in 0.29.266
+
+- **`first_scan_is_proxy` on a package's `time_to_close` (since 0.29.264)** is true only when a closed or withdrawn finding was dated from a stand-in first scan. Before 0.29.264 it was also true when the only repository without a stored first-scan time had open findings alone, which no figure used. The medians and counts did not change.
+- **`withdrawn_at` on a package's advisory row is not always `null`** (the 0.29.254 note said it was): it is set when the advisory was withdrawn after every finding counted on the row had closed, and such an advisory can be the package's `lead_advisory`. `urgent_advisory` is never a withdrawn one.
+
+## Changes for API clients in 0.29.265
+
+- **`published_at` on each advisory row of `GET /api/v1/supply-chain/packages/{ecosystem}/{name}`**: when the advisory was published, `null` when its record has no date.
+- **A CycloneDX rating that carries a `vector` carries that vector's own score, or no `score`.** The 0.29.251 note said so; until this release a number stored for the advisory could be written beside a vector it did not come from.
+
+## Changes for API clients in 0.29.257
+
+- **`vulnerability_counts` on the repository statistics** (`GET /api/v1/repos/{id}/stats`, and each row of the batch route behind the list pages): one nested object with `current`, `malicious_anywhere`, `exploited_anywhere`, `self`, `malicious_self`, `exploited_self` and the five `tier_` counts. It is what a tile needs to alert on a malicious package or a known-exploited advisory, which the flat keys cannot: a malicious-package record carries no severity, so a repository whose only finding is one has `critical_vulns: 0`. `vulnerability_counts.current` equals `vulnerabilities`. The flat keys are unchanged.
+- A client that does not find the object (an older API) should show "not known" for these counts, not 0.
+
+## Changes for API clients in 0.29.255
+
+- **`libyear_status` on a row of `GET /api/v1/repos/{id}/vulnerabilities`**: for a direct dependency, what the registry lookup of the package found, under the same name and values as the dependency inventory's field. It matters most on a malicious-package finding: `not_on_registry` there means the package is not on the public registry now, either because the registry removed it as malicious or because it is a private package that shares the name. It does not weaken the finding. The field is absent for a transitive package, when the repository declares the package more than once with different statuses, and when the inventory could not be read (the answer is then marked partial).
+
+## Changes for API clients in 0.29.254
+
+`GET /api/v1/supply-chain/packages/{ecosystem}/{name}`:
+
+- **When it answers.** Exactly when the package list has a row for the package in that scope. It used to be 404 for a package with no finding at a known version; it now answers for a package flagged only where no version is determined (0.29.252) and for one that is only declared (0.29.253), found by its folded name. Another spelling of a declared-only package's name is 404.
+- **Each advisory row** gains `malicious`, `exploited`, `withdrawn_at` (set when the advisory was withdrawn after every finding counted on the row had closed, and such an advisory can also be the package's `lead_advisory`; an advisory withdrawn while a finding was open has no row for that finding; `urgent_advisory` is never a withdrawn one) and `repos_undetermined`. A flagged advisory held only on dependencies with no determined version is now a row, after the others, with `repos` 0 and `repos_undetermined` above 0.
+- **`repos`** leads with repositories flagged at a known version; each row has `flagged`.
+- **`repos_undetermined`**, an object `{repos, total}` with its own limit (`?repos_undetermined=`): the repositories behind the two marks' undetermined counts.
+- **`time_to_close`**, the object of 0.29.250, over the package's findings in scope. "Detected at the first scan" is judged per repository.
+
+## Changes for API clients in 0.29.253
+
+`GET /api/v1/supply-chain/packages` and the package profile:
+
+- **`repos_declaring`**: repositories in scope whose inventory declares the package directly. It says "declaring", not "using": a package reached only through lockfiles has 0 here beside its repositories with findings. `null` means not known, never 0.
+- **Packages that are only declared are listed**, and the profile answers for them. Such a row has `repos_declaring` above 0, every other count at 0, and `null` for the four fields 0.29.252 made nullable. Its `ecosystem` is spelled as a finding's is, and its `package_name` is the folded name (lower case; for PyPI, `_` and `.` as `-`). `total` counts these rows, so it is much larger than before on most deployments. They sort last under the six measured keys.
+- **`sort=declaring`**.
+- **For a while after the upgrade the count is `null` on every row and no declared-only package is listed.** The list can match a package to its declarations only when the package keys of the findings and of the inventory are all filled, which a `serve` does in the background after an upgrade; for the fleet-wide answer, also only after the views' next refresh, which `serve` requests when the fill completes. In that time `sort=declaring` is the default order.
+
+## Changes for API clients in 0.29.252
+
+`GET /api/v1/supply-chain/packages` and the package profile:
+
+- **Four fields can now be `null`: `pct_unresolved`, `pct_transitive`, `worst_severity`, `max_cvss`.** This is a type change. They are `null` for one kind of row only, which did not exist before: a package listed because it is flagged (malicious or exploited) on dependencies with no determined version, and has no finding at a known version. Such a row has its counts at 0, at least one of the two `_undetermined` marks above 0, and `null` wherever a share, a median, a severity or a score would be: not applicable, never 0 and never UNKNOWN. Every row that existed before keeps the values it had, including `worst_severity: ""` and `max_cvss: 0` for a package whose advisories carry neither.
+- **`total` and the list count such packages**, and the profile answers for them where it used to be 404. They sort last under `repos`, `unresolved`, `cvss`, `transitive`, `versions` and `days`, and in the second or fourth group under `exploited`.
+- **`exposed_in_use`, `exposed_lowest_allowed`, `exposed_floating_ref`, `exposed_not_classified`**: repositories exposed now by evidence grade. A repository with current findings at two grades is counted under both.
+- **A second lead**, `urgent_advisory` with `urgent_tier`, `urgent_cve`, `urgent_severity`, `urgent_fixed_version` and `urgent_advisory_repos`: the most urgent current advisory by tier (malware, exploited, likely, fix published, no fix published), then the widest. The existing `lead_*` fields are unchanged: the widest advisory over all the package's findings.
+- **Dates on both leads**: `lead_published_at`, `lead_first_detected`, `urgent_published_at`, `urgent_first_detected`.
+
+The reference's nullable fields added in 0.29.247 to 0.29.250 were written with `nullable: true`, which OpenAPI 3.1 does not define; they are `type: [X, "null"]` now, as the rest of the document has it. No response changed.
+
+## Changes for API clients in 0.29.251
+
+The SBOM exports with findings (`GET /api/v1/repos/{id}/sbom?vulns=1`) change in four ways:
+
+- **CycloneDX `recommendation`** states a fact, `Fix published in 2.2.5`, where it used to give an instruction (`Upgrade flask to 2.2.5 or later`). A client that parsed the old sentence must change.
+- **A CycloneDX rating leaves out what is not known.** With no vector, `vector` and `method` are absent, and `score` is present only when a number is stored. With a vector this server cannot score (CVSS version 4), `vector` and `method` are present and `score` is absent. `score: 0` now always means the vector scores 0.0. It used to be written for every advisory with no score, so a malicious-package record read "severity unknown, score 0".
+- **CycloneDX `properties`** on a vulnerability: `aveloxis:malicious` = `true`; `aveloxis:exploited` = `true` with `aveloxis:exploited_sources` (the catalogues, sorted, joined by a comma); beside the existing `aveloxis:version_not_determined`.
+- **SPDX**: the advisory reference's `comment` carries, in this order, "This advisory marks a malicious package.", "Listed as exploited by: kev." and the existing version-not-determined sentence, joined by a space. SPDX 2.3 has nowhere else for them.
+
+A finding whose advisory was withdrawn is in neither document (since 0.29.241).
+
+## Changes for API clients in 0.29.250
+
+- **`time_to_close` on `GET /api/v1/repos/{id}/vulnerabilities`**, an object beside `counts`. For each severity (`critical`, `high`, `medium`, `low`, `unrated`) it gives the median and mean days from a finding's first detection in the repository to its close, the number of closures, and how many of those were first detected at the repository's first scan, whose true start is therefore unknown. The measure covers closures with no `closed_reason` of findings that were exposure while open. Closures with a reason (`by_reason`), closures made before reasons were recorded (`closed_before_reasons`) and withdrawn findings (`withdrawn`) are counted beside it. A median or mean is `null` when there is no closure. The existing `median_days_open` on the package views keeps its name and meaning: the age of current findings.
+
+## Changes for API clients in 0.29.249
+
+`GET /api/v1/supply-chain/packages` and the package profile: each package gains `malicious_repos`, `malicious_repos_undetermined`, `exploited_repos`, `exploited_repos_undetermined`, `top_probability` with `top_probability_percentile`, `top_probability_date` and `top_probability_cve`, and the list accepts `sort=exploited` and `sort=probability`. No existing field changes.
+
+## Changes for API clients in 0.29.247
+
+- **`source_values` on every vulnerability row** (`GET /api/v1/repos/{id}/vulnerabilities`). `severity` names the source the displayed severity, score and vector come from. When an exploitation catalogue lists the advisory, `exploited` lists each catalogue with the identifier it lists and `since`, the time it began to; `cve_rejected` does the same for a rejected CVE record. `exploited_sources` remains as the short form.
+- **Three new routes, none of them cached:**
+  - `GET /api/v1/repos/{id}/vulnerability-scores`: the EPSS score, percentile and score date of each CVE behind the repository's live findings, highest first. The scores are served apart because they move with every daily file, and a cached repository answer has no time limit.
+  - `GET /api/v1/vulnerability-settings`: the two values of the band behind the `likely` label, and for each enrichment source whether its removals are held for the operator. A page that words the label ("crossed 10%, clears below 5%") or warns that a source's facts may be stale reads this.
+  - `GET /api/v1/advisories/{id}`: one advisory's whole text, references, aliases and dates. The list carries a 2,000-byte excerpt of the details; this is the rest. `text_complete` is false while the store holds only a copy from a finding or the identifier alone.
+
+## Changes for API clients in 0.29.241
+
+`GET /api/v1/repos/{id}/vulnerabilities`:
+
+- **A new class, `withdrawn`.** A finding whose advisory was withdrawn by its source, while the finding was open, has `class` `withdrawn`. It is counted in the new `counts.withdrawn` and in no other key. A client that keys on `class` and treats an unknown value as "not exposure" needs no change.
+- **`counts.resolved`, `current`, `self` and `unknown_version` no longer include withdrawn findings.** `resolved` can therefore go down, when a withdrawal is learned after a finding closed. It is still the total of class `closed` and still equals the sum of its `resolved_` parts.
+- **New fields on every row**: `malicious`, `exploited`, `likely` and `cve_rejected` (booleans), `exploited_sources` (the catalogues that list the advisory, when any), `withdrawn_at` and `published` (when the advisory has them). Until a later release of this series loads the exploitation catalogues and scores, `exploited`, `likely` and `cve_rejected` are false.
+- **`tier` on `exposure` rows**: `malware`, `exploited`, `likely`, `fix_published` or `no_fix_published`, the first that applies.
+- **New `counts` keys**: `withdrawn`; `tier_malware`, `tier_exploited`, `tier_likely`, `tier_fix_published`, `tier_no_fix_published` (they sum to `current`); `exploited_current`; `malicious_unknown_version`, `exploited_unknown_version`; `malicious_self`, `exploited_self`; `malicious_anywhere` and `exploited_anywhere`.
+- **The list's order changed.** Among current findings, those of a malicious package come first, then those of an advisory listed as exploited, then the severity order as before. A malicious-package record carries no severity, so these sorted last before.
+
+A finding whose advisory is withdrawn is also left out of the repository counts on `/stats`, the package pages, the digest and both SBOM annotations.
+
 ## Changes for API clients in 0.29.219
 
 No field or value changes. One Gradle answer differs from 0.29.218: a write through a
@@ -91,6 +181,12 @@ be relied on:
   and which profiles a build activates is not known. Since 0.29.216 it means one thing
   only: a profile that is active by default in the pom itself declares the dependency with
   a version (see the 0.29.217 entry above).
+- `profile_not_determined` (0.29.286): Maven. The version depends on a profile whose
+  activation cannot be decided from the repository: one activated by the JDK, the
+  operating system, a property of the machine that builds, or a file path that cannot be
+  followed inside the clone. It is given for what that profile would change and for what
+  a default profile beside it sets, because Maven switches a default profile off when
+  another profile of the same pom is active.
 - `platforms_disagree`: Gradle; more than one platform (or a platform and Spring's
   dependency-management plugin) gives the dependency a version and they do not agree in a
   way that can be settled.
@@ -960,7 +1056,7 @@ The `until` date is treated as **inclusive** of the entire calendar day — the 
 
 A date that does not parse as `YYYY-MM-DD` is a `400` naming the parameter (since 0.29.99; it fell back to the default before, which hid a client's typo as a default window), and so is `since >= until`.
 
-One row per person: the identity (`cntrb_id`, `login`, `full_name`, `email`, `profile_company`, `location`) and the activity classification below. The fields are in the [reference](../api/reference.rst) (`repositoryContributorIdentities`).
+One row per person: the identity (`cntrb_id`, `login`, `full_name`, `email`, `profile_company`, `location`) and the activity classification below. `login`, here and on every route that returns a contributor, is the display login: the first non-empty of the contributor's first-seen login, its current GitHub login and its GitLab username, and `""` when it has none. The fields are in the [reference](../api/reference.rst) (`repositoryContributorIdentities`).
 
 All string fields are normalized server-side: `""` represents "no value recorded" (no per-field null handling needed on the client). Ordering is by `login NULLS LAST, full_name NULLS LAST` so unidentifiable contributors sort to the bottom of the roster.
 
@@ -1222,7 +1318,7 @@ Operators surface this floor-and-ceiling on dashboards rather than reporting `(u
 | `enrichment_oldest_pending` | `MIN(data_collection_date)` among rows with NULL `cntrb_last_enriched_at` | How long the most-delayed unenriched contributor has been waiting — compare against your configured `enrich_interval_minutes` cadence |
 | `enrichment_stalest` | `MIN(cntrb_last_enriched_at)` among enriched rows | Oldest "last refreshed" timestamp — surfaces the long tail of "enriched 18 months ago and never refreshed" |
 
-**Spotting a stuck enrichment ticker.** If `enrichment_oldest_pending` is more than ~2× your configured `enrich_interval_minutes` behind `NOW()`, the ticker may be stuck. With `api.response_cache_mb` set, this answer is the one computed at the repository's last collection (since 0.29.120 the enrichment sweep does not move it, and a repeat says `X-Cache: hit`), so a healthy ticker can look stuck here: confirm with the log lines and the SQL below, which read the live state. Investigation:
+**Spotting a stuck enrichment ticker.** If `enrichment_oldest_pending` is more than ~2× your configured `enrich_interval_minutes` behind `NOW()`, the ticker may be stuck. Since 0.29.283 it can also be old for good with a healthy ticker: a contributor with no GitHub evidence for its login and no GitLab user id is never looked up, so never stamped, and stays pending. With `api.response_cache_mb` set, this answer is the one computed at the repository's last collection (since 0.29.120 the enrichment sweep does not move it, and a repeat says `X-Cache: hit`), so a healthy ticker can look stuck here: confirm with the log lines and the SQL below, which read the live state. Investigation:
 
 ```bash
 # What does the enrich interval look like?

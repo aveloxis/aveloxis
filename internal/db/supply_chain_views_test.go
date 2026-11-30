@@ -24,8 +24,8 @@ func TestSupplyChainViewsAreAveloxisOwned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(supplyChainViewNames) != 2 {
-		t.Fatalf("supplyChainViewNames = %v, want the exposure and advisory views", supplyChainViewNames)
+	if len(supplyChainViewNames) != 3 {
+		t.Fatalf("supplyChainViewNames = %v, want the exposure, advisory and usage views", supplyChainViewNames)
 	}
 	for _, v := range supplyChainViewNames {
 		if strings.Contains(string(src), v) {
@@ -72,8 +72,8 @@ func TestSupplyChainViewsBuildRefreshAndProbe(t *testing.T) {
 	if !built {
 		t.Error("an empty pair must report built=true")
 	}
-	if n := mustPresent(t, store); n != 2 {
-		t.Fatalf("after the build %d present, want 2", n)
+	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
+		t.Fatalf("after the build %d present, want %d", n, len(supplyChainViewNames))
 	}
 	built, err = CreateSupplyChainViewsIfMissing(ctx, store, logger)
 	if err != nil || built {
@@ -102,16 +102,16 @@ func TestSupplyChainViewsBuildRefreshAndProbe(t *testing.T) {
 	if err != nil || built {
 		t.Errorf("completing a partial pair must not claim the whole pair was built: built=%v err=%v", built, err)
 	}
-	if n := mustPresent(t, store); n != 2 {
-		t.Errorf("after completing the pair %d present, want 2", n)
+	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
+		t.Errorf("after completing the set %d present, want %d", n, len(supplyChainViewNames))
 	}
 
 	// Rebuild re-creates both (a changed definition lands here).
 	if err := CreateSupplyChainViews(ctx, store, logger); err != nil {
 		t.Errorf("rebuild: %v", err)
 	}
-	if n := mustPresent(t, store); n != 2 {
-		t.Errorf("after the rebuild %d present, want 2", n)
+	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
+		t.Errorf("after the rebuild %d present, want %d", n, len(supplyChainViewNames))
 	}
 
 	// Nothing to refresh is not an error.
@@ -149,8 +149,8 @@ func TestMigrateBuildsTheSupplyChainPairByItsOwnMode(t *testing.T) {
 		if err := RunMigrations(ctx, store, logger); err != nil {
 			t.Fatalf("migrate (%d): %v", mode, err)
 		}
-		if n := mustPresent(t, store); n != 2 {
-			t.Errorf("mode %d: %d supply-chain views present, want 2", mode, n)
+		if n := mustPresent(t, store); n != len(supplyChainViewNames) {
+			t.Errorf("mode %d: %d supply-chain views present, want %d", mode, n, len(supplyChainViewNames))
 		}
 	}
 	// serve's fast path (a current stamp) still completes a missing member.
@@ -160,8 +160,8 @@ func TestMigrateBuildsTheSupplyChainPairByItsOwnMode(t *testing.T) {
 	if err := RunMigrations(ctx, store, logger); err != nil {
 		t.Fatalf("fast-path migrate: %v", err)
 	}
-	if n := mustPresent(t, store); n != 2 {
-		t.Errorf("the fast path left %d of 2 supply-chain views", n)
+	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
+		t.Errorf("the fast path left %d of %d supply-chain views", n, len(supplyChainViewNames))
 	}
 }
 
@@ -238,7 +238,7 @@ func TestServeSkipsTheStartupRefreshItJustBuilt(t *testing.T) {
 	if store.SupplyChainViewsBuiltThisRun() {
 		t.Error("completing a partial pair must not skip the startup refresh — the other member is stale")
 	}
-	if n := mustPresent(t, store); n != 2 {
+	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
 		t.Errorf("the partial pair was not completed: %d present", n)
 	}
 }
@@ -291,6 +291,22 @@ func mustPresent(t *testing.T, store *PostgresStore) int {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// dropSupplyChainViewsAtEnd drops every supply-chain view when the test
+// ends. A test that builds them calls it: the package's database is
+// prepared with no materialized view, and
+// TestRefreshMaterializedViewsOnADatabaseWithoutThem needs it left that
+// way (it skips otherwise, which the skip census fails). It reads the
+// list, so a view added to the set is dropped too: in 0.29.253 a cleanup
+// that named two views left the third behind.
+func dropSupplyChainViewsAtEnd(t *testing.T, store *PostgresStore) {
+	t.Helper()
+	t.Cleanup(func() {
+		for _, v := range supplyChainViewNames {
+			cleanupExecRetry(context.Background(), store, `DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.`+v)
+		}
+	})
 }
 
 func dropSupplyChainViews(t *testing.T, store *PostgresStore) {

@@ -128,6 +128,11 @@ func TestUpsertContributorBatchRecoversFromPkeyRenameCollision(t *testing.T) {
 	// Both paths that relabel a renamed row must go through that ONE
 	// const (SR-17). A second inline spelling is how the two paths
 	// drift into recording renames differently.
+	// Since the statement reports through RETURNING, ONE function sends
+	// it (relabelRenamed) and both paths call that.
+	if n := strings.Count(srctest.StripGoComments(body), "relabelRenamed(ctx, tx,"); n != 2 {
+		t.Errorf("relabelRenamed is called %d time(s) in the contributor-upsert unit, want 2: the known-rename pre-probe and the 23505 backstop", n)
+	}
 	if n := strings.Count(body, "renameRecoveryUpdateSQL"); n < 2 {
 		t.Errorf("renameRecoveryUpdateSQL is referenced %d time(s) in the contributor-upsert unit, "+
 			"want at least 2 — the known-rename pre-probe path and the 23505 backstop must share "+

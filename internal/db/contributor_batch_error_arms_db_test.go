@@ -156,7 +156,7 @@ func TestARenamedContributorIsRecoveredAfterThePrimaryKeyCollision(t *testing.T)
 	var got captured
 	sp := 0
 	contrib := &model.Contributor{Login: tag + "-new", Email: "new@example.org", Company: "new co", Location: "here"}
-	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, nil, got.add, &sp); err != nil {
+	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, nil, got.add, &sp, observationOf(contrib, idents), &observedTally{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(got.kinds) != 0 {
@@ -196,7 +196,7 @@ func TestAContributorWhoseStoredRowIsLockedIsSkippedAndTheBatchLives(t *testing.
 	var got captured
 	sp := 0
 	contrib := &model.Contributor{Login: tag + "-new"}
-	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, map[string]string{id: tag + "-old"}, got.add, &sp); err != nil {
+	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, map[string]string{id: tag + "-old"}, got.add, &sp, observationOf(contrib, idents), &observedTally{}); err != nil {
 		t.Fatalf("a contributor whose row is locked ended the batch: %v", err)
 	}
 	if want := []string{"contributors_rename_preprobe_update", "contributors_rename_update"}; !reflect.DeepEqual(got.kinds, want) {
@@ -210,7 +210,7 @@ func TestAContributorWhoseStoredRowIsLockedIsSkippedAndTheBatchLives(t *testing.
 	savepointsGone(t, tx, "cntrb_sp", 1)
 	// The next contributor of the same batch is written.
 	other := &model.Contributor{Login: tag + "-other"}
-	if err := store.upsertOneContributor(ctx, tx, other.Login, other, nil, nil, got.add, &sp); err != nil {
+	if err := store.upsertOneContributor(ctx, tx, other.Login, other, nil, nil, got.add, &sp, observation{}, &observedTally{}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
@@ -235,7 +235,7 @@ func TestAContributorWhoseInsertFailsIsSkippedAndTheBatchLives(t *testing.T) {
 	var got captured
 	sp := 0
 	contrib := &model.Contributor{Login: tag, Company: "would be filled"}
-	if err := store.upsertOneContributor(ctx, tx, tag, contrib, nil, nil, got.add, &sp); err != nil {
+	if err := store.upsertOneContributor(ctx, tx, tag, contrib, nil, nil, got.add, &sp, observation{}, &observedTally{}); err != nil {
 		t.Fatalf("a contributor whose insert failed ended the batch: %v", err)
 	}
 	if want := []string{"contributors_insert"}; !reflect.DeepEqual(got.kinds, want) {

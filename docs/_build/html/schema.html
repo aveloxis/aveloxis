@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.291 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="_static/documentation_options.js?v=4ccd386b"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -212,6 +212,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -276,6 +277,10 @@
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -350,6 +355,18 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -813,9 +830,9 @@
 <li class="toctree-l1"><a class="reference internal" href="architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -1075,6 +1092,10 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1234,6 +1255,7 @@
 <li class="toctree-l2"><a class="reference internal" href="architecture/materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1248,6 +1270,7 @@
 <li class="toctree-l2"><a class="reference internal" href="architecture/materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1683,6 +1706,19 @@
 <li class="toctree-l4"><a class="reference internal" href="#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#library-dependencies">library_dependencies</a></li>
@@ -1752,6 +1788,21 @@
 <li class="toctree-l4"><a class="reference internal" href="#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -2514,7 +2565,7 @@ the 0.29.140 migrate): the visibility is then unknown.</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
 <td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/users/{login}</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/members/all</span></code></p></td>
-<td><p>Platform login/username.</p></td>
+<td><p>Platform login/username as first observed. Never a person’s name: empty for a contributor known only by an address (a mailing-list sender, a GitLab git author). Rows written before that rule may hold a git author’s name.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code></p></td>
 <td><p>TEXT</p></td>
@@ -2523,7 +2574,7 @@ the 0.29.140 migrate): the visibility is then unknown.</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_full_name</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/users/{login}</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/members/all</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/users/{login}</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/members/all</span></code>; for an email-only row made for a GitLab git author, the git author name from <code class="docutils literal notranslate"><span class="pre">/projects/{id}/repository/contributors</span></code> (written when the row is made, never onto an existing row; left empty above 1,344 bytes)</p></td>
 <td><p>Full display name.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_company</span></code></p></td>
@@ -5911,7 +5962,7 @@ preserved (SR-6). See the identity chapter in
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">version_reason</span></code></p></td>
 <td><p>TEXT</p></td>
 <td><p>Analysis phase</p></td>
-<td><p>Why a Maven dependency has no version, when its pom gives it none and a parent pom or BOM that might manage it could not be obtained (0.29.181): <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> (the parent or BOM is on no repository that is read, or was never asked for because it is a snapshot, a version range, or a coordinate a request cannot be built from), <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> (it is not known whether a repository has it: one did not answer and nothing is stored, or declared repositories were left unconsulted because the analysis had waited on them as long as it may or because the build declares more than one lookup consults; the first two are retried at the next analysis, the last is the same each time), <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code> (the repository that holds it may not be fetched from). NULL when the dependency has a version, or declares none and nothing that could manage it is missing. Since 0.29.213 <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> and <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code> are also given when the parent or BOM that would be consulted FIRST could not be obtained and a later one would have managed the dependency: the later one’s version is withheld. Since 0.29.214 <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> withholds in the same way when that earlier parent or BOM was never asked for (the cases above, and also: no repository is configured, or two poms of the clone carry the same coordinates), and a parent or BOM that manages the dependency at a version it cannot itself give leaves the dependency with no version. Since 0.29.215: <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> also means a pom of the repository itself that exists and could not be read; <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> also means the parent or BOM lies beyond a chain of 32 parents or 32 nested imports, or in a cycle, or is at <code class="docutils literal notranslate"><span class="pre">LATEST</span></code>/<code class="docutils literal notranslate"><span class="pre">RELEASE</span></code>, or might be on a repository the build declares that was not asked; and three values are new: <code class="docutils literal notranslate"><span class="pre">profile_managed</span></code> (Maven: a profile that is active by default in the pom itself declares the dependency with a version, so the pom’s own declaration with no version is not given a managed version; 0.29.215 gave it behind any profile that managed the dependency, since 0.29.216 only a default-active profile’s own declaration does, and since 0.29.217 only in the pom that holds the profile), <code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code> (Gradle: two platforms, or a platform and the Spring dependency-management plugin, give versions that differ and cannot be ordered) and <code class="docutils literal notranslate"><span class="pre">value_not_read</span></code> (Gradle: the version is written with, or managed through, a value that is not read: an expression too long to be read whole; or, since 0.29.217, a variable or property the build sets in a way that is not read (a computed value, under a condition, more than once), including a property through which a BOM imported by the Spring dependency-management plugin manages the dependency, and since 0.29.218 a property that is the version of a BOM that BOM imports. The same reason is given to what a BOM imported after that one would manage, and to a dependency that nothing manages, because which BOM answers for a dependency is not known while one of them is not read.)</p></td>
+<td><p>Why a Maven dependency has no version, when its pom gives it none and a parent pom or BOM that might manage it could not be obtained (0.29.181): <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> (the parent or BOM is on no repository that is read, or was never asked for because it is a snapshot, a version range, or a coordinate a request cannot be built from), <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> (it is not known whether a repository has it: one did not answer and nothing is stored, or declared repositories were left unconsulted because the analysis had waited on them as long as it may or because the build declares more than one lookup consults; the first two are retried at the next analysis, the last is the same each time), <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code> (the repository that holds it may not be fetched from). Since 0.29.286 also <code class="docutils literal notranslate"><span class="pre">profile_not_determined</span></code>: the version depends on a Maven profile whose activation cannot be decided from the repository (JDK, operating system, a property of the building machine, or a file path that cannot be followed inside the clone). NULL when the dependency has a version, or declares none and nothing that could manage it is missing. Since 0.29.213 <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> and <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code> are also given when the parent or BOM that would be consulted FIRST could not be obtained and a later one would have managed the dependency: the later one’s version is withheld. Since 0.29.214 <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> withholds in the same way when that earlier parent or BOM was never asked for (the cases above, and also: no repository is configured, or two poms of the clone carry the same coordinates), and a parent or BOM that manages the dependency at a version it cannot itself give leaves the dependency with no version. Since 0.29.215: <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code> also means a pom of the repository itself that exists and could not be read; <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code> also means the parent or BOM lies beyond a chain of 32 parents or 32 nested imports, or in a cycle, or is at <code class="docutils literal notranslate"><span class="pre">LATEST</span></code>/<code class="docutils literal notranslate"><span class="pre">RELEASE</span></code>, or might be on a repository the build declares that was not asked; and three values are new: <code class="docutils literal notranslate"><span class="pre">profile_managed</span></code> (Maven: a profile that is active by default in the pom itself declares the dependency with a version, so the pom’s own declaration with no version is not given a managed version; 0.29.215 gave it behind any profile that managed the dependency, since 0.29.216 only a default-active profile’s own declaration does, and since 0.29.217 only in the pom that holds the profile), <code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code> (Gradle: two platforms, or a platform and the Spring dependency-management plugin, give versions that differ and cannot be ordered) and <code class="docutils literal notranslate"><span class="pre">value_not_read</span></code> (Gradle: the version is written with, or managed through, a value that is not read: an expression too long to be read whole; or, since 0.29.217, a variable or property the build sets in a way that is not read (a computed value, under a condition, more than once), including a property through which a BOM imported by the Spring dependency-management plugin manages the dependency, and since 0.29.218 a property that is the version of a BOM that BOM imports. The same reason is given to what a BOM imported after that one would manage, and to a dependency that nothing manages, because which BOM answers for a dependency is not known while one of them is not read.)</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">version_hosts</span></code></p></td>
 <td><p>TEXT[]</p></td>
@@ -6364,6 +6415,414 @@ repository’s bad hour does not change a dependency’s version.</p>
 </section>
 </section>
 <hr class="docutils" />
+<section id="advisories-0-29-237">
+<h3>Advisories (0.29.237)<a class="headerlink" href="#advisories-0-29-237" title="Link to this heading"></a></h3>
+<p>An advisory is stored once, whatever number of repositories hold a finding for it. A finding in <code class="docutils literal notranslate"><span class="pre">repo_deps_vulnerabilities</span></code> names its advisory by <code class="docutils literal notranslate"><span class="pre">vuln_id</span></code>. These tables are not per repository.</p>
+<section id="advisories">
+<h4>advisories<a class="headerlink" href="#advisories" title="Link to this heading"></a></h4>
+<p>One row per advisory identifier.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>OSV</p></td>
+<td><p>The advisory’s identifier at its source of record (<code class="docutils literal notranslate"><span class="pre">GHSA-...</span></code>, <code class="docutils literal notranslate"><span class="pre">PYSEC-...</span></code>, <code class="docutils literal notranslate"><span class="pre">MAL-...</span></code>, <code class="docutils literal notranslate"><span class="pre">CVE-...</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fill_state</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>Where the row’s content came from: <code class="docutils literal notranslate"><span class="pre">seeded</span></code> (copied by the migrate from the values once kept on every finding), <code class="docutils literal notranslate"><span class="pre">stub</span></code> (the identifier alone: the detail could not be fetched), <code class="docutils literal notranslate"><span class="pre">full</span></code> (a fetched record), <code class="docutils literal notranslate"><span class="pre">upstream_gone</span></code> (the source answered not-found on separate days). A fetched record always replaces a <code class="docutils literal notranslate"><span class="pre">seeded</span></code> or <code class="docutils literal notranslate"><span class="pre">stub</span></code> row. A stub never replaces anything. A fetched record replaces a <code class="docutils literal notranslate"><span class="pre">full</span></code> row only when its <code class="docutils literal notranslate"><span class="pre">modified_at</span></code> is newer, or when the stored row was read by an older decoder.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">gone_from_state</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>For an <code class="docutils literal notranslate"><span class="pre">upstream_gone</span></code> row, the state it was entered from, and returns to when a query answer names the identifier again. NULL otherwise.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">not_found_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the source first answered not-found for the identifier, while that is not yet confirmed. Cleared when a query answer names the identifier.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">decoder_format</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>Version of the decoder that read the fetched record. 0 for a row that is not <code class="docutils literal notranslate"><span class="pre">full</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">source</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>The advisory’s source of record: <code class="docutils literal notranslate"><span class="pre">osv.dev</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cve_id</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The first CVE among the aliases, in the record’s order. Empty when there is none.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">severity</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code>, <code class="docutils literal notranslate"><span class="pre">HIGH</span></code>, <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code>, <code class="docutils literal notranslate"><span class="pre">LOW</span></code> or <code class="docutils literal notranslate"><span class="pre">UNKNOWN</span></code>. The advisory database’s own label when it gives one, otherwise derived from the score.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cvss_score</span></code></p></td>
+<td><p>DOUBLE PRECISION</p></td>
+<td><p>Computed</p></td>
+<td><p>CVSS base score computed from <code class="docutils literal notranslate"><span class="pre">cvss_vector</span></code> (v3.0, v3.1 and v2). 0 means no score: a v4-only vector is kept and not scored.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cvss_vector</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The CVSS vector.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">summary</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>One-line description.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">details</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The full description. A <code class="docutils literal notranslate"><span class="pre">seeded</span></code> row holds the excerpt that was copied (cut at 2,000 bytes).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_references</span></code></p></td>
+<td><p>JSONB</p></td>
+<td><p>OSV</p></td>
+<td><p>The record’s links, each with a type and a URL.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">published_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>OSV</p></td>
+<td><p>When the source first published the record.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">modified_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>OSV</p></td>
+<td><p>When the source last changed the record. NULL for a row that is not <code class="docutils literal notranslate"><span class="pre">full</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">withdrawn_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>OSV</p></td>
+<td><p>When the source withdrew the record. NULL for an advisory that is not withdrawn.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">malicious</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p>Computed</p></td>
+<td><p>The identifier or an alias is a malicious-package record (<code class="docutils literal notranslate"><span class="pre">MAL-</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">exploited</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p>Computed</p></td>
+<td><p>An exploitation catalogue lists the advisory’s identifier or one of its aliases (<code class="docutils literal notranslate"><span class="pre">advisory_assertions</span></code>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">exploited_sources</span></code></p></td>
+<td><p>TEXT[]</p></td>
+<td><p>Computed</p></td>
+<td><p>The catalogues that list it, sorted. Empty when <code class="docutils literal notranslate"><span class="pre">exploited</span></code> is false.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">likely</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p>Computed</p></td>
+<td><p>The highest exploit-probability score among the advisory’s identifiers is inside the configured band (<code class="docutils literal notranslate"><span class="pre">advisory_scores</span></code>, <code class="docutils literal notranslate"><span class="pre">advisory_settings</span></code>): set at the upper value, cleared below the lower one.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cve_rejected</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p>Computed</p></td>
+<td><p>A CVE record of the advisory’s identifier or of one of its aliases is rejected (<code class="docutils literal notranslate"><span class="pre">cve_records</span></code>). It is that source’s statement; the advisory is not withdrawn by it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">affected_digest</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>SHA-256 of the affected entries in a canonical form: only entries with a <code class="docutils literal notranslate"><span class="pre">package_key</span></code>, each with its ranges, events and enumerated versions, everything sorted. Two records with one digest match the same repositories at the same versions. Empty when no entry has a key.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fetched_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the fetched record was stored.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_failures</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>0.29.238. How many fetches by the advisory drain have failed in a row. Reset when a record is stored.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_retry_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>0.29.238. When the drain may ask for the advisory again: after <em>n</em> failures in a row, <em>n</em> squared hours later, at most a week; a day after a not-found. NULL when nothing is pending.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the row was first written.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the row was last written.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-aliases">
+<h4>advisory_aliases<a class="headerlink" href="#advisory-aliases" title="Link to this heading"></a></h4>
+<p>The other identifiers an advisory is known by, as its source of record lists them. Replaced whole when a fetched record is stored.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT (PK, FK -&gt; advisories)</p></td>
+<td><p>OSV</p></td>
+<td><p>The advisory.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">alias</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>OSV</p></td>
+<td><p>Another identifier for it, a CVE for example.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ordinal</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>Position of the alias in the record, from 1.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-affected">
+<h4>advisory_affected<a class="headerlink" href="#advisory-affected" title="Link to this heading"></a></h4>
+<p>Each affected entry of a fetched record, whole. Filled only from fetched records. A writer replaces only the rows of its own <code class="docutils literal notranslate"><span class="pre">source</span></code>.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT (PK, FK -&gt; advisories)</p></td>
+<td><p>OSV</p></td>
+<td><p>The advisory.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">source</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>Computed</p></td>
+<td><p>The source that listed the entry: <code class="docutils literal notranslate"><span class="pre">osv.dev</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ordinal</span></code></p></td>
+<td><p>INTEGER (PK)</p></td>
+<td><p>Computed</p></td>
+<td><p>Position of the entry in the record, from 1.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ecosystem</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The ecosystem as the source names it (<code class="docutils literal notranslate"><span class="pre">PyPI</span></code>, <code class="docutils literal notranslate"><span class="pre">crates.io</span></code>, <code class="docutils literal notranslate"><span class="pre">Debian:12</span></code>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">package_name</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The package as the source names it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">package_purl</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>OSV</p></td>
+<td><p>The entry’s purl, when the source gives one.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">package_key</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>The package key the inventory, the lockfile rows and the findings carry for the same package (`ecosystem</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ranges</span></code></p></td>
+<td><p>JSONB</p></td>
+<td><p>OSV</p></td>
+<td><p>Every range of the entry: its <code class="docutils literal notranslate"><span class="pre">type</span></code> (<code class="docutils literal notranslate"><span class="pre">SEMVER</span></code>, <code class="docutils literal notranslate"><span class="pre">ECOSYSTEM</span></code> or <code class="docutils literal notranslate"><span class="pre">GIT</span></code>), its <code class="docutils literal notranslate"><span class="pre">repo</span></code> for a git range, and its <code class="docutils literal notranslate"><span class="pre">events</span></code> (<code class="docutils literal notranslate"><span class="pre">introduced</span></code>, <code class="docutils literal notranslate"><span class="pre">fixed</span></code>, <code class="docutils literal notranslate"><span class="pre">last_affected</span></code>, <code class="docutils literal notranslate"><span class="pre">limit</span></code>).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">versions</span></code></p></td>
+<td><p>JSONB</p></td>
+<td><p>OSV</p></td>
+<td><p>The versions the entry enumerates as affected.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-history">
+<h4>advisory_history<a class="headerlink" href="#advisory-history" title="Link to this heading"></a></h4>
+<p>Every earlier form of an advisory’s displayed values. A row is written when a fetched record replaces a stored row that had content.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">history_id</span></code></p></td>
+<td><p>BIGSERIAL (PK)</p></td>
+<td><p>Auto-generated</p></td>
+<td><p>Primary key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT (FK -&gt; advisories)</p></td>
+<td><p>Computed</p></td>
+<td><p>The advisory.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">variant</span></code></p></td>
+<td><p>JSONB</p></td>
+<td><p>Computed</p></td>
+<td><p>The earlier form: <code class="docutils literal notranslate"><span class="pre">source</span></code>, <code class="docutils literal notranslate"><span class="pre">cve_id</span></code>, <code class="docutils literal notranslate"><span class="pre">severity</span></code>, <code class="docutils literal notranslate"><span class="pre">cvss_score</span></code>, <code class="docutils literal notranslate"><span class="pre">cvss_vector</span></code>, <code class="docutils literal notranslate"><span class="pre">summary</span></code>, <code class="docutils literal notranslate"><span class="pre">details</span></code>, <code class="docutils literal notranslate"><span class="pre">references</span></code> and <code class="docutils literal notranslate"><span class="pre">aliases</span></code> (in the record’s order).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">variant_digest</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>MD5 of the variant’s text. Unique with <code class="docutils literal notranslate"><span class="pre">vuln_id</span></code>, so one form is recorded once.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">modified_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>The <code class="docutils literal notranslate"><span class="pre">modified_at</span></code> the advisory had in that form. NULL for a form that was not a fetched record.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">recorded_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the form was replaced.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="what-the-enrichment-sources-say-0-29-240">
+<h3>What the enrichment sources say (0.29.240)<a class="headerlink" href="#what-the-enrichment-sources-say-0-29-240" title="Link to this heading"></a></h3>
+<p>A source speaks about its own identifier, a CVE, never about an advisory. What it says is kept here per identifier, and an advisory’s stored facts (<code class="docutils literal notranslate"><span class="pre">exploited</span></code>, <code class="docutils literal notranslate"><span class="pre">exploited_sources</span></code>, <code class="docutils literal notranslate"><span class="pre">likely</span></code>, <code class="docutils literal notranslate"><span class="pre">cve_rejected</span></code> on <code class="docutils literal notranslate"><span class="pre">advisories</span></code>) are derived from these rows through the advisory’s own identifier and its aliases. An advisory stored later therefore has the facts at once.</p>
+<section id="advisory-assertions">
+<h4>advisory_assertions<a class="headerlink" href="#advisory-assertions" title="Link to this heading"></a></h4>
+<p>One row per exploitation catalogue and identifier that catalogue lists as exploited.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">source</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The catalogue’s loader</p></td>
+<td><p>The catalogue’s name.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">source_id</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The catalogue</p></td>
+<td><p>The identifier the catalogue lists (a CVE).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">changed_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the catalogue began to list it. Kept across a load that changes nothing.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">read_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the catalogue was last read with this entry in it.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-scores">
+<h4>advisory_scores<a class="headerlink" href="#advisory-scores" title="Link to this heading"></a></h4>
+<p>The exploit-probability score of a CVE. Kept only for identifiers some stored advisory carries. API answers that are cached do not carry the score; they carry the <code class="docutils literal notranslate"><span class="pre">likely</span></code> fact.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">source_id</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The score file</p></td>
+<td><p>The CVE.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">score</span></code></p></td>
+<td><p>DOUBLE PRECISION</p></td>
+<td><p>The score file</p></td>
+<td><p>The probability, from 0 to 1.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">percentile</span></code></p></td>
+<td><p>DOUBLE PRECISION</p></td>
+<td><p>The score file</p></td>
+<td><p>The score’s percentile, from 0 to 1.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">score_date</span></code></p></td>
+<td><p>DATE</p></td>
+<td><p>The score file</p></td>
+<td><p>The date of the file the values came from.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">changed_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the score or percentile last changed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">read_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When a file was last read with this CVE in it.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="cve-records">
+<h4>cve_records<a class="headerlink" href="#cve-records" title="Link to this heading"></a></h4>
+<p>The state of a CVE record. Kept only for identifiers some stored advisory carries.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cve_id</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The CVE record</p></td>
+<td><p>The CVE.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">state</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The CVE record</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">PUBLISHED</span></code> or <code class="docutils literal notranslate"><span class="pre">REJECTED</span></code>. A rejected record sets <code class="docutils literal notranslate"><span class="pre">cve_rejected</span></code> on the advisories that carry the CVE; it does not withdraw them.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">changed_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the state last changed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">read_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the record was last read.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
 <section id="libraries">
 <h3>Libraries<a class="headerlink" href="#libraries" title="Link to this heading"></a></h3>
 <section id="id5">
@@ -8639,6 +9098,265 @@ row; nothing distrusts a host by itself.</p>
 </table>
 </section>
 </section>
+<section id="owed-advisory-work-0-29-239">
+<h3>Owed advisory work (0.29.239)<a class="headerlink" href="#owed-advisory-work-0-29-239" title="Link to this heading"></a></h3>
+<section id="advisory-owed">
+<h4>advisory_owed<a class="headerlink" href="#advisory-owed" title="Link to this heading"></a></h4>
+<p>Work an advisory write leaves for a loop in <code class="docutils literal notranslate"><span class="pre">serve</span></code>. A repository’s cached pages show what its advisories say, and an advisory is not one repository’s row: a write that changes a displayed value of an advisory adds a row here, and the settler replaces the cached pages of every repository holding that advisory, then deletes the rows it took. One row per change; rows are never merged when written.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">owed_id</span></code></p></td>
+<td><p>BIGSERIAL (PK)</p></td>
+<td><p>Auto-generated</p></td>
+<td><p>Primary key. The settler deletes by this key, exactly the rows it took.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kind</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The advisory write</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">stamp</span></code>: the cached pages of the advisory’s holders must be replaced. <code class="docutils literal notranslate"><span class="pre">relink</span></code> (0.29.244): what the advisory affects became known or changed, so the repositories holding its packages must be matched against it again; written only while <code class="docutils literal notranslate"><span class="pre">advisory_settings.relink_on</span></code> is true.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The advisory write</p></td>
+<td><p>The advisory that changed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">held_cause</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The advisory write</p></td>
+<td><p>Empty, or the hold the row waits for: <code class="docutils literal notranslate"><span class="pre">advisory_hold_initial_fill</span></code> on a row owed by an advisory’s first fetched record while the first-fill hold lasts, or <code class="docutils literal notranslate"><span class="pre">advisory_hold_&lt;source&gt;</span></code> on a row owed by an enrichment source’s first load. The hold is a row of <code class="docutils literal notranslate"><span class="pre">program_markers</span></code> with that name; it has ended when its <code class="docutils literal notranslate"><span class="pre">completed_at</span></code> is set.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the change was written.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-relink-pending">
+<h4>advisory_relink_pending<a class="headerlink" href="#advisory-relink-pending" title="Link to this heading"></a></h4>
+<p>Re-links that failed, kept for the same loop to retry (0.29.245). One row per repository and package.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>BIGINT (PK)</p></td>
+<td><p>The re-link consumer</p></td>
+<td><p>The repository whose re-link failed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">package_key</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The re-link consumer</p></td>
+<td><p>The package that was being matched again.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">failures</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>How many times the re-link has failed.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">retry_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When it is tried again: the square of the failures in hours after the last one, at most a week.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When it first failed. The settler deletes a row older than the re-link age-out; the repository’s own scan has carried the change by then.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="the-operator-digest-0-29-248">
+<h3>The operator digest (0.29.248)<a class="headerlink" href="#the-operator-digest-0-29-248" title="Link to this heading"></a></h3>
+<section id="vuln-digest-state">
+<h4>vuln_digest_state<a class="headerlink" href="#vuln-digest-state" title="Link to this heading"></a></h4>
+<p>The digest’s one row.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">singleton</span></code></p></td>
+<td><p>BOOLEAN (PK)</p></td>
+<td><p>Computed</p></td>
+<td><p>Always true.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">last_sent_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>The digest run</p></td>
+<td><p>When the last digest window was evaluated; the next window opens here. NULL until one was: the first window then opens one interval back. Seeded at the first <code class="docutils literal notranslate"><span class="pre">serve</span></code> start on 0.29.248 from <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/vuln-digest-last</span></code> when that file is readable.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">baseline_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>The digest run</p></td>
+<td><p>When the run that recorded, without mailing, every finding already flagged as malicious or known exploited took place. NULL until then.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">source_marks</span></code></p></td>
+<td><p>TEXT[]</p></td>
+<td><p>The digest run</p></td>
+<td><p>The enrichment sources whose first load a digest run has seen complete. What only an unmarked source flags is recorded, not mailed.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="vuln-digest-sent">
+<h4>vuln_digest_sent<a class="headerlink" href="#vuln-digest-sent" title="Link to this heading"></a></h4>
+<p>What the digest’s top section (malicious packages and known-exploited advisories) has mailed or recorded. One row per repository, advisory and package. A finding with a row is not mailed again; the row is deleted when no flagged finding remains for it, so a finding flagged again is mailed again.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>BIGINT (PK)</p></td>
+<td><p>The digest run</p></td>
+<td><p>The repository.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_id</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The digest run</p></td>
+<td><p>The advisory.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">package_key</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>Computed</p></td>
+<td><p>The package’s key, computed from the finding’s purl when the digest runs. Two locked versions of one package are one row; a version bump keeps the row.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mailed</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p>The digest run</p></td>
+<td><p>True: mailed. False: recorded without mailing (the backlog at the first run, a repository that was gone, a source still in its first load).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">recorded_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the row was written.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
+<section id="advisory-settings-0-29-240">
+<h3>Advisory settings (0.29.240)<a class="headerlink" href="#advisory-settings-0-29-240" title="Link to this heading"></a></h3>
+<section id="advisory-settings">
+<h4>advisory_settings<a class="headerlink" href="#advisory-settings" title="Link to this heading"></a></h4>
+<p>The band of the <code class="docutils literal notranslate"><span class="pre">likely</span></code> fact as the store last applied it. One row. <code class="docutils literal notranslate"><span class="pre">serve</span></code> writes it at start from the configuration; when the values differ from the stored ones, every <code class="docutils literal notranslate"><span class="pre">likely</span></code> fact is set again from the upper value alone.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">singleton</span></code></p></td>
+<td><p>BOOLEAN (PK)</p></td>
+<td><p>Computed</p></td>
+<td><p>Always true: the table holds one row.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">likely_upper</span></code></p></td>
+<td><p>DOUBLE PRECISION</p></td>
+<td><p>Configuration</p></td>
+<td><p>An advisory becomes <code class="docutils literal notranslate"><span class="pre">likely</span></code> when the highest exploit-probability score among its CVEs reaches this value.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">likely_lower</span></code></p></td>
+<td><p>DOUBLE PRECISION</p></td>
+<td><p>Configuration</p></td>
+<td><p>A <code class="docutils literal notranslate"><span class="pre">likely</span></code> advisory stops being so only when that score falls below this value.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">relink_on</span></code></p></td>
+<td><p>BOOLEAN</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">serve</span></code>, at start</p></td>
+<td><p>Whether an advisory write records owed re-links (<code class="docutils literal notranslate"><span class="pre">advisory_owed.kind</span> <span class="pre">=</span> <span class="pre">'relink'</span></code>). False until the ticker is on and every package-key fill is complete.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the band last changed.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+<section id="advisory-source-state">
+<h4>advisory_source_state<a class="headerlink" href="#advisory-source-state" title="Link to this heading"></a></h4>
+<p>One row per enrichment source that has been loaded or tried: what its last applied file was, and whether removals are held.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">source</span></code></p></td>
+<td><p>TEXT (PK)</p></td>
+<td><p>The loader</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">kev</span></code>, <code class="docutils literal notranslate"><span class="pre">epss</span></code>, <code class="docutils literal notranslate"><span class="pre">cve</span></code> or <code class="docutils literal notranslate"><span class="pre">euvd</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">stamp</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The source’s file</p></td>
+<td><p>What the last applied file calls itself: the catalogue’s version, the score file’s date, the CVE list’s release file name, the size of EUVD’s list. A file with the same stamp is not applied again.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">file_rows</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>The source’s file</p></td>
+<td><p>How many rows the last applied file held. The next score file is refused when it has lost more than the guard’s share of them.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">loaded_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When a file was last applied, or found to be the one already applied.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">held_clears</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>How many advisory facts the last load would have cleared and did not, because that was more than <code class="docutils literal notranslate"><span class="pre">collection.source_clear_share_percent</span></code>. 0: none held. While it is above 0 those facts stay set and may be stale; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code> applies the removals.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">held_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When removals were first held. NULL when none are.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">attempted_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Computed</p></td>
+<td><p>When the source was last tried.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">failures</span></code></p></td>
+<td><p>INTEGER</p></td>
+<td><p>Computed</p></td>
+<td><p>Tries that failed in a row since the last applied load. The next try waits the square of this in hours, at most one interval.</p></td>
+</tr>
+</tbody>
+</table>
+</section>
+</section>
 <section id="background-walks-v0-29-173">
 <h3>Background walks (v0.29.173)<a class="headerlink" href="#background-walks-v0-29-173" title="Link to this heading"></a></h3>
 <section id="program-markers">
@@ -8668,32 +9386,37 @@ row with <code class="docutils literal notranslate"><span class="pre">completed_
 <td><p>The walk</p></td>
 <td><p>The largest surrogate key visited so far.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bound_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cursor_text</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>The walk</p></td>
+<td><p>0.29.238. The position of a walk over a text key: the advisory drain’s, the last advisory identifier attempted in the pass in progress. Empty for a walk over a surrogate key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">bound_id</span></code></p></td>
 <td><p>BIGINT</p></td>
 <td><p>The walk, at its first step</p></td>
 <td><p>The largest surrogate key the table had when the walk began. Rows above it were written after the walk began and need nothing from it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rows_done</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rows_done</span></code></p></td>
 <td><p>BIGINT</p></td>
 <td><p>The walk</p></td>
 <td><p>Rows visited that could be handled (for the fill: keyed, or already keyed).</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rows_skipped</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">rows_skipped</span></code></p></td>
 <td><p>BIGINT</p></td>
 <td><p>The walk</p></td>
 <td><p>Rows visited that could not (for the fill: no ecosystem or no name, left with no key).</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">started_at</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">started_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>The walk</p></td>
 <td><p>When it began.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>The walk</p></td>
 <td><p>When it last advanced.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">completed_at</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">completed_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>The walk</p></td>
 <td><p>When the cursor reached the bound. NULL while it is running or stopped.</p></td>

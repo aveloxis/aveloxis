@@ -105,6 +105,16 @@ type SelfAdvisoryPackage struct {
 	PackageName string
 }
 
+// SourceStatement is one source's statement about one identifier of an
+// advisory: an exploitation catalogue listing a CVE, a CVE record that is
+// rejected. Since is when the statement began (the stored value last
+// changed), never when the source was last read.
+type SourceStatement struct {
+	Source   string
+	SourceID string
+	Since    time.Time
+}
+
 // VulnerabilityRow represents a known vulnerability affecting a dependency.
 type VulnerabilityRow struct {
 	VulnID            string   // e.g., "GHSA-abc-123" or "PYSEC-2024-001"
@@ -136,6 +146,31 @@ type VulnerabilityRow struct {
 	// finding and for an ordinary resolution. The store writes it when it
 	// closes a finding; a reader fills it from the row.
 	ClosedReason string
+	// ClosedBeforeReasons (read side, 0.29.250): the finding is closed and
+	// was never decided under the rules that record a reason (both its
+	// decision times are empty), so it closed before reasons were
+	// recorded and cannot be told from a reasoned closure.
+	ClosedBeforeReasons bool
+
+	// 0.29.241, read side: what the finding's ADVISORY says beyond its
+	// displayed text, filled by the reader from the advisory store. A
+	// writer leaves them unset (the advisory write owns them).
+	// WithdrawnAt is when the advisory's source withdrew it; PublishedAt
+	// when it was published. Malicious, Exploited (with the catalogues
+	// that say so), Likely and CVERejected are the advisory's stored facts
+	// (summary/70, 8.2).
+	WithdrawnAt      *time.Time
+	PublishedAt      *time.Time
+	Malicious        bool
+	Exploited        bool
+	ExploitedSources []string
+	Likely           bool
+	CVERejected      bool
+	// ExploitedBy and RejectedBy (0.29.247; summary/70, 8.6) are each
+	// source's own statement behind Exploited and CVERejected: the source,
+	// the identifier it speaks of, and since when it has said so.
+	ExploitedBy []SourceStatement
+	RejectedBy  []SourceStatement
 
 	// v0.29.166: when the finding entered exposure in this repository. The
 	// store sets it when the row's class becomes exposure. A writer sets
@@ -276,7 +311,11 @@ const (
 	// dependency, imported a BOM or declared it; 0.29.216 narrowed it to a
 	// default-active profile's own declaration, and 0.29.217 to the pom
 	// that holds the profile: a parent's profile says nothing of a child's
-	// declaration.)
+	// declaration.) Since 0.29.277 the profile is any that is part of the
+	// default build, by default or by an activation that is decided from
+	// the repository (VersionReasonProfileNotDetermined says which are
+	// not), and the pom's own declaration WITH a version of what such a
+	// profile declares is no longer a row at all: the profile's is.
 	VersionReasonProfileManaged = "profile_managed"
 	// VersionReasonPlatformsDisagree (0.29.215): Gradle. More than one thing
 	// gives the dependency a version and they do not agree in a way this
@@ -297,8 +336,25 @@ const (
 	// that BOM imports. The same reason is given to what a BOM imported
 	// after that one would manage, and to a dependency that nothing manages,
 	// because which BOM answers for a dependency is not known while one of
-	// them is not read.
+	// them is not read. Since 0.29.277 it is also given to a dependency
+	// whose own version is written with a variable the build assigns twice
+	// with different values, in the file or in one above it: such a row had
+	// no version and no reason.
 	VersionReasonValueNotRead = "value_not_read"
+	// VersionReasonProfileNotDetermined (0.29.277): Maven. The version
+	// depends on a profile of the build's own poms whose activation this
+	// reader cannot decide, because it is decided by the machine that
+	// builds and not by the repository: a <jdk> or <os> activation, a
+	// property that is the machine's (env.*, java.*, os.* and their like),
+	// or a <file> whose path is outside the clone, is written with a
+	// reference that is not read, or passes through a symbolic link. What
+	// such a profile would decide is not known: a property it sets, an
+	// entry of dependencyManagement it holds, a dependency it declares with
+	// a version, and (because Maven switches a profile that is active by
+	// default off as soon as another profile of the same pom is active)
+	// everything a default profile of the same pom holds. A version that
+	// rests on any of these is withheld with this reason.
+	VersionReasonProfileNotDetermined = "profile_not_determined"
 )
 
 // VersionReasons are the values repo_deps_libyear.version_reason takes, the
@@ -306,5 +362,5 @@ const (
 // to (the manifest reader's parent, internal/collector).
 func VersionReasons() []string {
 	return []string{VersionReasonInheritedNotFound, VersionReasonInheritedLookupFailed, VersionReasonInheritedRepositoryRefused,
-		VersionReasonProfileManaged, VersionReasonPlatformsDisagree, VersionReasonValueNotRead}
+		VersionReasonProfileManaged, VersionReasonPlatformsDisagree, VersionReasonValueNotRead, VersionReasonProfileNotDetermined}
 }

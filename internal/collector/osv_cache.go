@@ -179,6 +179,32 @@ func (c *OSVCache) GetDetail(id string) (*advisory.Record, bool) {
 	return e.vuln, true
 }
 
+// queryStoredSince reports whether the cache holds an answer to this
+// question that was stored at or after since. A zero since is never
+// satisfied. It is how a re-link pass asks each question once (review
+// round 1, B2): an entry an earlier repository of the same pass just
+// fetched is at least as new as the change the pass is there for.
+func (c *OSVCache) queryStoredSince(key string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.queries[key]
+	return hit && !e.storedAt.Before(since)
+}
+
+// detailStoredSince is queryStoredSince for an advisory's detail.
+func (c *OSVCache) detailStoredSince(id string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.details[id]
+	return hit && !e.storedAt.Before(since)
+}
+
 // PutDetail stores a successfully fetched vuln detail. Callers must
 // NOT put failed fetches (there is nothing to put — the contract is
 // enforced by the *advisory.Record parameter being the fetched value).

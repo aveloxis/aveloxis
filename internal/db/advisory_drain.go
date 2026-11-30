@@ -10,6 +10,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -182,4 +183,68 @@ func (s *PostgresStore) RecordAdvisoryNotFound(ctx context.Context, vulnID strin
 		return qerr
 	})
 	return gone, err
+}
+
+// advisoryFeedMarker is the marker of an ecosystem's modified list: its
+// cursor_text is the time of the newest entry the feed has applied.
+func advisoryFeedMarker(ecosystem string) string { return "advisory_feed:" + ecosystem }
+
+// GetAdvisoryFeedMarker reads how far the feed has read an ecosystem's
+// modified list. ok is false when it never has.
+func (s *PostgresStore) GetAdvisoryFeedMarker(ctx context.Context, ecosystem string) (at time.Time, ok bool, err error) {
+	var text string
+	err = s.pool.QueryRow(ctx, `SELECT cursor_text FROM aveloxis_ops.program_markers WHERE marker = $1`,
+		advisoryFeedMarker(ecosystem)).Scan(&text)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return time.Time{}, false, nil
+	}
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	at, err = time.Parse(time.RFC3339Nano, text)
+	if err != nil {
+		return time.Time{}, false, fmt.Errorf("the feed marker of %s holds %q, not a time: %w", ecosystem, text, err)
+	}
+	return at, true, nil
+}
+
+// SetAdvisoryFeedMarker moves an ecosystem's marker to at. It never moves
+// backwards: two serve processes may read the same list.
+func (s *PostgresStore) SetAdvisoryFeedMarker(ctx context.Context, ecosystem string, at time.Time) error {
+	text := at.UTC().Format(time.RFC3339Nano)
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		_, err := s.pool.Exec(ctx, `
+			INSERT INTO aveloxis_ops.program_markers AS m (marker, cursor_text) VALUES ($1, $2)
+			ON CONFLICT (marker) DO UPDATE SET cursor_text = EXCLUDED.cursor_text, updated_at = NOW()
+			WHERE m.cursor_text::timestamptz < EXCLUDED.cursor_text::timestamptz`,
+			advisoryFeedMarker(ecosystem), text)
+		return err
+	})
+}
+
+// AdvisoriesDueForRefetch returns up to limit fetched advisories whose last
+// refresh failed and whose retry time has come, in identifier order. The
+// drain owns rows that are not fetched records; these are the feed's: an
+// advisory the modified list named, whose new record could not be read.
+func (s *PostgresStore) AdvisoriesDueForRefetch(ctx context.Context, limit int) ([]string, error) {
+	return s.queryStrings(ctx, `
+		SELECT vuln_id FROM aveloxis_data.advisories
+		WHERE fill_state = 'full' AND fetch_failures > 0 AND fetch_retry_at <= NOW()
+		ORDER BY vuln_id LIMIT $1`, limit)
+}
+
+// ClearAdvisoryFetchFailures forgets the failed refreshes of advisories
+// whose record was read again. A stored record resets the count itself;
+// this is for a record the guard left out because the stored one is as
+// new, which is a successful refresh all the same.
+func (s *PostgresStore) ClearAdvisoryFetchFailures(ctx context.Context, vulnIDs []string) error {
+	if len(vulnIDs) == 0 {
+		return nil
+	}
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		_, err := s.pool.Exec(ctx, `
+			UPDATE aveloxis_data.advisories SET fetch_failures = 0, fetch_retry_at = NULL
+			WHERE vuln_id = ANY($1::text[]) AND fetch_failures > 0`, vulnIDs)
+		return err
+	})
 }

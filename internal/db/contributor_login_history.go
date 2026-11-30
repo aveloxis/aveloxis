@@ -17,6 +17,11 @@ const (
 	LoginSourceRenameRecovery = "rename_recovery"
 	LoginSourceRenameBreadth  = "rename_breadth"
 	LoginSourceBackfill       = "backfill"
+	// LoginSourceReplaced: a login that was stored for a forge user id
+	// when an observation brought another one for that id. It is recorded
+	// from what was stored, not from a forge's answer, so its first_seen
+	// is when it was replaced, not when it was first held.
+	LoginSourceReplaced = "replaced"
 )
 
 // recordLoginObservation upserts a (cntrb_id, platform_id, login) row
@@ -49,7 +54,8 @@ func recordLoginObservation(ctx context.Context, tx pgx.Tx, cntrbID string, plat
 	return err
 }
 
-// The table is written by recordLoginObservation and read by operator SQL
-// (docs/architecture/contributor-resolution.md, "Rename handling"); the
-// exported per-contributor reader was deleted in 0.29.109 (N28 of
-// summary/59: no page or command read it).
+// The table is written by recordLoginObservation (the login observed) and
+// keepReplacedLogins (a stored login an observation replaces), and read by
+// operator SQL (docs/architecture/contributor-resolution.md, "Rename
+// handling"); the exported per-contributor reader was deleted in 0.29.109
+// (N28 of summary/59: no page or command read it).

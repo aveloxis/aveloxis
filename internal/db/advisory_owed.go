@@ -42,7 +42,9 @@ const advisoryHoldInitialFill = "advisory_hold_initial_fill"
 // it a superset of the advisory columns the readers name, so that a column
 // a reader starts to show cannot be left out.
 const advisoryDisplayedSQL = `(` + advisoryVariantSQL + ` || jsonb_build_object(
-		'published_at', a.published_at, 'withdrawn_at', a.withdrawn_at, 'malicious', a.malicious))`
+		'published_at', a.published_at, 'withdrawn_at', a.withdrawn_at, 'malicious', a.malicious,
+		'exploited', a.exploited, 'exploited_sources', a.exploited_sources, 'likely', a.likely,
+		'cve_rejected', a.cve_rejected))`
 
 // oweAdvisoryStampSQL writes the owed stamp of one advisory write, in the
 // writer's transaction, after the write: one row when the displayed value

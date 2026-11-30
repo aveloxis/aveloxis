@@ -2427,14 +2427,27 @@ func parseMixExsDeps(content string) []string {
 
 // ParsePomXMLVersions extracts groupId:artifactId with version from pom.xml.
 // Handles both multi-line and single-line XML formats.
+//
+// The pom is read with no clone around it: a profile that a <file>
+// activates is then one whose state is not known (pomProfileEnv). The
+// roster reads a pom of a clone through pomTree.read, which knows the
+// directory.
 func ParsePomXMLVersions(content string) []model.LibyearDep {
+	deps, _ := parsePomVersions(content, pomProfileEnv{})
+	return deps
+}
+
+// parsePomVersions is ParsePomXMLVersions for a pom whose profiles are
+// decided in env. kinds are the type and classifier of each dependency
+// returned, one for one: with the name they are what dependencyManagement
+// is asked for (pomDepKind).
+func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDep, kinds []pomDepKind) {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
 	// survived normalisation and reached the purl and the OSV scan).
 	content = stripXMLComments(content)
-	var deps []model.LibyearDep
-	props := pomPropertiesOf(content)
+	props := pomPropertiesOf(content, env)
 	// Process dependency blocks — works even when everything is on one line
 	// by scanning for <dependency>...</dependency> substrings.
 	rest := content
@@ -2444,6 +2457,18 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 	// v0.29.183: an entry of dependencyManagement is marked as one; what is
 	// done with it is the tree's decision (SettleMavenManaged).
 	managed := pomElementSpans(content, "dependencyManagement")
+	// 0.29.277: what a profile that is ON declares replaces the pom's own
+	// declaration of the same thing (Maven merges a profile's dependencies
+	// into the pom's by group, artifact, type and classifier, the profile's
+	// element whole). replaced are the keys such profiles declare; own are
+	// the places in deps of the pom's own declarations that are written
+	// with a version, each with its key.
+	replaced := map[string]bool{}
+	type ownDeclaration struct {
+		at  int
+		key string
+	}
+	var own []ownDeclaration
 	consumed := 0
 	for {
 		start := strings.Index(rest, "<dependency>")
@@ -2466,8 +2491,12 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 		// is left for NormalizeParsedVersion's unpinned pathway.
 		groupID := props.resolve(extractXMLValue(block, "groupId"), blockAt)
 		artifactID := props.resolve(extractXMLValue(block, "artifactId"), blockAt)
-		version := props.resolve(extractXMLValue(block, "version"), blockAt)
-		if strings.Contains(groupID, "${") || strings.Contains(artifactID, "${") {
+		written := extractXMLValue(block, "version")
+		version := props.resolve(written, blockAt)
+		// A coordinate written with a property that a profile whose state
+		// is not determined sets names nothing that is known, as an
+		// unresolved one does not.
+		if strings.Contains(groupID, "${") || strings.Contains(artifactID, "${") || pomUnsure(groupID+artifactID) {
 			continue
 		}
 		// v0.27.44 (summary/19 P1): Maven's own scope element.
@@ -2480,18 +2509,58 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 		case "provided":
 			depScope = model.ScopeBuild
 		}
-		if plugins.contains(blockAt) {
+		inPlugin := plugins.contains(blockAt)
+		if inPlugin {
 			depScope = model.ScopeBuild
 		}
 		if groupID != "" && artifactID != "" {
 			name := groupID + ":" + artifactID
 			isManaged := managed.contains(blockAt)
-			deps = append(deps, model.LibyearDep{Name: name, Version: version, Requirement: name + ":" + version, Type: depScope, Manager: "maven",
+			kind := pomKindOf(extractXMLValue(block, "type"), extractXMLValue(block, "classifier"))
+			dep := model.LibyearDep{Name: name, Version: version, Requirement: name + ":" + version, Type: depScope, Manager: "maven",
 				ManagedEntry: isManaged,
-				BOMImport:    isManaged && extractXMLValue(block, "scope") == "import" && extractXMLValue(block, "type") == "pom"})
+				BOMImport:    isManaged && extractXMLValue(block, "scope") == "import" && extractXMLValue(block, "type") == "pom"}
+			if pomUnsure(version) {
+				// The version is written with a property that a profile
+				// whose state is not determined sets: it is the building
+				// machine's, and is withheld.
+				dep.Version, dep.Requirement = "", name+":"
+				dep.VersionReason = model.VersionReasonProfileNotDetermined
+			}
+			if !isManaged && !inPlugin {
+				switch profile := props.profiles.at(blockAt); {
+				case profile >= 0 && props.states[profile] == pomProfileOn:
+					replaced[kind.key(groupID, artifactID)] = true
+				case profile < 0 && written != "":
+					own = append(own, ownDeclaration{at: len(deps), key: kind.key(groupID, artifactID)})
+				}
+			}
+			deps, kinds = append(deps, dep), append(kinds, kind)
 		}
 	}
-	return deps
+	if len(replaced) == 0 {
+		return deps, kinds
+	}
+	// The pom's own declaration WITH a version of what such a profile
+	// declares is not a dependency of the build: the profile's is, in its
+	// place. (One with NO version stays, as the row that says the managed
+	// version was not given: model.VersionReasonProfileManaged.)
+	drop := map[int]bool{}
+	for _, o := range own {
+		if replaced[o.key] {
+			drop[o.at] = true
+		}
+	}
+	if len(drop) == 0 {
+		return deps, kinds
+	}
+	keptDeps, keptKinds := deps[:0], kinds[:0]
+	for i := range deps {
+		if !drop[i] {
+			keptDeps, keptKinds = append(keptDeps, deps[i]), append(keptKinds, kinds[i])
+		}
+	}
+	return keptDeps, keptKinds
 }
 
 // pomPropertyRe matches one <name>value</name> element; the closing name
@@ -2512,22 +2581,30 @@ type pomProps struct {
 	base     map[string]string
 	profiles pomSpans
 	own      []map[string]string
-	active   []bool
+	// states are the profiles' states in the default build
+	// (pomProfileStates, 0.29.277: until then a profile was on exactly when
+	// it was active by default). unsure are the names a profile whose state
+	// is not determined sets: their value is not known (pomUnsureValue).
+	states []pomProfileState
+	unsure map[string]bool
 }
 
 // resolve substitutes the references of v for a declaration written at
-// offset: inside a profile that is not active by default, that profile's
-// own properties come first. By the one bounded substitution a pom
+// offset: inside a profile that is not on, that profile's own properties
+// come first. By the one bounded substitution a pom
 // has (pomSubstitute, 0.29.209): it had its own loop, one reference per
 // turn with nothing bounding what it built.
 func (p *pomProps) resolve(v string, offset int) string {
 	var own map[string]string
-	if i := p.profiles.at(offset); i >= 0 && !p.active[i] {
+	if i := p.profiles.at(offset); i >= 0 && p.states[i] != pomProfileOn {
 		own = p.own[i]
 	}
 	return pomSubstitute(v, func(name string) (string, bool) {
 		if val, ok := own[name]; ok {
 			return val, true
+		}
+		if p.unsure[name] {
+			return pomUnsureValue, true
 		}
 		val, ok := p.base[name]
 		return val, ok
@@ -2538,10 +2615,11 @@ func (p *pomProps) resolve(v string, offset int) string {
 // <properties> element, plus project.groupId/artifactId/version (the
 // project's own coordinates, falling back to <parent>'s groupId and
 // version, as Maven inherits them) and their parent.* forms.
-func pomPropertiesOf(content string) *pomProps {
+//
+// env is where the profiles are decided (pomProfileStates).
+func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 	out := &pomProps{base: map[string]string{}, profiles: pomElementSpans(content, "profile")}
 	out.own = make([]map[string]string, len(out.profiles))
-	out.active = make([]bool, len(out.profiles))
 	props := out.base
 	// What a <build> or <reporting> element holds is no direct child of a
 	// profile: a <properties> element in a plugin's configuration is the
@@ -2598,21 +2676,40 @@ func pomPropertiesOf(content string) *pomProps {
 		}
 		rest, at = rest[start+end:], at+start+end
 	}
+	acts := make([]pomActivation, len(out.profiles))
 	for i, span := range out.profiles {
 		// The activation is the profile's own, wherever in the profile it
 		// is written (0.29.217: the text was cut at the first <properties>
 		// or <build>, so an activation written after one was not seen):
 		// the first <activation> element outside a <build> or <reporting>.
-		out.active[i] = false
 		for _, act := range pomElementSpans(content[span[0]:span[1]], "activation") {
 			if nested.at(span[0]+act[0]) < 0 {
-				out.active[i] = pomActiveByDefault(extractXMLValue(content[span[0]+act[0]:span[0]+act[1]]+"</activation>", "activeByDefault"))
+				acts[i] = pomActivationOf(content[span[0]+act[0] : span[0]+act[1]])
 				break
 			}
 		}
-		if out.active[i] {
+	}
+	// As the tree's reader puts profiles into a pom (pomModel.variant): in
+	// the order written, a profile that is on over what is there, and what
+	// a profile that is not determined sets not known, unless it is the
+	// value the name has without it.
+	out.states = pomProfileStates(acts, env)
+	for i := range out.profiles {
+		switch out.states[i] {
+		case pomProfileOn:
 			for k, v := range out.own[i] {
 				props[k] = v
+				delete(out.unsure, k)
+			}
+		case pomProfileUnsure:
+			for k, v := range out.own[i] {
+				if cur, set := props[k]; set && cur == v && !out.unsure[k] {
+					continue
+				}
+				if out.unsure == nil {
+					out.unsure = map[string]bool{}
+				}
+				out.unsure[k] = true
 			}
 		}
 	}

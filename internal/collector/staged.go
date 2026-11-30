@@ -1286,6 +1286,7 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 	// then upsert in one transaction. This eliminates contention.
 	if entityType == EntityContributor {
 		var contribs []model.Contributor
+		var gitAuthors []db.GitAuthor
 		for _, row := range rows {
 			var c model.Contributor
 			if err := json.Unmarshal(row.Payload, &c); err != nil {
@@ -1293,7 +1294,43 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				p.errors++
 				continue
 			}
+			// A contributor with no forge identity is a git author: a
+			// name and an address, from a listing that gives no username
+			// and no user id. It is stored by its address and never under
+			// its name (operator, 2026-11-29). The rule is applied here,
+			// to every staged payload, so that one an earlier release
+			// staged with the name in Login is stored the same way.
+			if len(c.Identities) == 0 {
+				gitAuthors = append(gitAuthors, db.GitAuthor{Email: c.Email, FullName: c.FullName})
+				continue
+			}
 			contribs = append(contribs, c)
+		}
+		if len(gitAuthors) > 0 {
+			tally, err := p.store.EnsureGitAuthorContributors(ctx, gitAuthors)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+					return err // shutdown: ProcessRepo reports it once
+				}
+				p.logger.Warn("failed to store git authors as contributors", "count", len(gitAuthors), "error", err)
+				p.errors += len(gitAuthors)
+				// Returned for the reason given below for the batch
+				// upsert: the staged rows stay unprocessed and the next
+				// drain replays them. Every statement of the call is
+				// idempotent, so the replay converges; an address that
+				// PostgreSQL could not store is left out before any
+				// statement (db.EnsureGitAuthorContributors).
+				return fmt.Errorf("storing %d git authors: %w", len(gitAuthors), err)
+			}
+			if tally.Ensured > 0 || tally.NamesTooLong > 0 || tally.Unusable > 0 {
+				// One line per batch. An address that is a registered
+				// mailing list's is not among the unusable ones: the Go
+				// rule does not know the registered lists, so it is
+				// stored as before.
+				p.logger.Info("git authors stored as contributors by address (an existing row found by its address is not written; a name too long to index is left out and the author kept; a registered mailing-list address is not recognised here and is stored)",
+					"repo_id", repoID, "already_held", tally.Held, "ensured", tally.Ensured,
+					"names_too_long", tally.NamesTooLong, "without_usable_address", tally.Unusable)
+			}
 		}
 		if len(contribs) > 0 {
 			if err := p.store.UpsertContributorBatch(ctx, contribs); err != nil {

@@ -74,4 +74,32 @@ type AdvisoryState struct {
 	// NotFoundPending: the source has answered not-found for it once, or it
 	// is upstream-gone. An answer that names it clears that.
 	NotFoundPending bool
+	// WithdrawnAt is when the source withdrew the advisory, nil when it
+	// stands; FetchedAt when a fetched record was last stored for it, nil
+	// when none ever was (0.29.241). Both are database times.
+	WithdrawnAt *time.Time
+	FetchedAt   *time.Time
+	// InBackoff: a fetch of it failed and its retry time has not come
+	// (0.29.246).
+	InBackoff bool
+}
+
+// The states of a CVE record the store keeps.
+const (
+	CVEStatePublished = "PUBLISHED"
+	CVEStateRejected  = "REJECTED"
+)
+
+// ExploitScore is one line of an exploit-probability file: the source's own
+// identifier (a CVE), its score and its percentile, both from 0 to 1.
+type ExploitScore struct {
+	SourceID   string
+	Score      float64
+	Percentile float64
+}
+
+// CVERecordState is what the store keeps of a CVE record: its state.
+type CVERecordState struct {
+	CVEID string
+	State string
 }

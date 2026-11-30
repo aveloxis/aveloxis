@@ -211,8 +211,9 @@ func (s *PostgresStore) repositoryHostImpact(ctx context.Context, host string) (
 		             jsonb_array_elements(c.maven_tree_hosts) t
 		       WHERE c.maven_tree_hosts IS NOT NULL AND t->'hosts' ? $1) r),
 		  (SELECT COUNT(*) FROM aveloxis_data.repo_deps_vulnerabilities v
+		     JOIN aveloxis_data.advisories a ON a.vuln_id = v.vuln_id
 		     JOIN aveloxis_data.repo_deps_libyear l ON l.repo_id = v.repo_id AND l.purl = v.package_purl
-		    WHERE v.resolved_at IS NULL AND l.version_hosts @> ARRAY[$1]::text[]),
+		    WHERE `+liveFindingSQL+` AND l.version_hosts @> ARRAY[$1]::text[]),
 		  (SELECT COUNT(*) FROM aveloxis_data.repo_dependency_coverage c,
 		          jsonb_array_elements(c.maven_tree_hosts) t
 		    WHERE c.maven_tree_hosts IS NOT NULL AND t->'hosts' ? $1)`, host).

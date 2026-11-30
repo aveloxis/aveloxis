@@ -224,7 +224,7 @@ var roster = []Kind{
 			if err != nil {
 				return nil, nil // Read has already recorded an unreadable file
 			}
-			return w.pom.settle(path, ParsePomXMLVersions(string(content))), nil
+			return w.pom.read(path, string(content)), nil
 		}},
 	{Name: "build.gradle", Language: "Java", Ecosystem: "maven",
 		names: namesOf(parseBuildGradle), declared: gradleDeclared},

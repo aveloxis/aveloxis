@@ -73,7 +73,7 @@ var Policies = []sqlscan.Registered{
 	// is docs/architecture/contributor-resolution.md, R2 to R5 and "Three
 	// tables, three rename behaviors").
 	{Table: "aveloxis_data.contributors", Column: "cntrb_email", Policy: sqlscan.FillEmptyOnly,
-		Reason: "which of a person's addresses the row holds is the first one observed (non-deterministic by design): a later address never replaces it (operator 2026-11-21; keeping the later one as an alias on the forge paths is chunk 2 work: the step 0.29.216 added for it was taken out in 0.29.217). A merge keeps the winner's and fills an empty one from the loser"},
+		Reason: "which of a person's addresses the row holds is the first one observed (non-deterministic by design): a later address never replaces it (operator 2026-11-21); the later one is kept as an alias when the forge names the contributor by its numeric user id (R5). A merge keeps the winner's and fills an empty one from the loser"},
 	{Table: "aveloxis_data.contributors", Column: "cntrb_canonical", Policy: sqlscan.FillEmptyOnly,
 		Reason: "the commit resolver, the search link, the canonical setter and the backfill fill the canonical address only when it is empty, and a merge keeps the winner's; the ONE writer that replaces a stored one is the batch upsert (its Exception below), which is how the profile enrichment's address takes the place of a commit address. Not an operator rule: the operator's fill-only rule of 2026-11-21 names cntrb_email (0.29.216 and 0.29.217 applied it to this column too and blocked the enrichment; review round 11)"},
 	{Table: "aveloxis_data.contributors", Column: "gh_node_id", Policy: sqlscan.FillEmptyOnly,
@@ -92,6 +92,20 @@ var Policies = []sqlscan.Registered{
 		Reason: "R5: written with the alias row"},
 	{Table: "aveloxis_data.contributors_aliases", Column: "alias_email", Policy: sqlscan.InsertOnly,
 		Reason: "R5: the row's unique key"},
+	// The login history (docs/architecture/contributor-resolution.md, "Login
+	// history table"): a row says that a contributor was known by a login
+	// on a platform, and since when. Nothing rewrites what it says; a
+	// re-observation moves last_seen only. (first_seen is written by its
+	// column default alone, so it has no statement to judge; cntrb_id here,
+	// and on contributors_aliases and contributor_identities, is moved by
+	// the merges, the alias repairs, the id migration and the foreign keys'
+	// ON UPDATE CASCADE, and has no policy yet.)
+	{Table: "aveloxis_data.contributor_login_history", Column: "platform_id", Policy: sqlscan.InsertOnly,
+		Reason: "part of the row's unique key (cntrb_id, platform_id, login): written with the row and never changed"},
+	{Table: "aveloxis_data.contributor_login_history", Column: "login", Policy: sqlscan.InsertOnly,
+		Reason: "the login the row records, part of its unique key: written with the row and never changed (a new login is a new row)"},
+	{Table: "aveloxis_data.contributor_login_history", Column: "source", Policy: sqlscan.InsertOnly,
+		Reason: "why the row was made (observation, rename_recovery, rename_breadth, replaced, backfill): the first writer's reason stands"},
 	{Table: "aveloxis_data.contributor_identities", Column: "node_id", Policy: sqlscan.PreferNonemptyIncoming,
 		Reason: "pre-v0.27.103 GraphQL-rail rows carry empty node_id; a non-empty observation heals them, empty never clobbers (v0.27.103)"},
 	{Table: "aveloxis_data.contributor_identities", Column: "user_type", Policy: sqlscan.PreferNonemptyIncoming,
@@ -223,7 +237,10 @@ var Exceptions = append(append([]sqlscan.Exception{
 	// release to 0.29.215 (0.29.218, review round 11, C11-1).
 	{Table: "aveloxis_data.contributors", Column: "cntrb_canonical", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "PostgresStore.upsertOneContributor",
 		Fragment: `COALESCE(NULLIF(EXCLUDED.cntrb_canonical, ''), contributors.cntrb_canonical)`,
-		Statement: `INSERT INTO aveloxis_data.contributors
+		Statement: `WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
+		                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
+		                    $16::uuid AS det_id)
+		INSERT INTO aveloxis_data.contributors
 			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
 			 tool_source, tool_version, data_source)
@@ -238,7 +255,48 @@ var Exceptions = append(append([]sqlscan.Exception{
 			cntrb_created_at = COALESCE(contributors.cntrb_created_at, EXCLUDED.cntrb_created_at),
 			tool_version = EXCLUDED.tool_version,
 			data_collection_date = NOW()
-		RETURNING cntrb_id`,
+		RETURNING cntrb_id,
+		CASE WHEN (SELECT obs.address <> ''
+		                  AND LOWER(obs.address) <> LOWER(BTRIM(COALESCE(contributors.cntrb_email, '')))
+		                  AND COALESCE(contributors.cntrb_deleted, 0) = 0
+		                  AND contributors.cntrb_id = obs.det_id
+		                  AND EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities oi
+		                              WHERE oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
+		                                AND oi.platform_user_id > 0 AND oi.cntrb_id = contributors.cntrb_id)
+		           FROM obs)
+		     THEN COALESCE(
+		          (SELECT ARRAY[h.cntrb_id::text, h.deleted::text, h.exact::text]
+		           FROM (SELECT a.cntrb_id, COALESCE(o.cntrb_deleted, 0) AS deleted,
+		                        (a.alias_email = (SELECT obs.address FROM obs)) AS exact
+		                 FROM aveloxis_data.contributors_aliases a
+		                 JOIN aveloxis_data.contributors o ON o.cntrb_id = a.cntrb_id
+		                 WHERE LOWER(a.alias_email) = (SELECT LOWER(obs.address) FROM obs)
+		                 UNION ALL
+		                 SELECT e.cntrb_id, 0, FALSE
+		                 FROM aveloxis_data.contributors e
+		                 WHERE LOWER(e.cntrb_email) = (SELECT LOWER(obs.address) FROM obs)
+		                   AND COALESCE(e.cntrb_deleted, 0) = 0
+		                   AND e.cntrb_id <> contributors.cntrb_id) h
+		           ORDER BY (h.cntrb_id = contributors.cntrb_id) DESC, h.deleted, h.exact DESC, h.cntrb_id
+		           LIMIT 1),
+		          ARRAY['', '', ''])
+		END,
+		ARRAY(SELECT DISTINCT stored.login
+		      FROM obs
+		      JOIN aveloxis_data.contributor_identities i
+		        ON i.platform_id = obs.platform_id AND i.platform_user_id = obs.user_id AND i.platform_user_id > 0
+		      JOIN aveloxis_data.contributors ic ON ic.cntrb_id = i.cntrb_id AND COALESCE(ic.cntrb_deleted, 0) = 0
+		                                        AND ic.cntrb_id = obs.det_id
+		      CROSS JOIN LATERAL (VALUES
+		          (i.login),
+		          (CASE WHEN obs.platform_id = obs.github AND ic.gh_user_id = obs.user_id THEN ic.gh_login
+		                WHEN obs.platform_id = obs.gitlab AND ic.gl_id = obs.user_id THEN ic.gl_username END)
+		      ) AS stored(login)
+		      WHERE BTRIM(obs.login) <> ''
+		        AND COALESCE(stored.login, '') <> ''
+		        AND stored.login <> obs.login
+		        AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributor_login_history h
+		                        WHERE h.cntrb_id = i.cntrb_id AND h.platform_id = i.platform_id AND h.login = stored.login))`,
 		Reason: "the profile enrichment's address replaces a stored one: it comes through this upsert as Canonical and is the one writer that leaves noreply addresses out, while the commit resolver fills the column first with whatever address the commit carries and itself never overwrites (commit_resolver.go: a real canonical is never overwritten with a commit author address). Stored-first here made the commit address permanent and the affiliation lookups, which go by this column's domain, lost the organisation. An empty incoming value never clears a stored one"},
 	{Table: "aveloxis_data.contributors", Column: "cntrb_email", Kind: sqlscan.KindAssign, File: "internal/db/cntrb_id_merge.go", Decl: "mergeOnePair",
 		Fragment: `COALESCE(NULLIF(w.cntrb_email, ''), l.cntrb_email)`,
@@ -276,6 +334,28 @@ var Exceptions = append(append([]sqlscan.Exception{
 					cntrb_login = COALESCE(NULLIF(contributors.cntrb_login,''), EXCLUDED.cntrb_login),
 					gh_user_id = COALESCE(contributors.gh_user_id, EXCLUDED.gh_user_id)`,
 		Reason: "the commit resolver's insert, in the arm that lost a race to the same deterministic cntrb_id: the login it resolved replaces the stored one, and an empty one never clears the mirror (the latest observed login wins; an empty value is no observation)"},
+	{Table: "aveloxis_data.contributors_aliases", Column: "canonical_email", Kind: sqlscan.KindAssign, File: "internal/db/contributor_observed.go", Decl: "keepObservedAddress",
+		Fragment: `COALESCE(NULLIF(c.cntrb_canonical, ''), $4)`,
+		Statement: `UPDATE aveloxis_data.contributors_aliases a
+		SET cntrb_id = c.cntrb_id,
+		    canonical_email = COALESCE(NULLIF(c.cntrb_canonical, ''), $4),
+		    tool_source = $5,
+		    data_source = $6,
+		    data_collection_date = NOW()
+		FROM aveloxis_data.contributors dead,
+		     aveloxis_data.contributor_identities i
+		     JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id
+		WHERE i.platform_id = $2 AND i.platform_user_id = $3 AND i.platform_user_id > 0
+		  AND i.cntrb_id = $1::uuid
+		  AND c.cntrb_id = $7::uuid
+		  AND COALESCE(c.cntrb_deleted, 0) = 0
+		  AND a.alias_email = $4
+		  AND dead.cntrb_id = a.cntrb_id
+		  AND COALESCE(dead.cntrb_deleted, 0) <> 0
+		  AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors e
+		                  WHERE LOWER(e.cntrb_email) = LOWER($4)
+		                    AND e.cntrb_id <> c.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0)`,
+		Reason: "the alias repair of the observed-address step: the same move as EnsureContributorAlias's (an alias whose owner is soft-deleted, a merge's loser, is given to a live contributor with that contributor's canonical address; a live owner's alias is never touched), and narrower: the WHERE, pinned here, also requires that the contributor it goes to holds the identity row of the forge user id the address was observed with, so no caller can have it moved to a contributor matched by a name"},
 	{Table: "aveloxis_data.contributors_aliases", Column: "canonical_email", Kind: sqlscan.KindAssign, File: "internal/db/commit_resolver_store.go", Decl: "PostgresStore.EnsureContributorAlias",
 		Fragment: `COALESCE(NULLIF((SELECT cntrb_canonical FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid), ''), $2)`,
 		Statement: `UPDATE aveloxis_data.contributors_aliases a

@@ -127,3 +127,111 @@ func TestVulnClassAgreesWithTheSQLPredicates(t *testing.T) {
 		}
 	}
 }
+
+// TestVulnClassAndTierAgreeWithTheirSQL holds the class and the tier equal
+// in their two forms (vulnclass.Of and TierOf; vulnClassSQL and vulnTierSQL)
+// over every combination of what they read beyond the first test's matrix:
+// the withdrawal against the close (before, at the same instant, after),
+// the three stored facts, and a fixed version.
+func TestVulnClassAndTierAgreeWithTheirSQL(t *testing.T) {
+	store, ctx := v0251Connect(t)
+	suffix := time.Now().UnixNano()
+	var repoID int64
+	if err := store.pool.QueryRow(ctx, `
+		INSERT INTO aveloxis_data.repos (repo_git, repo_owner, repo_name, platform_id)
+		VALUES ($1, '_avtiereq', $2, 1) RETURNING repo_id`,
+		fmt.Sprintf("https://github.com/_avtiereq/r%d", suffix), fmt.Sprintf("r%d", suffix)).Scan(&repoID); err != nil {
+		t.Fatal(err)
+	}
+	clean := func() {
+		cleanupExecRetry(ctx, store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE repo_id = $1`, repoID)
+		cleanupExecRetry(ctx, store, `DELETE FROM aveloxis_data.advisories WHERE vuln_id LIKE 'TQ-%'`)
+		cleanupExecRetry(ctx, store, `DELETE FROM aveloxis_data.repos WHERE repo_id = $1`, repoID)
+	}
+	cleanupExecRetry(ctx, store, `DELETE FROM aveloxis_data.advisories WHERE vuln_id LIKE 'TQ-%'`)
+	t.Cleanup(clean)
+
+	closed := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	withdrawals := []*time.Time{nil, ptrTime(closed.Add(-time.Hour)), ptrTime(closed), ptrTime(closed.Add(time.Microsecond))}
+	type facts struct{ malicious, exploited, likely bool }
+	factSets := []facts{{}, {malicious: true}, {exploited: true}, {likely: true}, {true, true, true}, {exploited: true, likely: true}}
+	want := 0
+	for ki, kind := range []string{"direct", "self"} {
+		for ri, res := range []string{"locked", "unpinned"} {
+			for ei, eco := range []string{"npm", "githubactions"} {
+				for ci, resolved := range []bool{false, true} {
+					for wi, w := range withdrawals {
+						for fi, f := range factSets {
+							for xi, fixed := range []string{"", "2.0.0"} {
+								id := fmt.Sprintf("TQ-%d-%d-%d-%d-%d-%d-%d", ki, ri, ei, ci, wi, fi, xi)
+								var resolvedAt any
+								if resolved {
+									resolvedAt = closed
+								}
+								mustExecRetry(ctx, t, store, `
+									INSERT INTO aveloxis_data.advisories (vuln_id, fill_state, withdrawn_at, malicious, exploited, likely)
+									VALUES ($1, 'full', $2, $3, $4, $5)`, id, w, f.malicious, f.exploited, f.likely)
+								mustExecRetry(ctx, t, store, `
+									INSERT INTO aveloxis_data.repo_deps_vulnerabilities
+										(repo_id, vuln_id, package_name, package_purl, ecosystem, dependency_kind,
+										 version_resolution, fixed_version, resolved_at)
+									VALUES ($1, $2, 'p', $3, $4, $5, $6, $7, $8)`,
+									repoID, id, "pkg:generic/"+id, eco, kind, res, fixed, resolvedAt)
+								want++
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+
+	type verdict struct{ class, tier string }
+	sqlSays := map[string]verdict{}
+	rows, err := store.pool.Query(ctx, `
+		SELECT v.vuln_id, `+vulnClassSQL+`, `+vulnTierSQL+`
+		FROM `+findingsWithAdvisorySQL+` WHERE v.repo_id = $1`, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		var v verdict
+		if err := rows.Scan(&id, &v.class, &v.tier); err != nil {
+			t.Fatal(err)
+		}
+		sqlSays[id] = v
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	found, err := store.GetRepoVulnerabilities(ctx, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(found) != want || len(sqlSays) != want {
+		t.Fatalf("read %d rows in Go and %d in SQL, want %d each", len(found), len(sqlSays), want)
+	}
+	classes, tiers := map[vulnclass.Class]int{}, map[vulnclass.Tier]int{}
+	for _, v := range found {
+		class, tier := vulnclass.Of(v), vulnclass.TierOf(v)
+		classes[class]++
+		tiers[tier]++
+		if sql := sqlSays[v.VulnID]; string(class) != sql.class || string(tier) != sql.tier {
+			t.Errorf("%s: Go says class %q tier %q, SQL says class %q tier %q", v.VulnID, class, tier, sql.class, sql.tier)
+		}
+	}
+	for _, c := range []vulnclass.Class{vulnclass.Withdrawn, vulnclass.Closed, vulnclass.Self, vulnclass.VersionNotDetermined, vulnclass.Exposure} {
+		if classes[c] == 0 {
+			t.Errorf("no row of class %q was examined", c)
+		}
+	}
+	for _, tier := range append([]vulnclass.Tier{vulnclass.TierNone}, vulnclass.Tiers...) {
+		if tiers[tier] == 0 {
+			t.Errorf("no row of tier %q was examined", tier)
+		}
+	}
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }

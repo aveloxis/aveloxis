@@ -50,7 +50,7 @@ var (
 )
 
 // packageKeyFillTablesChecked are the tables the package-key fill walks.
-var packageKeyFillTablesChecked = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile}
+var packageKeyFillTablesChecked = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile, PackageKeyFillFindings}
 
 // packageKeyFillSQL's statements are judged as the function's own results
 // for these tables (columnWriteSites runs it); this keeps the function to
@@ -437,11 +437,12 @@ func columnWriteEnv(t testing.TB) sqlscan.Env {
 		"bucketSQL": bucketSQL, "clientAddrVisibleSQL": clientAddrVisibleSQL, "backgroundBackendSQL": backgroundBackendSQL,
 		"appNamePrefixSQL": appNamePrefixSQL, "effectiveProviderSQL": effectiveProviderSQL, "resolvedRepoIDSQL": resolvedRepoIDSQL,
 		"itemRepoIDSQL": itemRepoIDSQL, "itemKeySQL": itemKeySQL, "ownerLinksURL": ownerLinksURL, "repoScopeSQL": repoScopeSQL,
-		"packageExposureSQL": packageExposureSQL, "packageAdvisorySQL": packageAdvisorySQL, "exposureSelectColumns": exposureSelectColumns,
+		"packageAdvisorySQL":  packageAdvisorySQL,
 		"stampLinkedOwnerSQL": stampLinkedOwnerSQL, "deleteSessionsSQL": deleteSessionsSQL, "deleteSessionTreeSQL": deleteSessionTreeSQL,
 		"backendOnThisHostSQL": backendOnThisHostSQL, "probingSessionSQL": probingSessionSQL,
 		"apiTokenDailyLimitColumnType": apiTokenDailyLimitColumnType,
 		"forgeIDChangesListSQL":        forgeIDChangesListSQL, "forgeIDChangesAdoptedSQL": forgeIDChangesAdoptedSQL,
+		"emailOnlyAliasHolderSQL": emailOnlyAliasHolderSQL,
 	}
 	env := sqlscan.Env{
 		Embedded: map[string]string{"schemaSQL": schemaSQL, "viewsSQL": viewsSQL, "matviewsSQL": matviewsSQL},
@@ -1016,6 +1017,7 @@ func indexedBuilders() map[string]struct {
 		"supplyChainViewDropSQL":            {len(supplyChainViewDefs()), supplyChainViewDropSQL},
 		"supplyChainViewCreateSQL":          {len(supplyChainViewDefs()), supplyChainViewCreateSQL},
 		"supplyChainViewIndexSQL":           {len(supplyChainViewDefs()), supplyChainViewIndexSQL},
+		"supplyChainViewLookupIndexSQL":     {len(supplyChainLookupIndexes), supplyChainViewLookupIndexSQL},
 		"assignmentBackfillCountSQL":        {len(assignmentBackfillTables), assignmentBackfillCountSQL},
 		"assignmentBackfillMaxSQL":          {len(assignmentBackfillTables), assignmentBackfillMaxSQL},
 		"assignmentBackfillUpdateSQL":       {len(assignmentBackfillTables), assignmentBackfillUpdateSQL},
@@ -1096,11 +1098,21 @@ func keyedBuilders() map[string]keyedBuilder {
 			metricByBucket = append(metricByBucket, []string{m, b})
 		}
 	}
+	var exposureOne [][]string
+	for source := exposureFromView; source <= exposureFromLiveFleet; source++ {
+		for _, keyed := range bools {
+			exposureOne = append(exposureOne, []string{strconv.Itoa(source), keyed})
+		}
+	}
 	for _, sortKey := range keys(PackageExposureSorts) {
 		for source := exposureFromView; source <= exposureFromLiveFleet; source++ {
 			for _, eco := range bools {
 				for _, search := range bools {
-					exposure = append(exposure, []string{strconv.Itoa(source), eco, search, sortKey})
+					// keyed (0.29.253): with and without the join to the
+					// declarations, which adds a second half to the statement.
+					for _, keyed := range bools {
+						exposure = append(exposure, []string{strconv.Itoa(source), keyed, eco, search, sortKey})
+					}
 				}
 			}
 		}
@@ -1124,7 +1136,8 @@ func keyedBuilders() map[string]keyedBuilder {
 		"latestCountSQL":           {f: latestCountSQL, domain: one(keys(snapshotColumns)), bads: [][]string{{inject}}},
 		"retentionSeriesStatement": {f: retentionSeriesStatement, domain: one(keys(seriesBuckets)), bads: [][]string{{"week; DROP TABLE x"}}},
 		"metricSeriesStatement":    {f: metricSeriesStatement, domain: metricByBucket, bads: [][]string{{keys(metricSeriesSQL)[0], "day"}, {"no-such-metric", "week"}}},
-		"packageExposureListSQL":   {f: packageExposureListSQL, domain: exposure, bads: [][]string{{"3", "false", "false", "repos"}, {"-1", "false", "false", "repos"}, {"0", "false", "false", inject}}},
+		"packageExposureListSQL":   {f: packageExposureListSQL, domain: exposure, bads: [][]string{{"3", "false", "false", "false", "repos"}, {"-1", "true", "false", "false", "repos"}, {"0", "false", "false", "false", inject}}},
+		"packageExposureOneSQL":    {f: packageExposureOneSQL, domain: exposureOne, bads: [][]string{{"3", "false"}, {"-1", "true"}}},
 		"queuePageSQL":             {f: queuePageSQL, domain: queue, bads: [][]string{{"false", inject, "false"}}},
 		"repoListingStatement":     {f: repoListingStatement, domain: listing, bads: [][]string{{member, inject, "asc"}, {member, keys(collectionRepoSorts)[0], "sideways"}, {member, keys(collectionRepoSorts)[0], ""}}, callerCols: 1},
 	}
@@ -1198,16 +1211,20 @@ func openBuilders() map[string]struct {
 func boolBuilders() map[string]any {
 	return map[string]any{
 		// (bool builders are added here)
-		"packageVersionsInUseSQL":  packageVersionsInUseSQL,
-		"packageExposedReposSQL":   packageExposedReposSQL,
-		"topContributorsStatement": topContributorsStatement,
-		"gapHealCandidatesSQL":     gapHealCandidatesSQL,
-		"distributionClaimSQL":     distributionClaimSQL,
-		"weeklyCommitsSQL":         weeklyCommitsSQL,
-		"oauthUserByIDSQL":         oauthUserByIDSQL,
-		"cachedCountsProbeSQL":     cachedCountsProbeSQL,
-		"metadataDriftProbeSQL":    metadataDriftProbeSQL,
-		"mailingListStripBatchSQL": mailingListStripBatchSQL,
+		"packageVersionsInUseSQL": packageVersionsInUseSQL,
+		"packageExposedReposSQL":  packageExposedReposSQL,
+		// 0.29.254: the package profile's three reads.
+		"packageAdvisoryMarksStatement":     packageAdvisoryMarksStatement,
+		"packageUndeterminedReposStatement": packageUndeterminedReposStatement,
+		"packageCloseRowsStatement":         packageCloseRowsStatement,
+		"topContributorsStatement":          topContributorsStatement,
+		"gapHealCandidatesSQL":              gapHealCandidatesSQL,
+		"distributionClaimSQL":              distributionClaimSQL,
+		"weeklyCommitsSQL":                  weeklyCommitsSQL,
+		"oauthUserByIDSQL":                  oauthUserByIDSQL,
+		"cachedCountsProbeSQL":              cachedCountsProbeSQL,
+		"metadataDriftProbeSQL":             metadataDriftProbeSQL,
+		"mailingListStripBatchSQL":          mailingListStripBatchSQL,
 	}
 }
 
@@ -1305,7 +1322,7 @@ func columnWriteBuilders(t testing.TB) map[string]sqlBuilder {
 		keyTables = append(keyTables, []string{string(tbl)})
 	}
 	for name, f := range map[string]any{"packageKeyFillSQL": packageKeyFillSQL, "packageKeyFillMarkerSQL": packageKeyFillMarkerSQL} {
-		out[name] = sqlBuilder{Tuples: keyTables, Run: runSQLBuilder(f), Func: f, Domain: "the two tables the fill walks", RefusalTest: "TestPackageKeyFillTablesAreTheFilledOnes",
+		out[name] = sqlBuilder{Tuples: keyTables, Run: runSQLBuilder(f), Func: f, Domain: "the three tables the fill walks", RefusalTest: "TestPackageKeyFillTablesAreTheFilledOnes",
 			Reason: "the package-key fill's statements for one table"}
 	}
 	// Builders whose inputs are the constants their callers pass (the

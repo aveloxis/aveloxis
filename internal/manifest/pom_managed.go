@@ -52,9 +52,11 @@ type MavenTreeGap struct {
 // and every pom whose verified parent chain reaches one of them; a pom with
 // neither is its own tree. It is not whole when a pom of it could not be
 // read or parsed, a parent or an imported BOM could not be obtained, a BOM
-// import is ambiguous, or dependencyManagement sits inside a profile: a
-// module that was not seen may be the user of an entry, so that tree's
-// entries stay inventoried and no note is written for it. Other trees of the
+// import is ambiguous, dependencyManagement sits inside a profile, or a
+// profile of a pom's chain is one whose activation is the building
+// machine's and that would change something (0.29.277): a module that was
+// not seen may be the user of an entry, so that tree's entries stay
+// inventoried and no note is written for it. Other trees of the
 // repository are unaffected (a broken fixture is its own tree).
 func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 	var res MavenManaged
@@ -173,7 +175,7 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 		if !whole {
 			gapOf[p] = "a parent pom could not be obtained"
 		}
-		for _, mod := range m.modules {
+		for _, mod := range t.modulesOf(m) {
 			target := modulePom(p, mod)
 			union(p, target)
 			if t.model(target) == nil {
@@ -185,6 +187,13 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 		}
 		c := t.context(m)
 		for _, cm := range c.chain {
+			// A profile of the chain whose state is the building machine's
+			// (0.29.277): what it would set, manage or import is withheld
+			// from this pom's dependencies, so which entry each of them
+			// uses is not known, and the tree's entries stay inventoried.
+			if cm.undecided() {
+				gapOf[p] = "a profile's activation depends on the machine that builds"
+			}
 			// EVERY import the pom declares (the index's whole list, which
 			// the lookups never shorten): one that leads nowhere is what
 			// makes the tree not whole.

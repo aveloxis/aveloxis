@@ -14,8 +14,10 @@ package collector
 
 import (
 	"encoding/json"
+	"sort"
 	"strings"
 
+	"github.com/aveloxis/aveloxis/internal/advisory"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/pkgid"
 	"github.com/aveloxis/aveloxis/internal/vulnclass"
@@ -47,7 +49,9 @@ func AnnotateCycloneDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([
 	entries := make([]map[string]any, 0, len(vulns))
 	for _, v := range vulns {
 		class := vulnclass.Of(v)
-		if class == vulnclass.Closed {
+		// A withdrawn advisory (0.29.241) is no statement about the
+		// component: it is left out like a closed finding.
+		if class == vulnclass.Closed || class == vulnclass.Withdrawn {
 			continue
 		}
 		// v0.27.29: self-advisories describe the repo's OWN releases,
@@ -59,19 +63,25 @@ func AnnotateCycloneDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([
 		}
 		osvURL, _ := AdvisoryURLs(v.VulnID, v.CVEID)
 		entry := map[string]any{
-			"id":     v.VulnID,
-			"source": map[string]any{"name": v.Source, "url": osvURL},
-			"ratings": []map[string]any{{
-				"score":    v.CVSSScore,
-				"severity": CDXSeverity(v.Severity),
-				"method":   CVSSMethodFromVector(v.CVSSVector),
-				"vector":   v.CVSSVector,
-			}},
+			"id":          v.VulnID,
+			"source":      map[string]any{"name": v.Source, "url": osvURL},
+			"ratings":     []map[string]any{cdxRating(v)},
 			"description": v.Summary,
 			"affects":     []map[string]any{{"ref": cdxAffectsRef(v, refs)}},
 		}
 		if v.FixedVersion != "" {
-			entry["recommendation"] = "Upgrade " + v.PackageName + " to " + v.FixedVersion + " or later"
+			// 0.29.251: the fact, not an instruction (summary/70, 8.8).
+			entry["recommendation"] = "Fix published in " + v.FixedVersion
+		}
+		// Enrichment goes into properties under aveloxis: names; no value
+		// is invented for an enumerated field.
+		var props []map[string]string
+		if v.Malicious {
+			props = append(props, map[string]string{"name": "aveloxis:malicious", "value": "true"})
+		}
+		if v.Exploited {
+			props = append(props, map[string]string{"name": "aveloxis:exploited", "value": "true"},
+				map[string]string{"name": "aveloxis:exploited_sources", "value": strings.Join(sortedCopy(v.ExploitedSources), ",")})
 		}
 		if class == vulnclass.VersionNotDetermined {
 			// The version is not determined. CycloneDX's analysis states have
@@ -79,7 +89,10 @@ func AnnotateCycloneDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([
 			// one the schema has, with the reason in its detail, and the
 			// property says it exactly (0.29.199; summary/70, 8.2).
 			entry["analysis"] = map[string]any{"state": "in_triage", "detail": vulnclass.VersionNotDeterminedDetail}
-			entry["properties"] = []map[string]string{{"name": "aveloxis:version_not_determined", "value": "true"}}
+			props = append(props, map[string]string{"name": "aveloxis:version_not_determined", "value": "true"})
+		}
+		if len(props) > 0 {
+			entry["properties"] = props
 		}
 		entries = append(entries, entry)
 	}
@@ -106,7 +119,7 @@ func AnnotateSPDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([]byte
 	byPurl := map[string][]*model.VulnerabilityRow{}
 	byName := map[string][]*model.VulnerabilityRow{}
 	for _, v := range vulns {
-		if class := vulnclass.Of(v); class == vulnclass.Closed || class == vulnclass.Self {
+		if class := vulnclass.Of(v); class == vulnclass.Closed || class == vulnclass.Withdrawn || class == vulnclass.Self {
 			continue
 		}
 		if v.PackagePurl != "" {
@@ -147,10 +160,11 @@ func AnnotateSPDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([]byte
 				"referenceType":     "advisory",
 				"referenceLocator":  osvURL,
 			}
-			if vulnclass.Of(v) == vulnclass.VersionNotDetermined {
-				// v0.29.70: SPDX 2.3 has no status field; the comment says
-				// what CycloneDX's in_triage does.
-				ref["comment"] = vulnclass.VersionNotDeterminedDetail
+			// SPDX 2.3 has no status field and no properties: the one
+			// comment string says what CycloneDX's properties and
+			// in_triage do (v0.29.70; the two marks since 0.29.251).
+			if c := spdxAdvisoryComment(v); c != "" {
+				ref["comment"] = c
 			}
 			refs = append(refs, ref)
 		}
@@ -159,6 +173,63 @@ func AnnotateSPDXWithVulns(sbom []byte, vulns []*model.VulnerabilityRow) ([]byte
 		}
 	}
 	return json.MarshalIndent(doc, "", "  ")
+}
+
+// The sentences of an SPDX advisory reference's comment, in the order they
+// are joined: malicious, exploited (with the catalogues that say so),
+// version not determined.
+const (
+	SPDXMaliciousComment       = "This advisory marks a malicious package."
+	SPDXExploitedCommentPrefix = "Listed as exploited by: "
+)
+
+func spdxAdvisoryComment(v *model.VulnerabilityRow) string {
+	var parts []string
+	if v.Malicious {
+		parts = append(parts, SPDXMaliciousComment)
+	}
+	if v.Exploited {
+		parts = append(parts, SPDXExploitedCommentPrefix+strings.Join(sortedCopy(v.ExploitedSources), ", ")+".")
+	}
+	if vulnclass.Of(v) == vulnclass.VersionNotDetermined {
+		parts = append(parts, vulnclass.VersionNotDeterminedDetail)
+	}
+	return strings.Join(parts, " ")
+}
+
+func sortedCopy(in []string) []string {
+	out := append([]string(nil), in...)
+	sort.Strings(out)
+	return out
+}
+
+// cdxRating is a finding's CycloneDX rating. The schema requires nothing
+// of a rating, so what is not known is left out: with no vector there is
+// no vector and no method, and a score only when the store holds a number
+// (an advisory seeded from older rows can); with a vector the score is the
+// one this server computes from that vector (which can legitimately be
+// 0.0) and is left out when it cannot score it (a version 4 vector is
+// stored and named, not scored). A score of 0 is never written to mean
+// "none", and a stored number is never written beside a vector it did not
+// come from.
+func cdxRating(v *model.VulnerabilityRow) map[string]any {
+	r := map[string]any{"severity": CDXSeverity(v.Severity)}
+	if v.CVSSVector == "" {
+		if v.CVSSScore > 0 {
+			r["score"] = v.CVSSScore
+		}
+		return r
+	}
+	r["vector"] = v.CVSSVector
+	r["method"] = CVSSMethodFromVector(v.CVSSVector)
+	// With a vector, the score is THAT vector's, computed here, or absent
+	// (review round 1, D2: the stored number was written whenever it was
+	// above 0, and a row seeded from older copies can hold a version 4
+	// vector beside a score that came from another, earlier vector).
+	if score, scorable := advisory.BaseScore(v.CVSSVector); scorable {
+		r["score"] = score
+	}
+	return r
 }
 
 // AdvisoryURLs returns the canonical description pages for a finding:

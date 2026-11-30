@@ -2988,6 +2988,31 @@ func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.L
 	// drain). The table exists on every fleet since 0.29.173, so the
 	// column needs its own guard.
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.program_markers", "cursor_text", "TEXT NOT NULL DEFAULT ''")
+	// 0.29.240: the stored facts. The table exists on a database that ran
+	// 0.29.237, so each column needs its own guard.
+	// relink_on joined advisory_settings at 0.29.244, four versions after
+	// the table: a database that ran a build in between has the table
+	// without it (review round 5; SR-8).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_settings", "relink_on", "BOOLEAN NOT NULL DEFAULT FALSE")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.238's two columns (review round 1, D3): they had no guard, so a
+	// database that ran exactly 0.29.237, which creates the table without
+	// them, would have failed every drain batch on an undefined column.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_failures", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_retry_at", "TIMESTAMPTZ")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited_sources", "TEXT[] NOT NULL DEFAULT '{}'")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "likely", "BOOLEAN NOT NULL DEFAULT FALSE")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "cve_rejected", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.244: the findings' package key and its index. The column is
+	// added before the index that names it (SR-8); the index is built
+	// here, concurrently, never by the base DDL (SR-2).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "package_key", "TEXT")
+	// 0.29.256: the scanned version, beside the key it is read with.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "scanned_version", "TEXT")
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_repo_deps_vulns_package_key",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_repo_deps_vulns_package_key
+		 ON aveloxis_data.repo_deps_vulnerabilities (package_key)
+		 WHERE package_key IS NOT NULL`)
 	ensureAdvisoryFindingsIndex(ctx, pg, logger, errs)
 	runOnce(ctx, pg, logger, errs, "v0.29.237 seed the advisory store from the finding copies", func(errs *[]error) {
 		seedAdvisoryStoreStep(ctx, pg, logger, errs)

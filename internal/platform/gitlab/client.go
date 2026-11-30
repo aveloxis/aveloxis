@@ -1170,23 +1170,80 @@ func (c *Client) ListContributors(ctx context.Context, owner, repo string) iter.
 			}
 		}
 
-		// Second: git contributors (from repository commits).
+		// Second: git contributors (from repository commits). GitLab gives
+		// a git author NAME, an address and commit counts: no username and
+		// no user id. The name is therefore never a Login (operator,
+		// 2026-11-29: cntrb_login holds a forge username, never a person's
+		// name; before, the name was yielded as Login, and a forge user
+		// whose login equalled it was matched to the author's row). A git
+		// author is a person known by an address: it is yielded with an
+		// empty Login and no identity, which the staged processor stores as
+		// an email-only contributor (db.EnsureGitAuthorContributors). An
+		// entry with no address a person can be known by is not yielded: a
+		// name alone identifies nobody (SR-6).
 		contribPath := fmt.Sprintf("/projects/%s/repository/contributors", pp)
+		var withoutAddress int
 		for raw, err := range platform.PaginateGitLab[glContributor](ctx, c.http, contribPath) {
 			if err != nil {
 				// This endpoint may 403 for some repos; don't fail entirely.
 				c.logger.Warn("failed to fetch git contributors", "error", err)
 				return
 			}
-			if !yield(model.Contributor{
-				Login:    raw.Name,
-				Email:    raw.Email,
-				FullName: raw.Name,
-			}, nil) {
+			author, ok := gitAuthorContributor(raw)
+			if !ok {
+				withoutAddress++
+				continue
+			}
+			if !yield(author, nil) {
 				return
 			}
 		}
+		if withoutAddress > 0 {
+			c.logger.Info("git contributors without a usable address were left out (a name alone identifies nobody)",
+				"owner", owner, "repo", repo, "count", withoutAddress)
+		}
 	}
+}
+
+// gitAuthorContributor is the contributor a git contributors entry stands
+// for: the address (trimmed) and the author name, with no Login and no
+// identity. It reports false for an entry whose address is none, a GitHub
+// noreply address or an automated sender's (model.NeverAnAliasEmail, the
+// one rule for the addresses that never stand for a person).
+func gitAuthorContributor(raw glContributor) (model.Contributor, bool) {
+	address := strings.TrimSpace(raw.Email)
+	if model.NeverAnAliasEmail(address) {
+		return model.Contributor{}, false
+	}
+	return model.Contributor{Email: address, FullName: strings.TrimSpace(raw.Name)}, true
+}
+
+// UserProfileByID reads one GitLab user's public profile by its numeric
+// id (0.29.283): GET /users/:id. The id is exact, where a username can be
+// taken over by another account, and this route is the one that carries the
+// organization and the location (the list route /users?username= answers
+// with the basic fields only). The contributor it returns carries the
+// profile's company and location and one GitLab identity whose UserID is
+// the id GitLab ANSWERED with: the caller compares it with the id it asked
+// for before it writes anything.
+func (c *Client) UserProfileByID(ctx context.Context, id int64) (*model.Contributor, error) {
+	var raw glUser
+	if err := c.http.GetJSON(ctx, fmt.Sprintf("/users/%d", id), &raw); err != nil {
+		return nil, err
+	}
+	return &model.Contributor{
+		Login:    raw.Username,
+		FullName: raw.Name,
+		Company:  raw.Company,
+		Location: raw.Location,
+		Identities: []model.ContributorIdentity{{
+			Platform: model.PlatformGitLab,
+			UserID:   raw.ID,
+			Login:    raw.Username,
+			Name:     raw.Name,
+			State:    raw.State,
+		}},
+	}, nil
 }
 
 func (c *Client) EnrichContributor(ctx context.Context, login string) (*model.Contributor, error) {

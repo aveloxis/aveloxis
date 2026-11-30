@@ -241,9 +241,9 @@ Platform-agnostic contributor identity. Each unique person across GitHub and Git
 | Column | Type | Source | Description |
 |--------|------|--------|-------------|
 | `cntrb_id` | UUID (PK) | Auto-generated (`gen_random_uuid()`) | Primary key. Referenced by issues, PRs, commits, etc. |
-| `cntrb_login` | TEXT NOT NULL | GitHub REST: `/users/{login}`, GitLab: `/projects/{id}/members/all` | Platform login/username. |
+| `cntrb_login` | TEXT NOT NULL | GitHub REST: `/users/{login}`, GitLab: `/projects/{id}/members/all` | Platform login/username as first observed. Never a person's name: empty for a contributor known only by an address (a mailing-list sender, a GitLab git author). Rows written before that rule may hold a git author's name. |
 | `cntrb_email` | TEXT | GitHub REST: `/users/{login}`, GitLab: `/projects/{id}/members/all` | Email address (may be empty if private). |
-| `cntrb_full_name` | TEXT | GitHub REST: `/users/{login}`, GitLab: `/projects/{id}/members/all` | Full display name. |
+| `cntrb_full_name` | TEXT | GitHub REST: `/users/{login}`, GitLab: `/projects/{id}/members/all`; for an email-only row made for a GitLab git author, the git author name from `/projects/{id}/repository/contributors` (written when the row is made, never onto an existing row; left empty above 1,344 bytes) | Full display name. |
 | `cntrb_company` | TEXT | GitHub REST: `/users/{login}` | Company affiliation from profile. |
 | `cntrb_location` | TEXT | GitHub REST: `/users/{login}` | Location string from profile. |
 | `cntrb_canonical` | TEXT | Computed / `aveloxis-commit-resolver` | Canonical email used for identity merging. |
@@ -1273,7 +1273,7 @@ Libyear analysis results. Measures how out-of-date each dependency is by compari
 | `libyear_status` | TEXT | Analysis phase | Why the row has a libyear or lacks one (0.29.162): `resolved` (the registry answered and libyear was computed), `no_version` (no version could be worked out), `no_release_date` (the package is known; no date for the version), `not_on_registry` (the registry says there is no such package), `cannot_be_asked` (an invalid coordinate or an unsupported host), `lookup_failed` (no answer this cycle; asked again at the next analysis), `no_timeline` (the ecosystem has no registry timeline: GitHub Actions). NULL on a row written before 0.29.162. A dependency whose lookup fails keeps its row since that release, with `libyear` NULL. |
 | `package_key` | TEXT | Analysis phase | The package's key (0.29.172): the ecosystem folded to one spelling (`rubygems` and `gem` are `gem`, `swiftpm` is `swift`, `packagist` is `composer`), `|`, and the name lower-cased, with PyPI's `_` and `.` folded to `-`. Two rows with the same key name the same package, whatever their manifests spelled. Indexed (`idx_repo_deps_libyear_package_key`). `repo_lockfile_packages` has the same column and index. NULL on a row written before 0.29.172 until the repository is analysed again, and on a row with no ecosystem or no name. |
 | `version_source` | TEXT | Analysis phase | Where `current_version` came from when it is not the declaration's own (0.29.177). `locked`: the nearest lockfile in the manifest's own directory, or the closest directory above it, resolves the dependency to exactly this version, and the row reports it (with `purl` at it, and `libyear` measured from it). `locked-several`: the nearest lockfiles resolve it to more than one version, or two lockfiles sit equally near and both hold it; `current_version` is still the declared one, and the vulnerability scan checks every locked version. `managed` (0.29.178): a Maven dependency declared with no version, whose version comes from `dependencyManagement` in its own pom, a parent pom in the repository, or a BOM those import that is in the repository. NULL: the version is the lowest the declaration allows, as before. `requirement` is always the declaration as written. Go modules and GitHub Actions are never `locked`: a Go module's version is the one `go.mod` states and an action is known by its ref. |
-| `version_reason` | TEXT | Analysis phase | Why a Maven dependency has no version, when its pom gives it none and a parent pom or BOM that might manage it could not be obtained (0.29.181): `inherited_not_found` (the parent or BOM is on no repository that is read, or was never asked for because it is a snapshot, a version range, or a coordinate a request cannot be built from), `inherited_lookup_failed` (it is not known whether a repository has it: one did not answer and nothing is stored, or declared repositories were left unconsulted because the analysis had waited on them as long as it may or because the build declares more than one lookup consults; the first two are retried at the next analysis, the last is the same each time), `inherited_repository_refused` (the repository that holds it may not be fetched from). NULL when the dependency has a version, or declares none and nothing that could manage it is missing. Since 0.29.213 `inherited_lookup_failed` and `inherited_repository_refused` are also given when the parent or BOM that would be consulted FIRST could not be obtained and a later one would have managed the dependency: the later one's version is withheld. Since 0.29.214 `inherited_not_found` withholds in the same way when that earlier parent or BOM was never asked for (the cases above, and also: no repository is configured, or two poms of the clone carry the same coordinates), and a parent or BOM that manages the dependency at a version it cannot itself give leaves the dependency with no version. Since 0.29.215: `inherited_lookup_failed` also means a pom of the repository itself that exists and could not be read; `inherited_not_found` also means the parent or BOM lies beyond a chain of 32 parents or 32 nested imports, or in a cycle, or is at `LATEST`/`RELEASE`, or might be on a repository the build declares that was not asked; and three values are new: `profile_managed` (Maven: a profile that is active by default in the pom itself declares the dependency with a version, so the pom's own declaration with no version is not given a managed version; 0.29.215 gave it behind any profile that managed the dependency, since 0.29.216 only a default-active profile's own declaration does, and since 0.29.217 only in the pom that holds the profile), `platforms_disagree` (Gradle: two platforms, or a platform and the Spring dependency-management plugin, give versions that differ and cannot be ordered) and `value_not_read` (Gradle: the version is written with, or managed through, a value that is not read: an expression too long to be read whole; or, since 0.29.217, a variable or property the build sets in a way that is not read (a computed value, under a condition, more than once), including a property through which a BOM imported by the Spring dependency-management plugin manages the dependency, and since 0.29.218 a property that is the version of a BOM that BOM imports. The same reason is given to what a BOM imported after that one would manage, and to a dependency that nothing manages, because which BOM answers for a dependency is not known while one of them is not read.) |
+| `version_reason` | TEXT | Analysis phase | Why a Maven dependency has no version, when its pom gives it none and a parent pom or BOM that might manage it could not be obtained (0.29.181): `inherited_not_found` (the parent or BOM is on no repository that is read, or was never asked for because it is a snapshot, a version range, or a coordinate a request cannot be built from), `inherited_lookup_failed` (it is not known whether a repository has it: one did not answer and nothing is stored, or declared repositories were left unconsulted because the analysis had waited on them as long as it may or because the build declares more than one lookup consults; the first two are retried at the next analysis, the last is the same each time), `inherited_repository_refused` (the repository that holds it may not be fetched from). Since 0.29.286 also `profile_not_determined`: the version depends on a Maven profile whose activation cannot be decided from the repository (JDK, operating system, a property of the building machine, or a file path that cannot be followed inside the clone). NULL when the dependency has a version, or declares none and nothing that could manage it is missing. Since 0.29.213 `inherited_lookup_failed` and `inherited_repository_refused` are also given when the parent or BOM that would be consulted FIRST could not be obtained and a later one would have managed the dependency: the later one's version is withheld. Since 0.29.214 `inherited_not_found` withholds in the same way when that earlier parent or BOM was never asked for (the cases above, and also: no repository is configured, or two poms of the clone carry the same coordinates), and a parent or BOM that manages the dependency at a version it cannot itself give leaves the dependency with no version. Since 0.29.215: `inherited_lookup_failed` also means a pom of the repository itself that exists and could not be read; `inherited_not_found` also means the parent or BOM lies beyond a chain of 32 parents or 32 nested imports, or in a cycle, or is at `LATEST`/`RELEASE`, or might be on a repository the build declares that was not asked; and three values are new: `profile_managed` (Maven: a profile that is active by default in the pom itself declares the dependency with a version, so the pom's own declaration with no version is not given a managed version; 0.29.215 gave it behind any profile that managed the dependency, since 0.29.216 only a default-active profile's own declaration does, and since 0.29.217 only in the pom that holds the profile), `platforms_disagree` (Gradle: two platforms, or a platform and the Spring dependency-management plugin, give versions that differ and cannot be ordered) and `value_not_read` (Gradle: the version is written with, or managed through, a value that is not read: an expression too long to be read whole; or, since 0.29.217, a variable or property the build sets in a way that is not read (a computed value, under a condition, more than once), including a property through which a BOM imported by the Spring dependency-management plugin manages the dependency, and since 0.29.218 a property that is the version of a BOM that BOM imports. The same reason is given to what a BOM imported after that one would manage, and to a dependency that nothing manages, because which BOM answers for a dependency is not known while one of them is not read.) |
 | `version_hosts` | TEXT[] | Analysis phase | The package repository hosts whose fetched poms this version was worked out through (0.29.185): the hosts of the parent poms in the dependency's chain that were fetched, and of the BOM that supplied the version and its chain. A parent from one host and a BOM from another gives two. NULL when the version came from the repository's own files. It is what says which dependencies a repository host's answers touch. |
 | | | | *Standard metadata columns* |
 
@@ -1440,6 +1440,10 @@ One row per advisory identifier.
 | `modified_at` | TIMESTAMPTZ | OSV | When the source last changed the record. NULL for a row that is not `full`. |
 | `withdrawn_at` | TIMESTAMPTZ | OSV | When the source withdrew the record. NULL for an advisory that is not withdrawn. |
 | `malicious` | BOOLEAN | Computed | The identifier or an alias is a malicious-package record (`MAL-`). |
+| `exploited` | BOOLEAN | Computed | An exploitation catalogue lists the advisory's identifier or one of its aliases (`advisory_assertions`). |
+| `exploited_sources` | TEXT[] | Computed | The catalogues that list it, sorted. Empty when `exploited` is false. |
+| `likely` | BOOLEAN | Computed | The highest exploit-probability score among the advisory's identifiers is inside the configured band (`advisory_scores`, `advisory_settings`): set at the upper value, cleared below the lower one. |
+| `cve_rejected` | BOOLEAN | Computed | A CVE record of the advisory's identifier or of one of its aliases is rejected (`cve_records`). It is that source's statement; the advisory is not withdrawn by it. |
 | `affected_digest` | TEXT | Computed | SHA-256 of the affected entries in a canonical form: only entries with a `package_key`, each with its ranges, events and enumerated versions, everything sorted. Two records with one digest match the same repositories at the same versions. Empty when no entry has a key. |
 | `fetched_at` | TIMESTAMPTZ | Computed | When the fetched record was stored. |
 | `fetch_failures` | INTEGER | Computed | 0.29.238. How many fetches by the advisory drain have failed in a row. Reset when a record is stored. |
@@ -1485,6 +1489,45 @@ Every earlier form of an advisory's displayed values. A row is written when a fe
 | `variant_digest` | TEXT | Computed | MD5 of the variant's text. Unique with `vuln_id`, so one form is recorded once. |
 | `modified_at` | TIMESTAMPTZ | Computed | The `modified_at` the advisory had in that form. NULL for a form that was not a fetched record. |
 | `recorded_at` | TIMESTAMPTZ | Computed | When the form was replaced. |
+
+### What the enrichment sources say (0.29.240)
+
+A source speaks about its own identifier, a CVE, never about an advisory. What it says is kept here per identifier, and an advisory's stored facts (`exploited`, `exploited_sources`, `likely`, `cve_rejected` on `advisories`) are derived from these rows through the advisory's own identifier and its aliases. An advisory stored later therefore has the facts at once.
+
+#### advisory_assertions
+
+One row per exploitation catalogue and identifier that catalogue lists as exploited.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `source` | TEXT (PK) | The catalogue's loader | The catalogue's name. |
+| `source_id` | TEXT (PK) | The catalogue | The identifier the catalogue lists (a CVE). |
+| `changed_at` | TIMESTAMPTZ | Computed | When the catalogue began to list it. Kept across a load that changes nothing. |
+| `read_at` | TIMESTAMPTZ | Computed | When the catalogue was last read with this entry in it. |
+
+#### advisory_scores
+
+The exploit-probability score of a CVE. Kept only for identifiers some stored advisory carries. API answers that are cached do not carry the score; they carry the `likely` fact.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `source_id` | TEXT (PK) | The score file | The CVE. |
+| `score` | DOUBLE PRECISION | The score file | The probability, from 0 to 1. |
+| `percentile` | DOUBLE PRECISION | The score file | The score's percentile, from 0 to 1. |
+| `score_date` | DATE | The score file | The date of the file the values came from. |
+| `changed_at` | TIMESTAMPTZ | Computed | When the score or percentile last changed. |
+| `read_at` | TIMESTAMPTZ | Computed | When a file was last read with this CVE in it. |
+
+#### cve_records
+
+The state of a CVE record. Kept only for identifiers some stored advisory carries.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `cve_id` | TEXT (PK) | The CVE record | The CVE. |
+| `state` | TEXT | The CVE record | `PUBLISHED` or `REJECTED`. A rejected record sets `cve_rejected` on the advisories that carry the CVE; it does not withdraw them. |
+| `changed_at` | TIMESTAMPTZ | Computed | When the state last changed. |
+| `read_at` | TIMESTAMPTZ | Computed | When the record was last read. |
 
 ### Libraries
 
@@ -2231,10 +2274,76 @@ Work an advisory write leaves for a loop in `serve`. A repository's cached pages
 | Column | Type | Source | Description |
 |--------|------|--------|-------------|
 | `owed_id` | BIGSERIAL (PK) | Auto-generated | Primary key. The settler deletes by this key, exactly the rows it took. |
-| `kind` | TEXT | The advisory write | `stamp`: the cached pages of the advisory's holders must be replaced. `relink` is reserved for a later release. |
+| `kind` | TEXT | The advisory write | `stamp`: the cached pages of the advisory's holders must be replaced. `relink` (0.29.244): what the advisory affects became known or changed, so the repositories holding its packages must be matched against it again; written only while `advisory_settings.relink_on` is true. |
 | `vuln_id` | TEXT | The advisory write | The advisory that changed. |
-| `held_cause` | TEXT | The advisory write | Empty, or the hold the row waits for: `advisory_hold_initial_fill` on a row owed by an advisory's first fetched record while the first-fill hold lasts. The hold is a row of `program_markers` with that name; it has ended when its `completed_at` is set. |
+| `held_cause` | TEXT | The advisory write | Empty, or the hold the row waits for: `advisory_hold_initial_fill` on a row owed by an advisory's first fetched record while the first-fill hold lasts, or `advisory_hold_<source>` on a row owed by an enrichment source's first load. The hold is a row of `program_markers` with that name; it has ended when its `completed_at` is set. |
 | `created_at` | TIMESTAMPTZ | Computed | When the change was written. |
+
+#### advisory_relink_pending
+
+Re-links that failed, kept for the same loop to retry (0.29.245). One row per repository and package.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `repo_id` | BIGINT (PK) | The re-link consumer | The repository whose re-link failed. |
+| `package_key` | TEXT (PK) | The re-link consumer | The package that was being matched again. |
+| `failures` | INTEGER | Computed | How many times the re-link has failed. |
+| `retry_at` | TIMESTAMPTZ | Computed | When it is tried again: the square of the failures in hours after the last one, at most a week. |
+| `created_at` | TIMESTAMPTZ | Computed | When it first failed. The settler deletes a row older than the re-link age-out; the repository's own scan has carried the change by then. |
+
+### The operator digest (0.29.248)
+
+#### vuln_digest_state
+
+The digest's one row.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `singleton` | BOOLEAN (PK) | Computed | Always true. |
+| `last_sent_at` | TIMESTAMPTZ | The digest run | When the last digest window was evaluated; the next window opens here. NULL until one was: the first window then opens one interval back. Seeded at the first `serve` start on 0.29.248 from `~/.aveloxis/vuln-digest-last` when that file is readable. |
+| `baseline_at` | TIMESTAMPTZ | The digest run | When the run that recorded, without mailing, every finding already flagged as malicious or known exploited took place. NULL until then. |
+| `source_marks` | TEXT[] | The digest run | The enrichment sources whose first load a digest run has seen complete. What only an unmarked source flags is recorded, not mailed. |
+
+#### vuln_digest_sent
+
+What the digest's top section (malicious packages and known-exploited advisories) has mailed or recorded. One row per repository, advisory and package. A finding with a row is not mailed again; the row is deleted when no flagged finding remains for it, so a finding flagged again is mailed again.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `repo_id` | BIGINT (PK) | The digest run | The repository. |
+| `vuln_id` | TEXT (PK) | The digest run | The advisory. |
+| `package_key` | TEXT (PK) | Computed | The package's key, computed from the finding's purl when the digest runs. Two locked versions of one package are one row; a version bump keeps the row. |
+| `mailed` | BOOLEAN | The digest run | True: mailed. False: recorded without mailing (the backlog at the first run, a repository that was gone, a source still in its first load). |
+| `recorded_at` | TIMESTAMPTZ | Computed | When the row was written. |
+
+### Advisory settings (0.29.240)
+
+#### advisory_settings
+
+The band of the `likely` fact as the store last applied it. One row. `serve` writes it at start from the configuration; when the values differ from the stored ones, every `likely` fact is set again from the upper value alone.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `singleton` | BOOLEAN (PK) | Computed | Always true: the table holds one row. |
+| `likely_upper` | DOUBLE PRECISION | Configuration | An advisory becomes `likely` when the highest exploit-probability score among its CVEs reaches this value. |
+| `likely_lower` | DOUBLE PRECISION | Configuration | A `likely` advisory stops being so only when that score falls below this value. |
+| `relink_on` | BOOLEAN | `serve`, at start | Whether an advisory write records owed re-links (`advisory_owed.kind = 'relink'`). False until the ticker is on and every package-key fill is complete. |
+| `updated_at` | TIMESTAMPTZ | Computed | When the band last changed. |
+
+#### advisory_source_state
+
+One row per enrichment source that has been loaded or tried: what its last applied file was, and whether removals are held.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `source` | TEXT (PK) | The loader | `kev`, `epss`, `cve` or `euvd`. |
+| `stamp` | TEXT | The source's file | What the last applied file calls itself: the catalogue's version, the score file's date, the CVE list's release file name, the size of EUVD's list. A file with the same stamp is not applied again. |
+| `file_rows` | INTEGER | The source's file | How many rows the last applied file held. The next score file is refused when it has lost more than the guard's share of them. |
+| `loaded_at` | TIMESTAMPTZ | Computed | When a file was last applied, or found to be the one already applied. |
+| `held_clears` | INTEGER | Computed | How many advisory facts the last load would have cleared and did not, because that was more than `collection.source_clear_share_percent`. 0: none held. While it is above 0 those facts stay set and may be stale; `aveloxis advisory-sources confirm` applies the removals. |
+| `held_at` | TIMESTAMPTZ | Computed | When removals were first held. NULL when none are. |
+| `attempted_at` | TIMESTAMPTZ | Computed | When the source was last tried. |
+| `failures` | INTEGER | Computed | Tries that failed in a row since the last applied load. The next try waits the square of this in hours, at most one interval. |
 
 ### Background walks (v0.29.173)
 

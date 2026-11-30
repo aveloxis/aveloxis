@@ -32,6 +32,12 @@ type RepoStats struct {
 	// the version is not determined. Not in Vulnerabilities
 	// (exposurePredicateSQL).
 	VulnsVersionUnknown int `json:"vulnerabilities_version_unknown"`
+	// VulnerabilityCounts (0.29.257): the counts a tile leads with:
+	// findings on a malicious package or a known-exploited advisory
+	// (exposure and version-not-determined together), the own-package
+	// findings, and the exposure findings by tier. Its Current equals
+	// Vulnerabilities. nil only when the vulnerability read did not run.
+	VulnerabilityCounts *VulnerabilityCountsView `json:"vulnerability_counts,omitempty"`
 	// Coverage (0.29.197) is what is known about whether the repository's
 	// dependencies were read and checked: the state, and the facts a tile
 	// needs (whether its count is shown blank, whether "no exposure" may be
@@ -422,13 +428,10 @@ func (s *PostgresStore) GetRepoStatsBatch(ctx context.Context, repoIDs []int64) 
 	// repo_id is in the requested set, so this stays cheap. Predicates
 	// mirror CountRepoVulnerabilities exactly (see doc comment above).
 	rows5, err := s.pool.Query(ctx, `
-		SELECT v.repo_id,
-		       COUNT(*) FILTER (WHERE TRUE`+exposurePredicateSQL+`),
-		       COUNT(*) FILTER (WHERE `+criticalSQL+exposurePredicateSQL+`),
-		       COUNT(*) FILTER (WHERE `+unknownVersionSQL+`)
+		SELECT v.repo_id,`+vulnClassCountsSelectSQL+`
 		FROM `+findingsWithAdvisorySQL+`
 		WHERE v.repo_id = ANY($1)
-		  AND v.resolved_at IS NULL
+		  AND `+liveFindingSQL+`
 		GROUP BY v.repo_id`, repoIDs)
 	if err != nil {
 		return nil, fmt.Errorf("batch vulnerability counts: %w", err)
@@ -436,18 +439,29 @@ func (s *PostgresStore) GetRepoStatsBatch(ctx context.Context, repoIDs []int64) 
 	defer rows5.Close()
 	for rows5.Next() {
 		var id int64
-		var total, critical, unknown int
-		if err := rows5.Scan(&id, &total, &critical, &unknown); err != nil {
+		c, err := scanVulnClassCounts(rows5.Scan, &id)
+		if err != nil {
 			return nil, fmt.Errorf("batch vulnerability scan: %w", err)
 		}
 		if st, ok := result[id]; ok {
-			st.Vulnerabilities = total
-			st.CriticalVulns = critical
-			st.VulnsVersionUnknown = unknown
+			st.Vulnerabilities = c.Exposure
+			st.CriticalVulns = c.Critical
+			st.VulnsVersionUnknown = c.UnknownVersion
+			view := c.View()
+			st.VulnerabilityCounts = &view
 		}
 	}
 	if err := rows5.Err(); err != nil {
 		return nil, fmt.Errorf("batch vulnerability iteration: %w", err)
+	}
+	// 0.29.257: a repository with no live finding has no row above; its
+	// counts are known and 0, so the object is there for every repository
+	// this read answered for. (Whether it was scanned at all is the
+	// coverage state's to say.)
+	for _, st := range result {
+		if st.VulnerabilityCounts == nil {
+			st.VulnerabilityCounts = &VulnerabilityCountsView{}
+		}
 	}
 
 	// The coverage state (0.29.197; summary/70, 4.8), decided by the one

@@ -7,6 +7,7 @@ package db
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -228,5 +229,73 @@ func TestAdvisoryNotFoundNeedsTwoAnswersADayApart(t *testing.T) {
 	}
 	if gone, err := store.RecordAdvisoryNotFound(ctx, "DRN-absent"); err != nil || gone {
 		t.Errorf("a not-found for an advisory the store does not hold: gone %v, %v", gone, err)
+	}
+}
+
+// The feed's marker per ecosystem never moves backwards, and the advisories
+// due for a refetch are fetched records with a failed refresh whose retry
+// time has come.
+func TestAdvisoryFeedMarkerAndRefetch(t *testing.T) {
+	store := openTestStore(t)
+	advCleanup(t, store, "FEED-")
+	ctx := context.Background()
+	clean := func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_ops.program_markers WHERE marker LIKE 'advisory_feed:_avfeed%'`)
+	}
+	clean()
+	t.Cleanup(clean)
+	if _, ok, err := store.GetAdvisoryFeedMarker(ctx, "_avfeed"); err != nil || ok {
+		t.Fatalf("a list never read: ok %v, err %v", ok, err)
+	}
+	t1 := time.Date(2026, 11, 28, 21, 30, 4, 405393438, time.UTC)
+	for _, at := range []time.Time{t1, t1.Add(-time.Hour), t1} {
+		if err := store.SetAdvisoryFeedMarker(ctx, "_avfeed", at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if at, ok, err := store.GetAdvisoryFeedMarker(ctx, "_avfeed"); err != nil || !ok || !at.Equal(t1) {
+		t.Errorf("marker %v (ok %v, err %v), want %v: it never moves backwards, and keeps its nanoseconds", at, ok, err, t1)
+	}
+	if err := store.SetAdvisoryFeedMarker(ctx, "_avfeed", t1.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if at, _, _ := store.GetAdvisoryFeedMarker(ctx, "_avfeed"); !at.Equal(t1.Add(time.Minute)) {
+		t.Errorf("marker %v after a later time was set", at)
+	}
+
+	advUpsert(t, store, nil, advFull("FEED-DUE", "s", "2026-01-01T00:00:00Z"), advFull("FEED-RESTING", "s", "2026-01-01T00:00:00Z"),
+		advFull("FEED-FINE", "s", "2026-01-01T00:00:00Z"), model.AdvisoryRecord{VulnID: "FEED-STUB"})
+	for _, id := range []string{"FEED-DUE", "FEED-RESTING", "FEED-STUB"} {
+		if err := store.RecordAdvisoryFetchFailure(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET fetch_retry_at = NOW() - interval '1 minute' WHERE vuln_id IN ('FEED-DUE', 'FEED-STUB')`)
+	due, err := store.AdvisoriesDueForRefetch(ctx, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mine := map[string]bool{}
+	for _, id := range due {
+		if strings.HasPrefix(id, "FEED-") {
+			mine[id] = true
+		}
+	}
+	if len(mine) != 1 || !mine["FEED-DUE"] {
+		t.Errorf("due for a refetch: %v, want FEED-DUE alone (the resting one is not due; the stub is the drain's)", mine)
+	}
+	st, err := store.GetAdvisoryStates(ctx, []string{"FEED-DUE", "FEED-RESTING"})
+	if err != nil || st["FEED-DUE"].InBackoff || !st["FEED-RESTING"].InBackoff {
+		t.Errorf("in backoff: due %v, resting %v, err %v", st["FEED-DUE"].InBackoff, st["FEED-RESTING"].InBackoff, err)
+	}
+	if err := store.ClearAdvisoryFetchFailures(ctx, []string{"FEED-DUE"}); err != nil {
+		t.Fatal(err)
+	}
+	if due, _ = store.AdvisoriesDueForRefetch(ctx, 1000); len(due) != 0 {
+		for _, id := range due {
+			if id == "FEED-DUE" {
+				t.Error("a cleared advisory is still due")
+			}
+		}
 	}
 }

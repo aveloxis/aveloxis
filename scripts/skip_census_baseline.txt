@@ -14,6 +14,7 @@
 # Live network canaries (AVELOXIS_TEST_NETWORK=1, or a forge token):
 internal/collector TestFacadeRealRepoEndToEnd
 internal/collector TestLiveCrandbForCommonmark
+internal/collector TestLiveEnrichmentSources
 internal/collector TestLiveCratesIOForSerde
 internal/collector TestLiveGoProxyForCobra
 internal/collector TestLiveGoProxyForUppercaseModulePath
@@ -120,3 +121,15 @@ internal/db TestNoninheritedStatsGrantStillReadsHidden
 internal/db TestSharedHostnameNeverPromotesARemoteBackend
 internal/db TestStaleRoleSweepSparesAConcurrentRunsRole
 internal/db TestStampSchemaVersionSurfacesMissingRow
+# 0.29.261 (approved by the operator, 2026-11-29):
+# needs the psql client beside the test database; skips where psql is absent.
+internal/db TestPerfTelemetryScriptRefusesBeforeItChangesAnything
+# 0.29.264 (approved by the operator, 2026-11-29): running as root
+# (permission bits do not deny).
+internal/enrich TestCVEStatesFromArchiveReportsAFileItCouldNotRemove
+# 0.29.280 (approved by the operator, 2026-11-29): the build-tool harness
+# needs AVELOXIS_TEST_BUILD_TOOLS=1 and Maven or Gradle (with a JDK) on PATH.
+internal/manifest TestBuildToolHarnessSeesAPlantedGradleDifference
+internal/manifest TestBuildToolHarnessSeesAPlantedMavenDifference
+internal/manifest TestTheGradleReaderAnswersAsGradleDoes
+internal/manifest TestTheMavenReaderAnswersAsMavenDoes

@@ -1600,7 +1600,8 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_libyear (
     -- it none and a parent pom or BOM that might manage it could not be
     -- obtained: inherited_not_found, inherited_lookup_failed or
     -- inherited_repository_refused; 0.29.215 adds profile_managed,
-    -- platforms_disagree and value_not_read (docs/schema.md). NULL otherwise.
+    -- platforms_disagree and value_not_read; 0.29.286 adds
+    -- profile_not_determined (docs/schema.md). NULL otherwise.
     version_reason   TEXT,
     -- v0.29.185: the package repository hosts whose fetched poms this
     -- version was worked out through (a parent from one, a BOM from
@@ -1856,6 +1857,17 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_vulnerabilities (
     -- older. NULL on a row not yet decided under the rule: anything acts.
     decided_asked_at    TIMESTAMPTZ,
     decided_targets_at  TIMESTAMPTZ,
+    -- 0.29.244: the package key of the finding's package (pkgid), from its
+    -- purl, or from its ecosystem and name when it has no readable purl.
+    -- It is how a changed advisory finds the repositories that hold a
+    -- package. NULL: not keyable, or written before the column and not yet
+    -- reached by the fill.
+    package_key         TEXT,
+    -- 0.29.256: the version the scan matched, read out of the purl by the
+    -- same function as the key (pkgid.KeyOfPurl). '' when the purl has no
+    -- version or cannot be read. NULL: written before the column and not
+    -- yet reached by the fill; a reader then takes it from the purl.
+    scanned_version     TEXT,
     -- v0.27.11 version-resolution accuracy: the raw requirement string
     -- from the manifest ("apache-airflow>=3.0.0") and how the scanned
     -- version was chosen: 'locked' (a lockfile resolved it, or go.mod
@@ -1939,6 +1951,17 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.advisories (
     modified_at      TIMESTAMPTZ,
     withdrawn_at     TIMESTAMPTZ,
     malicious        BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Stored facts derived from what the enrichment sources say of any
+    -- identifier in the advisory's source-identifier set (its own
+    -- identifier and its aliases): a catalogue lists it as exploited
+    -- (exploited_sources names the catalogues, sorted), its exploit
+    -- probability is inside the configured band (likely), a CVE record of
+    -- the set is rejected (cve_rejected). One statement derives them
+    -- (advisory_facts.go).
+    exploited         BOOLEAN NOT NULL DEFAULT FALSE,
+    exploited_sources TEXT[] NOT NULL DEFAULT '{}',
+    likely            BOOLEAN NOT NULL DEFAULT FALSE,
+    cve_rejected      BOOLEAN NOT NULL DEFAULT FALSE,
     affected_digest  TEXT NOT NULL DEFAULT '',
     fetched_at       TIMESTAMPTZ,
     -- The drain's backoff for this identifier: how many fetches have failed
@@ -1996,6 +2019,49 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_history (
     modified_at    TIMESTAMPTZ,
     recorded_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     UNIQUE (vuln_id, variant_digest)
+);
+
+-- advisory_assertions (0.29.240): what an exploitation catalogue says, per
+-- source and per the SOURCE's own identifier (a CVE), not per advisory: a
+-- row means the source lists that identifier as exploited. An advisory's
+-- exploited fact is derived from these through its source-identifier set,
+-- so an advisory first seen later inherits what was asserted earlier.
+-- changed_at is when the source began to assert it and is kept across a
+-- load that changes nothing; read_at is when the source was last read and
+-- is named by no cached reader.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_assertions (
+    source     TEXT NOT NULL,
+    source_id  TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (source, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_assertions_source_id
+    ON aveloxis_data.advisory_assertions (source_id);
+
+-- advisory_scores (0.29.240): the exploit-probability score of a CVE, kept
+-- only for identifiers some stored advisory carries. score and percentile
+-- are the source's own values (0 to 1); score_date is the date of the file
+-- they came from. Served by an uncached route, never from a cached answer:
+-- the likely fact on the advisory is what cached answers show.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_scores (
+    source_id  TEXT PRIMARY KEY,
+    score      DOUBLE PRECISION NOT NULL,
+    percentile DOUBLE PRECISION NOT NULL DEFAULT 0,
+    score_date DATE,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- cve_records (0.29.240): the state of a CVE record ('PUBLISHED',
+-- 'REJECTED'), kept only for identifiers some stored advisory carries. A
+-- rejected record is that source's statement, shown on the row; it never
+-- withdraws an advisory.
+CREATE TABLE IF NOT EXISTS aveloxis_data.cve_records (
+    cve_id     TEXT PRIMARY KEY,
+    state      TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 CREATE TABLE IF NOT EXISTS aveloxis_data.repo_sbom_scans (
@@ -2770,6 +2836,89 @@ CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_owed (
     vuln_id    TEXT NOT NULL,
     held_cause TEXT NOT NULL DEFAULT '',
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- vuln_digest_state (0.29.248): the operator digest's one row. last_sent_at
+-- is the time of the last digest (a file per host user until this
+-- release), NULL until one was sent. baseline_at is set by the run that
+-- recorded, without mailing, every finding the top section then admitted;
+-- source_marks names the enrichment sources whose first-load period a
+-- digest run has seen over.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.vuln_digest_state (
+    singleton    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    last_sent_at TIMESTAMPTZ,
+    baseline_at  TIMESTAMPTZ,
+    source_marks TEXT[] NOT NULL DEFAULT '{}'
+);
+
+-- vuln_digest_sent (0.29.248): what the digest's top section has mailed, or
+-- recorded without mailing (mailed false: the backlog, a repository that
+-- was gone, a source still in its first load). One row per repository,
+-- advisory and package. A finding with a row is not mailed again; a row is
+-- deleted when no admitted finding remains for it.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.vuln_digest_sent (
+    repo_id     BIGINT NOT NULL,
+    vuln_id     TEXT NOT NULL,
+    package_key TEXT NOT NULL,
+    mailed      BOOLEAN NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (repo_id, vuln_id, package_key)
+);
+
+-- advisory_relink_pending (0.29.245): the re-links that failed, one row per
+-- repository and package, kept for the same loop to retry: failures counts
+-- them, and retry_at is when the row is due again (the square of the
+-- failures in hours, at most a week). The loop deletes a row when its
+-- re-link succeeds; the settler deletes rows older than the re-link
+-- age-out, by which time the repository's own scan has carried the change.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_relink_pending (
+    repo_id     BIGINT NOT NULL,
+    package_key TEXT NOT NULL,
+    failures    INTEGER NOT NULL DEFAULT 1,
+    retry_at    TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (repo_id, package_key)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_relink_pending_retry
+    ON aveloxis_ops.advisory_relink_pending (retry_at);
+
+-- advisory_settings (0.29.240): the band of the likely fact, as the store
+-- last applied it (NULL until a serve has stored one), and whether
+-- re-links are recorded. One row. likely is set at likely_upper and cleared only
+-- below likely_lower, so a score near the cut-off does not move the fact
+-- with every daily file; a start that finds other values in the
+-- configuration resets every fact from the upper value alone.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_settings (
+    singleton    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    likely_upper DOUBLE PRECISION,
+    likely_lower DOUBLE PRECISION,
+    -- relink_on (0.29.244): whether an advisory write records owed
+    -- re-links. serve sets it at start: on when the ticker is on and every
+    -- package-key fill is complete. Off, no re-link row is written and
+    -- scans carry every change, as before the ticker.
+    relink_on    BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- advisory_source_state (0.29.242): what the last load of each enrichment
+-- source was, and whether removals are held. stamp is what the applied file
+-- called itself (the catalogue's version, the score file's date, the CVE
+-- list's release); file_rows its number of rows, which the next load of a
+-- source with no stated count is checked against. held_clears is how many
+-- advisory facts the last load would have cleared and did not, because that
+-- was more than the configured share (0 = none held): they stay set, and
+-- may be stale, until the operator confirms the source. attempted_at and
+-- failures are the loop's backoff: when it last tried, and how many tries
+-- have failed in a row since the last load that was applied.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_source_state (
+    source       TEXT PRIMARY KEY,
+    stamp        TEXT NOT NULL DEFAULT '',
+    file_rows    INTEGER NOT NULL DEFAULT 0,
+    loaded_at    TIMESTAMPTZ,
+    held_clears  INTEGER NOT NULL DEFAULT 0,
+    held_at      TIMESTAMPTZ,
+    attempted_at TIMESTAMPTZ,
+    failures     INTEGER NOT NULL DEFAULT 0
 );
 
 -- package_repository_hosts (v0.29.185; summary/70, 4.5, D14): every package
@@ -3866,7 +4015,7 @@ AS $$
         WHEN lower(addr) IN ('jira@apache.org', 'git@apache.org', 'gitbox@apache.org') THEN TRUE
         WHEN lower(addr) LIKE 'jira+%@apache.org' THEN TRUE
         -- Bugzilla relays (v0.29.0 pre-release, summary/27 B0): the
-        -- Go twin is collector.IsAutomationEmail; the ledgered phantom
+        -- Go twin is model.IsAutomationEmail; the ledgered phantom
         -- heal reads THIS function, so adding them here catches the
         -- ~4 live bugzilla@ phantoms on the first v0.29.0 migrate.
         WHEN lower(addr) = 'bugzilla@apache.org' THEN TRUE

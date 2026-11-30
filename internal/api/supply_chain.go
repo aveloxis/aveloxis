@@ -17,6 +17,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/collector"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/httpserver"
+	"github.com/aveloxis/aveloxis/internal/vulnclass"
 )
 
 // Supply-chain endpoints (v0.29.60): the package-centred view of the
@@ -192,7 +193,9 @@ func (s *Server) handleSupplyChainPackage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	repoLimit, _ := strconv.Atoi(r.URL.Query().Get("repos"))
-	key := fmt.Sprintf("sc-pkg|%s|%d|%s|%q|%q|%d", scope.Kind, scope.GroupID, callerCacheID(info), ecosystem, name, repoLimit)
+	// 0.29.254: the "version not determined" list has its own limit.
+	undeterminedLimit, _ := strconv.Atoi(r.URL.Query().Get("repos_undetermined"))
+	key := fmt.Sprintf("sc-pkg|%s|%d|%s|%q|%q|%d|%d", scope.Kind, scope.GroupID, callerCacheID(info), ecosystem, name, repoLimit, undeterminedLimit)
 	if body, ok := s.cmpCache.get(key); ok {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write(body)
@@ -228,6 +231,24 @@ func (s *Server) handleSupplyChainPackage(w http.ResponseWriter, r *http.Request
 		http.Error(w, "package repositories failed", http.StatusInternalServerError)
 		return
 	}
+	// 0.29.254 (summary/70, 8.5): the repositories behind each mark's
+	// undetermined count, as their own list with their own "N of M", and
+	// the time to close over the package's findings in scope.
+	undetermined, undeterminedTotal, err := s.store.GetPackageUndeterminedRepos(ctx, ecosystem, name, scope.ids, undeterminedLimit)
+	if err != nil {
+		httpserver.LogFailure(r.Context(), s.logger, slog.LevelWarn, err, "supply-chain versionless repositories failed", "ecosystem", ecosystem, "package", name, "error", err)
+		http.Error(w, "package repositories failed", http.StatusInternalServerError)
+		return
+	}
+	if undetermined == nil {
+		undetermined = []db.PackageUndeterminedRepo{}
+	}
+	closeRows, atFirstScan, firstScanProxy, err := s.store.GetPackageCloseRows(ctx, ecosystem, name, scope.ids)
+	if err != nil {
+		httpserver.LogFailure(r.Context(), s.logger, slog.LevelWarn, err, "supply-chain time to close failed", "ecosystem", ecosystem, "package", name, "error", err)
+		http.Error(w, "package time to close failed", http.StatusInternalServerError)
+		return
+	}
 	advOut := make([]supplyChainAdvisoryJSON, 0, len(advisories))
 	for _, a := range advisories {
 		osv, cve := collector.AdvisoryURLs(a.VulnID, a.CVEID)
@@ -240,12 +261,17 @@ func (s *Server) handleSupplyChainPackage(w http.ResponseWriter, r *http.Request
 		repos = []db.PackageExposedRepo{}
 	}
 	body, ok := s.marshalBody(w, r, "handleSupplyChainPackage", map[string]any{
-		"scope":        scope,
-		"package":      profile,
-		"advisories":   advOut,
-		"versions":     versions,
-		"repos":        repos,
-		"generated_at": time.Now().UTC(),
+		"scope":      scope,
+		"package":    profile,
+		"advisories": advOut,
+		"versions":   versions,
+		"repos":      repos,
+		"repos_undetermined": map[string]any{
+			"repos": undetermined,
+			"total": undeterminedTotal,
+		},
+		"time_to_close": vulnclass.TimeToCloseAcross(closeRows, atFirstScan, firstScanProxy),
+		"generated_at":  time.Now().UTC(),
 	})
 	if !ok {
 		return

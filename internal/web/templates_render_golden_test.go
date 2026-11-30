@@ -119,7 +119,12 @@ var renderFixtures = map[string]any{
 		"Group":  map[string]any{"GroupID": 1, "Name": "Golden group"},
 		"Repo":   map[string]any{"GitURL": "https://github.com/example/golden", "Name": "golden", "Owner": "example"},
 		"Issues": "3", "PRs": "4", "Commits": statUnavailable,
-		"Vuln": vulnTile{Value: "5", Critical: 1, VersionNotDetermined: 2, State: "scanned 2026-11-01", SecondLine: "no dependency inventory recorded"},
+		// 0.29.257: with the alert, the tiers and the flagged own-package
+		// line, as vulnTileOf builds them for a critical, flagged tile.
+		"Vuln": vulnTile{Value: "5", Critical: 1, VersionNotDetermined: 2, State: "scanned 2026-11-01", SecondLine: "no dependency inventory recorded",
+			Alert: "Alert: 1 on a malicious package · 2 on a known-exploited advisory", Alerted: true,
+			Tiers:       "Malicious package 1 · Known exploited 2 · Fix published 2",
+			SelfFlagged: "Advisories against its own published package: 1 known exploited"},
 		"Stats": map[string]any{"CriticalVulns": 1, "GatheredCommits": 10, "GatheredIssues": 3, "GatheredPRs": 4, "Vulnerabilities": 5, "VulnsVersionUnknown": 2,
 			"ForgeIDChanges": []db.ForgeIDChange{{OldForgeID: "95336057", NewForgeID: "1438985131", ForgeCreatedAt: &goldenScanned, AdoptedAt: &goldenScanned, Note: "golden note"}},
 			"GoneHistory":    []db.GoneEpisode{{GoneAt: goldenScanned, Status: 404, Source: "prelim", RestoredAt: &goldenScanned, RestoredSource: "reconcile-repos"}, {GoneAt: goldenScanned, Source: "backfill-0.29.140"}}}},

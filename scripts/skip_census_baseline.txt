@@ -133,7 +133,7 @@ internal/manifest TestBuildToolHarnessSeesAPlantedGradleDifference
 internal/manifest TestBuildToolHarnessSeesAPlantedMavenDifference
 internal/manifest TestTheGradleReaderAnswersAsGradleDoes
 internal/manifest TestTheMavenReaderAnswersAsMavenDoes
-# 0.29.293 (reviewed by the assistant 2026-12-01; FOR THE OPERATOR'S APPROVAL): the build-tool
+# 0.29.293 (approved by the operator, 2026-12-01): the build-tool
 # gate (AVELOXIS_TEST_BUILD_TOOLS=1 and mvn on PATH: mvn --help is compared with the reader's
 # option table) and the Maven corpus's repository-backed cases (AVELOXIS_TEST_MAVEN_REPO: they
 # read the poms of a real Maven repository; the message names the variable).

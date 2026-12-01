@@ -1,0 +1,21 @@
+{
+ "source": "r7-20",
+ "index": 19,
+ "name": "i05 profile adds a second import of another bom managing the same dep: base first wins",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>ba</module><module>bb</module><module>app</module></modules></project>\n",
+  "ba/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>5.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bb/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>5.2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "5.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

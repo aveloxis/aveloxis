@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -82,14 +83,17 @@ func TestTheStepsWithForgeUserIDsBelowTwoToThe32(t *testing.T) {
 
 		// Not kept: another forge user of the same forge under the row's
 		// login, observed twice, the second time under another login.
+		// Since the login rules it is not attached to the row at all: it
+		// has its own row.
+		removeContributors(t, store, detID(int16(platform), strangerUID))
 		stranger := f.login + "-stranger@example.org"
 		for _, forgeLogin := range []string{f.login, f.login + "-strangers-next"} {
 			if err := store.UpsertContributorBatch(ctx, []model.Contributor{observedAs(platform, strangerUID, f.login, forgeLogin, stranger)}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if got := pathsText(t, store, `SELECT cntrb_id::text FROM aveloxis_data.contributor_identities WHERE platform_id = $1 AND platform_user_id = $2`, int16(platform), strangerUID); got != f.id {
-			t.Fatalf("platform %d: the other forge user's identity row belongs to %q, want the row its login reached, %s: the fixture is not the case", platform, got, f.id)
+		if got, want := ownerOf(t, store, platform, strangerUID), detID(int16(platform), strangerUID); got != want {
+			t.Errorf("platform %d: the other forge user's identity row belongs to %q, want its own row, %s (the row its login reached is %s)", platform, got, want, f.id)
 		}
 		if got := aliasesUnder(t, store, f.login); got != later+">"+f.id {
 			t.Errorf("platform %d: aliases %q after another forge user (%d) was observed under the row's login, want only the row's own later address", platform, got, strangerUID)
@@ -101,9 +105,10 @@ func TestTheStepsWithForgeUserIDsBelowTwoToThe32(t *testing.T) {
 }
 
 // A row the commit resolver makes for a GitHub user (UpsertContributorFull)
-// is at that user's deterministic id and has no identity row. The first
-// observation by the batch makes the identity row and keeps nothing; the
-// next keeps a new address.
+// is at that user's deterministic id and is made WITH its identity row (it
+// had none until the commit resolver wrote one). The first observation by
+// the batch fills the row's empty cntrb_email with its address, which is
+// then the stored one and no alias; the next keeps a new address (R5).
 func TestARowTheCommitResolverMadeKeepsAnAddressOnceItHasItsIdentityRow(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -113,15 +118,18 @@ func TestARowTheCommitResolverMadeKeepsAnAddressOnceItHasItsIdentityRow(t *testi
 	if _, got, err := store.UpsertContributorFull(ctx, id, login, uid, login+"-commit@example.org"); err != nil || got != id {
 		t.Fatalf("UpsertContributorFull = (%q, %v), want the row at %s", got, err, id)
 	}
-	if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributor_identities WHERE cntrb_id = $1::uuid`, id); n != 0 {
-		t.Fatalf("the commit resolver's row has %d identity rows: the fixture is not the case", n)
+	if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributor_identities WHERE cntrb_id = $1::uuid`, id); n != 1 {
+		t.Fatalf("the commit resolver's row has %d identity rows, want the one it is made with: the fixture is not the case", n)
 	}
 	first, second := login+"-first@example.org", login+"-second@example.org"
 	if err := store.UpsertContributorBatch(ctx, []model.Contributor{observedAs(model.PlatformGitHub, uid, login, login, first)}); err != nil {
 		t.Fatal(err)
 	}
 	if got := aliasesUnder(t, store, login); got != "" {
-		t.Errorf("aliases after the observation that made the identity row: %q, want nothing from the observation", got)
+		t.Errorf("aliases after the first observation by the batch: %q, want none (its address became the row's cntrb_email)", got)
+	}
+	if got := pathsText(t, store, `SELECT cntrb_email FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id); got != first {
+		t.Errorf("cntrb_email after the first observation by the batch: %q, want %q", got, first)
 	}
 	if err := store.UpsertContributorBatch(ctx, []model.Contributor{observedAs(model.PlatformGitHub, uid, login, login, second)}); err != nil {
 		t.Fatal(err)
@@ -135,6 +143,15 @@ func TestARowTheCommitResolverMadeKeepsAnAddressOnceItHasItsIdentityRow(t *testi
 // owner's decision on `aveloxis migrate-cntrb-ids` is pending and belongs
 // to a later change). This test holds what happens today so that the
 // residual is in the suite and a change to it is seen.
+//
+// What the login rules (forge_user.go) changed about it: the batch no
+// longer attaches a numbered forge user to a row that carries ANOTHER
+// number, so collection makes no new row of the kind this command would
+// move onto a stranger's id. The row of THIS test carries no number at all
+// (it was made from a name), and such a row is still adopted by the first
+// numbered observation under its login, as before the rules; rows an
+// earlier release linked by login are still in a database. The command
+// still does not ask how an identity row came to point at a row.
 //
 // The deterministic-id rule refuses a row a login match linked to a forge
 // user, because such a row is not at that user's deterministic id. The
@@ -189,51 +206,48 @@ func TestKnownResidualTheIDMigrationMovesALoginLinkedRowOntoTheOtherForgeUsersID
 	}
 }
 
-// What happens TODAY to an email-only row the commit resolver's address
-// search links to a GitHub user (LinkContributorToGitHubUser) when the
-// batch then observes that user; held here as it is, not as a wanted
-// behaviour. The link leaves the row's id and its empty cntrb_login as
-// they are and gives it the identity row. The batch finds no row of the
-// observed login and makes a SECOND row, at the deterministic id; the
-// identity row stays with the email-only row. Neither row keeps a later
-// address: the email-only row is not at the deterministic id, and the row
-// at the deterministic id does not have the identity row.
-func TestAnEmailOnlyRowLinkedByTheSearchAndThenObservedIsTwoRowsAndKeepsNoAddress(t *testing.T) {
+// An email-only row the commit resolver's address search links to a GitHub
+// user (LinkContributorToGitHubUser), and the batch then observes that
+// user. The link leaves the row's id and its empty cntrb_login as they are
+// and gives it the identity row.
+//
+// Before the login rules this test was named "...IsTwoRows..." and held
+// what happened then, not a wanted behaviour: the batch found no row of the
+// observed login and made a SECOND row, at the derived id, the identity row
+// staying with the email-only row. Now the forge user's number decides: its
+// identity row belongs to the email-only row, so the observation is that
+// row's, and no second row is made. The row still keeps no later address:
+// it is not at the derived id (R5, unchanged).
+func TestAnEmailOnlyRowLinkedByTheSearchAndThenObservedIsOneRowAndKeepsNoAddress(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	tag, uid := pathsTag("search-linked"), smallUserID()
 	t.Cleanup(func() { removeCountRows(store, tag) })
 	emailOnly := uuid.New().String()
+	det := detID(int16(model.PlatformGitHub), uid)
+	removeContributors(t, store, emailOnly, det)
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, cntrb_email, cntrb_deleted)
 		VALUES ($1::uuid, '', $2, 0)`, emailOnly, tag+"-commit@example.org")
-	t.Cleanup(func() {
-		c := context.Background()
-		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributors_aliases WHERE cntrb_id = $1::uuid`, emailOnly)
-		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributor_login_history WHERE cntrb_id = $1::uuid`, emailOnly)
-		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributor_identities WHERE cntrb_id = $1::uuid`, emailOnly)
-		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, emailOnly)
-	})
 	if err := store.LinkContributorToGitHubUser(ctx, emailOnly, tag, uid); err != nil {
 		t.Fatal(err)
 	}
-	first := tag + "-a1@example.org"
-	for _, address := range []string{first, tag + "-a2@example.org", tag + "-a3@example.org"} {
+	for _, address := range []string{tag + "-a1@example.org", tag + "-a2@example.org", tag + "-a3@example.org"} {
 		if err := store.UpsertContributorBatch(ctx, []model.Contributor{observedAs(model.PlatformGitHub, uid, tag, tag, address)}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	det := detID(int16(model.PlatformGitHub), uid)
-	if got := storedEmail(t, store, det); got != first {
-		t.Errorf("the row at the deterministic id has cntrb_email %q, want the batch to have made it with the first observed address, %q", got, first)
+	if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, det); n != 0 {
+		t.Errorf("the batch made a second row for the forge user, at its derived id %s: its identity row is on the email-only row %s", det, emailOnly)
 	}
-	if got := pathsText(t, store, `SELECT cntrb_id::text FROM aveloxis_data.contributor_identities WHERE platform_id = 1 AND platform_user_id = $1`, uid); got != emailOnly {
+	if got := ownerOf(t, store, model.PlatformGitHub, uid); got != emailOnly {
 		t.Errorf("the identity row belongs to %q, want it left with the email-only row, %s", got, emailOnly)
 	}
-	if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors WHERE cntrb_id = ANY($1::uuid[]) AND COALESCE(cntrb_deleted, 0) = 0`, []string{emailOnly, det}); n != 2 {
-		t.Errorf("%d live rows of the two, want both", n)
+	if got := pathsText(t, store, `SELECT cntrb_login || '|' || gh_login || '|' || gh_user_id::text || '|' || cntrb_email || '|' || COALESCE(cntrb_deleted, 0)
+		FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, emailOnly); got != fmt.Sprintf("|%s|%d|%s-commit@example.org|0", tag, uid, tag) {
+		t.Errorf("the email-only row is %q, want it live with no cntrb_login, the linked login and number, and its own address", got)
 	}
 	if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors_aliases WHERE cntrb_id = ANY($1::uuid[]) AND tool_source = $2`, []string{emailOnly, det}, observedAddressToolSource); n != 0 {
-		t.Errorf("%d observed addresses were kept for the two rows, want none", n)
+		t.Errorf("%d observed addresses were kept, want none: the row is not at the forge user's derived id", n)
 	}
 }
 

@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 11,
+ "name": "A11b pom g:m:1, active profile g:m with no version, nothing manages",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1</version></dependency></dependencies><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'dependencies.dependency.version' for g:m:jar is missing. @ line 1, column 378 | [ERROR] The build could not read 1 project -> [Help 1] | [ERROR] | [ERROR]   The project t:root:1 (/private/tmp/claude-5"
+}

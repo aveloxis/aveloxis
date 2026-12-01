@@ -240,13 +240,19 @@ type manifestDone struct {
 	MaxRSSBytes int64 `json:"max_rss_bytes"`
 }
 
-// writeManifestFrame writes one frame. Every string in it is first made
-// exact (wireEscape): JSON cannot carry a string that is not UTF-8, and a
-// manifest's bytes are whatever its author wrote.
-func writeManifestFrame(w io.Writer, f *manifestFrame) error {
+// encodeManifestFrame is the body a frame is written with. Every string in
+// it is first made exact (wireEscape): JSON cannot carry a string that is
+// not UTF-8, and a manifest's bytes are whatever its author wrote.
+func encodeManifestFrame(f *manifestFrame) ([]byte, error) {
 	escaped := *f
 	wireWalk(reflect.ValueOf(&escaped).Elem(), wireEscape, true)
-	body, err := json.Marshal(&escaped)
+	return json.Marshal(&escaped)
+}
+
+// writeManifestFrame writes one frame (encodeManifestFrame), refusing one
+// larger than manifestFrameLimit.
+func writeManifestFrame(w io.Writer, f *manifestFrame) error {
+	body, err := encodeManifestFrame(f)
 	if err != nil {
 		return err
 	}

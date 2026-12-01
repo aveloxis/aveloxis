@@ -335,7 +335,7 @@ func TestContributorsNeedingASearchOrEnrichmentAreListed(t *testing.T) {
 	}
 	listed := map[string]bool{}
 	for _, l := range thin {
-		listed[l] = true
+		listed[l.Login] = true
 	}
 	for login, in := range map[string]bool{tag + "-want": true, tag + "-old": true, tag + "-noreply": true, tag + "-no-reply": true, tag + "-linked": false, tag + "-recent": false, tag + "-deleted": false} {
 		if listed[login] != in {

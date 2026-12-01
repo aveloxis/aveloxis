@@ -92,18 +92,19 @@ func TestOneStatementWritersChangeTheirRowAndNoOther(t *testing.T) {
 		return text(`SELECT string_agg(cntrb_login || ':' || (cntrb_last_enriched_at IS NOT NULL) || ':' || (cntrb_last_search_attempted_at IS NOT NULL), ',' ORDER BY cntrb_login)
 			FROM aveloxis_data.contributors WHERE cntrb_id = ANY($1::uuid[])`, []string{mine, other})
 	}
-	// A login that differs from the named one only by case is another
-	// contributor's (cntrb_login is unique as written): the mark is by the
-	// login as given (round 8: a case-folding match passed).
+	// A login that differs from the named row's only by case is another
+	// contributor's (cntrb_login is unique as written): the mark is of the
+	// row named by its id, and of no other (round 8: a case-folding match
+	// by login passed; it is by the row's id since the login rules).
 	variant := seedR6Contributor(t, store, strings.ToUpper(tag), "", nil)
 	enriched := func(id string) string {
 		return text(`SELECT (cntrb_last_enriched_at IS NOT NULL)::text FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id)
 	}
-	if err := store.MarkContributorEnriched(ctx, tag); err != nil {
+	if err := store.MarkContributorEnriched(ctx, mine); err != nil {
 		t.Fatal(err)
 	}
 	if got := stamps(); got != tag+":true:false,"+tag+"-other:false:false" {
-		t.Errorf("after the enrichment mark: %q; want it on the named login alone", got)
+		t.Errorf("after the enrichment mark: %q; want it on the named row alone", got)
 	}
 	if got := enriched(variant); got != "false" {
 		t.Errorf("the contributor whose login differs only by case was marked enriched (%s)", got)
@@ -148,7 +149,7 @@ func TestOneStatementWritersChangeTheirRowAndNoOther(t *testing.T) {
 	// commits): that row is the other repository's.
 	fork, _, _ := pathsRepo(t, store, "r9-commit-neighbour", "aveloxis_data.commits")
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.commits (repo_id, cmt_commit_hash, cmt_filename, cmt_author_platform_username) VALUES ($1, 'h1', 'a.go', '')`, fork)
-	if err := store.SetCommitAuthorLogin(ctx, repoID, "h1", "octo"); err != nil {
+	if err := store.SetCommitAuthorLogin(ctx, repoID, "h1", "octo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := text(`SELECT COALESCE(cmt_author_platform_username, '') FROM aveloxis_data.commits WHERE repo_id = $1`, fork); got != "" {
@@ -304,8 +305,21 @@ func TestUpsertContributorFullUpdatesTheRowThatHasTheLogin(t *testing.T) {
 	// another address: gh_user_id and cntrb_canonical are filled when
 	// empty and never replaced (SR-6: an identity is not rewritten by a
 	// later, possibly mistaken, resolution).
-	if _, id, err := store.UpsertContributorFull(ctx, "0100000a-0000-0000-0000-000000000007", login, uid+1, "another@example.org"); err != nil || id != have {
-		t.Fatalf("the second meeting: id %s, %v", id, err)
+	//
+	// Since the login rules the row is not written at all for ANOTHER GitHub
+	// user id: a login is not an identity, and the account with that other
+	// id gets the row at the id the caller derived for it, with no
+	// cntrb_login (the login is the first row's).
+	const otherAccountsRow = "0100000a-0000-0000-0000-000000000007"
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, otherAccountsRow)
+	})
+	if created, id, err := store.UpsertContributorFull(ctx, otherAccountsRow, login, uid+1, "another@example.org"); err != nil || id != otherAccountsRow || !created {
+		t.Fatalf("the second meeting, with another GitHub user id: created %v, id %s, %v; want that account's own row, %s", created, id, err, otherAccountsRow)
+	}
+	var otherLogin string
+	if err := store.pool.QueryRow(ctx, `SELECT cntrb_login FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, otherAccountsRow).Scan(&otherLogin); err != nil || otherLogin != "" {
+		t.Errorf("the other account's row has cntrb_login %q (%v), want it empty", otherLogin, err)
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT COALESCE(gh_user_id, 0), COALESCE(cntrb_canonical, '') FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, have).Scan(&gh, &canonical); err != nil {
 		t.Fatal(err)

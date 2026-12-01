@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 81,
+ "name": "v12 options file value with a backslash activates",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><pv>12.1</pv></properties><profiles><profile><id>a</id><activation><property><name>act</name><value>a\\b</value></property></activation><properties><pv>12.2</pv></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pv}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=.mvn/opts\n",
+  ".mvn/opts": "-Dact=a\\b\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "12.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

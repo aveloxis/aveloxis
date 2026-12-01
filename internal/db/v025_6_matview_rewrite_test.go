@@ -123,6 +123,42 @@ func TestCommitResolverEnsureAliasBackfillsCanonical(t *testing.T) {
 	src := string(data)
 
 	region := extractEnsureAliasBody(t, src)
+	// Since review 17 the alias and the canonical backfill of a known row
+	// are one function (aliasForRow), which ensureAlias calls with the row
+	// its lookup found and the resolver calls with the row the address
+	// named. The pin follows the call.
+	if strings.Contains(region, "r.aliasForRow(ctx, cntrbID, commitEmail, result)") {
+		anchor := "func (r *CommitResolver) aliasForRow("
+		start := strings.Index(src, anchor)
+		if start < 0 {
+			t.Fatal("ensureAlias calls aliasForRow, which commit_resolver.go does not declare")
+		}
+		rest := src[start:]
+		if end := strings.Index(rest[len(anchor):], "\nfunc "); end >= 0 {
+			rest = rest[:len(anchor)+end]
+		}
+		region = rest
+		// Since review 28 the commit resolver's one alias write is
+		// writeAlias (it counts a row a merge soft-deleted meanwhile); the
+		// pin follows that call too.
+		writes := strings.Contains(region, "EnsureContributorAlias")
+		if !writes && strings.Contains(region, "r.writeAlias(ctx, cntrbID, commitEmail, result)") {
+			w := strings.Index(src, "func (r *CommitResolver) writeAlias(")
+			writes = w >= 0 && strings.Contains(src[w:w+strings.Index(src[w+1:], "\nfunc ")+1], "r.store.EnsureContributorAlias(")
+		}
+		// Since review 36 the canonical half is writeCanonical (its refusal
+		// counter is tested on its own); the pin follows that call too.
+		if c := strings.Index(region, "r.writeCanonical(ctx, cntrbID, commitEmail, result)"); c >= 0 {
+			w := strings.Index(src, "func (r *CommitResolver) writeCanonical(")
+			if w < 0 || !strings.Contains(src[w:w+strings.Index(src[w+1:], "\nfunc ")+1], "SetContributorCanonical") {
+				t.Error("writeCanonical must call SetContributorCanonical")
+			}
+			region = strings.Replace(region, "r.writeCanonical(", "SetContributorCanonical via r.writeCanonical(", 1)
+		}
+		if !writes || strings.Index(region, "SetContributorCanonical") < strings.Index(region, "writeAlias") {
+			t.Error("aliasForRow must write the alias (EnsureContributorAlias) before the canonical backfill")
+		}
+	}
 
 	if !strings.Contains(region, "SetContributorCanonical") {
 		t.Error("ensureAlias must call r.store.SetContributorCanonical after EnsureContributorAlias succeeds. The v0.25.6 changelog explains why: strategies 2 (DB lookup) and 4 (Search API) populated the alias table but left cntrb_canonical empty on the contributor row, suppressing downstream resolution paths.")
@@ -306,8 +342,8 @@ func TestVersionStampedV0256(t *testing.T) {
 	// three VALUE-checking tripwires added — example-config effective
 	// defaults, commands-doc coverage, schema-count pins).
 	src := readSourceFile(t, "version.go")
-	if !strings.Contains(src, `var ToolVersion = "0.29.291"`) {
-		t.Error("internal/db/version.go must declare ToolVersion = \"0.29.291\". The tool_version columns and SBOM output read this constant.")
+	if !strings.Contains(src, `var ToolVersion = "0.29.293"`) {
+		t.Error("internal/db/version.go must declare ToolVersion = \"0.29.293\". The tool_version columns and SBOM output read this constant.")
 	}
 }
 

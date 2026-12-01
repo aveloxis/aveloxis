@@ -1,0 +1,31 @@
+{
+ "source": "r4-15a",
+ "index": 160,
+ "name": "b53 -Dversion in maven.config and ${version} / ${project.version}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${version}</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>o</artifactId><version>${pom.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dversion=9\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "9"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:n",
+   "tool": "1"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:o",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

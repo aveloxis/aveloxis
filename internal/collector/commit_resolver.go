@@ -51,9 +51,17 @@ type CommitResolver struct {
 	searchClient emailSearchClient
 	logger       *slog.Logger
 
-	// Caches to avoid repeated lookups within a run.
-	emailCache map[string]string // email -> gh_login (or "" for not found)
-	hashCache  map[string]string // commit_hash -> gh_login
+	// Caches to avoid repeated lookups within a run: the author each email
+	// and each commit hash resolved to (the zero commitAuthor for not
+	// found). They carry the contributor ROW once one is known, not only the
+	// login (review 17, R17-3): a login is not an identity, and a cache that
+	// answered with a login alone handed the commit to whichever row the
+	// login named later.
+	emailCache map[string]commitAuthor
+	hashCache  map[string]commitAuthor
+	// The contributor merge epoch the two caches were last checked under
+	// (syncCaches; review 25, H2).
+	epochGuard db.MergeEpochGuard
 	// transient records emails whose API SEARCH (Strategy 4) failed WITHOUT
 	// an answer this run (worklist item 16, review round 1): not a miss —
 	// nothing is cached or stamped — but the next commits by the same author
@@ -172,10 +180,28 @@ func NewCommitResolver(store *db.PostgresStore, keys *platform.KeyPool, baseURL 
 		http:         platform.NewHTTPClient(baseURL, keys, logger, platform.AuthGitHub),
 		searchClient: github.New(baseURL, keys, logger),
 		logger:       logger,
-		emailCache:   make(map[string]string),
-		hashCache:    make(map[string]string),
+		emailCache:   make(map[string]commitAuthor),
+		hashCache:    make(map[string]commitAuthor),
 		transient:    make(map[string]bool),
 	}
+}
+
+// commitAuthor is what a strategy found for a commit's author: the GitHub
+// login, the GitHub user number when the strategy had one, and the
+// contributor row when one is known (the row the address names, or the row
+// the account's upsert wrote). A login alone ("" row, 0 number) is the
+// weakest answer: the commit is then attributed by its login, and only
+// when one live row carries it.
+type commitAuthor struct {
+	login   string
+	userID  int64
+	cntrbID string
+	// refused: the account's upsert was refused for this run (its identity
+	// row is on a soft-deleted row, or the account is on two live rows;
+	// review 18, M2 and L4). The author's later commits are counted the
+	// same way and nothing is written for them: no alias, no attribution
+	// (review 22, F8: they hit the cache and went to the alias step).
+	refused error
 }
 
 // unresolvedCommit is a commit needing author resolution (local mirror of db.UnresolvedCommit).
@@ -196,12 +222,36 @@ type ResolveResult struct {
 	KeyExhausted         int // commits that failed because no API keys were available
 	TransientSkipped     int // commits skipped because an earlier commit's search for the same email failed without an answer this run
 	WriteFailed          int // commits resolved by a strategy whose write then failed (counted in Errors, not as resolved)
-	Consecutive422       int // consecutive 422 "No commit found" errors from GitHub API
-	NotOnDefaultBranch   int // unresolved commits no longer on the default branch (history rewritten upstream): skipped, rows kept
-	ContribsCreated      int
-	ContribsUpdated      int
-	AliasesCreated       int
-	Errors               int
+	// AliasesNoSingleRow: commits resolved to a login alone whose login
+	// names no one live row, so no alias was made for their address
+	// (FindContributorIDByLogin answered none; review 17, R17-2: the skip
+	// was silent).
+	AliasesNoSingleRow int
+	// AccountsOnDeletedRows: commits whose account's identity row is on a
+	// soft-deleted row with no row at its derived id; AccountsOnTwoLiveRows:
+	// commits whose account turned out to be on two live rows. Neither is
+	// attributed, aliased or counted as an error (review 18, M2 and L4).
+	AccountsOnDeletedRows int
+	AccountsOnTwoLiveRows int
+	// CachedRowsMergedAway: cache entries dropped because a merge
+	// soft-deleted the contributor they named since they were cached
+	// (syncCaches; review 25, H2).
+	CachedRowsMergedAway int
+	// AliasesOnMergedRows: alias writes not made because the row was
+	// soft-deleted by a merge meanwhile (review 28, F6).
+	AliasesOnMergedRows int
+	// CanonicalsOnMergedRows: canonical-address writes not made because the
+	// row was soft-deleted (review 34, R34-5).
+	CanonicalsOnMergedRows int
+	// Backfill is what the run's login backfill (BackfillCommitAuthorIDs)
+	// attributed and what it left because the login names no one live row.
+	Backfill           db.CommitAuthorBackfill
+	Consecutive422     int // consecutive 422 "No commit found" errors from GitHub API
+	NotOnDefaultBranch int // unresolved commits no longer on the default branch (history rewritten upstream): skipped, rows kept
+	ContribsCreated    int
+	ContribsUpdated    int
+	AliasesCreated     int
+	Errors             int
 	// SearchAttempts and SearchTime are the email searches (the API tail)
 	// this run made and the wall time spent in them, rate-limit waits
 	// included (worklist item 76).
@@ -291,11 +341,15 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 		"unresolved", len(commits),
 		"unresolved_query", unresolvedQuery.Round(time.Millisecond)) // worklist item 75
 
-	for _, cmt := range commits {
+	for i, cmt := range commits {
 		if err := ctx.Err(); err != nil {
 			return result, err
 		}
-		login, ghUserID, err := r.resolveOne(ctx, repoID, owner, repo, cmt, result)
+		if i%commitEpochCheckEvery == 0 {
+			r.syncCaches(ctx, result)
+		}
+		author, cached, err := r.resolveOne(ctx, repoID, owner, repo, cmt, result)
+		login := author.login
 		if errors.Is(err, context.Canceled) {
 			return result, err // shutdown, not a failure (pass 35)
 		}
@@ -363,8 +417,9 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 			continue
 		}
 
-		// Update commit rows with the resolved login.
-		if err := r.store.SetCommitAuthorLogin(ctx, repoID, cmt.Hash, login); err != nil {
+		// Update commit rows with the resolved login, and with the
+		// contributor row when the resolution found one.
+		if err := r.store.SetCommitAuthorLogin(ctx, repoID, cmt.Hash, login, author.cntrbID); err != nil {
 			// Round-8 class sweep: warn-and-continue per commit, and
 			// result.Errors reaches the key-exhaustion accounting — so a
 			// shutdown both flooded the log and could report "commit
@@ -378,12 +433,43 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 			continue
 		}
 
-		// Ensure contributor exists with full gh_* fields and create alias.
-		if ghUserID > 0 {
-			r.ensureContributor(ctx, login, ghUserID, cmt.Email, result)
-		} else {
-			// Resolved via DB or Search (no user ID). Still create alias.
-			r.ensureAlias(ctx, login, cmt.Email, result)
+		switch {
+		case author.refused != nil:
+			// This author's account was refused earlier in the run: counted
+			// again, and nothing written (review 22, F8).
+			countRefusal(result, author.refused)
+		case author.cntrbID != "":
+			// The row is known (the address names it, or an earlier commit
+			// of this author wrote it): the alias goes to that row.
+			r.aliasForRow(ctx, author.cntrbID, cmt.Email, result)
+		case author.userID > 0 && !cached:
+			// Ensure contributor exists with full gh_* fields and create
+			// alias; then attribute the commit to the row the account lives
+			// on, and remember the row for the author's other commits.
+			id, refused := r.ensureContributor(ctx, login, author.userID, cmt.Email, result)
+			if refused != nil {
+				known := commitAuthor{login: login, userID: author.userID, refused: refused}
+				r.emailCache[cmt.Email] = known
+				r.hashCache[cmt.Hash] = known
+			}
+			if id != "" {
+				if err := r.store.SetCommitAuthorLogin(ctx, repoID, cmt.Hash, login, id); err != nil {
+					if errors.Is(err, context.Canceled) {
+						return result, err
+					}
+					// The login is on the commit; the login backfill below may
+					// still attribute it. Logged, not counted as an error: the
+					// commit is resolved and recorded.
+					r.logger.Warn("failed to attribute the commit to its contributor", "hash", cmt.Hash[:8], "cntrb_id", id, "error", err)
+				}
+				known := commitAuthor{login: login, userID: author.userID, cntrbID: id}
+				r.emailCache[cmt.Email] = known
+				r.hashCache[cmt.Hash] = known
+			}
+		default:
+			// Resolved to a login (and maybe a number) with no row: the
+			// alias goes to the one live row that login names, if one does.
+			r.ensureAlias(ctx, login, author.userID, cmt.Email, result)
 		}
 	}
 
@@ -394,7 +480,9 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 
 	// Bulk backfill: connect commits to contributors via cmt_ght_author_id.
 	backfillStart := time.Now()
-	n, err := r.store.BackfillCommitAuthorIDs(ctx, repoID)
+	backfilled, err := r.store.BackfillCommitAuthorIDs(ctx, repoID)
+	n := backfilled.Written
+	result.Backfill = backfilled
 	backfill := time.Since(backfillStart) // worklist item 75: up to 4,034 s on a production fleet
 	if err != nil {
 		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
@@ -433,62 +521,79 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 		"errors", result.Errors,
 		"contribs_created", result.ContribsCreated,
 		"contribs_updated", result.ContribsUpdated,
-		"aliases", result.AliasesCreated)
+		"aliases", result.AliasesCreated,
+		// What attribution by login left (review 17, R17-2): commits whose
+		// login names no one live row, counted, in this one line.
+		"aliases_login_names_no_single_row", result.AliasesNoSingleRow,
+		"accounts_on_deleted_rows", result.AccountsOnDeletedRows,
+		"accounts_on_two_live_rows", result.AccountsOnTwoLiveRows,
+		"cached_rows_merged_away", result.CachedRowsMergedAway,
+		"aliases_not_written_row_merged", result.AliasesOnMergedRows,
+		"canonicals_not_written_row_merged", result.CanonicalsOnMergedRows,
+		"backfill_logins_on_several_rows", result.Backfill.LoginsOnSeveralRows,
+		"backfill_commit_rows_on_several_rows", result.Backfill.RowsOnSeveralRows,
+		"backfill_logins_only_on_deleted_rows", result.Backfill.LoginsOnlyOnDeletedRows,
+		"backfill_commit_rows_only_on_deleted_rows", result.Backfill.RowsOnlyOnDeletedRows)
 
 	return result, nil
 }
 
 // resolveOne tries all strategies to resolve a single commit's author.
-// Returns (login, gh_user_id, error).
-func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, repo string, cmt unresolvedCommit, result *ResolveResult) (string, int64, error) {
+// Returns the author (its login empty when none was found), whether it came
+// from the run's caches, and an error.
+func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, repo string, cmt unresolvedCommit, result *ResolveResult) (commitAuthor, bool, error) {
 	email := cmt.Email
 
 	// Check hash cache first.
-	if login, ok := r.hashCache[cmt.Hash]; ok {
-		if login != "" {
+	if author, ok := r.hashCache[cmt.Hash]; ok {
+		if author.login != "" {
 			result.ResolvedDBHit++
 		}
-		return login, 0, nil
+		return author, true, nil
 	}
 
 	// Check email cache.
-	if login, ok := r.emailCache[email]; ok {
-		if login != "" {
+	if author, ok := r.emailCache[email]; ok {
+		if author.login != "" {
 			result.ResolvedDBHit++
-			r.hashCache[cmt.Hash] = login
+			r.hashCache[cmt.Hash] = author
 		}
-		return login, 0, nil
+		return author, true, nil
 	}
 
 	// Strategy 1: Parse noreply email (free, no API call).
 	if info := ParseNoreplyEmail(email); info != nil {
-		r.emailCache[email] = info.Login
-		r.hashCache[cmt.Hash] = info.Login
+		author := commitAuthor{login: info.Login, userID: info.UserID}
+		r.emailCache[email] = author
+		r.hashCache[cmt.Hash] = author
 		result.ResolvedNoreply++
-		return info.Login, info.UserID, nil
+		return author, false, nil
 	}
 
 	// Skip automation/junk emails and non-email strings (names, etc.)
 	// (IsAutomationEmail ⊇ IsBotEmail — review 2026-08-30 #12: a relay
 	// address as a commit author must never acquire an alias/identity.)
 	if IsAutomationEmail(email) || email == "" || !strings.Contains(email, "@") {
-		r.emailCache[email] = ""
-		r.hashCache[cmt.Hash] = ""
-		return "", 0, nil
+		r.emailCache[email] = commitAuthor{}
+		r.hashCache[cmt.Hash] = commitAuthor{}
+		return commitAuthor{}, false, nil
 	}
 
 	// Strategy 2: DB lookup by email. A DB error is returned, not read as
 	// "not in the DB" (SR-5; worklist item 17): the API strategies would
 	// otherwise spend calls, and resolve, for an email the store knew.
-	login, err := r.store.FindLoginByEmail(ctx, email)
+	// The ROW the address names comes back with its login (review 17,
+	// R17-3): the commit is attributed to that row.
+	found, err := r.store.FindContributorByEmail(ctx, email)
 	if err != nil {
-		return "", 0, fmt.Errorf("look up email in the store: %w", err)
+		return commitAuthor{}, false, fmt.Errorf("look up email in the store: %w", err)
 	}
-	if login != "" {
-		r.emailCache[email] = login
-		r.hashCache[cmt.Hash] = login
+	if found.Login != "" {
+		author := commitAuthor{login: found.Login, userID: found.GHUserID, cntrbID: found.CntrbID}
+		r.emailCache[email] = author
+		r.hashCache[cmt.Hash] = author
 		result.ResolvedDBHit++
-		return login, 0, nil
+		return author, false, nil
 	}
 
 	// Once the default branch is listed, a commit not on it gets no API
@@ -496,19 +601,20 @@ func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, re
 	// email search was never reached for a 422. The free strategies above
 	// still ran (final review F1 of v0.29.69).
 	if r.defaultBranch != nil && !r.defaultBranch[cmt.Hash] {
-		return "", 0, errNotOnDefaultBranch
+		return commitAuthor{}, false, errNotOnDefaultBranch
 	}
 
 	// Strategy 3: GitHub Commits API.
 	info, err := r.githubCommitLookup(ctx, owner, repo, cmt.Hash)
 	if err != nil {
-		return "", 0, err
+		return commitAuthor{}, false, err
 	}
 	if info != nil {
-		r.emailCache[email] = info.Login
-		r.hashCache[cmt.Hash] = info.Login
+		author := commitAuthor{login: info.Login, userID: info.UserID}
+		r.emailCache[email] = author
+		r.hashCache[cmt.Hash] = author
 		result.ResolvedAPI++
-		return info.Login, info.UserID, nil
+		return author, false, nil
 	}
 
 	// Strategy 4: shared API tail — GitHub Search API, then global
@@ -519,7 +625,7 @@ func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, re
 	// it now yields the gh_user_id too (the old githubEmailSearch returned
 	// login only).
 	if r.transient[email] {
-		return "", 0, errTransientMemo
+		return commitAuthor{}, false, errTransientMemo
 	}
 	searchStart := time.Now()
 	login, ghUserID, source, err := ResolveEmailViaAPI(ctx, r.searchClient, email)
@@ -531,7 +637,7 @@ func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, re
 		if !errors.Is(err, context.Canceled) {
 			r.transient[email] = true // the rest of the run skips this email's search
 		}
-		return "", 0, err
+		return commitAuthor{}, false, err
 	}
 	if err != nil {
 		// The search gave a DEFINITIVE answer that is not a hit
@@ -547,20 +653,21 @@ func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, re
 		login = ""
 	}
 	if login != "" {
-		r.emailCache[email] = login
-		r.hashCache[cmt.Hash] = login
+		author := commitAuthor{login: login, userID: ghUserID}
+		r.emailCache[email] = author
+		r.hashCache[cmt.Hash] = author
 		if source == EmailSourceCommitSearch {
 			result.ResolvedCommitSearch++
 		} else {
 			result.ResolvedSearch++
 		}
-		return login, ghUserID, nil
+		return author, false, nil
 	}
 
 	// Not found.
-	r.emailCache[email] = ""
-	r.hashCache[cmt.Hash] = ""
-	return "", 0, nil
+	r.emailCache[email] = commitAuthor{}
+	r.hashCache[cmt.Hash] = commitAuthor{}
+	return commitAuthor{}, false, nil
 }
 
 // ghCommitAuthor holds the fields we extract from the GitHub Commits API.
@@ -685,23 +792,45 @@ func (r *CommitResolver) githubCommitLookup(ctx context.Context, owner, repo, sh
 // Strategy 4, which also adds the global commit-search fallback.)
 
 // ensureContributor creates or updates a contributor with full gh_* fields.
-// Uses the deterministic GithubUUID for the cntrb_id.
-func (r *CommitResolver) ensureContributor(ctx context.Context, login string, ghUserID int64, commitEmail string, result *ResolveResult) {
-	desiredID := db.GithubUUID(ghUserID).String()
+// The cntrb_id is the one the store derives for the GitHub account
+// (db.GitHubUserContributorID, the one derivation: this file spelled a
+// second one). An account with no positive number derives none and is not
+// written: counted and logged, as a write that failed.
+//
+// It returns the contributor row the account lives on, "" when nothing was
+// written.
+func (r *CommitResolver) ensureContributor(ctx context.Context, login string, ghUserID int64, commitEmail string, result *ResolveResult) (string, error) {
+	desiredID, idErr := db.GitHubUserContributorID(ghUserID)
+	if idErr != nil {
+		r.logger.Warn("no contributor id derives for the resolved GitHub account; the contributor is not written",
+			"login", login, "gh_user_id", ghUserID, "error", idErr)
+		result.Errors++
+		result.WriteFailed++ // resolved, not recorded: counted once, as an error
+		return "", nil
+	}
 
 	created, actualID, err := r.store.UpsertContributorFull(ctx, desiredID, login, ghUserID, commitEmail)
+	if errors.Is(err, db.ErrAccountOnADeletedRow) || errors.Is(err, db.ErrAccountOnTwoLiveRows) {
+		// A soft-deleted row is never an attribution target (review 18,
+		// M2), and an account on two live rows gets nothing more (L4; the
+		// store logged it at WARN with both ids): no alias, no attribution.
+		// Returned so that the run counts it and keeps it for the author's
+		// later commits.
+		countRefusal(result, err)
+		return "", err
+	}
 	if err != nil {
 		// Round-8 class sweep: a shutdown must not count as a resolve
 		// error — result.Errors reaches the key-exhaustion accounting.
 		// The caller's loop-top ctx guard ends the pass on the next
 		// iteration.
 		if errors.Is(err, context.Canceled) {
-			return
+			return "", nil
 		}
 		r.logger.Warn("failed to upsert contributor", "login", login, "error", err)
 		result.Errors++
 		result.WriteFailed++ // resolved, not recorded: counted once, as an error
-		return
+		return "", nil
 	}
 	if created {
 		result.ContribsCreated++
@@ -711,28 +840,113 @@ func (r *CommitResolver) ensureContributor(ctx context.Context, login string, gh
 
 	// Create alias using the actual cntrb_id (may differ from desiredID
 	// if the login already existed under a different UUID).
-	if !model.NeverAnAliasEmail(commitEmail) {
-		if err := r.store.EnsureContributorAlias(ctx, actualID, commitEmail, "aveloxis-commit-resolver", "GitHub API"); err != nil {
-			// Round-8 burn-down: a cancelled context is a `stop serve`, not a
-			// defect. Only the log is suppressed — surrounding behaviour is
-			// unchanged and the work is retried on the next cycle.
-			if !errors.Is(err, context.Canceled) {
-				r.logger.Warn("failed to create alias", "email", commitEmail, "error", err)
+	if !model.NeverAnAliasEmail(commitEmail) && !r.writeAlias(ctx, actualID, commitEmail, result) {
+		// The alias step found the row soft-deleted by a merge meanwhile
+		// (counted there): the resolver KNOWS the id is dead, so it is not
+		// returned, attributed or cached (review 31, R31-4); the author's
+		// next commit is resolved again.
+		return "", nil
+	}
+	return actualID, nil
+}
+
+// commitEpochCheckEvery is how many commits the run resolves between two
+// checks of its caches against the contributor merge epoch: the staged
+// processor's batch (processBatchSize), so that both caches of contributor
+// ids are checked at the same grain, once per batch and never per hit.
+const commitEpochCheckEvery = processBatchSize
+
+// syncCaches checks the address and commit caches against the contributor
+// merge epoch (db.MergeEpochGuard): when it moved since they were last
+// checked, the entries naming a soft-deleted row are dropped (past
+// db.MergeEpochRevalidateMax DISTINCT ids, every entry that carries an id),
+// so a later commit of that author is resolved again (to the row the merge
+// kept) instead of attributed to the dead row. Entries with no id (cached
+// misses and refusals) are neither counted nor dropped. A failed check
+// keeps the caches and is logged.
+func (r *CommitResolver) syncCaches(ctx context.Context, result *ResolveResult) {
+	dead, dropAll, err := r.epochGuard.Stale(ctx, r.store, func() []string {
+		seen := map[string]bool{}
+		var ids []string
+		for _, m := range []map[string]commitAuthor{r.emailCache, r.hashCache} {
+			for _, a := range m {
+				if a.cntrbID != "" && !seen[a.cntrbID] {
+					seen[a.cntrbID] = true
+					ids = append(ids, a.cntrbID)
+				}
 			}
-		} else {
-			result.AliasesCreated++
 		}
+		return ids
+	})
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			r.logger.Warn("commit resolution: the merge epoch or the cached contributors could not be read; the caches are kept as they are", "error", err)
+		}
+		return
+	}
+	for _, m := range []map[string]commitAuthor{r.emailCache, r.hashCache} {
+		for k, a := range m {
+			// An entry with no contributor (a cached miss, a refusal) names
+			// no row a merge can take: kept (review 31, R31-1).
+			if a.cntrbID != "" && (dropAll || dead[a.cntrbID]) {
+				delete(m, k)
+				result.CachedRowsMergedAway++
+			}
+		}
+	}
+}
+
+// writeAlias keeps a commit email as an alias of a contributor row: the
+// commit resolver's one alias write. A row a merge soft-deleted meanwhile
+// gets none (db.ErrContributorRowIsDeleted; review 28, F6): counted in the
+// run's line, not logged as a failure, and reported as false so the caller
+// writes nothing more to that row.
+func (r *CommitResolver) writeAlias(ctx context.Context, cntrbID, commitEmail string, result *ResolveResult) (rowLive bool) {
+	err := r.store.EnsureContributorAlias(ctx, cntrbID, commitEmail, "aveloxis-commit-resolver", "GitHub API")
+	if err == nil {
+		result.AliasesCreated++
+		return true
+	}
+	if errors.Is(err, db.ErrContributorRowIsDeleted) {
+		result.AliasesOnMergedRows++
+		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
+		// defect; the work is retried on the next cycle.
+		return true
+	}
+	r.logger.Warn("failed to create alias", "email", commitEmail, "error", err)
+	return true
+}
+
+// countRefusal counts a commit whose account's upsert was refused, by the
+// refusal's kind (in the run's one line).
+func countRefusal(result *ResolveResult, err error) {
+	if errors.Is(err, db.ErrAccountOnADeletedRow) {
+		result.AccountsOnDeletedRows++
+	} else {
+		result.AccountsOnTwoLiveRows++
 	}
 }
 
 // ensureAlias creates an alias for a commit email when we resolved the login
 // but don't have a gh_user_id (resolved via DB lookup or Search API).
-func (r *CommitResolver) ensureAlias(ctx context.Context, login, commitEmail string, result *ResolveResult) {
+//
+// ghUserID is the GitHub user number the resolution came with, and goes to
+// the lookup as it is: a login is not an identity, several live rows may
+// carry one gh_login, and the lookup answers with none unless the number
+// or the login alone names ONE row (FindContributorIDByLogin). It is
+// reached for an author with no known row: a search answer with no number,
+// or an author of the run's caches whose upsert did not write a row (then
+// with its number). No alias is made, and the skip is counted, when the
+// lookup answers none.
+func (r *CommitResolver) ensureAlias(ctx context.Context, login string, ghUserID int64, commitEmail string, result *ResolveResult) {
 	if model.NeverAnAliasEmail(commitEmail) {
 		return
 	}
 	// Look up the contributor by login to get their cntrb_id.
-	cntrbID, err := r.store.FindContributorIDByLogin(ctx, login)
+	cntrbID, err := r.store.FindContributorIDByLogin(ctx, login, ghUserID)
 	if err != nil {
 		// Logged (everything that errors is): the login already landed on the
 		// commit, so nothing revisits it — the alias is what this run loses.
@@ -742,33 +956,53 @@ func (r *CommitResolver) ensureAlias(ctx context.Context, login, commitEmail str
 		return
 	}
 	if cntrbID == "" {
+		// The login names no one live row: no alias. Counted, and reported
+		// in the run's one line (review 17, R17-2: the skip was silent).
+		result.AliasesNoSingleRow++
 		return
 	}
-	if err := r.store.EnsureContributorAlias(ctx, cntrbID, commitEmail, "aveloxis-commit-resolver", "GitHub API"); err != nil {
-		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
-		// defect. Only the log is suppressed — surrounding behaviour is
-		// unchanged and the work is retried on the next cycle.
-		if !errors.Is(err, context.Canceled) {
-			r.logger.Warn("failed to create alias", "email", commitEmail, "error", err)
-		}
-	} else {
-		result.AliasesCreated++
+	r.aliasForRow(ctx, cntrbID, commitEmail, result)
+}
+
+// aliasForRow keeps a commit email as an alias of the contributor row the
+// commit's author was resolved to, and backfills the row's canonical
+// address from it when it has none.
+func (r *CommitResolver) aliasForRow(ctx context.Context, cntrbID, commitEmail string, result *ResolveResult) {
+	if model.NeverAnAliasEmail(commitEmail) {
+		return
 	}
-	// v0.25.6: also backfill cntrb_canonical from the commit email when
-	// the contributor row doesn't have one yet. SetContributorCanonical
-	// uses COALESCE(NULLIF(cntrb_canonical, ''), $2) so an existing
-	// non-empty value is preserved — we never overwrite a real canonical
-	// with a commit author email. Closes a long-standing gap where
-	// strategies 2 (DB lookup) and 4 (Search API) populated the alias
-	// table but left cntrb_canonical empty on the parent contributor
-	// row, suppressing the email-canonical join path downstream.
-	if err := r.store.SetContributorCanonical(ctx, cntrbID, commitEmail); err != nil {
+	if !r.writeAlias(ctx, cntrbID, commitEmail, result) {
+		return // merged away meanwhile: no canonical written to it either
+	}
+	r.writeCanonical(ctx, cntrbID, commitEmail, result)
+}
+
+// writeCanonical is the canonical half of aliasForRow.
+//
+// v0.25.6: also backfill cntrb_canonical from the commit email when
+// the contributor row does not have one yet. SetContributorCanonical
+// writes only an empty or absent canonical, so an existing value is
+// preserved: a real canonical is never overwritten with a commit author
+// email. Closes a long-standing gap where strategies 2 (DB lookup) and 4
+// (Search API) populated the alias table but left cntrb_canonical empty on
+// the parent contributor row, suppressing the email-canonical join path
+// downstream.
+func (r *CommitResolver) writeCanonical(ctx context.Context, cntrbID, commitEmail string, result *ResolveResult) {
+	err := r.store.SetContributorCanonical(ctx, cntrbID, commitEmail)
+	if errors.Is(err, db.ErrContributorRowIsDeleted) {
+		// The row was soft-deleted by a merge since the alias: no canonical
+		// written to it (review 34, R34-5), counted.
+		result.CanonicalsOnMergedRows++
+		return
+	}
+	if err != nil {
 		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
 		// defect. Only the log is suppressed — surrounding behaviour is
 		// unchanged and the work is retried on the next cycle.
-		if !errors.Is(err, context.Canceled) {
-			r.logger.Warn("failed to backfill canonical", "cntrb_id", cntrbID, "email", commitEmail, "error", err)
+		if errors.Is(err, context.Canceled) {
+			return
 		}
+		r.logger.Warn("failed to backfill canonical", "cntrb_id", cntrbID, "email", commitEmail, "error", err)
 	}
 }
 

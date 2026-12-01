@@ -1,0 +1,18 @@
+{
+ "source": "s1-builder",
+ "index": 77,
+ "name": "a dependency whose type is written with a property that is test-jar; only the jar is managed",
+ "files": {
+  "pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003cproperties\u003e\u003ckind\u003etest-jar\u003c/kind\u003e\u003c/properties\u003e\u003cdependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003em\u003c/artifactId\u003e\u003cversion\u003e1.2.3\u003c/version\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/dependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003em\u003c/artifactId\u003e\u003ctype\u003e${kind}\u003c/type\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/project\u003e\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(no version)"
+  }
+ ],
+ "tool_note": "[ERROR] 'dependencies.dependency.version' for g:m:test-jar is missing. @ line 1, column 380",
+ "tool_version": "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)"
+}

@@ -114,10 +114,19 @@ func TestUpsertContributorBatchRecoversFromPkeyRenameCollision(t *testing.T) {
 			"this is what actually records the rename on the existing row. Mirrors " +
 			"RenameContributorGhLogin (v0.22.12) but expressed here so it runs in the batch tx.")
 	}
-	if !regexp.MustCompile(`gh_login\s*=\s*\$\d`).MatchString(recoverySQL) {
-		t.Error("renameRecoveryUpdateSQL must set gh_login = $N unconditionally (no COALESCE), " +
-			"per the v0.22.12 RenameContributorGhLogin contract. The caller knows the existing " +
-			"gh_login is stale by definition — that is what a rename means.")
+	// The observed login REPLACES the stored one (no COALESCE: the caller
+	// knows the stored login is stale, that is what a rename means), in the
+	// login column of the OBSERVED forge, and only when the row's mirror is
+	// that forge user's to write (forge_user.go). Before the login rules the
+	// statement set gh_login whatever the forge and whoever reached the row;
+	// what each form does to the rows is held by
+	// TestARenameWritesTheLoginColumnOfItsOwnForge and
+	// TestTheRelabelWritesNoLoginOntoARowWithAnotherNumber.
+	for column, forge := range map[string]string{"gh_login": "observedOnGitHubSQL", "gl_username": "observedOnGitLabSQL"} {
+		shape := regexp.MustCompile(column + `\s*=\s*CASE WHEN ` + "` \\+ " + forge + " \\+ ` AND ` \\+ mirrorIsOfObservedForgeUserSQL \\+ ` THEN \\$2 ELSE " + column + " END")
+		if !shape.MatchString(recoverySQL) {
+			t.Errorf("renameRecoveryUpdateSQL must set %s to the observed login ($2, no COALESCE) for an observation of that forge whose account the mirror describes, and keep it otherwise", column)
+		}
 	}
 	if !regexp.MustCompile(`WHERE\s+cntrb_id\s*=\s*\$\d::uuid`).MatchString(recoverySQL) {
 		t.Error("renameRecoveryUpdateSQL must target the existing row by cntrb_id (the " +
@@ -145,7 +154,7 @@ func TestUpsertContributorBatchRecoversFromPkeyRenameCollision(t *testing.T) {
 	// on the very const it is protecting (it did, on first run — the
 	// v0.27.145 carve-out lesson). Two or more means someone inlined a
 	// second copy beside the shared one.
-	relabelShape := regexp.MustCompile(`SET\s+gh_login\s*=\s*\$2,\s*\n\s*cntrb_email\s*=\s*COALESCE`)
+	relabelShape := regexp.MustCompile(`SET\s+gh_login\s*=\s*CASE WHEN`)
 	if n := len(relabelShape.FindAllString(body, -1)); n != 1 {
 		t.Errorf("the rename-relabel UPDATE appears %d times in the contributor-upsert unit, want "+
 			"exactly 1 (the shared renameRecoveryUpdateSQL const). A second inline copy is how the "+
@@ -317,7 +326,9 @@ func identitySavepointOrderProblems(files map[string]string) []string {
 					return true
 				}
 				sel, ok := c.Fun.(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "Exec" || len(c.Args) < 2 {
+				// Exec for the savepoints; QueryRow for the INSERT, which
+				// returns the contributor the identity row belongs to.
+				if !ok || (sel.Sel.Name != "Exec" && sel.Sel.Name != "QueryRow") || len(c.Args) < 2 {
 					return true
 				}
 				switch a := c.Args[1].(type) {

@@ -12,31 +12,22 @@ import (
 	"strings"
 )
 
-// Which profiles of a pom are part of the build that is read (0.29.277).
+// A profile's activation as a pom writes it (pomActivation), which the
+// stages decide with the build's context (mvn_stages.go: profileStates), and
+// the reading of a pom that is NOT a pom Maven can read (parsers.go:
+// parsePomVersions).
 //
-// The build that is read is Maven's default one: no -P and no -D on the
-// command line. Maven decides a pom's profiles one pom at a time
-// (DefaultProfileSelector), and the rules below are the ones Maven 3.10.0
-// was seen to follow by the build-tool harness (build_tools_maven_test.go):
-//
-//   - a profile is ACTIVE when it names at least one activator (<jdk>, <os>,
-//     <property>, <file>) and every activator it names holds;
-//   - a profile with <activeByDefault>true</activeByDefault> that is not
-//     active that way is active too, UNLESS some profile of the SAME pom is
-//     active by an activator: then every default profile of that pom is
-//     off. A parent's default profile is not switched off by a child's
-//     active profile;
-//   - a parent's profiles are decided again for each pom that inherits from
-//     it, and a <file> path is resolved against the directory of the pom
-//     BEING BUILT (the child), not of the pom that holds the profile.
-//
-// This reader reads a clone on a server. A <file> activation is decided from
-// the clone. A <property> activation is decided under the assumption that
-// no property is given on the command line. A <jdk> or <os> activation, and
-// a property that the machine sets, are the building machine's, which is
-// not known here: such a profile is neither on nor off (pomProfileUnsure),
-// and whatever it would decide is not determined
-// (model.VersionReasonProfileNotDetermined).
+// A file named pom.xml that is not well-formed XML has no model: Maven
+// refuses to build it, and the stages have nothing to run over. Its
+// declarations are still inventoried, read by their text as every pom was
+// before the stages, with the rules of that reader (0.29.277): no command
+// line is read, a profile is on when its activators hold in a build that is
+// given no property, a <jdk> or <os> activator and a property of the machine
+// leave it neither on nor off (pomProfileUnsure), and what such a profile
+// sets is withheld (model.VersionReasonProfileNotDetermined). The states,
+// the truths and the marker below (pomProfileStates, pomTruth,
+// pomUnsureValue) are that reader's alone: the stages carry what is not
+// known as a value (mvnTri, mvnValue) and put no marker into a string.
 
 // pomProfileState is whether one profile is part of the default build.
 type pomProfileState byte
@@ -83,7 +74,10 @@ type xmlPomActivation struct {
 	ActiveByDefault string  `xml:"activeByDefault"`
 	JDK             *string `xml:"jdk"`
 	OS              *struct {
-		Name string `xml:"name"`
+		Name    *string `xml:"name"`
+		Family  *string `xml:"family"`
+		Arch    *string `xml:"arch"`
+		Version *string `xml:"version"`
 	} `xml:"os"`
 	Property *struct {
 		Name  string `xml:"name"`
@@ -113,6 +107,13 @@ type pomActivation struct {
 	// file is the <file> activator; hasFile that there is one.
 	hasFile              bool
 	fileExists, fileMiss string
+	// The machine's activators as written, for the stages, which decide
+	// some of them (machineTruth): jdk the <jdk> text (hasJDK that there is
+	// one), osFamily the <os><family> text, osOther that <os> names a name,
+	// an arch or a version, other that an element this reader does not know
+	// is there.
+	hasJDK, osOther, other bool
+	jdk, osFamily          string
 }
 
 // activation is the activation x describes; nil describes none.
@@ -120,12 +121,22 @@ func (x *xmlPomActivation) activation() pomActivation {
 	if x == nil {
 		return pomActivation{}
 	}
-	a := pomActivation{byDefault: pomActiveByDefault(x.ActiveByDefault), machine: x.JDK != nil || x.OS != nil || len(x.Other) > 0}
+	a := pomActivation{byDefault: pomActiveByDefault(x.ActiveByDefault), machine: x.JDK != nil || x.OS != nil || len(x.Other) > 0,
+		other: len(x.Other) > 0}
+	if x.JDK != nil {
+		a.hasJDK, a.jdk = true, mvnTrim(*x.JDK)
+	}
+	if os := x.OS; os != nil {
+		if os.Family != nil {
+			a.osFamily = mvnTrim(*os.Family)
+		}
+		a.osOther = os.Name != nil || os.Arch != nil || os.Version != nil || a.osFamily == ""
+	}
 	if x.Property != nil {
-		a.hasProperty, a.propName, a.propValue = true, strings.TrimSpace(x.Property.Name), strings.TrimSpace(x.Property.Value)
+		a.hasProperty, a.propName, a.propValue = true, mvnTrim(x.Property.Name), mvnTrim(x.Property.Value)
 	}
 	if x.File != nil {
-		a.hasFile, a.fileExists, a.fileMiss = true, strings.TrimSpace(x.File.Exists), strings.TrimSpace(x.File.Missing)
+		a.hasFile, a.fileExists, a.fileMiss = true, mvnTrim(x.File.Exists), mvnTrim(x.File.Missing)
 	}
 	return a
 }
@@ -235,6 +246,12 @@ func (a pomActivation) file(env pomProfileEnv) pomTruth {
 // or a directory of the clone. known is false when that cannot be decided
 // from the clone (file).
 func (env pomProfileEnv) exists(written string) (exists, known bool) {
+	return env.existsAt(written, false)
+}
+
+// existsAt is exists; with literal, a reference still in the path is part of
+// the name looked for, as Maven leaves a reference nothing sets (probe A7g).
+func (env pomProfileEnv) existsAt(written string, literal bool) (exists, known bool) {
 	if env.root == "" || env.dir == "" {
 		return false, false
 	}
@@ -250,7 +267,7 @@ func (env pomProfileEnv) exists(written string) (exists, known bool) {
 			break
 		}
 	}
-	if strings.Contains(p, "${") || strings.ContainsRune(p, 0) {
+	if (!literal && strings.Contains(p, "${")) || strings.ContainsRune(p, 0) {
 		return false, false
 	}
 	if !based && (strings.HasPrefix(p, "/") || filepath.IsAbs(filepath.FromSlash(p)) || filepath.VolumeName(filepath.FromSlash(p)) != "") {
@@ -365,21 +382,6 @@ func pomProfileStates(acts []pomActivation, env pomProfileEnv) []pomProfileState
 	return states
 }
 
-// pomLegacyStates are the states of a pom that was FETCHED: a profile is on
-// exactly when it is active by default. A fetched pom has no directory to
-// look for a file in, and what it contributes is stored as one extract
-// (RemotePom) with no way to say "not determined"; it is read as every
-// release since 0.29.216 read it.
-func pomLegacyStates(acts []pomActivation) []pomProfileState {
-	states := make([]pomProfileState, len(acts))
-	for i, a := range acts {
-		if a.byDefault {
-			states[i] = pomProfileOn
-		}
-	}
-	return states
-}
-
 // pomDepKind is the part of a dependency's management key beside its group
 // and artifact: Maven keys dependencyManagement, and the merging of a
 // profile's dependencies into the pom's, by group, artifact, type and
@@ -390,7 +392,7 @@ type pomDepKind struct {
 
 // pomKindOf is the kind a <type> and a <classifier> as written name.
 func pomKindOf(typ, classifier string) pomDepKind {
-	typ, classifier = strings.TrimSpace(typ), strings.TrimSpace(classifier)
+	typ, classifier = mvnTrim(typ), mvnTrim(classifier)
 	if typ == "jar" {
 		typ = ""
 	}
@@ -412,6 +414,8 @@ func (k pomDepKind) key(group, artifact string) string {
 
 // pomProfile is one profile of a pom, as written.
 type pomProfile struct {
+	// id is the profile's <id>.
+	id string
 	// props are the profile's own properties, in the order written.
 	props []pomProperty
 	// managed are its dependencyManagement entries.
@@ -421,6 +425,15 @@ type pomProfile struct {
 	declared []string
 	// modules are its <modules> entries.
 	modules []string
+	// deps counts the <dependencies> it declares, with a version or not.
+	deps int
+}
+
+// carries reports a profile that puts something into its pom or declares
+// something: a property, a managed entry, a module or a dependency. The
+// state of one that carries nothing changes nothing the stages read.
+func (p pomProfile) carries() bool {
+	return len(p.props)+len(p.managed)+len(p.modules)+p.deps > 0
 }
 
 // pomProperty is one property of a pom or of a profile.
@@ -428,188 +441,11 @@ type pomProperty struct {
 	name, value string
 }
 
-// applied is m as the pom being built in dir sees it: with the profiles
-// that are on put into it, as Maven injects an active profile into the
-// model before anything inherits from it, and with what the profiles that
-// are not determined would change marked so (unsure*). A pom with no
-// profile is itself.
-//
-// One model is made for each way a pom's profiles come out and kept on the
-// pom (variants): the modules of a reactor whose parent has profiles all
-// hold the same one, unless a <file> activation tells them apart.
-func (t *pomTree) applied(m *pomModel, dir string) *pomModel {
-	if len(m.profiles) == 0 {
-		return m
-	}
-	if m.settled != nil {
-		return m.settled
-	}
-	v := m.variant(pomProfileStates(m.activations, pomProfileEnv{root: t.root, dir: dir}))
-	if !m.fileActivated {
-		// Nothing about the profiles depends on the directory: decided once.
-		m.settled = v
-	}
-	return v
-}
-
-// variant is m with its profiles in the given states.
-//
-// What no profile changes is shared with m and not copied: the properties
-// are copied when a profile that is on sets one, the managed entries when
-// one manages, the modules when one adds a module. A pom whose profiles
-// only switch each other on and off costs a variant no more than its own
-// struct.
-func (m *pomModel) variant(states []pomProfileState) *pomModel {
-	key := string(pomStateBytes(states))
-	if v, ok := m.variants[key]; ok {
-		return v
-	}
-	v := &pomModel{}
-	*v = *m
-	v.idx, v.variants, v.settled, v.profiles, v.activations = nil, nil, nil, nil, nil
-	ownProps, ownManaged, ownModules := false, false, false
-	// at is where each managed entry is, by what it manages: a profile's
-	// entry for the same thing replaces it in place. Made when the first
-	// profile that manages anything is met.
-	var at map[string]int
-	places := func() map[string]int {
-		if at == nil {
-			at = make(map[string]int, len(v.managed))
-			for i, e := range v.managed {
-				if _, earlier := at[e.mergeKey()]; !earlier {
-					at[e.mergeKey()] = i
-				}
-			}
-		}
-		return at
-	}
-	for i, p := range m.profiles {
-		switch states[i] {
-		case pomProfileOn:
-			if len(p.props) > 0 && !ownProps {
-				v.props, ownProps = make(map[string]string, len(m.props)+len(p.props)), true
-				for name, value := range m.props {
-					v.props[name] = value
-				}
-			}
-			for _, prop := range p.props {
-				v.props[prop.name] = prop.value
-				delete(v.unsureProps, prop.name)
-			}
-			if len(p.managed) > 0 && !ownManaged {
-				v.managed, ownManaged = append(make([]pomManaged, 0, len(m.managed)+len(p.managed)), m.managed...), true
-			}
-			for _, e := range p.managed {
-				if place, own := places()[e.mergeKey()]; own {
-					v.managed[place] = e
-					continue
-				}
-				at[e.mergeKey()] = len(v.managed)
-				v.managed = append(v.managed, e)
-			}
-			for _, key := range p.declared {
-				if v.profileDeclared == nil {
-					v.profileDeclared = map[string]bool{}
-				}
-				v.profileDeclared[key] = true
-			}
-			if len(p.modules) > 0 && !ownModules {
-				v.modules, ownModules = append(make([]string, 0, len(m.modules)+len(p.modules)), m.modules...), true
-			}
-			v.modules = append(v.modules, p.modules...)
-		case pomProfileUnsure:
-			for _, prop := range p.props {
-				// The same value either way is a value.
-				if cur, set := v.props[prop.name]; set && cur == prop.value && !v.unsureProps[prop.name] {
-					continue
-				}
-				if v.unsureProps == nil {
-					v.unsureProps = map[string]bool{}
-				}
-				v.unsureProps[prop.name] = true
-			}
-			for _, e := range p.managed {
-				v.unsureEntry(e, mapHas(places(), e.mergeKey()))
-			}
-			for _, key := range p.declared {
-				if v.unsureDeclared == nil {
-					v.unsureDeclared = map[string]bool{}
-				}
-				v.unsureDeclared[key] = true
-			}
-		}
-	}
-	if m.variants == nil {
-		m.variants = map[string]*pomModel{}
-	}
-	m.variants[key] = v
-	return v
-}
-
-// unsureEntry notes one dependencyManagement entry of a profile whose state
-// is not determined. own: the pom has an entry of its own for the same
-// thing, which the profile's would replace where it stands.
-//
-// An import comes after the pom's own imports, so only what those do not
-// answer is in doubt (unsureImports), unless it would replace one of them
-// (unsureImportsFirst). An entry manages its own key; one written with a
-// reference may mean another key in each pom that inherits it, and is
-// filed under the half that is written out, as the index files such an
-// entry (pomIndex.dynByArtifact), or under none (unsureAllManaged).
-func (m *pomModel) unsureEntry(e pomManaged, own bool) {
-	note := func(set *map[string]bool, key string) {
-		if *set == nil {
-			*set = map[string]bool{}
-		}
-		(*set)[key] = true
-	}
-	refGroup, refArtifact := strings.Contains(e.group, "${"), strings.Contains(e.artifact, "${")
-	switch {
-	case e.isImport && own:
-		m.unsureImportsFirst = true
-	case e.isImport:
-		m.unsureImports = true
-	case strings.Contains(e.typ+e.classifier, "${") || refGroup && refArtifact:
-		m.unsureAllManaged = true
-	case refGroup:
-		note(&m.unsureByArtifact, e.artifact)
-	case refArtifact:
-		note(&m.unsureByGroup, e.group)
-	default:
-		note(&m.unsureManaged, pomKindOf(e.typ, e.classifier).key(e.group, e.artifact))
-	}
-}
-
-// unsureFor reports whether a profile whose state is not determined may
-// manage group:artifact of the kind key names.
-func (m *pomModel) unsureFor(group, artifact, key string) bool {
-	return m.unsureAllManaged || m.unsureManaged[key] || m.unsureByArtifact[artifact] || m.unsureByGroup[group]
-}
-
-// undecided reports a pom, with its profiles applied, in which a profile
-// whose state is not determined would change something: a property, an
-// entry of dependencyManagement, an import or a declaration.
-func (m *pomModel) undecided() bool {
-	return len(m.unsureProps)+len(m.unsureManaged)+len(m.unsureByArtifact)+len(m.unsureByGroup)+len(m.unsureDeclared) > 0 ||
-		m.unsureAllManaged || m.unsureImports || m.unsureImportsFirst
-}
-
-// pomStateBytes is states as bytes, to key a pom's variants by.
-func pomStateBytes(states []pomProfileState) []byte {
-	out := make([]byte, len(states))
-	for i, s := range states {
-		out[i] = byte(s)
-	}
-	return out
-}
-
 // mergeKey is what a managed entry is merged by when a profile is put into
 // its pom: an entry of a profile replaces the pom's entry for the same
-// group, artifact, type and classifier, and an import only an import.
+// group, artifact, type and classifier, whatever the scope of either: a
+// profile can make an import an entry of compile scope, and back (probes
+// H-C of batch 17; cases i16, i19, i22, i23 of review 20).
 func (e pomManaged) mergeKey() string {
-	key := pomKindOf(e.typ, e.classifier).key(e.group, e.artifact)
-	if e.isImport {
-		return key + pomKindSeparator + "import"
-	}
-	return key
+	return pomKindOf(e.typ, e.classifier).key(e.group, e.artifact)
 }

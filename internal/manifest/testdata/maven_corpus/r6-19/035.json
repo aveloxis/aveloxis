@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 35,
+ "name": "h36 ${version} unprefixed, -Dversion in jvm.config AND pom property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>36.0</version><properties><version>36.2</version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${version}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Dversion=36.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "36.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

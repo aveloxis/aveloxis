@@ -33,8 +33,13 @@ func TestUpsertContributorBatch_CapturesPgErrorCode(t *testing.T) {
 	}
 	src := string(data)
 
-	// Locate the UpsertContributorBatch function body.
-	idx := strings.Index(src, "func (s *PostgresStore) UpsertContributorBatch(")
+	// Locate the UpsertContributorBatch function body: the body is in
+	// upsertContributorBatch, which UpsertContributorBatch calls with no
+	// option.
+	if !strings.Contains(src, "_, err := s.upsertContributorBatch(ctx, contribs, false)") {
+		t.Fatal("UpsertContributorBatch no longer runs upsertContributorBatch: these pins read the wrong body")
+	}
+	idx := strings.Index(src, "func (s *PostgresStore) upsertContributorBatch(")
 	if idx < 0 {
 		t.Fatal("cannot find UpsertContributorBatch")
 	}

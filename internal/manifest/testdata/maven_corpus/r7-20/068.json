@@ -1,0 +1,29 @@
+{
+ "source": "r7-20",
+ "index": 68,
+ "name": "i22 as i21, marker module named so it sorts after",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>ba</module><module>bb</module><module>x</module><module>y</module></modules><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>f</id><activation><file><exists>${basedir}/marker</exists></file></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>ba</artifactId><version>9</version><type>pom</type><scope>compile</scope></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "ba/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>22.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bb/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>22.2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "y/marker": "",
+  "x/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>x</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "y/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>y</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "x/pom.xml",
+   "module": "x",
+   "dep": "g:m",
+   "tool": "22.1"
+  },
+  {
+   "manifest": "y/pom.xml",
+   "module": "y",
+   "dep": "g:m",
+   "tool": "22.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

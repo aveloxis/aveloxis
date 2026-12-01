@@ -268,9 +268,9 @@ func TestAQuestionWithAColonComparesEveryReferenceKeyedEntry(t *testing.T) {
 	if m == nil {
 		t.Fatal("the pom was not read")
 	}
-	c := tree.context(m)
+	c := effectiveForTest(tree, m)
 	for _, q := range []struct{ group, artifact, want string }{{"g", "a:b", "3"}, {"g:a", "b", "3"}, {"g", "b:c", "4"}, {"g:b", "c", "4"}} {
-		if v, found, _, _, _ := c.managed(&pomReading{}, q.group, q.artifact); !found || v != q.want {
+		if v, found, _, _, _, _ := c.managedVersion(&mvnReading{}, q.group, q.artifact, pomDepKind{}); !found || v != q.want {
 			t.Errorf("%q : %q is managed at %q (found %v), want %q", q.group, q.artifact, v, found, q.want)
 		}
 	}

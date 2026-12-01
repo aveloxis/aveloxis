@@ -1,0 +1,20 @@
+{
+ "source": "p-builder",
+ "index": 45,
+ "name": "R6 a sibling imported at ${revision}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>app</module><module>bom</module></modules><properties><revision>1.5</revision></properties></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>bom</artifactId><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>${revision}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

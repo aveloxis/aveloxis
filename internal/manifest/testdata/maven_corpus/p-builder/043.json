@@ -1,0 +1,19 @@
+{
+ "source": "p-builder",
+ "index": 43,
+ "name": "R4 ${revision} set nowhere",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'version' must be a constant version but is '${revision}'. @ line 1, column 102 | [ERROR] The build could not read 1 project -> [Help 1] | [ERROR] | [ERROR]   The project t:root:${revision} (/private/t"
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r5-16",
+ "index": 56,
+ "name": "a25 ${name} with a settings profile property name",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><name>25.0</name><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${name}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-s\n.mvn/s.xml\n",
+  ".mvn/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><properties><name>25.9</name></properties></profile></profiles><activeProfiles><activeProfile>s</activeProfile></activeProfiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "25.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -35,14 +35,22 @@ const EnrichBatchSize = 14000
 // enriches them via the platform API. Called by the scheduler's periodic
 // enrichment ticker (v0.18.29 — moved off the per-job hot path).
 //
-// Accumulates enriched contributors into a slice and flushes via
-// UpsertContributorBatch at the end. v0.18.28's per-login UpsertContributor
-// loop produced ~14,000 single-row transactions per call; the batch path
-// runs them under one transaction with in-memory dedup, an order-of-
-// magnitude reduction in DB write traffic on a fleet-wide enrichment
-// cycle.
+// Accumulates the answers into a slice and hands them to the store in one
+// call at the end (RecordEnrichmentAnswers, which flushes them through the
+// batch upsert). v0.18.28's per-login UpsertContributor loop produced
+// ~14,000 single-row transactions per call; the batch path runs them under
+// one transaction with in-memory dedup, an order-of-magnitude reduction in
+// DB write traffic on a fleet-wide enrichment cycle.
+//
+// GitHub is asked by a row's LOGIN, and a login is not an identity: the
+// account that answers may be another one than the row carries (the login
+// changed hands). So each answer goes to the store beside the ID of the
+// row it was asked for, and the store decides what of it may be written
+// (nothing, for another account; no row is ever made for an account the
+// enrichment alone has heard of). Rows are stamped by that id too. It
+// returns how many answers were written.
 func EnrichThinContributors(ctx context.Context, store *db.PostgresStore, resolver *db.ContributorResolver, client platform.Client, logger *slog.Logger) int {
-	logins, err := resolver.GetThinContributorLogins(ctx, EnrichBatchSize)
+	thin, err := resolver.GetThinContributorLogins(ctx, EnrichBatchSize)
 	if errors.Is(err, context.Canceled) {
 		return 0 // shutdown, not a failure
 	}
@@ -50,23 +58,23 @@ func EnrichThinContributors(ctx context.Context, store *db.PostgresStore, resolv
 		logger.Warn("failed to query thin contributors for enrichment", "error", err)
 		return 0
 	}
-	if len(logins) == 0 {
+	if len(thin) == 0 {
 		return 0
 	}
 
-	logger.Info("enriching thin contributor profiles", "count", len(logins))
-	enriched := make([]model.Contributor, 0, len(logins))
-	successLogins := make([]string, 0, len(logins))
+	logger.Info("enriching thin contributor profiles", "count", len(thin))
+	enriched := make([]db.EnrichmentAnswer, 0, len(thin))
 	// Lookups that failed without an answer about the login: not marked,
 	// so the next tick retries them. One WARN after the loop, not one per
 	// login (the v0.27.91 flood class).
 	unanswered := 0
 	var firstUnanswered error
 
-	for _, login := range logins {
+	for _, row := range thin {
 		if ctx.Err() != nil {
 			return 0 // shutdown: one exit, not 14,000 no-op calls (pass 35)
 		}
+		login := row.Login
 		contrib, err := client.EnrichContributor(ctx, login)
 		if err != nil {
 			if !platform.IsDefinitiveAnswer(err) {
@@ -83,53 +91,44 @@ func EnrichThinContributors(ctx context.Context, store *db.PostgresStore, resolv
 				continue
 			}
 			// The forge answered about the login (not found, gone, not
-			// visible, or the request rejected): mark it so it is not
-			// retried before the cooldown.
-			if mErr := resolver.MarkContributorEnriched(ctx, login); mErr != nil {
-				logger.Debug("failed to mark contributor enriched", "login", login, "error", mErr)
+			// visible, or the request rejected): mark the row that was
+			// asked about so it is not retried before the cooldown.
+			if mErr := resolver.MarkContributorEnriched(ctx, row.CntrbID); mErr != nil {
+				logger.Debug("failed to mark contributor enriched", "login", login, "cntrb_id", row.CntrbID, "error", mErr)
 			}
 			logger.Debug("failed to enrich contributor", "login", login, "error", err)
 			continue
 		}
-		enriched = append(enriched, *contrib)
-		successLogins = append(successLogins, login)
+		enriched = append(enriched, db.EnrichmentAnswer{CntrbID: row.CntrbID, Profile: *contrib})
 	}
 
 	if unanswered > 0 && ctx.Err() == nil {
 		logger.Warn("contributor enrichment: lookups failed without an answer about the login — not marked enriched, retried next tick",
-			"failed", unanswered, "of", len(logins), "first_error", firstUnanswered)
+			"failed", unanswered, "of", len(thin), "first_error", firstUnanswered)
+	}
+	if len(enriched) == 0 {
+		return 0
 	}
 
-	// Single batch flush. UpsertContributorBatch dedupes by login in
-	// memory and runs one transaction.
-	if len(enriched) > 0 {
-		err := store.UpsertContributorBatch(ctx, enriched)
-		if errors.Is(err, context.Canceled) {
-			return 0 // shutdown, not a failure: nothing is marked, the batch re-enriches next tick
-		}
-		if err != nil {
-			logger.Warn("failed to flush enriched contributor batch",
-				"count", len(enriched), "error", err)
-			// Don't mark them enriched if the batch failed — they'll be
-			// retried on the next periodic tick.
-			return 0
-		}
+	// One call for the pass: the store writes what may be written (one
+	// batch, one transaction, in-memory dedup) and stamps every row an
+	// answer came for, so users with genuinely empty profiles (no
+	// company/location on GitHub) are not re-enriched every cycle. When the
+	// write fails nothing is stamped: the batch is asked again next tick.
+	report, err := store.RecordEnrichmentAnswers(ctx, enriched)
+	if errors.Is(err, context.Canceled) {
+		return 0 // shutdown, not a failure: the batch re-enriches next tick
 	}
-
-	// Mark enrichment timestamps in a separate pass so users with genuinely
-	// empty profiles (no company/location on GitHub) are not re-enriched
-	// every cycle. Done after the batch flush so we only mark logins whose
-	// data actually landed in the DB.
-	for _, login := range successLogins {
-		if mErr := resolver.MarkContributorEnriched(ctx, login); mErr != nil {
-			logger.Debug("failed to mark contributor enriched", "login", login, "error", mErr)
-		}
+	if err != nil {
+		logger.Warn("failed to flush enriched contributor batch",
+			"count", len(enriched), "error", err)
+		return 0
 	}
-
-	if len(enriched) > 0 {
-		logger.Info("contributor enrichment complete", "enriched", len(enriched), "of", len(logins))
-	}
-	return len(enriched)
+	logger.Info("contributor enrichment complete", "enriched", report.Written,
+		"answer_is_another_account", report.AnotherAccount,
+		"would_make_a_row_for_an_account_never_observed", report.NotObserved,
+		"of", len(thin))
+	return report.Written
 }
 
 // GitLabEnrichBatchSize is how many GitLab members one enrichment tick

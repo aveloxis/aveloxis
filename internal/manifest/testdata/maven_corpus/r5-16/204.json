@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 204,
+ "name": "z08 written scm tag + property scm.tag",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><scm><tag>T</tag></scm><properties><scm.tag>8.0</scm.tag></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${scm.tag}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-8.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -168,7 +168,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run the manifest readers' full-form tests (no race detector)
-        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestThePomTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheIndependentReferenceDoes)$' -count=1 -v -timeout 20m
+        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheIndependentReferenceDoes)$' -count=1 -v -timeout 20m
 
   # v0.27.30 — REAL-BINARY tool canaries (audit G1: scancode is the
   # likeliest next silent-dark incident — unpinned monthly auto-upgrade

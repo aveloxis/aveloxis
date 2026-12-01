@@ -29,7 +29,6 @@ var loginKeySites = []struct {
 	n        int
 	why      string
 }{
-	{"internal/db", "func (s *PostgresStore) FindLoginByEmail(", 2, "returns the GitHub login the commit resolver looks up (gh_login, required non-empty by its WHERE): a lookup key, not a label"},
 	{"internal/db", "func (s *PostgresStore) BackfillPRMetaOwners(", 1, "joins a pull request's owner name to a contributor on gh_login, else cntrb_login: a join key"},
 	{"internal/db", "func (s *PostgresStore) BackfillPRRepoOwners(", 1, "joins a repository's owner name to a contributor on gh_login, else cntrb_login: a join key"},
 }

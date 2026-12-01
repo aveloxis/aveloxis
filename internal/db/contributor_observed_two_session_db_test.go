@@ -6,6 +6,7 @@ package db
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
@@ -452,11 +453,12 @@ func TestALockCycleThroughTheAliasStepEndsWithBothBatchesComplete(t *testing.T) 
 	}
 }
 
-// mergeFixture is a pair the merge of duplicate rows consolidates: a loser
-// row that holds the identity row of a GitLab user, and the winner it is
-// merged into. The loser is the row at that GitLab user's deterministic
-// id: a row with any other id keeps no observed address, and these tests
-// are about an address that IS kept while a merge moves the identity row.
+// mergeFixture is a sampled-shape pair whose loser is a GitLab user's own
+// row (at its deterministic id, with its identity row): a row with any
+// other id keeps no observed address, and these tests are about an address
+// that IS kept. Since review 25 (H1) the operator merge never takes such a
+// loser (it carries another account than the pair's), so the tests pin
+// that the merge leaves it and the address stays with the live row.
 type mergeFixture struct {
 	winner       countFixture
 	loserID      string
@@ -469,22 +471,38 @@ type mergeFixture struct {
 func newMergeFixture(t *testing.T, store *PostgresStore, what string) mergeFixture {
 	t.Helper()
 	ctx := context.Background()
-	m := mergeFixture{winner: newCountFixture(t, store, what+"-winner"), loserLogin: pathsTag(what + "-loser"), gitlabUserID: pathsUserID()}
+	// The pair is one merge-cntrb-collisions samples: the winner is the
+	// row at the derived id of a GitHub account whose identity row is on
+	// the loser (mergeOnePair checks it with the one winner rule, review
+	// 22, F1). The loser also carries its GitLab identity, at whose derived
+	// id it is.
+	winner := countFixture{login: pathsTag(what + "-winner"), uid: pathsUserID()}
+	winner.id = PlatformUUID(int(model.PlatformGitHub), winner.uid).String()
+	winner.own = winner.login + "-own@example.org"
+	t.Cleanup(func() { removeCountRows(store, winner.login) })
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, cntrb_email, gh_login, gh_user_id, cntrb_deleted)
+		VALUES ($1::uuid, $2, $3, $2, $4, 0)`, winner.id, winner.login, winner.own, winner.uid)
+	m := mergeFixture{winner: winner, loserLogin: pathsTag(what + "-loser"), gitlabUserID: pathsUserID()}
 	m.loserOwn = m.loserLogin + "-own@example.org"
 	t.Cleanup(func() { removeCountRows(store, m.loserLogin) })
 	m.loserID = PlatformUUID(int(model.PlatformGitLab), m.gitlabUserID).String()
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, cntrb_email, cntrb_deleted)
 		VALUES ($1::uuid, $2, $3, 0)`, m.loserID, m.loserLogin, m.loserOwn)
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributor_identities (cntrb_id, platform_id, platform_user_id, login, node_id) VALUES ($1::uuid, 2, $2, $3, 'N')`, m.loserID, m.gitlabUserID, m.loserLogin)
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributor_identities (cntrb_id, platform_id, platform_user_id, login) VALUES ($1::uuid, 1, $2, $3)`, m.loserID, winner.uid, winner.login)
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributor_login_history (cntrb_id, platform_id, login, source) VALUES ($1::uuid, 2, $2, 'observation')`, m.loserID, m.loserLogin)
-	m.pair = CntrbIDCollision{LoserID: m.loserID, LoserLogin: m.loserLogin, WinnerID: m.winner.id, WinnerLogin: m.winner.login, PlatformID: 2, PlatformUserID: m.gitlabUserID}
+	m.pair = CntrbIDCollision{LoserID: m.loserID, LoserLogin: m.loserLogin, WinnerID: m.winner.id, WinnerLogin: m.winner.login, PlatformID: 1, PlatformUserID: winner.uid}
 	return m
 }
 
 // (c) A batch against a concurrent merge of one of its contributors, the
-// batch first: its alias is written for the contributor while it is live,
-// the merge waits for the batch, and then takes the alias to the winner
-// with the loser's others. No alias is left on the soft-deleted row.
+// batch first. The loser of the pair is the GitLab user's own row (at its
+// deterministic id, with its identity row), which is what keeps an
+// observed address; since review 25 (H1) the operator merge never takes a
+// loser that carries another account's identity row, so the merge waits
+// for the batch under its lock, finds the pair is not one it merges, and
+// writes nothing. The batch's alias stays with the live loser, and no
+// alias is on a soft-deleted row.
 func TestABatchsAliasFollowsAContributorMergedRightAfterIt(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -513,27 +531,27 @@ func TestABatchsAliasFollowsAContributorMergedRightAfterIt(t *testing.T) {
 		doneMerge <- mergeOnePair(ctx, store, m.pair)
 		close(endedMerge)
 	}()
-	// The merge's first statement moves the loser's identity rows, which
-	// the batch has written: it waits for the batch.
-	if !awaitLockWaiters(t, store, "UPDATE aveloxis_data.contributor_identities", 1, endedMerge) {
-		t.Fatalf("the merge returned (%v) before it met the batch's identity row", <-doneMerge)
+	// The merge locks the pair's rows first, and the batch has written the
+	// loser's: it waits for the batch.
+	if !awaitLockWaiters(t, store, "FOR UPDATE", 1, endedMerge) {
+		t.Fatalf("the merge returned (%v) before it met the batch's row", <-doneMerge)
 	}
 	release()
 	if err := awaitResult(t, "the batch", doneBatch); err != nil {
 		t.Errorf("the batch failed: %v", err)
 	}
-	if err := awaitResult(t, "the merge", doneMerge); err != nil {
-		t.Errorf("the merge failed: %v", err)
+	if err := awaitResult(t, "the merge", doneMerge); !errors.Is(err, ErrCollisionPairChanged) {
+		t.Errorf("the merge returned %v, want ErrCollisionPairChanged (the loser carries the GitLab account)", err)
 	}
 
-	if got, want := contributorRow(t, store, m.loserID), m.loserLogin+"|"+m.loserOwn+"|its co|1"; got != want {
-		t.Errorf("the loser's row %q, want %q (written by the batch, then soft-deleted by the merge)", got, want)
+	if got, want := contributorRow(t, store, m.loserID), m.loserLogin+"|"+m.loserOwn+"|its co|0"; got != want {
+		t.Errorf("the loser's row %q, want %q (written by the batch, left live by the merge)", got, want)
 	}
 	if n := aliasesOnDeletedRows(t, store, m.loserID, m.winner.id); n != 0 {
 		t.Errorf("%d alias rows are on a soft-deleted contributor", n)
 	}
-	if got, want := aliasesUnder(t, store, m.loserLogin), addr+">"+m.winner.id+" "+m.loserOwn+">"+m.winner.id; got != want {
-		t.Errorf("aliases %q, want %q: the observed address and the loser's own, both with the winner", got, want)
+	if got, want := aliasesUnder(t, store, m.loserLogin), addr+">"+m.loserID; got != want {
+		t.Errorf("aliases %q, want %q: the observed address, with the live loser", got, want)
 	}
 	if w := notKeptWarnings(logs); len(w) != 0 {
 		t.Errorf("the batch reported: %v", w)
@@ -543,13 +561,10 @@ func TestABatchsAliasFollowsAContributorMergedRightAfterIt(t *testing.T) {
 	}
 }
 
-// (c) The merge first: it has moved the loser's identity row and its
-// aliases and is about to soft-delete the loser when an observation of the
-// loser's forge user arrives with a new address. The read that precedes the
-// step still sees the loser as that forge user's contributor. The step's
-// statement waits for the identity row the merge moved, reads it again
-// once the merge has committed, and writes nothing: no alias is made for
-// the row that is now soft-deleted, and the resolution answers.
+// (c) The merge first. Since review 25 (H1) the operator merge never takes
+// this pair (its loser carries the GitLab account), so it writes nothing,
+// and a resolution of the loser's forge user that arrives with a new
+// address keeps it with the live loser. No alias is on a soft-deleted row.
 func TestNoAliasIsWrittenForAContributorAMergeIsTakingAway(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -558,53 +573,23 @@ func TestNoAliasIsWrittenForAContributorAMergeIsTakingAway(t *testing.T) {
 	s, logs := sessionStore(t, store)
 	before := lockTimeoutOf(t, s.pool)
 
-	// The merge runs to its last statement and stops there: the loser's
-	// row is held.
-	release := holdRowUntilReleased(t, store, `SELECT 1 FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid FOR UPDATE`, m.loserID)
-	doneMerge := make(chan error, 1)
-	endedMerge, endedResolve := make(chan struct{}), make(chan struct{})
-	go func() {
-		doneMerge <- mergeOnePair(ctx, store, m.pair)
-		close(endedMerge)
-	}()
-	if !awaitLockWaiters(t, store, "SET cntrb_deleted = 1", 1, endedMerge) {
-		t.Fatalf("the merge returned (%v) before it met the held row", <-doneMerge)
+	if err := mergeOnePair(ctx, store, m.pair); !errors.Is(err, ErrCollisionPairChanged) {
+		t.Errorf("the merge returned %v, want ErrCollisionPairChanged (the loser carries the GitLab account)", err)
 	}
-	type resolved struct {
-		id  string
-		err error
+	id, err := NewContributorResolver(s).Resolve(ctx, 2, m.gitlabUserID, m.loserLogin, "", addr, "", "", "N", "User")
+	if err != nil || id != m.loserID {
+		t.Errorf("Resolve = (%q, %v), want the loser (%s), live", id, err, m.loserID)
 	}
-	doneResolve := make(chan resolved, 1)
-	go func() {
-		id, err := NewContributorResolver(s).Resolve(ctx, 2, m.gitlabUserID, m.loserLogin, "", addr, "", "", "N", "User")
-		doneResolve <- resolved{id, err}
-		close(endedResolve)
-	}()
-	waited := awaitLockWaiters(t, store, "INSERT INTO aveloxis_data.contributors_aliases", 1, endedResolve)
-	release()
-	if err := awaitResult(t, "the merge", doneMerge); err != nil {
-		t.Errorf("the merge failed: %v", err)
-	}
-	got := awaitResult(t, "the resolution", doneResolve)
-	if got.err != nil || got.id != m.loserID {
-		t.Errorf("Resolve = (%q, %v), want the contributor its read found (%s) and no error", got.id, got.err, m.loserID)
-	}
-	if !waited {
-		t.Errorf("the alias statement did not wait for the identity row the merge had moved: it decided on a row another session was changing")
-	}
-	if d := r6Deleted(t, store, m.loserID); d != 1 {
-		t.Fatalf("the loser's cntrb_deleted is %d: the merge did not complete and the test shows nothing", d)
+	if d := r6Deleted(t, store, m.loserID); d != 0 {
+		t.Errorf("the loser's cntrb_deleted is %d: the merge took a row that carries another account", d)
 	}
 	if n := aliasesOnDeletedRows(t, store, m.loserID, m.winner.id); n != 0 {
 		t.Errorf("%d alias rows are on a soft-deleted contributor", n)
 	}
-	if got, want := aliasesUnder(t, store, m.loserLogin), m.loserOwn+">"+m.winner.id; got != want {
-		t.Errorf("aliases %q, want %q: the merge's own alias and nothing from the observation", got, want)
+	if got, want := aliasesUnder(t, store, m.loserLogin), addr+">"+m.loserID; got != want {
+		t.Errorf("aliases %q, want %q: the observed address, with the live loser", got, want)
 	}
-	// Either the statement answered (nothing written, nothing to report) or
-	// it was given up for the lock (reported once). Never a failure.
-	w := notKeptWarnings(logs)
-	if len(w) > 1 || (len(w) == 1 && !strings.Contains(w[0], "steps_skipped_lock_not_free=1")) || strings.Contains(logs.String(), "steps_failed=1") {
+	if w := notKeptWarnings(logs); len(w) != 0 {
 		t.Errorf("the resolver reported:\n%s", strings.Join(w, "\n"))
 	}
 	if got := lockTimeoutOf(t, s.pool); got != before {

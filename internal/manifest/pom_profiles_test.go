@@ -6,6 +6,7 @@ package manifest
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,10 +17,6 @@ import (
 // (pom_profiles.go). The rules are the ones the build-tool harness saw Maven
 // 3.10.0 follow (build_tools_maven_test.go); these tests pin the reader to
 // them with no tool, in every run of the package.
-
-// notDetermined is the reader's answer for a version it withholds because a
-// profile's activation is the building machine's.
-const notDetermined = answerWithheldPrefix + model.VersionReasonProfileNotDetermined
 
 // The states of one pom's profiles: a default profile is off when another
 // profile of the pom is active, on beside one that is not, and not
@@ -63,7 +60,7 @@ func TestAPomsProfilesAreDecidedTogether(t *testing.T) {
 		"no profiles": {nil, nil},
 	} {
 		got := pomProfileStates(c.acts, pomProfileEnv{})
-		if string(pomStateBytes(got)) != string(pomStateBytes(c.want)) {
+		if !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: states %v, want %v", name, got, c.want)
 		}
 	}
@@ -236,6 +233,16 @@ func TestTheReaderAnswersForProfilesAsMavenDid(t *testing.T) {
 		"two activators that both hold":                                                "9.9.9",
 		"two active profiles set one property: the later one's stands":                 "9.9.9",
 		"a child's active profile sets a property over the parent's default profile's": "7.7.7",
+		// Decided since the stages (0.29.29x), as Maven 3.10.0 answered each
+		// (cases 045, 052, 053 and 058 of testdata/maven_corpus/s1-builder): a
+		// path is interpolated with the properties of the pom that holds the
+		// profile, a reference nothing sets stays in it as written (and so
+		// does ${pom.basedir}, which Maven does not read), and java.version
+		// is a property every JVM sets.
+		"a property activation: a property the JVM sets":                           "9.9.9",
+		"a file activation written with a property nothing sets":                   "9.9.9",
+		"a file activation written with a property of the pom":                     "9.9.9",
+		"a file activation written with ${pom.basedir}, which Maven does not read": "1.2.3",
 		// Where a file is looked for.
 		"a parent's profile, activated by a file only the module has":                         "9.9.9",
 		"a parent's profile, activated by a file only the parent's directory has":             "1.2.3",
@@ -250,14 +257,12 @@ func TestTheReaderAnswersForProfilesAsMavenDid(t *testing.T) {
 		"a file activation with exists and missing: missing is not asked":                     "1.2.3",
 		"a file activation with an empty path":                                                "1.2.3",
 		// Activation that is the building machine's: withheld, with the reason.
-		"a default profile beside a profile the JDK activates":                          notDetermined,
-		"a profile the JDK activates sets a property":                                   notDetermined,
-		"a property activation: a property the JVM sets":                                notDetermined,
-		"an os activation that no machine meets":                                        notDetermined,
-		"a file activation written with a property nothing sets":                        notDetermined,
-		"a file activation written with a property of the pom":                          notDetermined,
-		"a file activation written with ${pom.basedir}, which Maven does not read":      notDetermined,
-		"a default profile that is switched off declares the dependency with a version": "2.0 + " + notDetermined,
+		// Decided since review 15a, F8: <jdk>[1.8,) holds on every JDK that
+		// runs Maven 3.10.0, and an <os> family Maven does not know on none.
+		"a default profile beside a profile the JDK activates":                          "1.2.3",
+		"a profile the JDK activates sets a property":                                   "9.9.9",
+		"an os activation that no machine meets":                                        "1.2.3",
+		"a default profile that is switched off declares the dependency with a version": "1.2.3 + 2.0",
 		// A profile that is on declares what the pom declares.
 		"the pom and a default profile both declare a version":                               "2.0",
 		"the pom and a profile a file activates both declare a version":                      "2.0",
@@ -402,7 +407,7 @@ func TestBothPomReadersDecideProfilesAlike(t *testing.T) {
 		"a property that would be set": {hByPropertySet, "1.0", "1.0"},
 		"a file of the clone":          {hByFileExists, "", "2.0"},
 		"a file that is not there":     {hFile("exists", "nope.txt"), "", "1.0"},
-		"the JDK":                      {hByJDK, "", ""},
+		"the JDK":                      {hByMachine, "", ""},
 	} {
 		alone := ParsePomXMLVersions(pom(c.activation))
 		if len(alone) != 1 || alone[0].Version != c.alone || (c.alone == "") != (alone[0].VersionReason == model.VersionReasonProfileNotDetermined) {
@@ -432,7 +437,12 @@ func TestAnActiveProfilesDeclarationReplacesThePomsOwn(t *testing.T) {
 		"on by a property that is not set": {r4dep("g", "m", "1.0"), r4dep("g", "m", "2.0"), hByPropertyUnset, "g:m@2.0"},
 		"the profile's with no version":    {r4dep("g", "m", "1.0"), r4dep("g", "m", ""), hByDefault, "g:m@"},
 		"off":                              {r4dep("g", "m", "1.0"), r4dep("g", "m", "2.0"), hByPropertySet, "g:m@1.0 g:m@2.0"},
-		"not determined":                   {r4dep("g", "m", "1.0"), r4dep("g", "m", "2.0"), hByJDK, "g:m@1.0 g:m@2.0"},
+		// A profile of the machine declares it at ANOTHER version: on a
+		// machine where the profile is on, Maven's is the profile's (case
+		// 074 of s1-builder: 2.0 here), so the pom's own is withheld. Until
+		// the stages it was stored as 1.0.
+		"not determined":                   {r4dep("g", "m", "1.0"), r4dep("g", "m", "2.0"), hByMachine, "g:m@ g:m@2.0"},
+		"not determined, the same version": {r4dep("g", "m", "2.0"), r4dep("g", "m", "2.0"), hByMachine, "g:m@2.0 g:m@2.0"},
 		"another artifact":                 {r4dep("g", "n", "1.0"), r4dep("g", "m", "2.0"), hByDefault, "g:n@1.0 g:m@2.0"},
 		"another type":                     {hTyped("test-jar", "", "1.0"), r4dep("g", "m", "2.0"), hByDefault, "g:m@1.0 g:m@2.0"},
 		"the same type":                    {hTyped("test-jar", "", "1.0"), hTyped("test-jar", "", "2.0"), hByDefault, "g:m@2.0"},
@@ -472,29 +482,40 @@ func TestAPomsProfilesAreAppliedOncePerOutcome(t *testing.T) {
 	}
 	root := writeTree(t, files)
 	tree := newPomTree(root, nil)
-	parentOf := func(module string) *pomModel {
-		return tree.context(tree.model(filepath.Join(root, module, "pom.xml"))).chain[1]
+	parentOf := func(module string) *mvnInjected {
+		return effectiveForTest(tree, tree.model(filepath.Join(root, module, "pom.xml"))).layers[1]
 	}
 	a, b, c := parentOf("a"), parentOf("b"), parentOf("c")
 	if a != b {
 		t.Error("two modules for which the parent's profiles come out alike hold two copies of the parent")
 	}
-	if a == c || c.props["lib.version"] != "9.9.9" || a.props["lib.version"] != "1.2.3" {
-		t.Errorf("the module with the marker file: the parent's lib.version is %q for it and %q for the others; want 9.9.9 and 1.2.3", c.props["lib.version"], a.props["lib.version"])
+	forC, _ := c.property("lib.version")
+	forA, _ := a.property("lib.version")
+	if a == c || forC != "9.9.9" || forA != "1.2.3" {
+		t.Errorf("the module with the marker file: the parent's lib.version is %q for it and %q for the others; want 9.9.9 and 1.2.3", forC, forA)
 	}
-	if got := len(tree.model(filepath.Join(root, "pom.xml")).variants); got != 2 {
+	if got := len(tree.model(filepath.Join(root, "pom.xml")).injected); got != 2 {
 		t.Errorf("the parent is held %d ways; want 2, one for each outcome of its profile", got)
 	}
 	// A pom whose profiles do not depend on the directory is decided once.
 	plain := decodeForTest(t, hRoot("root", hProfiles(hProfile("d", hByDefault, hNineSet))))
-	if first := tree.applied(plain, root); first != tree.applied(plain, filepath.Join(root, "a")) || plain.settled != first {
+	applied := func(m *pomModel, dir string) *pomModel {
+		return injectProfiles(m, tree.profileStates(tree.builds.at(root), m, mvnRoleBuild, dir)).m
+	}
+	if first := applied(plain, root); first != applied(plain, filepath.Join(root, "a")) || len(plain.injected) != 1 {
 		t.Error("a pom with no <file> activation was decided again for another directory")
 	}
 	// A pom with no profile is itself.
 	none := decodeForTest(t, hRoot("root"))
-	if tree.applied(none, root) != none {
+	if applied(none, root) != none {
 		t.Error("a pom with no profile was copied")
 	}
+}
+
+// effectiveForTest is the effective model of a pom of the clone, in the
+// build it is part of.
+func effectiveForTest(tree *pomTree, m *pomModel) *mvnEffective {
+	return tree.effective(m, mvnRoleBuild, tree.buildOfPom(m))
 }
 
 // decodeForTest is a pom's text as the tree's reader decodes it.
@@ -512,7 +533,7 @@ func decodeForTest(t *testing.T, content string) *pomModel {
 // way to say "not determined", and no directory to look for a file in.
 func TestAFetchedPomsProfilesAreReadAsBefore(t *testing.T) {
 	pom := hRoot("published", hProps("v", "1.0"),
-		hProfiles(hProfile("d", hByDefault, hProps("v", "2.0")), hProfile("n", hByPropertyUnset, hProps("w", "3.0")), hProfile("j", hByJDK, hProps("x", "4.0"))))
+		hProfiles(hProfile("d", hByDefault, hProps("v", "2.0")), hProfile("n", hByPropertyUnset, hProps("w", "3.0")), hProfile("j", hByMachine, hProps("x", "4.0"))))
 	got, err := ParseRemotePom(pom)
 	if err != nil {
 		t.Fatal(err)
@@ -584,7 +605,7 @@ func TestTheModulesOfABuild(t *testing.T) {
 		"a default profile":                   {hByDefault, "7.0"},
 		"a profile a property not set starts": {hByPropertyUnset, "7.0"},
 		"a profile nothing activates":         {hByPropertySet, ""},
-		"a profile the JDK activates":         {hByJDK, ""},
+		"a profile the JDK activates":         {hByMachine, ""},
 	} {
 		if got := bomIn(c.activation); got != c.want {
 			t.Errorf("the BOM is a module of %s: g:b at %q, want %q", name, got, c.want)
@@ -653,7 +674,7 @@ func TestATreeWithAnUndecidedProfileIsNotReadWhole(t *testing.T) {
 		}
 		return w.SettleMavenManaged(all)
 	}
-	undecided := verdict(hByJDK)
+	undecided := verdict(hByMachine)
 	if len(undecided.NotWhole) != 1 || undecided.NotWhole[0].Root != "pom.xml" || !strings.Contains(undecided.NotWhole[0].Reason, "machine that builds") {
 		t.Errorf("a tree whose root has a profile the JDK activates: not whole %+v; want the one tree, for the profile", undecided.NotWhole)
 	}

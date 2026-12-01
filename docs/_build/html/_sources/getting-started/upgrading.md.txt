@@ -166,6 +166,22 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.293: the Maven reader follows Maven's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the Gradle corrections to 0.29.286 follow.**
+
+- **What changes.** Each Maven build is read the way Maven builds it: the build's command line (`.mvn/maven.config`, `.mvn/jvm.config`) first, then profile activation, inheritance, one interpolation, then imports, started at the root pom of each build. A pom that two builds reach is read with each; a value they do not give alike is withheld (`value_not_read`). Detail and the full rules: the "Maven: read as a tree" section of [Analysis](../architecture/analysis.md).
+- **Settings files.** A build whose `maven.config` names a settings file (`-s`, `--settings`, `-gs`, `--global-settings`), or moves where Maven looks for its own (`-Duser.home`, `-Dmaven.conf`), is not read: its rows are withheld and the log names the option. The building machine's own settings are never read.
+- **Stored extracts.** A fetched parent or BOM stored in the old shape is fetched again at the next analysis.
+- **What you will see.** At each Maven repository's next analysis its dependency versions move toward what Maven builds; some versions that were stored before are now withheld, with their reason. The known differences from Maven are listed in the same section.
+- **Gradle** is unchanged in this release.
+
+**0.29.292: login is not identity. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the corrections to 0.29.286 follow.**
+
+- **What changes.** Every contributor write that has a forge user number decides by the number. A login decides only where there is no number. A numbered account whose login another row holds (a login GitHub handed on, or a GitHub and a GitLab account with the same username) now gets its own row at its derived id, with an empty `cntrb_login`, instead of being attached to that row. The REST API and 8Knot show such a row's `gh_login` or `gl_username` (0.29.291). Detail: [Login is not identity](../architecture/contributor-resolution.md#login-is-not-identity).
+- **Existing rows are not rewritten.** A row that already carries a second account keeps it; see [What is not closed](../architecture/contributor-resolution.md#what-is-not-closed).
+- **`aveloxis merge-cntrb-collisions`** never merges a pair whose loser is another account's row (another user number in its mirror, its identity rows or its derived id). It counts those pairs in its plan line, on a dry run too, and in its final line (`left_loser_carries_another_account`). Each pair is merged in its own transaction and checked again under its locks; a pair that changed since it was sampled is skipped and counted (`batch_skipped_changed_since_sampled`).
+- **New counters** in the commit resolver's line (`aliases_not_written_row_merged`, `canonicals_not_written_row_merged`) and in the mailing-list sender pass's line (`row_merged_away_retried_next_tick`). Each counts a write refused because a merge soft-deleted its row; nothing is written to a soft-deleted row by these paths.
+- **`aveloxis migrate-cntrb-ids`**: run it with collection stopped. Processes running meanwhile can keep a moved contributor id in their caches until they are dropped.
+
 **0.29.291: one rule for the login shown for a contributor. This release changes three 8Knot view definitions, so it needs a PLAIN `aveloxis migrate` (not `--skip-views`). Still not for deployment: the corrections to 0.29.286 follow.**
 
 - **What changes.** The login shown for a contributor is the first non-empty of `cntrb_login`, `gh_login` and `gl_username`. Before, a contributor whose `cntrb_login` was empty and who had a GitLab username showed an empty login in the REST API, and showed an empty `login` in 8Knot whatever other login it had. Nothing changes for a contributor with a `cntrb_login`.

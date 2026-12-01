@@ -1,0 +1,22 @@
+{
+ "source": "p-builder",
+ "index": 166,
+ "name": "X2h -f other/pom.xml where other has a .mvn of its own",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><properties><lib.version>1</lib.version></properties></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "other/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>other</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>4</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "other/.mvn/maven.config": "-Dlib.version=6\n",
+  ".mvn/maven.config": "-f\nother/pom.xml\n"
+ },
+ "subjects": [
+  {
+   "manifest": "other/pom.xml",
+   "module": "other",
+   "dep": "g:m",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

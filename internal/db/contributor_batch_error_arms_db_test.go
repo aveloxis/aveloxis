@@ -196,7 +196,7 @@ func TestAContributorWhoseStoredRowIsLockedIsSkippedAndTheBatchLives(t *testing.
 	var got captured
 	sp := 0
 	contrib := &model.Contributor{Login: tag + "-new"}
-	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, map[string]string{id: tag + "-old"}, got.add, &sp, observationOf(contrib, idents), &observedTally{}); err != nil {
+	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, idents, map[string]contributorHome{id: {id: id, login: tag + "-old"}}, got.add, &sp, observationOf(contrib, idents), &observedTally{}); err != nil {
 		t.Fatalf("a contributor whose row is locked ended the batch: %v", err)
 	}
 	if want := []string{"contributors_rename_preprobe_update", "contributors_rename_update"}; !reflect.DeepEqual(got.kinds, want) {
@@ -252,7 +252,10 @@ func TestAContributorWhoseInsertFailsIsSkippedAndTheBatchLives(t *testing.T) {
 // The identity loop: an identity whose own row, whose login-history row, or
 // whose contributor row cannot be taken is reported, its savepoint rolled
 // back and released, and the NEXT identity of the same contributor is
-// written.
+// written. The next one is an identity with no number (a login alone,
+// which records its login): since the login rules an entry attaches the one
+// numbered identity it is keyed by and no second numbered account
+// (TestABatchEntryAttachesOnlyTheIdentityItIsKeyedBy).
 func TestAnIdentityThatFailsIsSkippedAndTheNextOneIsWritten(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -268,15 +271,17 @@ func TestAnIdentityThatFailsIsSkippedAndTheNextOneIsWritten(t *testing.T) {
 	}{
 		"the identity's row is locked": {"identity", "contributor_identities_insert", true},
 		"its history row is locked":    {"history", "contributor_login_history_insert", true},
-		"the contributor is locked":    {"contributor", "identity_denorm_backfill", false},
+		// The mirror onto the locked row fails for the numbered identity;
+		// the next one writes no mirror, so it is written.
+		"the contributor is locked": {"contributor", "identity_denorm_backfill", true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			tag := pathsTag("ident")
 			cntrb := seedR6Contributor(t, store, tag, "", nil)
-			first, second := pathsUserID(), pathsUserID()
+			first := pathsUserID()
 			idents := []model.ContributorIdentity{
 				{Platform: model.PlatformGitHub, UserID: first, Login: tag + "-a"},
-				{Platform: model.PlatformGitHub, UserID: second, Login: tag + "-b"},
+				{Platform: model.PlatformGitHub, Login: tag + "-b"},
 			}
 			switch c.lock {
 			case "identity":
@@ -291,7 +296,7 @@ func TestAnIdentityThatFailsIsSkippedAndTheNextOneIsWritten(t *testing.T) {
 			tx := batchTx(t, store)
 			var got captured
 			sp := 0
-			if err := store.upsertContributorIdentities(ctx, tx, cntrb, tag, &model.Contributor{Login: tag}, idents, false, got.add, &sp); err != nil {
+			if err := store.upsertContributorIdentities(ctx, tx, cntrb, tag, &model.Contributor{Login: tag}, idents, false, got.add, &sp, observationOf(nil, idents).user(), false, false, &observedTally{}); err != nil {
 				t.Fatalf("an identity that failed ended the batch: %v", err)
 			}
 			want := []string{c.want}
@@ -307,7 +312,7 @@ func TestAnIdentityThatFailsIsSkippedAndTheNextOneIsWritten(t *testing.T) {
 				t.Errorf("%d savepoints were taken, want one for each of the two identities", sp)
 			}
 			var next int
-			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM aveloxis_data.contributor_identities WHERE platform_id = 1 AND platform_user_id = $1 AND login = $2`, second, tag+"-b").Scan(&next); err != nil {
+			if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM aveloxis_data.contributor_login_history WHERE cntrb_id = $1::uuid AND platform_id = 1 AND login = $2`, cntrb, tag+"-b").Scan(&next); err != nil {
 				t.Fatal(err)
 			}
 			if (next == 1) != c.nextWritten {

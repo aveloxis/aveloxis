@@ -149,9 +149,9 @@ func TestAPomsReasonsDoNotDependOnReadOrder(t *testing.T) {
 		// it may be left on a pom's effective model, which every later
 		// file shares: both chains here are whole, and stay so.
 		defer func() {
-			for _, c := range w.pom.contexts {
-				if c.chainGap != "" {
-					t.Errorf("after reading %v, the effective model of %s carries the reason %q", order, c.chain[0].path, c.chainGap)
+			for _, c := range w.pom.effs {
+				if c.tailGap != "" {
+					t.Errorf("after reading %v, the effective model of %s carries the reason %q", order, c.chain[0].path, c.tailGap)
 				}
 			}
 		}()
@@ -170,9 +170,11 @@ func TestAPomsReasonsDoNotDependOnReadOrder(t *testing.T) {
 	}
 	alone, after := reasons("bom/pom.xml"), reasons("app/pom.xml", "bom/pom.xml")
 	// g:pinned is answered by the pom's own entry before any import is
-	// looked at: no pom that might have answered was missing. g:other is
-	// looked for in the missing BOM.
-	want := map[string]string{"g:pinned": "", "g:other": model.VersionReasonInheritedNotFound}
+	// looked at: no pom that might have answered was missing, and the
+	// entry's version is a reference nothing sets (value_not_read: review
+	// 16, L3, a withheld row always has a reason). g:other is looked for
+	// in the missing BOM.
+	want := map[string]string{"g:pinned": model.VersionReasonValueNotRead, "g:other": model.VersionReasonInheritedNotFound}
 	if !reflect.DeepEqual(alone, want) || !reflect.DeepEqual(after, want) {
 		t.Errorf("read alone %v; read after the pom that imports it %v; want %v both times", alone, after, want)
 	}
@@ -217,17 +219,17 @@ func TestAPomsEntriesAreIndexedOnceAndShared(t *testing.T) {
 		t.Fatalf("the parent's index: %+v", idx)
 	}
 	for _, rel := range []string{"plain/pom.xml", "override/pom.xml"} {
-		c := w.pom.context(w.pom.model(filepath.Join(root, filepath.FromSlash(rel))))
-		if len(c.chain) != 2 || c.chain[1] != parent || c.chain[1].idx != idx {
+		c := effectiveForTest(w.pom, w.pom.model(filepath.Join(root, filepath.FromSlash(rel))))
+		if len(c.chain) != 2 || c.chain[1] != parent || c.layers[1].m != parent || c.layers[1].m.idx != idx {
 			t.Errorf("%s: its context does not share the parent's model and index", rel)
 		}
 	}
 	// The struct itself: a field that could hold a copy of what the chain
 	// says (a map) would bring the product back.
-	typ := reflect.TypeOf(pomContext{})
+	typ := reflect.TypeOf(mvnEffective{})
 	for i := 0; i < typ.NumField(); i++ {
 		if k := typ.Field(i).Type.Kind(); k == reflect.Map {
-			t.Errorf("pomContext.%s is a map: an effective model holds its chain, not a copy of what the chain says", typ.Field(i).Name)
+			t.Errorf("mvnEffective.%s is a map: an effective model holds its chain, not a copy of what the chain says", typ.Field(i).Name)
 		}
 	}
 }

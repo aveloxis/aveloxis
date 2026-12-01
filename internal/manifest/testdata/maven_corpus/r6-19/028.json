@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 28,
+ "name": "h29 ${build.finalName}: property vs written finalName",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><build><finalName>29.0</finalName></build><properties><build.finalName>29.9</build.finalName></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${build.finalName}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "29.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

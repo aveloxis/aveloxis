@@ -633,9 +633,28 @@ contributor the target is whichever the query meets first. See
 ## `aveloxis merge-cntrb-collisions`
 
 Soft-merges the rename-collision pairs `migrate-cntrb-ids` skips (v0.22.3):
-same platform user under two rows. Moves identities to the winner, merges
-non-empty fields, inserts an alias, marks the loser `cntrb_deleted = 1`
-(row stays in place — no FK rewrites).
+same platform user under two rows. Moves the pair's identity row to the
+winner, merges non-empty fields, inserts an alias, marks the loser
+`cntrb_deleted = 1` (row stays in place — no FK rewrites).
+
+A pair whose loser is (also) another account's row (another user number
+in its mirror, its identity rows or its derived id: a GitLab account's own
+row, or a second GitHub account an earlier release attached) is never
+merged: merging it would put that account on the winner's row, or
+soft-delete that account's own row. Such pairs are left out of the sample
+and counted in the plan line (on a dry run too) and in the final line
+(`left_loser_carries_another_account`).
+
+The winner is the row at the account's derived id, by the same rule the
+address search's link uses ([which row wins a
+merge](../architecture/contributor-resolution.md#which-row-wins-a-merge)).
+Each pair is merged in its own transaction, which locks the two rows first
+and checks the pair again: a pair that changed since it was sampled (one
+row soft-deleted, the identity row no longer on the loser, or the loser
+now carrying another account) is skipped,
+counted in the batch line (`batch_skipped_changed_since_sampled`) and in the
+final line, and not sampled again. A deadlock with a collection writer is
+retried.
 
 ```bash
 aveloxis merge-cntrb-collisions --dry-run

@@ -20,9 +20,9 @@ import (
 )
 
 // faultTx stands in for the batch transaction: SAVEPOINT/ROLLBACK
-// TO/RELEASE succeed, the contributor INSERT (QueryRow) and the identity
-// INSERT (the Exec whose SQL inserts contributor_identities) fail with
-// the configured SQLSTATEs. Only the methods upsertOneContributor calls
+// TO/RELEASE succeed, the contributor INSERT and the identity INSERT (both
+// a QueryRow: each returns the contributor it wrote for) fail with the
+// configured SQLSTATEs. Only the methods upsertOneContributor calls
 // are implemented; any other call panics on the nil embedded Tx.
 type faultTx struct {
 	pgx.Tx
@@ -40,11 +40,12 @@ func (f *faultTx) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandT
 	if f.renameCode != "" && strings.Contains(sql, "SET gh_login") {
 		return pgconn.CommandTag{}, &pgconn.PgError{Code: f.renameCode, Message: "injected"}
 	}
-	if f.identCode != "" && strings.Contains(sql, "contributor_identities") {
-		return pgconn.CommandTag{}, &pgconn.PgError{Code: f.identCode, Message: "injected"}
-	}
 	return pgconn.CommandTag{}, nil
 }
+
+// identityInsertText is in the identity INSERT and in no other statement of
+// the batch (the others name the table in a subquery).
+const identityInsertText = "INSERT INTO aveloxis_data.contributor_identities"
 
 type faultRow struct{ err error }
 
@@ -64,6 +65,12 @@ func (f *faultTx) QueryRow(_ context.Context, sql string, _ ...any) pgx.Row {
 	if strings.Contains(sql, "SET gh_login") {
 		if f.renameCode != "" {
 			return faultRow{err: &pgconn.PgError{Code: f.renameCode, Message: "injected"}}
+		}
+		return faultRow{}
+	}
+	if strings.Contains(sql, identityInsertText) {
+		if f.identCode != "" {
+			return faultRow{err: &pgconn.PgError{Code: f.identCode, Message: "injected"}}
 		}
 		return faultRow{}
 	}
@@ -91,7 +98,7 @@ func TestContributorDeadlockAbortsTheBatchForRetry(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		tx        faultTx
-		renamedTo map[string]string
+		renamedTo map[string]contributorHome
 		wantCode  string // "" = the contributor is skipped, the batch continues
 	}{
 		{"contributor insert deadlock", faultTx{insertCode: "40P01"}, nil, "40P01"},
@@ -99,7 +106,7 @@ func TestContributorDeadlockAbortsTheBatchForRetry(t *testing.T) {
 		{"identity insert deadlock", faultTx{identCode: "40P01"}, nil, "40P01"},
 		// The two rename sites (review round 1): the known-rename pre-probe
 		// UPDATE and the 23505 contributors_pkey recovery UPDATE.
-		{"rename pre-probe update deadlock", faultTx{renameCode: "40P01"}, map[string]string{PlatformUUID(int(model.PlatformGitHub), 42).String(): "alice-old"}, "40P01"},
+		{"rename pre-probe update deadlock", faultTx{renameCode: "40P01"}, map[string]contributorHome{PlatformUUID(int(model.PlatformGitHub), 42).String(): {id: PlatformUUID(int(model.PlatformGitHub), 42).String(), login: "alice-old"}}, "40P01"},
 		{"rename recovery update deadlock", faultTx{insertCode: "23505", insertConstraint: "contributors_pkey", renameCode: "40P01"}, nil, "40P01"},
 		{"contributor insert other failure is skipped", faultTx{insertCode: "23502"}, nil, ""},
 		{"identity insert other failure is skipped", faultTx{identCode: "23502"}, nil, ""},

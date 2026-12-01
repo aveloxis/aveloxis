@@ -61,9 +61,12 @@ func TestPlatformUUIDMatchesAugurAlgorithm(t *testing.T) {
 func TestPlatformUUIDOverflowExtensionStaysOutsideAugurSpace(t *testing.T) {
 	// Augur raises OverflowError here; our extension writes 8 bytes at
 	// offset 1. Every Augur-compatible UUID has bytes 5–15 zero for a
-	// bare user id — the extension MUST populate at least one of bytes
-	// 5–8, or it would masquerade as (and collide with) a truncated
-	// 4-byte id.
+	// bare user id. The extension does NOT always populate one of bytes
+	// 5–8: for a user id that is a multiple of 2^32 they are all zero,
+	// and the id is then the 4-byte encoding of that id divided by 2^32
+	// (the id below, 2^32, is byte for byte the id of user 1). The two
+	// layouts overlap there. This test holds only that the id is not the
+	// encoding of user 0.
 	id := PlatformUUID(1, int64(4294967295)+1) // uint32 max + 1 = 0x1_00000000
 	b := [16]byte(id)
 	if b[0] != 1 {

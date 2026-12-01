@@ -1,0 +1,25 @@
+{
+ "source": "p-builder",
+ "index": 235,
+ "name": "Q -Dpom.version=7 and ${pom.version}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>4</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pom.version}</version></dependency><dependency><groupId>g</groupId><artifactId>o</artifactId><version>${project.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dpom.version=7\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "4"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:o",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

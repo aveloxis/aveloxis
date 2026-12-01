@@ -257,7 +257,7 @@ func TestRenamePreProbeRunsInsideTheSavepoint(t *testing.T) {
 	}
 	// The relabel is sent by relabelRenamed (renameRecoveryUpdateSQL with
 	// its report read); its first call is the pre-probe's.
-	probeIdx := strings.Index(body, "relabelRenamed(ctx, tx, id,")
+	probeIdx := strings.Index(body, "relabelRenamed(ctx, tx, home.id,")
 	if probeIdx < 0 {
 		t.Fatal("could not find the pre-probe relabel in upsertOneContributor")
 	}

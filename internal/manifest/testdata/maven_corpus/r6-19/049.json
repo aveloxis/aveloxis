@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 49,
+ "name": "m14 parent organization name via a parent property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><organization><name>${on}</name></organization><properties><on>14.0</on></properties><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><properties><on>14.5</on></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.organization.name}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "14.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

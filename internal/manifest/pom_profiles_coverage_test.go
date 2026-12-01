@@ -167,7 +167,7 @@ func TestAnUndecidedProfilesImportInThePlaceOfThePomsOwn(t *testing.T) {
 		return oneBuild(map[string]string{
 			"pom.xml": hRoot("root", hManaged(r4dep("g", "keeps", "6.0"), r4import("t", "first", "1")),
 				hDeps(r4dep("g", "keeps", ""), r4dep("g", "fromfirst", ""), r4dep("g", "nobody", ""), r4dep("g", "direct", "2.0")),
-				hProfiles(hProfile("j", hByJDK, hManaged(profileImport)))),
+				hProfiles(hProfile("j", hByMachine, hManaged(profileImport)))),
 			"first/pom.xml": r6Bom("first", "g", "fromfirst", "7.0"),
 		})
 	}
@@ -187,10 +187,15 @@ func TestAnUndecidedProfilesImportInThePlaceOfThePomsOwn(t *testing.T) {
 
 // A profile whose activation is the building machine's manages an entry
 // whose key is written with a reference. Maven puts a profile into its pom
-// before it interpolates, so which dependency such an entry manages is
-// decided by the properties of each pom that inherits it: the entry is in
-// doubt for everything the half of its key that is written out could name,
-// and for everything when neither half is.
+// before it interpolates, BY THE KEY AS WRITTEN: an entry written with a
+// reference takes the place of no entry of the pom and is added after them,
+// and the first entry that means a coordinate is the one that manages it
+// (probes U5, I9c, I9d; cases of testdata/maven_corpus/p-builder). So what
+// the pom manages itself stands whatever the profile's state, and the
+// entry is in doubt only for a coordinate it means and nothing before it
+// manages. (Until the stages the reader interpolated before it knew the
+// chain, could not tell which coordinate such an entry means, and withheld
+// everything the written half of its key could name.)
 func TestAnUndecidedProfilesEntryWrittenWithAReference(t *testing.T) {
 	// The dependencies nothing manages are declared first: a dependency
 	// with no version is reported with the worst reason of the questions
@@ -201,30 +206,24 @@ func TestAnUndecidedProfilesEntryWrittenWithAReference(t *testing.T) {
 			"pom.xml": hRoot("root", hProps("some.group", "g", "some.artifact", "keeps", "some.kind", "jar"),
 				hManaged(r4dep("g", "keeps", "6.0"), r4dep("h", "other", "8.0")),
 				hDeps(r4dep("h", "nobody", ""), r4dep("h", "other", ""), r4dep("g", "nobody", ""), r4dep("g", "keeps", ""), r4dep("g", "direct", "2.0")),
-				hProfiles(hProfile("j", hByJDK, hManaged(entry)))),
+				hProfiles(hProfile("j", hByMachine, hManaged(entry)))),
 		}, "pom.xml", nil)
 	}
-	// A reference in the artifact only: it can be any artifact of group g,
-	// and none of group h.
+	// The entry means g:keeps, which the pom manages before it: nothing is
+	// in doubt.
 	covWant(t, "the profile manages g:${some.artifact}", rows(r4dep("g", "${some.artifact}", "3.0")),
-		"h:nobody=|", "h:other=8.0|", covUndetermined("g:nobody"), covUndetermined("g:keeps"), "g:direct=2.0|")
-	// A reference in both halves: it can be anything.
+		"h:nobody=|", "h:other=8.0|", "g:nobody=|", "g:keeps=6.0|", "g:direct=2.0|")
 	covWant(t, "the profile manages ${some.group}:${some.artifact}", rows(r4dep("${some.group}", "${some.artifact}", "3.0")),
-		covUndetermined("h:nobody"), covUndetermined("h:other"), covUndetermined("g:nobody"), covUndetermined("g:keeps"), "g:direct=2.0|")
-	// A reference in the type or the classifier.
-	//
-	// REPORTED: the entry's group and artifact are written out (g:keeps), so
-	// the only dependencies it can manage are those of g:keeps; h:other,
-	// which the pom manages at 8.0 whatever the profile does, is withheld
-	// with them (pomModel.unsureEntry files every entry with a reference in
-	// its type or classifier under unsureAllManaged). No wrong version is
-	// stored; versions that are determined are not given.
+		"h:nobody=|", "h:other=8.0|", "g:nobody=|", "g:keeps=6.0|", "g:direct=2.0|")
+	// A reference in the type or the classifier: a type that is jar means
+	// the plain jar, after the pom's own entry; a classifier means another
+	// thing than the dependency declared.
 	for what, entry := range map[string]string{
 		"a type written as a property":       covKinded("g", "keeps", "3.0", "${some.kind}", ""),
 		"a classifier written as a property": covKinded("g", "keeps", "3.0", "", "${some.kind}"),
 	} {
 		covWant(t, "the profile manages g:keeps with "+what, rows(entry),
-			covUndetermined("h:nobody"), covUndetermined("h:other"), covUndetermined("g:nobody"), covUndetermined("g:keeps"), "g:direct=2.0|")
+			"h:nobody=|", "h:other=8.0|", "g:nobody=|", "g:keeps=6.0|", "g:direct=2.0|")
 	}
 	// An entry written out is in doubt for its own key alone.
 	covWant(t, "the profile manages g:keeps, written out", rows(r4dep("g", "keeps", "3.0")),
@@ -246,7 +245,7 @@ func TestABomNamedWithAnUndeterminedPropertyIsNotAskedFor(t *testing.T) {
 		})
 	}
 	src := &r8Counting{}
-	covWant(t, "the profile is the JDK's", covRows(t, tree(hByJDK), "pom.xml", src),
+	covWant(t, "the profile is the JDK's", covRows(t, tree(hByMachine), "pom.xml", src),
 		covUndetermined("g:viabom"), covUndetermined("g:nobody"), "g:direct=2.0|")
 	if len(src.asked) != 0 {
 		t.Errorf("a BOM whose version is not determined was asked of the source: %q", src.asked)
@@ -312,7 +311,7 @@ func TestAManagedEntryWhoseKindOrKeyIsWrittenWithAReference(t *testing.T) {
 			"pom.xml": hRoot("root", hProps("kind", "test-jar"),
 				hManaged(covKinded("g", "a", "1.0", "${kind}", ""), r4dep("g", "b", "2.0")),
 				hDeps(covKinded("g", "a", "", "test-jar", ""), covKinded("g", "a", "", "", ""), r4dep("g", "b", ""), r4dep("g", "direct", "2.0")),
-				hProfiles(hProfile("j", hByJDK, hProps("kind", "jar")))),
+				hProfiles(hProfile("j", hByMachine, hProps("kind", "jar")))),
 		}, "pom.xml", nil),
 		covUndetermined("g:a"), covUndetermined("g:a"), covUndetermined("g:b"), "g:direct=2.0|")
 }
@@ -338,7 +337,7 @@ func TestAModuleWhoseOwnCoordinatesAreNotDeterminedIsFoundUnderNone(t *testing.T
 	// Not determined: the module is not taken for t:bom:1, and its 7.0 is
 	// not stored.
 	src := &r8Counting{}
-	covWant(t, "the profile is the JDK's, no repository has t:bom:1", covRows(t, tree(hByJDK), "app/pom.xml", src),
+	covWant(t, "the profile is the JDK's, no repository has t:bom:1", covRows(t, tree(hByMachine), "app/pom.xml", src),
 		"g:b=|"+model.VersionReasonInheritedNotFound)
 	if len(src.asked) != 1 || src.asked[0] != "t:bom:1" {
 		t.Errorf("the source was asked for %q, want t:bom:1 once", src.asked)
@@ -355,14 +354,14 @@ func TestAModuleWhoseOwnCoordinatesAreNotDeterminedIsFoundUnderNone(t *testing.T
 	published := outcomeSource{outcome: RemoteNotFound, has: map[string]*RemotePom{
 		"t:bom:1": {Group: "t", Artifact: "bom", Version: "1", Managed: []RemoteManaged{{Group: "g", Artifact: "b", Version: "5.0"}}},
 	}}
-	covWant(t, "the profile is the JDK's, a repository has t:bom:1", covRows(t, tree(hByJDK), "app/pom.xml", published), "g:b=5.0|")
+	covWant(t, "the profile is the JDK's, a repository has t:bom:1", covRows(t, tree(hByMachine), "app/pom.xml", published), "g:b=5.0|")
 
 	// What the index holds, which no row of these trees shows (leaving the
 	// module out, and filing it under a coordinate made with the mark of a
 	// value that is not determined, give the same rows: no question is put
 	// with such a coordinate): no coordinate of the index holds the mark,
 	// and the module is under none.
-	root := writeTree(t, tree(hByJDK))
+	root := writeTree(t, tree(hByMachine))
 	pt := newPomTree(root, nil)
 	pt.indexTree()
 	for key, paths := range pt.byCoord {
@@ -394,7 +393,7 @@ func TestADeclaredVersionAParentsUndecidedProfileSets(t *testing.T) {
 				hDeps(r4dep("g", "x", "${v}"), r4dep("g", "y", "${w}"), r4dep("g", "z", "3.0"))),
 		}
 	}
-	root := writeTree(t, tree(hByJDK, ""))
+	root := writeTree(t, tree(hByMachine, ""))
 	got := NewWalk(root, nil).Read(filepath.Join(root, "app", "pom.xml"), Options{})
 	if got.Failure != nil {
 		t.Fatal(got.Failure)
@@ -414,7 +413,7 @@ func TestADeclaredVersionAParentsUndecidedProfileSets(t *testing.T) {
 	// Decided, or set by the module itself, the version is a version.
 	covWant(t, "the parent's profile is off", covRows(t, tree(hByPropertySet, ""), "app/pom.xml", nil), "g:x=1.0|", "g:y=5.0|", "g:z=3.0|")
 	covWant(t, "the parent's profile is on", covRows(t, tree(hByPropertyUnset, ""), "app/pom.xml", nil), "g:x=2.0|", "g:y=5.0|", "g:z=3.0|")
-	covWant(t, "the module sets the property itself", covRows(t, tree(hByJDK, hProps("v", "4.5")), "app/pom.xml", nil), "g:x=4.5|", "g:y=5.0|", "g:z=3.0|")
+	covWant(t, "the module sets the property itself", covRows(t, tree(hByMachine, hProps("v", "4.5")), "app/pom.xml", nil), "g:x=4.5|", "g:y=5.0|", "g:z=3.0|")
 }
 
 // A fetched pom has no modules that are of this clone and no profile that

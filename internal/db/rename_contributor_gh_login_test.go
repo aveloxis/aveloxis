@@ -109,9 +109,9 @@ func TestRenameContributorGhLoginReusesMergeMachinery(t *testing.T) {
 			"machinery as LinkContributorToGitHubUser. Re-implementing the candidate scan " +
 			"would diverge from the v0.20.2 rename-merge contract.")
 	}
-	if !strings.Contains(body, "pickMergeWinner(") {
-		t.Error("RenameContributorGhLogin must call pickMergeWinner(...) — same winner-" +
-			"selection logic as LinkContributorToGitHubUser.")
+	if !strings.Contains(body, "mergePlan(") {
+		t.Error("RenameContributorGhLogin must call mergePlan(...) — same winner-" +
+			"selection logic (mergeWinner) as LinkContributorToGitHubUser.")
 	}
 	if !strings.Contains(body, "cntrb_deleted") {
 		t.Error("RenameContributorGhLogin must soft-delete loser rows (cntrb_deleted = 1) " +

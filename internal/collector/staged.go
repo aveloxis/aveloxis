@@ -326,7 +326,11 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	}
 	proc := NewProcessor(sc.store, sc.logger)
 	for _, et := range []string{EntityRepoInfo, EntityCloneStats, EntityTraffic, EntityRelease} {
-		if err := sc.store.ProcessStaged(ctx, repoID, et, 500, func(rows []db.StagedRow) error {
+		if err := sc.store.ProcessStaged(ctx, repoID, et, processBatchSize, func(rows []db.StagedRow) error {
+			// A release resolves its author: the resolver's cache is
+			// checked against the merge epoch per batch here too (review 28,
+			// F10).
+			proc.syncResolver(ctx)
 			return proc.processBatch(ctx, repoID, sc.platID, et, rows)
 		}); err != nil {
 			result.Errors = append(result.Errors, fmt.Errorf("process staged %s: %w", et, err))
@@ -1174,6 +1178,25 @@ func NewProcessor(store *db.PostgresStore, logger *slog.Logger) *Processor {
 
 const processBatchSize = 500
 
+// syncResolver checks the resolver's cache against the contributor merge
+// epoch at the start of a batch (db.ContributorResolver.SyncMergeEpoch;
+// review 25, H2): a contributor a merge has soft-deleted since is dropped
+// from it, so the batch writes no reference to a dead row. A failed check
+// is logged and the batch goes on with the cache as it is: a stale id is
+// what the batch would have written before the check existed.
+func (p *Processor) syncResolver(ctx context.Context) {
+	dropped, err := p.resolver.SyncMergeEpoch(ctx)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			p.logger.Warn("contributor cache: the merge epoch could not be read; the cache is kept as it is", "error", err)
+		}
+		return
+	}
+	if dropped > 0 {
+		p.logger.Info("contributor cache: dropped contributors a merge soft-deleted since they were cached", "dropped", dropped)
+	}
+}
+
 // ProcessRepo drains all staged data for a repo into the relational schema.
 // Entity types are processed in dependency order: contributors first, then
 // parent entities (issues, PRs), then events/messages, then metadata.
@@ -1205,6 +1228,7 @@ func (p *Processor) ProcessRepo(ctx context.Context, repoID int64, platID int16)
 		// messages) spent 4+ days here with zero log output.
 		prog := newProcessProgress(p.logger, repoID, entityType, processProgressEvery)
 		if err := p.store.ProcessStaged(ctx, repoID, entityType, processBatchSize, func(rows []db.StagedRow) error {
+			p.syncResolver(ctx)
 			if err := p.processBatch(ctx, repoID, platID, entityType, rows); err != nil {
 				return err
 			}

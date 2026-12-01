@@ -1,0 +1,25 @@
+{
+ "source": "p-builder",
+ "index": 240,
+ "name": "Q -Pp,",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version><other>1</other></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency><dependency><groupId>g</groupId><artifactId>o</artifactId><version>${other}</version></dependency></dependencies><profiles><profile><id>p</id><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n",
+  ".mvn/maven.config": "-Pp,\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "9"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:o",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

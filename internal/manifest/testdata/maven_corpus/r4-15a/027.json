@@ -1,0 +1,27 @@
+{
+ "source": "r4-15a",
+ "index": 27,
+ "name": "a28 ${revision} from maven.config only",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>lib</module><module>app</module></modules></project>\n",
+  "lib/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>lib</artifactId></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Drevision=1.2.3\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1.2.3"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib",
+   "tool": "1.2.3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

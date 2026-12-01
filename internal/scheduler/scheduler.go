@@ -1151,6 +1151,20 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 	unanswered := 0
 	var firstUnanswered error
 	var stamps stampFailures // old problem O2: attempt stamps were discarded
+	// Links the store refused because the row belongs to another numbered
+	// GitHub account than the one the search returned for its address
+	// (db.ErrContributorIsAnotherAccount). The store wrote nothing of the
+	// account and stamped the attempt; counted here, one line after the loop.
+	anotherAccount := 0
+	var firstAnotherAccount string
+	// Links the store answered with nothing written for two more reasons
+	// (review 22): the row was soft-deleted by an earlier link of this
+	// batch (db.ErrContributorRowIsDeleted), or the account's identity row
+	// is on a live row the link may not take
+	// (db.ErrAccountIsOnARowTheLinkCannotTake). Stamped by the store,
+	// counted here, one line each after the loop.
+	rowDeleted, ownerElsewhere := 0, 0
+	var firstRowDeleted, firstOwnerElsewhere string
 	for _, c := range candidates {
 		if ctx.Err() != nil {
 			return
@@ -1185,6 +1199,27 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 		if errors.Is(err, context.Canceled) {
 			return // shutdown, not a failure
 		}
+		if errors.Is(err, db.ErrContributorIsAnotherAccount) {
+			anotherAccount++
+			if firstAnotherAccount == "" {
+				firstAnotherAccount = c.CntrbID
+			}
+			continue
+		}
+		if errors.Is(err, db.ErrContributorRowIsDeleted) {
+			rowDeleted++
+			if firstRowDeleted == "" {
+				firstRowDeleted = c.CntrbID
+			}
+			continue
+		}
+		if errors.Is(err, db.ErrAccountIsOnARowTheLinkCannotTake) {
+			ownerElsewhere++
+			if firstOwnerElsewhere == "" {
+				firstOwnerElsewhere = c.CntrbID
+			}
+			continue
+		}
 		if err != nil {
 			s.logger.Warn("search resolve: failed to link contributor",
 				"cntrb_id", c.CntrbID, "login", login, "error", err)
@@ -1199,6 +1234,18 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 	}
 	if ctx.Err() == nil {
 		stamps.warn(s.logger, "search resolve: contributor", len(candidates))
+	}
+	if anotherAccount > 0 {
+		s.logger.Info("search resolve: the search returned an account for a row that belongs to another numbered GitHub account; nothing was linked and the attempts are stamped",
+			"refused", anotherAccount, "of", len(candidates), "first_cntrb_id", firstAnotherAccount)
+	}
+	if rowDeleted > 0 {
+		s.logger.Info("search resolve: rows merged away earlier in this cycle were not linked; nothing written, the attempts are stamped",
+			"refused", rowDeleted, "of", len(candidates), "first_cntrb_id", firstRowDeleted)
+	}
+	if ownerElsewhere > 0 {
+		s.logger.Info("search resolve: the account the search returned is on a row that carries another account; nothing was linked and the attempts are stamped",
+			"refused", ownerElsewhere, "of", len(candidates), "first_cntrb_id", firstOwnerElsewhere)
 	}
 	if resolved > 0 {
 		s.logger.Info("search resolve cycle complete",

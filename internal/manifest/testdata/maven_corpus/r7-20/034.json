@@ -1,0 +1,21 @@
+{
+ "source": "r7-20",
+ "index": 34,
+ "name": "j05 jvm.config backslash word then @argfile",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "args": "-Dv2=5\n",
+  ".mvn/jvm.config": "-Dz=a\\\\b @args\n",
+  ".mvn/maven.config": "-Dv=5.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "5.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

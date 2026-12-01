@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
+// SPDX-License-Identifier: MIT
+
+package db
+
+import (
+	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/srctest"
+)
+
+// The key refuses what it cannot derive an id for: a user of a forge
+// INSTANCE other than the one a database holds (no id layout has room for
+// an instance, and the forge and the number alone would make the user of
+// one server the user of another), and a key that names no user.
+func TestTheForgeUserKeyRefusesAnInstanceAndAnUnnumberedUser(t *testing.T) {
+	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab} {
+		const uid = 42
+		u := forgeUser{platform: int16(p), instance: "gitlab.example.org", userID: uid}
+		if id, err := u.contributorID(); !errors.Is(err, ErrForgeInstanceHasNoIDLayout) || id != "" {
+			t.Errorf("platform %d, a non-empty instance: contributorID = (%q, %v), want no id and ErrForgeInstanceHasNoIDLayout", p, id, err)
+		}
+		if o := (observation{platform: int16(p), instance: "gitlab.example.org", userID: uid}); o.deterministicID() != nil {
+			t.Errorf("platform %d: an observation of another instance has the derived id %v, want none", p, o.deterministicID())
+		}
+		for _, bad := range []int64{0, -1} {
+			if id, err := (forgeUser{platform: int16(p), userID: bad}).contributorID(); !errors.Is(err, ErrForgeUserNotIdentified) || id != "" {
+				t.Errorf("platform %d, user id %d: contributorID = (%q, %v), want no id and ErrForgeUserNotIdentified", p, bad, id, err)
+			}
+		}
+	}
+	if id, err := (forgeUser{userID: 1}).contributorID(); !errors.Is(err, ErrForgeUserNotIdentified) || id != "" {
+		t.Errorf("no forge: contributorID = (%q, %v), want ErrForgeUserNotIdentified", id, err)
+	}
+}
+
+// For the one instance a database holds (the empty instance) the derived id
+// is exactly PlatformUUID, in both of its byte layouts, on both forges: no
+// existing id changes.
+func TestTheForgeUserKeyDerivesPlatformUUIDForTheEmptyInstance(t *testing.T) {
+	const maxUint32 = int64(1)<<32 - 1
+	compared := 0
+	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab} {
+		for _, uid := range []int64{1, 5, 255, 65_536, 250_000_000, maxUint32 - 1, maxUint32, maxUint32 + 1, 5_000_000_123, 5 << 32, 1<<63 - 1} {
+			got, err := forgeUser{platform: int16(p), userID: uid}.contributorID()
+			if want := PlatformUUID(int(p), uid).String(); err != nil || got != want {
+				t.Errorf("platform %d, user id %d: contributorID = (%s, %v), PlatformUUID gives %s", p, uid, got, err, want)
+			}
+			compared++
+		}
+	}
+	srctest.MinCount(t, "(platform, user id) pairs compared", compared, 20)
+	if got, _ := gitHubUser(7).contributorID(); got != GithubUUID(7).String() {
+		t.Errorf("gitHubUser(7) derives %s, GithubUUID gives %s", got, GithubUUID(7))
+	}
+}
+
+// ONE owner (SR-17). The derivation of a contributor id from a forge user
+// and the SQL that compares a row's user numbers with the observed one are
+// spelled in forge_user.go and nowhere else in the program: every non-test
+// Go file under internal/ and cmd/ is read (a second derivation lived in
+// the collector's commit resolver, outside the one package the first form
+// of this pin read). A second spelling is where the next "platform + number
+// is a person" assumption would hide when a second forge instance arrives.
+//
+// What it reads, with comments stripped:
+//
+//   - a call of the Go derivation (PlatformUUID, GithubUUID, or the byte
+//     layout itself) outside the owner and the file that declares the
+//     layout;
+//   - a derived id spelled in SQL: the id built from a number's hex digits,
+//     or told by its zero tail or its first byte. Two operator commands do
+//     this and predate the owner (the id migration and the collision merge,
+//     which rewrite ids set-wise in SQL): they are listed below with the
+//     count each has, and a third site, or one more in either, fails;
+//   - a stored user number compared for INEQUALITY with another value: the
+//     number on the left (<>, !=, IS DISTINCT FROM), on the right (the
+//     operands reversed), or as NOT (number = value) either way round. A
+//     comparison with the literal 0 is "has a number", not "another
+//     account", and is left alone.
+//
+// What a scan of the source cannot see, so that nobody takes this for more
+// than it is: a number read into Go and compared there; a number compared
+// under another name (a column alias, a CTE that renames it, as the owner
+// itself does with n.user_id); set forms (NOT IN, EXCEPT, an anti-join);
+// a pair of < and >; a derivation done by hand with neither the function
+// names nor the SQL markers; and SQL put together at run time.
+func TestForgeUserIdentityHasOneOwner(t *testing.T) {
+	// The two files are found by what they declare, not by their names: the
+	// owner declares the derivation, and one other file declares the byte
+	// layout it derives by.
+	const ownerDeclares, layoutDeclares = "func (u forgeUser) contributorID(", "func platformUUIDInternal("
+	// The Go derivation is counted as CALLS in the parsed file (a mention
+	// in a help text or an error message is none).
+	derivers := map[string]bool{"PlatformUUID": true, "GithubUUID": true, "platformUUIDInternal": true}
+	callsOfTheDerivation := func(file string, src []byte) int {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		n := 0
+		ast.Inspect(parsed, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			switch fun := call.Fun.(type) {
+			case *ast.Ident:
+				if derivers[fun.Name] {
+					n++
+				}
+			case *ast.SelectorExpr:
+				if derivers[fun.Sel.Name] {
+					n++
+				}
+			}
+			return true
+		})
+		return n
+	}
+	const number = `(?:\b\w+\.)?\b(?:gh_user_id|gl_id|platform_user_id)\b`
+	const unequal = `(?:<>|!=|IS\s+DISTINCT\s+FROM)`
+	// The number on the left; group 1 is what it is compared with.
+	differsLeft := regexp.MustCompile(`(?i)` + number + `(?:::\w+)?\s*` + unequal + `\s*(\S+)`)
+	// The number on the right; group 1 is what it is compared with.
+	differsRight := regexp.MustCompile(`(?i)(\S+)\s*` + unequal + `\s*` + number)
+	notEqual := regexp.MustCompile(`(?i)\bNOT\s*\(\s*(?:` + number + `(?:::\w+)?\s*=|[^\s()]+\s*=\s*` + number + `)`)
+	sqlDerived := regexp.MustCompile(`(?i)to_hex\(\s*(?:\w+\.)?(?:platform_user_id|gh_user_id|gl_id|platform_id)\b|'00-000000000000'|cntrb_id::text,\s*2\)\)::bit\(8\)`)
+	ownerDiffer := regexp.MustCompile(`\bn\.user_id\s*<>\s*obs\.user_id\b`)
+	// The reviewed second spellings of a derived id in SQL: the two
+	// package-level statements that hold them (found by their names,
+	// wherever they are declared), with the number of markers each has.
+	// Each must still be there (a list that excuses what is gone pins
+	// nothing), and a marker outside them fails.
+	knownSQLDerivations := map[string]int{
+		"candidateSetSQL": 2, // `aveloxis migrate-cntrb-ids`: moves rows to their derived id, set-wise
+		"collisionsSQL":   2, // `aveloxis merge-cntrb-collisions`: finds the rows that collide on one
+	}
+	unequalToANumber := func(code string) int {
+		n := 0
+		for _, m := range differsLeft.FindAllStringSubmatch(code, -1) {
+			if !strings.HasPrefix(m[1], "0") {
+				n++
+			}
+		}
+		for _, m := range differsRight.FindAllStringSubmatch(code, -1) {
+			if strings.TrimLeft(m[1], "(") != "0" {
+				n++
+			}
+		}
+		return n + len(notEqual.FindAllString(code, -1))
+	}
+	ownerDerives, ownerDiffers, examined, owners := 0, 0, 0, 0
+	sqlDerivations := map[string]int{} // by the reviewed statement's name
+	root := srctest.Root(t)
+	for _, tree := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			// internal/testdb is the test harness: its write-policy registry
+			// holds the statements of forge_user.go verbatim, as pins.
+			if d.IsDir() && filepath.Base(path) == "testdb" && filepath.Base(filepath.Dir(path)) == "internal" {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			src, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			file := filepath.ToSlash(strings.TrimPrefix(path, root+string(filepath.Separator)))
+			examined++
+			code := srctest.StripGoComments(string(src))
+			derivations, comparisons := callsOfTheDerivation(file, src), unequalToANumber(code)
+			if strings.Contains(code, ownerDeclares) {
+				owners++
+				// The owner compares the numbers it has read off the row (n)
+				// with the observed one.
+				ownerDerives, ownerDiffers = derivations, len(ownerDiffer.FindAllString(code, -1))
+				if comparisons > 0 {
+					t.Errorf("%s compares a stored number column directly (%d places) beside its one reading of the row's numbers", file, comparisons)
+				}
+				return nil
+			}
+			if n := len(sqlDerived.FindAllString(code, -1)); n > 0 {
+				reviewed := 0
+				for name, value := range srctest.PackageValues(t, code) {
+					if _, known := knownSQLDerivations[name]; known {
+						in := len(sqlDerived.FindAllString(value, -1))
+						sqlDerivations[name] += in
+						reviewed += in
+					}
+				}
+				if n != reviewed {
+					t.Errorf("%s spells a derived contributor id in SQL (%d markers, %d of them in the reviewed statements): the id of a forge user is derived in forge_user.go", file, n, reviewed)
+				}
+			}
+			if !strings.Contains(code, layoutDeclares) && derivations > 0 {
+				t.Errorf("%s derives a contributor id itself (%d calls of PlatformUUID/GithubUUID): take it from forgeUser.contributorID (forge_user.go; db.GitHubUserContributorID outside the store)", file, derivations)
+			}
+			if comparisons > 0 {
+				t.Errorf("%s compares a stored forge user number with another itself (%d places): use the fragments of forge_user.go", file, comparisons)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	srctest.MinCount(t, "non-test Go files of internal/ and cmd/ examined", examined, 400)
+	if n := callsOfTheDerivation("example.go", []byte("package x\nfunc f() { _ = db.GithubUUID(1); _ = PlatformUUID(1, 2); _ = \"PlatformUUID(x)\" }\n")); n != 2 {
+		t.Errorf("the call reader counts %d derivations in an example with two calls and one mention, want 2", n)
+	}
+	for name, n := range knownSQLDerivations {
+		if sqlDerivations[name] != n {
+			t.Errorf("the statement %s is listed with %d SQL spellings of a derived id and has %d: correct the list", name, n, sqlDerivations[name])
+		}
+	}
+	if owners != 1 {
+		t.Fatalf("%d files declare %s, want the one owner: this pin no longer reads it", owners, ownerDeclares)
+	}
+	if ownerDerives != 1 {
+		t.Errorf("forge_user.go derives the id in %d places, want the one in contributorID: this pin no longer reads the owner", ownerDerives)
+	}
+	if ownerDiffers != 1 {
+		t.Errorf("forge_user.go compares the row's numbers with the observed one in %d places, want the one in forgeNumbersOfRowSQL: this pin no longer reads the owner", ownerDiffers)
+	}
+
+	// The patterns read what they are for. Each line is a second spelling
+	// (or none), with the count the patterns must give for it.
+	for _, c := range []struct {
+		code string
+		want int
+	}{
+		{"WHERE gh_user_id <> $2", 1},
+		{"WHERE c.gl_id != $2", 1},
+		{"WHERE i.platform_user_id IS DISTINCT FROM obs.user_id", 1},
+		{"WHERE $2 <> gh_user_id", 1},
+		{"WHERE obs.user_id IS DISTINCT FROM c.gl_id", 1},
+		{"WHERE NOT (gh_user_id = $2)", 1},
+		{"WHERE NOT ($2 = c.platform_user_id)", 1},
+		{"WHERE gh_user_id <> 0", 0},
+		{"WHERE 0 <> gh_user_id", 0},
+		{"WHERE gh_user_id = $2", 0},
+		{"WHERE d.author_gh_user_id IS DISTINCT FROM EXCLUDED.author_gh_user_id", 0},
+	} {
+		if got := unequalToANumber(c.code); got != c.want {
+			t.Errorf("the comparison patterns count %d in %q, want %d", got, c.code, c.want)
+		}
+	}
+	for _, c := range []struct {
+		code string
+		want bool
+	}{
+		{"lpad(to_hex(ci.platform_user_id::bigint), 8, '0')", true},
+		{"WHERE right(cntrb_id::text, 15) = '00-000000000000'", true},
+		{"('x' || left(c.cntrb_id::text, 2))::bit(8)::int", true},
+		{"encode(sha256(convert_to(token, 'UTF8')), 'hex')", false},
+	} {
+		if got := sqlDerived.MatchString(c.code); got != c.want {
+			t.Errorf("the SQL derivation pattern matches %q: %v, want %v", c.code, got, c.want)
+		}
+	}
+}

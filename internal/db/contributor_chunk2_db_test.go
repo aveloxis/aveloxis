@@ -125,7 +125,7 @@ func TestOnlyContributorsWithGitHubEvidenceAreOfferedForGitHubEnrichment(t *test
 	}
 	listed := map[string]bool{}
 	for _, l := range thin {
-		listed[l] = true
+		listed[l.Login] = true
 	}
 	for suffix, want := range map[string]bool{
 		"-gh-login": true, "-gh-identity": true, "-both": true,

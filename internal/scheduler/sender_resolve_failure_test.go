@@ -90,3 +90,33 @@ func TestSenderResolveNoIdentityIsNotLinked(t *testing.T) {
 		t.Error("the no-identity arm must not count the sender linked or stamp it resolved: nothing was written")
 	}
 }
+
+// Review 31, R31-5: a sender whose row a merge took during the link
+// (db.ErrSenderRowMergedAway) is not stamped at all, so the next tick links
+// it to the row the merge kept, and is counted under its own name in the
+// pass line; the arm comes before the no-identity and store-failure arms.
+func TestSenderResolveRowMergedAwayIsRetriedNextTick(t *testing.T) {
+	src := srctest.Read(t, "internal/scheduler/mailinglist_wiring.go")
+	body := srctest.StripGoComments(srctest.FuncBody(t, src, "func (s *Scheduler) senderResolvePass("))
+	arm := "if errors.Is(lerr, db.ErrSenderRowMergedAway) {"
+	i := strings.Index(body, arm)
+	if i < 0 {
+		t.Fatalf("%q not found", arm)
+	}
+	for _, later := range []string{"if errors.Is(lerr, db.ErrNoStableIdentity) {", "if lerr != nil {"} {
+		if j := strings.Index(body, later); j >= 0 && j < i {
+			t.Errorf("the merged-away arm must come before %q", later)
+		}
+	}
+	rest := body[i:]
+	end := strings.Index(rest, "continue")
+	if end < 0 {
+		t.Fatal("the merged-away arm does not end its iteration")
+	}
+	if strings.Contains(rest[:end], "MarkSenderResolveAttempt") || strings.Contains(rest[:end], "linked++") {
+		t.Error("the merged-away arm must not stamp or count the sender linked: the next tick retries it")
+	}
+	if !strings.Contains(rest[:end], "mergedAway++") || !strings.Contains(body, `"row_merged_away_retried_next_tick", mergedAway`) {
+		t.Error("the merged-away arm must be counted under its own name in the pass line")
+	}
+}

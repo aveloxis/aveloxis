@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.291 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.293 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=4ccd386b"></script>
+      <script src="../_static/documentation_options.js?v=df4d3618"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -917,6 +917,18 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#login-is-not-identity">Login is not identity</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#where-a-numbered-observation-goes">Where a numbered observation goes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#one-row-several-identity-rows-one-mirror">One row, several identity rows, one mirror</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#the-address-search">The address search</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#which-row-wins-a-merge">Which row wins a merge</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#cached-contributor-ids-and-the-merge-epoch">Cached contributor ids and the merge epoch</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#two-live-rows-with-one-gh-login">Two live rows with one <code class="docutils literal notranslate"><span class="pre">gh_login</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-is-not-closed">What is not closed</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
@@ -939,6 +951,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#data-quality-faq">Data-quality FAQ</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-do-i-see-two-rows-for-the-same-person">Why do I see two rows for the same person?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-do-two-rows-have-the-same-login">Why do two rows have the same login?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-canonical-empty">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> empty?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
@@ -2060,6 +2073,22 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.293: the Maven reader follows Maven’s own order. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Still not for deployment: the Gradle corrections to 0.29.286 follow.</strong></p>
+<ul class="simple">
+<li><p><strong>What changes.</strong> Each Maven build is read the way Maven builds it: the build’s command line (<code class="docutils literal notranslate"><span class="pre">.mvn/maven.config</span></code>, <code class="docutils literal notranslate"><span class="pre">.mvn/jvm.config</span></code>) first, then profile activation, inheritance, one interpolation, then imports, started at the root pom of each build. A pom that two builds reach is read with each; a value they do not give alike is withheld (<code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>). Detail and the full rules: the “Maven: read as a tree” section of <a class="reference internal" href="../architecture/analysis.html"><span class="std std-doc">Analysis</span></a>.</p></li>
+<li><p><strong>Settings files.</strong> A build whose <code class="docutils literal notranslate"><span class="pre">maven.config</span></code> names a settings file (<code class="docutils literal notranslate"><span class="pre">-s</span></code>, <code class="docutils literal notranslate"><span class="pre">--settings</span></code>, <code class="docutils literal notranslate"><span class="pre">-gs</span></code>, <code class="docutils literal notranslate"><span class="pre">--global-settings</span></code>), or moves where Maven looks for its own (<code class="docutils literal notranslate"><span class="pre">-Duser.home</span></code>, <code class="docutils literal notranslate"><span class="pre">-Dmaven.conf</span></code>), is not read: its rows are withheld and the log names the option. The building machine’s own settings are never read.</p></li>
+<li><p><strong>Stored extracts.</strong> A fetched parent or BOM stored in the old shape is fetched again at the next analysis.</p></li>
+<li><p><strong>What you will see.</strong> At each Maven repository’s next analysis its dependency versions move toward what Maven builds; some versions that were stored before are now withheld, with their reason. The known differences from Maven are listed in the same section.</p></li>
+<li><p><strong>Gradle</strong> is unchanged in this release.</p></li>
+</ul>
+<p><strong>0.29.292: login is not identity. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Still not for deployment: the corrections to 0.29.286 follow.</strong></p>
+<ul class="simple">
+<li><p><strong>What changes.</strong> Every contributor write that has a forge user number decides by the number. A login decides only where there is no number. A numbered account whose login another row holds (a login GitHub handed on, or a GitHub and a GitLab account with the same username) now gets its own row at its derived id, with an empty <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>, instead of being attached to that row. The REST API and 8Knot show such a row’s <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> or <code class="docutils literal notranslate"><span class="pre">gl_username</span></code> (0.29.291). Detail: <a class="reference internal" href="../architecture/contributor-resolution.html#login-is-not-identity"><span class="std std-ref">Login is not identity</span></a>.</p></li>
+<li><p><strong>Existing rows are not rewritten.</strong> A row that already carries a second account keeps it; see <a class="reference internal" href="../architecture/contributor-resolution.html#what-is-not-closed"><span class="std std-ref">What is not closed</span></a>.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">merge-cntrb-collisions</span></code></strong> never merges a pair whose loser is another account’s row (another user number in its mirror, its identity rows or its derived id). It counts those pairs in its plan line, on a dry run too, and in its final line (<code class="docutils literal notranslate"><span class="pre">left_loser_carries_another_account</span></code>). Each pair is merged in its own transaction and checked again under its locks; a pair that changed since it was sampled is skipped and counted (<code class="docutils literal notranslate"><span class="pre">batch_skipped_changed_since_sampled</span></code>).</p></li>
+<li><p><strong>New counters</strong> in the commit resolver’s line (<code class="docutils literal notranslate"><span class="pre">aliases_not_written_row_merged</span></code>, <code class="docutils literal notranslate"><span class="pre">canonicals_not_written_row_merged</span></code>) and in the mailing-list sender pass’s line (<code class="docutils literal notranslate"><span class="pre">row_merged_away_retried_next_tick</span></code>). Each counts a write refused because a merge soft-deleted its row; nothing is written to a soft-deleted row by these paths.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate-cntrb-ids</span></code></strong>: run it with collection stopped. Processes running meanwhile can keep a moved contributor id in their caches until they are dropped.</p></li>
+</ul>
 <p><strong>0.29.291: one rule for the login shown for a contributor. This release changes three 8Knot view definitions, so it needs a PLAIN <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> (not <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code>). Still not for deployment: the corrections to 0.29.286 follow.</strong></p>
 <ul class="simple">
 <li><p><strong>What changes.</strong> The login shown for a contributor is the first non-empty of <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> and <code class="docutils literal notranslate"><span class="pre">gl_username</span></code>. Before, a contributor whose <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> was empty and who had a GitLab username showed an empty login in the REST API, and showed an empty <code class="docutils literal notranslate"><span class="pre">login</span></code> in 8Knot whatever other login it had. Nothing changes for a contributor with a <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>.</p></li>

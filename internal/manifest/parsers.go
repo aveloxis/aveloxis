@@ -2425,20 +2425,19 @@ func parseMixExsDeps(content string) []string {
 	return deps
 }
 
-// ParsePomXMLVersions extracts groupId:artifactId with version from pom.xml.
-// Handles both multi-line and single-line XML formats.
-//
-// The pom is read with no clone around it: a profile that a <file>
-// activates is then one whose state is not known (pomProfileEnv). The
-// roster reads a pom of a clone through pomTree.read, which knows the
-// directory.
+// ParsePomXMLVersions extracts groupId:artifactId with version from one
+// pom.xml that has no clone around it (readPomAlone): no parent, no command
+// line, and no file a <file> activator could be looked for, so such a
+// profile is one whose state is not known. The roster reads a pom of a
+// clone through pomTree.read, which has all three.
 func ParsePomXMLVersions(content string) []model.LibyearDep {
-	deps, _ := parsePomVersions(content, pomProfileEnv{})
-	return deps
+	return pomNoReferenceStored(readPomAlone(content))
 }
 
-// parsePomVersions is ParsePomXMLVersions for a pom whose profiles are
-// decided in env. kinds are the type and classifier of each dependency
+// parsePomVersions reads a pom BY ITS TEXT, with its profiles decided in
+// env: the reader of a file that is not well-formed XML, which the stages
+// cannot read (mvn_rows.go: readStaged, readPomAlone). A pom that Maven can
+// read is never read by it. kinds are the type and classifier of each dependency
 // returned, one for one: with the name they are what dependencyManagement
 // is asked for (pomDepKind).
 func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDep, kinds []pomDepKind) {
@@ -2447,6 +2446,10 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
 	// survived normalisation and reached the purl and the OSV scan).
 	content = stripXMLComments(content)
+	// A NUL is no character of a pom, and this reader stands for a value it
+	// does not know with one (pomUnsureValue): a pom that writes one could
+	// otherwise forge that reason (review 15b, F9). It is taken out.
+	content = strings.ReplaceAll(content, "\x00", "")
 	props := pomPropertiesOf(content, env)
 	// Process dependency blocks — works even when everything is on one line
 	// by scanning for <dependency>...</dependency> substrings.
@@ -2689,7 +2692,7 @@ func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 			}
 		}
 	}
-	// As the tree's reader puts profiles into a pom (pomModel.variant): in
+	// As the tree's reader puts profiles into a pom (injectProfiles): in
 	// the order written, a profile that is on over what is there, and what
 	// a profile that is not determined sets not known, unless it is the
 	// value the name has without it.

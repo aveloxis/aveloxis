@@ -16,44 +16,52 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-// A login match is never an identification (contributor_observed.go). An
-// identity row is made for whichever contributor a LOGIN reached: the
-// batch's INSERT lands on the stored row of that login, and the resolver's
-// lookup by cntrb_login does the same. The row of a forge user is the one
-// at that user's deterministic id, PlatformUUID(platform, user id); a row
-// another forge user's identity points at keeps no address and no replaced
-// login of that user.
+// A login match is never an identification (contributor_observed.go,
+// forge_user.go). Before the login rules an identity row was made for
+// whichever contributor a LOGIN reached (the batch's INSERT landed on the
+// stored row of that login, and the resolver's lookup by cntrb_login did the
+// same), and these tests held that such a row kept no address and no
+// replaced login of the other forge user. Since the rules the other forge
+// user is not attached to the row at all: it gets its own row. The tests are
+// kept, with that as what they expect, and still hold what they were
+// written for: nothing of the other forge user becomes the row's.
 
 // A contributor (GitHub user A, login L) is stored. ANOTHER forge user (a
-// recycled GitHub login, or the same username on GitLab) is observed twice
-// under L with its own user id and its own address. The first observation
-// links its identity row to the stored row by the login; the second must
-// keep nothing for that row and send nothing more than the release before.
+// recycled GitHub login, or the same username on GitLab with another
+// address) is observed twice under L with its own user id and its own
+// address. It gets its own row; the stored row gets no identity row and no
+// alias of it; and the two observations cost one statement more than a
+// known contributor, once (the insert of the own row).
 func TestALoginCollisionInTheBatchKeepsNoAddressOfTheOtherForgeUser(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	traced, sent := tracedStore(t, store)
 	logs := observedLogs(traced)
+	firstSeen := strings.Replace(batchOfOneKnown, "insert contributor,", "insert contributor, insert contributor,", 1)
 	for _, platform := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab} {
 		f := newCountFixture(t, store, "coll-batch")
+		before := everythingOf(t, store, f.id)
 		other := pathsUserID()
+		own := detID(int16(platform), other)
+		removeContributors(t, store, own)
 		addr := f.login + "-stranger@example.org"
 		c := model.Contributor{Login: f.login, Email: addr, Identities: []model.ContributorIdentity{{
 			Platform: platform, UserID: other, Login: f.login, Email: addr}}}
-		for observation := 1; observation <= 2; observation++ {
+		for observation, want := range []string{firstSeen, batchOfOneRenamed} {
 			sent.take()
 			if err := traced.UpsertContributorBatch(ctx, []model.Contributor{c}); err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Join(sent.take(), ", "); got != batchOfOneKnown {
-				t.Errorf("platform %d, observation %d of another forge user under a stored login sent\n  %s\nwant what the release before sent\n  %s", platform, observation, got, batchOfOneKnown)
+			if got := strings.Join(sent.take(), ", "); got != want {
+				t.Errorf("platform %d, observation %d of another forge user under a stored login sent\n  %s\nwant\n  %s", platform, observation+1, got, want)
 			}
 		}
-		if got := pathsText(t, store, `SELECT cntrb_id::text FROM aveloxis_data.contributor_identities WHERE platform_id = $1 AND platform_user_id = $2`, int16(platform), other); got != f.id {
-			t.Fatalf("platform %d: the other forge user's identity row belongs to %q, want the row its login reached, %s: the fixture is not the case", platform, got, f.id)
+		if got := ownerOf(t, store, platform, other); got != own {
+			t.Errorf("platform %d: the other forge user's identity row belongs to %q, want its own row, %s (the row its login reached is %s)", platform, got, own, f.id)
 		}
+		mustBeUntouched(t, store, "the row the login reached", f.id, before)
 		if got := aliasesUnder(t, store, f.login); got != "" {
-			t.Errorf("platform %d: forge user %d (not the row's own, %d) reached the row by its LOGIN and its address became the row's alias: %s", platform, other, f.uid, got)
+			t.Errorf("platform %d: forge user %d (not the row's own, %d) was observed under the row's LOGIN and an alias was written: %s", platform, other, f.uid, got)
 		}
 	}
 	if w := notKeptWarnings(logs); len(w) != 0 {
@@ -61,37 +69,44 @@ func TestALoginCollisionInTheBatchKeepsNoAddressOfTheOtherForgeUser(t *testing.T
 	}
 }
 
-// The same through the resolver: its lookup by cntrb_login links a GitLab
-// user to a GitHub contributor of that login, and the next run finds the
-// identity row by number.
+// The same through the resolver: a GitLab user with another address under a
+// GitHub contributor's login resolves to its own row, on the first run and
+// on the next, which finds its identity row by number.
 func TestALoginCollisionInTheResolverKeepsNoAddressOfTheOtherForgeUser(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	traced, sent := tracedStore(t, store)
 	f := newCountFixture(t, store, "coll-res")
+	before := everythingOf(t, store, f.id)
 	gl := pathsUserID()
+	own := detID(int16(model.PlatformGitLab), gl)
+	removeContributors(t, store, own)
 	addr := f.login + "-stranger@example.org"
-	for run, want := range []string{"select, select, insert identity", "select"} {
+	for run, want := range []string{"select, select, begin, select, insert identity, rollback, begin, insert contributor, insert identity, commit", "select"} {
 		sent.take()
 		id, err := NewContributorResolver(traced).Resolve(ctx, int16(model.PlatformGitLab), gl, f.login, "", addr, "", "", "N", "User")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if id != f.id {
-			t.Fatalf("run %d resolved to %s, want the row of that login, %s: the fixture is not the case", run+1, id, f.id)
+		if id != own {
+			t.Errorf("run %d resolved to %s, want the GitLab user's own row, %s (the row of that login is %s)", run+1, id, own, f.id)
 		}
 		if got := strings.Join(sent.take(), ", "); got != want {
 			t.Errorf("run %d sent %q, want %q", run+1, got, want)
 		}
 	}
+	mustBeUntouched(t, store, "the GitHub contributor of that login", f.id, before)
 	if got := aliasesUnder(t, store, f.login); got != "" {
-		t.Errorf("a GitLab user reached a GitHub contributor by its login and its address became the row's alias: %s", got)
+		t.Errorf("a GitLab user was resolved under a GitHub contributor's login and an alias was written: %s", got)
 	}
 }
 
-// The replaced-login step has the same root: the login stored on the
-// identity row of the OTHER forge user is not a login this contributor
-// had. Nothing is sent for it and no history row is written.
+// The replaced-login step has the same root. A GitLab user with NO address
+// under a GitHub contributor's login is still adopted (rule 2: one handle
+// on both forges, nothing to tell them apart), so its identity row is on the
+// GitHub contributor's row, which is not at the GitLab user's derived id:
+// the login stored on that identity row is not a login the contributor had.
+// Nothing is sent for it and no history row is written.
 func TestALoginCollisionKeepsNoReplacedLoginOfTheOtherForgeUser(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()

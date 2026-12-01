@@ -1264,7 +1264,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 	// applied is one BOM: its effective model, or, for one whose content is
 	// not known, why.
 	type applied struct {
-		ctx      *pomContext
+		ctx      *mvnEffective
 		missing  string
 		enforced bool
 		decl     gradleDecl
@@ -1333,7 +1333,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 		}
 	}
 	var springBOMs, platforms []applied
-	rd := &pomReading{}
+	rd := &mvnReading{}
 	whole := map[string]bool{} // "g:a:v" of each BOM obtained whole
 	for i, g := range ordered {
 		p := g.decl
@@ -1354,7 +1354,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 			*into = append(*into, applied{missing: unknown, enforced: p.enforced, decl: p, own: g.own, gap: reason})
 			continue
 		}
-		c := t.pom.context(bom)
+		c := t.pom.effective(bom, mvnRoleGradle, nil)
 		if i < nSpring {
 			// Spring's plugin reads a BOM with the project's properties,
 			// and the import's own bomProperty ones, over the BOM's
@@ -1363,7 +1363,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 			// BOM's 2.14.1 stored). A model of its own: the shared one is
 			// the BOM as its own properties make it, which is what a
 			// platform(...) of it is.
-			c = t.pom.newContext(bom)
+			c = t.pom.newEffective(bom, mvnRoleGradle, nil)
 			props := p.bomProps
 			c.over = func(name string) (string, bool) {
 				if v, ok := props[name]; ok {
@@ -1375,7 +1375,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 		// Walk the BOM's own imports now, so that whether it was read whole
 		// is known before anything is decided from it (a lookup of a
 		// coordinate nothing manages visits every import).
-		_, _, _, bomGap, _ := c.managed(rd, "\x00", "\x00")
+		_, _, _, _, bomGap, _ := c.managedVersion(rd, "\x00", "\x00", pomDepKind{})
 		*into = append(*into, applied{ctx: c, enforced: p.enforced, decl: p, own: g.own, gap: bomGap})
 		if bomGap == "" {
 			whole[p.group+":"+p.artifact+":"+p.version] = true
@@ -1457,7 +1457,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 				}
 				continue
 			}
-			v, found, stop, via, g, passed := bom.ctx.ask(rd, d.group, d.artifact)
+			v, found, stop, via, g, passed := bom.ctx.managedVersion(rd, d.group, d.artifact, pomDepKind{})
 			gap = worseReason(gap, g)
 			via = mergeHosts(chainHosts(bom.ctx.chain), via)
 			record(&all, v, found, stop, via, passed)
@@ -1520,7 +1520,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 					byPlugin = answer{kind: saysNotKnown, reason: bom.missing}
 					break
 				}
-				v, found, stop, via, g, passed := bom.ctx.ask(rd, d.group, d.artifact)
+				v, found, stop, via, g, passed := bom.ctx.managedVersion(rd, d.group, d.artifact, pomDepKind{})
 				gap = worseReason(gap, g)
 				switch {
 				case passed != "":

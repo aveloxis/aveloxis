@@ -340,6 +340,19 @@ const (
 	// whose own version is written with a variable the build assigns twice
 	// with different values, in the file or in one above it: such a row had
 	// no version and no reason.
+	//
+	// Maven (0.29.29x): the version is written with, or decided through, a
+	// value of the build that is not read. A value of the building machine
+	// (${env.NAME}, a JVM system property the pom does not set, ${basedir},
+	// the build timestamp); or anything that rests on the command line of
+	// the repository's own .mvn directory when that could not be read: a
+	// .mvn or one of its files that is a link, is not a regular file or is
+	// larger than a build file, a maven.config with an option that is not
+	// modelled, or a settings file it names that is outside the repository
+	// or cannot be read; a build Maven does not start with (an option it
+	// refuses, an extensions.xml its reader refuses); and a property that
+	// two builds of the repository, each started at its own root pom with
+	// its own .mvn, give a pom they both build differently.
 	VersionReasonValueNotRead = "value_not_read"
 	// VersionReasonProfileNotDetermined (0.29.277): Maven. The version
 	// depends on a profile of the build's own poms whose activation this

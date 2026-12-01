@@ -1,0 +1,20 @@
+{
+ "source": "r4-15a",
+ "index": 96,
+ "name": "a101 parent from a repository",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>ra101</groupId><artifactId>rparent</artifactId><version>1</version><relativePath/></parent><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/ra101/rparent/1/rparent-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>ra101</groupId><artifactId>rparent</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

@@ -802,7 +802,7 @@ func TestALoginAnObservationReplacesIsKeptInTheHistory(t *testing.T) {
 		if err := traced.RenameContributorGhLogin(ctx, f.id, next, f.uid); err != nil {
 			t.Fatal(err)
 		}
-		if got, want := strings.Join(sent.take(), ", "), "begin, select, savepoint, lock bound, insert history, lock bound, release savepoint, select, update contributor, insert identity, insert history, commit"; got != want {
+		if got, want := strings.Join(sent.take(), ", "), "begin, select, select, savepoint, lock bound, insert history, lock bound, release savepoint, select, update contributor, insert identity, insert history, commit"; got != want {
 			t.Errorf("a rename that replaces an unrecorded login sent\n  %s\nwant\n  %s", got, want)
 		}
 		want := "1:" + f.login + ":observation 1:" + next + ":" + LoginSourceRenameBreadth + " 1:" + old + ":" + LoginSourceReplaced

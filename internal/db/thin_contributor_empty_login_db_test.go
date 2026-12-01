@@ -36,6 +36,14 @@ import (
 // query then offers it by gh_login. Until that writer exists this must stay
 // false.
 //
+// Since this was written the enrichment hands each answer to the store
+// beside the id of the row it was asked for (RecordEnrichmentAnswers): the
+// stamp is by that id, an answer for another account is written nowhere,
+// and no second row is made. The three points above describe the caller as
+// it was. The query still offers a row by its cntrb_login alone, so the
+// rows below are still not offered; offering them by gh_login is a change
+// of its own, and this stays false until it is made.
+//
 // REGRESSION-PIN: the "want false" rows are today's behaviour kept on
 // purpose, not a wish.
 func TestANumberedRowWithAnEmptyCntrbLoginIsNotOfferedForGitHubEnrichment(t *testing.T) {
@@ -78,7 +86,7 @@ func TestANumberedRowWithAnEmptyCntrbLoginIsNotOfferedForGitHubEnrichment(t *tes
 	}
 	offered := map[string]int{}
 	for _, l := range thin {
-		offered[l]++
+		offered[l.Login]++
 	}
 	for login, want := range map[string]int{
 		tag + "-held":  1,

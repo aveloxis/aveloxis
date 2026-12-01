@@ -1,0 +1,20 @@
+{
+ "source": "r8-21",
+ "index": 3,
+ "name": "za18 one root -s s.xml activeProfiles q; q a profile of the pom",
+ "files": {
+  ".mvn/maven.config": "-s\ns.xml\n",
+  "s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><activeProfiles><activeProfile>q</activeProfile></activeProfiles></settings>\n",
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>m</artifactId><version>1</version><properties><v>18.0</v></properties><profiles><profile><id>q</id><properties><v>18.1</v></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "m",
+   "dep": "g:m",
+   "tool": "18.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

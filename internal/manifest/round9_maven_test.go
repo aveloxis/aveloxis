@@ -45,10 +45,19 @@ func TestAPomOutsideTheBuildIsNoCandidate(t *testing.T) {
 			t.Errorf("%s: the repositories were not asked", name)
 		}
 	}
-	// The neighbour: the same pom as a module of the build IS the one.
+	// The neighbour: the same pom as a module of the build. Its child names
+	// it with an empty relativePath, so Maven asks its repositories (probe
+	// PR2 of testdata/maven_corpus/p-builder) and the published pom is the
+	// parent still. (Until the stages the module was taken.)
 	got := r6Versions(t, oneBuild(map[string]string{"pom.xml": app, "local/pom.xml": fixture}), "pom.xml", src())
+	if x, y := got["g:x"], got["g:y"]; x.Version != "2.2" || y.Version != "5" {
+		t.Errorf("the parent is a module of the build and is published: g:x at %q, g:y at %q; want the published pom's 2.2 and 5", x.Version, y.Version)
+	}
+	// On no repository, the module is taken, as before the stages (Maven
+	// refuses that build).
+	got = r6Versions(t, oneBuild(map[string]string{"pom.xml": app, "local/pom.xml": fixture}), "pom.xml", &fakePoms{poms: map[string]*RemotePom{}})
 	if x, y := got["g:x"], got["g:y"]; x.Version != "1.4" || y.Version != "" {
-		t.Errorf("the parent is a module of the build: g:x at %q, g:y at %q; want the module's 1.4 and no version", x.Version, y.Version)
+		t.Errorf("the parent is a module of the build and on no repository: g:x at %q, g:y at %q; want the module's 1.4 and no version", x.Version, y.Version)
 	}
 }
 
@@ -286,10 +295,10 @@ func TestAPomsOwnPropertiesAreThoseOfTheDefaultBuild(t *testing.T) {
 		x, y, inside, other, bare string
 	}{
 		"active by default": {"<activation><activeByDefault>true</activeByDefault></activation>", "1.2", "3.3", "1.2-3.3", "1.2", "1.2"},
-		// "${only}" as written: the file's reader leaves a reference it
-		// cannot resolve for the tree, which has no value for it either.
-		"not active":            {"", "1.1", "${only}", "1.2-3.3", "1.1", "1.1"},
-		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", "1.1", "${only}", "1.2-3.3", "1.1", "1.1"},
+		// "${only}" is set by nothing the build reads: never stored as a
+		// version (mvnNeverStoreAReference; it was, as written).
+		"not active":            {"", "1.1", "", "1.2-3.3", "1.1", "1.1"},
+		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", "1.1", "", "1.2-3.3", "1.1", "1.1"},
 	} {
 		got := map[string]string{}
 		for _, d := range ParsePomXMLVersions(pom(c.activation)) {

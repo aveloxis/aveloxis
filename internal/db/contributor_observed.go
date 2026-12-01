@@ -22,11 +22,15 @@ package db
 //     contributor AND the contributor is the row at that forge user's
 //     deterministic id, PlatformUUID(platform, user id), which the
 //     functions compute from the same observation. The identity row alone
-//     is not enough, because one is made for whichever contributor a LOGIN
-//     reached (the batch's INSERT lands on the stored row of that login;
-//     the resolver looks a login up), so another forge user under a
-//     recycled login, or under the same username on the other forge, gets
-//     an identity row that points at a stranger's contributor.
+//     is not enough. Before the login rules (forge_user.go) one was made
+//     for whichever contributor a LOGIN reached (the batch's INSERT landed
+//     on the stored row of that login; the resolver looked a login up), so
+//     another forge user under a recycled login, or under the same
+//     username on the other forge, got an identity row that points at a
+//     stranger's contributor, and those rows are still in a database.
+//     Under the rules a row with no number, or the row of the same handle
+//     on the other forge, is still adopted by its login, and such a row is
+//     not at the forge user's deterministic id either.
 //   - What that guarantees, exactly. No caller of those two functions can
 //     have them write for a row a login match linked, as long as the row
 //     is not at the forge user's deterministic id. The SQL constants take
@@ -87,9 +91,19 @@ const lockNotAvailable = "55P03"
 // gave for that id, and an address.
 type observation struct {
 	platform int16
+	// instance is the forge instance the sighting came from: "" for the one
+	// instance of a forge a database holds, which is every sighting today
+	// (forge_user.go).
+	instance string
 	userID   int64
 	login    string
 	address  string
+}
+
+// user is the forge user the observation names: the key every decision
+// about whose observation this is goes by (forge_user.go).
+func (o observation) user() forgeUser {
+	return forgeUser{platform: o.platform, instance: o.instance, userID: o.userID}
 }
 
 // identified: the observation names a forge user by number. One that does
@@ -97,17 +111,19 @@ type observation struct {
 func (o observation) identified() bool { return o.platform != 0 && o.userID > 0 }
 
 // deterministicID is the cntrb_id a contributors row gets when it is made
-// FOR the observed forge user (PlatformUUID, as desiredCntrbIDFor and the
-// resolver derive it), or nil for an observation that names no forge user.
+// FOR the observed forge user (forgeUser.contributorID, the one derivation),
+// or nil for an observation that names no forge user or names one of a forge
+// instance no id can be derived for.
 // The statements below take it as a parameter beside the forge user id and
 // require the contributor to be the row at that id. The two functions that
 // send them compute it here, from the observation they were given; it is
 // not an argument of theirs.
 func (o observation) deterministicID() any {
-	if !o.identified() {
+	id, err := o.user().contributorID()
+	if err != nil {
 		return nil
 	}
-	return PlatformUUID(int(o.platform), o.userID).String()
+	return id
 }
 
 // usableAddress is the observation's address as it may be kept: trimmed,
@@ -141,17 +157,22 @@ func observationOf(c *model.Contributor, idents []model.ContributorIdentity) obs
 	return observation{}
 }
 
-// obsArgs is the observation as the seven values every obs CTE below
-// takes, in its order: platform_id, user_id, address, login, github,
-// gitlab, det_id. An observation that is not identified sends NULLs and no
-// address, so the reports compute nothing for it.
+// obsArgs is the observation as the eight values every full obs CTE takes,
+// in its order: platform_id, user_id, address, login, github, gitlab,
+// det_id, instance. An observation that is not identified sends NULLs and
+// no address, so the reports compute nothing for it and the rules of
+// forge_user.go read it as a login alone. One whose forge user has no
+// derivable id (another instance) sends its number WITH its instance and no
+// derived id: the rules then read it as an account of another forge, and
+// the reports, which ask for the row at the derived id, compute nothing.
 func (o observation) obsArgs() []any {
 	var platform, userID any
+	det := o.deterministicID()
 	if o.identified() {
 		platform, userID = o.platform, o.userID
 	}
 	return []any{platform, userID, o.usableAddress(), o.login,
-		int16(model.PlatformGitHub), int16(model.PlatformGitLab), o.deterministicID()}
+		int16(model.PlatformGitHub), int16(model.PlatformGitLab), det, o.instance}
 }
 
 // observedAddressReportSQL is one RETURNING (or SELECT) column about the
@@ -598,6 +619,37 @@ type observedTally struct {
 	failures     int
 	firstFailure error
 	failedStep   string
+	// Observations a batch did not write, each for a reason that is no
+	// failure (reportSkips). They have counters of their own: sent through
+	// the batch's first-failure report, one of them would stand in front of
+	// a real failure that came after it.
+	skippedRowElsewhere   int    // the account's identity row is on another row
+	firstRowElsewhere     string // the login of the first such
+	skippedNoIDLayout     int    // a forge instance no contributor id derives for
+	identitiesNotAttached int    // a second numbered account inside one entry
+	// skippedNotObserved: entries of a batch that makes no rows whose
+	// account has no row (upsertContributorBatch). It has a line of its
+	// own, from the caller that asked for such a batch.
+	skippedNotObserved int
+	// existingRowsOnly is not a count. It is the one instruction a batch's
+	// caller gives its entries (upsertContributorBatch), carried here
+	// because the tally is what every entry's write is already handed: an
+	// entry whose write MADE a contributors row is taken back and counted
+	// in skippedNotObserved.
+	existingRowsOnly bool
+}
+
+// reportSkips logs, once, the observations a batch skipped for a reason
+// that is no failure. Nothing is logged when there were none.
+func (t *observedTally) reportSkips(logger *slog.Logger) {
+	if t.skippedRowElsewhere+t.skippedNoIDLayout+t.identitiesNotAttached == 0 {
+		return
+	}
+	logger.Info("contributor batch: observations skipped (nothing was written for them)",
+		"account_has_a_row_elsewhere", t.skippedRowElsewhere,
+		"first_login_with_a_row_elsewhere", t.firstRowElsewhere,
+		"forge_instance_without_an_id_layout", t.skippedNoIDLayout,
+		"second_accounts_inside_one_entry", t.identitiesNotAttached)
 }
 
 // The names of the two steps in the tally's report.

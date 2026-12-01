@@ -101,8 +101,13 @@ func hProfile(id, activation string, parts ...string) string {
 // property no build of the harness sets. (An <os> activation's truth is the
 // machine's; the one case that has one names a family no machine is of.)
 const (
-	hByDefault       = "<activeByDefault>true</activeByDefault>"
-	hByJDK           = "<jdk>[1.8,)</jdk>"
+	hByDefault = "<activeByDefault>true</activeByDefault>"
+	hByJDK     = "<jdk>[1.8,)</jdk>"
+	// hByMachine is a <jdk> activator that holds on some JDK that runs Maven
+	// and not on another: a profile whose state is the building machine's
+	// (the one of hByJDK holds on every such JDK, and is decided on since
+	// review 15a, F8).
+	hByMachine       = "<jdk>[17,)</jdk>"
 	hByFileExists    = "<file><exists>pom.xml</exists></file>"
 	hByFileMissing   = "<file><missing>no-such-file.txt</missing></file>"
 	hByPropertyUnset = "<property><name>!aveloxis.harness.unset</name></property>"

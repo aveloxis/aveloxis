@@ -1,0 +1,20 @@
+{
+ "source": "p-builder",
+ "index": 76,
+ "name": "M5c jvm.config -D against maven.config -D",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${a}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Da=3\n",
+  ".mvn/jvm.config": "-Da=2\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -23,27 +23,6 @@ var knownBuildToolDifferences = []knownDifference{
 	// that builds: what such a profile decides is withheld
 	// (profile_not_determined), where Maven, on the machine the harness runs
 	// on, has an answer. These are the reader's design, not rules it lacks.
-	{tool: "maven", caseName: "a default profile beside a profile the JDK activates", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "1.2.3", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "activeByDefault is off when a sibling profile is active; whether the <jdk> sibling is active is the machine's, so whether the default profile's property stands is not determined"},
-	{tool: "maven", caseName: "a profile the JDK activates sets a property", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "9.9.9", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "<jdk>[1.8,)</jdk> is active on every JDK that runs a current Maven; which JDK a build has is the machine's, so the property is not determined"},
-	{tool: "maven", caseName: "a property activation: a property the JVM sets", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "9.9.9", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "a <property> activation asks the system properties too; java.version is set by every JVM, and what the machine sets is not determined here"},
-	{tool: "maven", caseName: "an os activation that no machine meets", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "1.2.3", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "an <os> activation is the machine's; the reader does not judge even one that no machine meets"},
-	{tool: "maven", caseName: "a file activation written with a property nothing sets", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "9.9.9", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "Maven leaves a reference nothing sets as written, and no such file exists; the reader reads only ${basedir} and ${project.basedir} in a <file> path, and any other reference may be the machine's"},
-	{tool: "maven", caseName: "a file activation written with a property of the pom", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "9.9.9", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "Maven 3.10 interpolates a <file> path with the pom's own properties; the reader reads only ${basedir} and ${project.basedir} there"},
-	{tool: "maven", caseName: "a file activation written with ${pom.basedir}, which Maven does not read", manifest: "app/pom.xml", dep: "g:m",
-		toolSays: "1.2.3", readerSays: "withheld:profile_not_determined", class: classWithheld,
-		rule: "Maven 3.10 leaves ${pom.basedir} in a <file> path as written, and no such file exists; to the reader it is a reference it does not read"},
 	// The same, where the profile also DECLARES the dependency: the pom's
 	// own declaration is withheld, and the profile's declaration is a row
 	// of its own, as every profile's is whether or not it is active (the
@@ -51,9 +30,9 @@ var knownBuildToolDifferences = []knownDifference{
 	// this one wrong by the harness's rule; it is the same row an inactive
 	// profile's declaration has always been.
 	{tool: "maven", caseName: "a default profile that is switched off declares the dependency with a version", manifest: "pom.xml", dep: "g:m",
-		toolSays: "1.2.3", readerSays: "2.0 + withheld:profile_not_determined", class: classWrong,
-		rule: "the <jdk> sibling switches the default profile off on the harness's machine: the pom's declaration takes the managed 1.2.3, and there is no 2.0. " +
-			"The reader does not know the machine: the pom's own declaration is withheld, and the profile's declaration stays a row"},
+		toolSays: "1.2.3", readerSays: "1.2.3 + 2.0", class: classWrong,
+		rule: "the <jdk>[1.8,) sibling holds on every JDK that runs Maven (decided since review 15a, F8) and switches the default profile off: the pom's declaration takes the managed 1.2.3. " +
+			"The declaration of the profile that is off stays a row of its own, valued as if its profile were on (the inventory's rule, Q9)"},
 
 	// Maven: what a default profile holds besides properties and managed
 	// entries.

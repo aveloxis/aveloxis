@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 27,
+ "name": "h28 ${modelVersion}: property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><modelVersion>28.9</modelVersion></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${modelVersion}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "28.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

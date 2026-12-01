@@ -32,7 +32,7 @@ var fullFormTests = []func(*testing.T){
 	TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt,
 	TestBuildFileReadersScaleLinearly,
 	TestGemLogicalLinesAnswersAsThePatternsDo,
-	TestThePomTreeAnswersAsTheNaiveReaderDoes,
+	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
 	TestTheGradleTreeAnswersAsTheNaiveReaderDoes,
 	TestTheGradleTreeAnswersAsTheIndependentReferenceDoes,
 }

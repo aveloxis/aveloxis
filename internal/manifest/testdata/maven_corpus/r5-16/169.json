@@ -1,0 +1,22 @@
+{
+ "source": "r5-16",
+ "index": 169,
+ "name": "s09 -f link/.., link -> a/b, pom in a and root",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "a/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>ra</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>11</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "a/b/": "",
+  "link@->": "a/b",
+  ".mvn/maven.config": "-f\nlink/..\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

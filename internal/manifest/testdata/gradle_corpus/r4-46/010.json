@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 10,
+ "name": "S12 gradle.ext and gradle.rootProject",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${gradle.rootProject.v}\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rv'\ngradle.ext.v = '3.0'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

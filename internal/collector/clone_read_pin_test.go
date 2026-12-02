@@ -119,6 +119,9 @@ var manifestUsesThatReadNothing = map[string]bool{
 	"CleanVersion": true, "NormalizeParsedVersion": true, "ParseSwiftPackageURL": true,
 	"SplitNPMSpec": true, "IsRBasePackage": true, "ParseRemotePom": true,
 	"Roster": true, "DeclaredKind": true,
+	// 0.29.294: the one reading of a gradle.lockfile's bytes, shared with
+	// the Gradle reader's lock stage; it is handed the bytes.
+	"ParseGradleLockfile": true,
 }
 
 // A workerBound registers one function the worker runs that takes such

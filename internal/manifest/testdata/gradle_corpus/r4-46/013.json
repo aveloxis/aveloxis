@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 13,
+ "name": "S20 include with leading colon deep and name moved",
+ "files": {
+  "build.gradle": "ext.v = '1.0'\n",
+  "core/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "lib/build.gradle": "ext.v = '2.0'\n",
+  "lib/core/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude ':lib:core'\nproject(':lib:core').projectDir = new File(settingsDir, 'core')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "core/build.gradle",
+   "module": ":lib:core",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "lib/core/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -66,6 +66,19 @@ cmd/aveloxis TestStopComponentDoesNotSignalOnePIDTwice
 internal/collector TestExecErrMapsAKilledSubprocessToContextCanceled
 internal/collector TestIsTransientNetErrorOnARealRefusedDial
 # Platform (darwin-only code paths; symlink support):
+# Gradle corpus cases whose recorded answer holds on one kind of file system
+# (review 55; approved by the operator, 2026-12-02): each skips where a probe of the
+# temporary file system lacks its property. On darwin's default volumes the
+# three case-sensitive recordings skip; on Linux and a case-sensitive APFS
+# volume the three case-insensitive ones; E03 skips only where an empty link
+# target is refused (Linux; APFS allows it).
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r11-53_024
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_006
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_034
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_035
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_036
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_037
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_038
 internal/collector TestLibmagicProbeReadsACancelAsCancel
 internal/collector TestCargoWorkspaceRootSymlinkIsNotRead
 internal/collector TestWhitespaceTypeChangeKeepsFilesAligned
@@ -138,6 +151,11 @@ internal/manifest TestTheMavenReaderAnswersAsMavenDoes
 # option table) and the Maven corpus's repository-backed cases (AVELOXIS_TEST_MAVEN_REPO: they
 # read the poms of a real Maven repository; the message names the variable).
 internal/manifest TestBuildToolMavenOptionsAreTheOnesTheReaderKnows
+# 0.29.294 (reviewed by the assistant 2026-12-01; approved by the operator, 2026-12-02): the Gradle
+# corpus RECORDER runs Gradle over a directory of cases to write testdata/gradle_corpus; it is a
+# tool, run by hand (AVELOXIS_GRADLE_CORPUS_FROM and AVELOXIS_TEST_BUILD_TOOLS=1). The corpus is
+# judged in every run by TestTheGradleCorpusAnswersAsGradleDid, which does not skip.
+internal/manifest TestRecordTheGradleCorpus
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_046
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_048
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_049

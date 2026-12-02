@@ -190,6 +190,10 @@ be relied on:
 - `platforms_disagree`: Gradle; more than one platform (or a platform and Spring's
   dependency-management plugin) gives the dependency a version and they do not agree in a
   way that can be settled.
+- `not_a_project` (0.29.294): Gradle; the build file is no project's. The settings file
+  of its build includes no project in that directory (no `include` names it, the project
+  was moved elsewhere with `projectDir`, or `buildFileName` names another file), so Gradle
+  never evaluates it. The declarations are kept, with no version.
 - `value_not_read`: Gradle; the version is written with a value that is not read. In
   0.29.215 that is an expression too long to be read whole; 0.29.217 adds more cases (see
   its entry above).

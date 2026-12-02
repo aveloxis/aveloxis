@@ -1,0 +1,31 @@
+{
+ "source": "r8-50",
+ "index": 6,
+ "name": "R R07 included build -> t/../logic, t -> x/y",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my-conv'\n}\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "logic/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "logic/settings.gradle": "rootProject.name = 'build-logic'\n",
+  "logic/src/main/groovy/my-conv.gradle": "ext.v = '9.9'\n",
+  "settings.gradle": "pluginManagement { includeBuild('build-logic') }\nrootProject.name = 'r50'\ninclude 'app'\n",
+  "x/logic/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "x/logic/settings.gradle": "rootProject.name = 'build-logic'\n",
+  "x/logic/src/main/groovy/my-conv.gradle": "ext.v = '2.0'\n",
+  "x/y/keep": ""
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "build-logic": "t/../logic",
+  "t": "x/y"
+ }
+}

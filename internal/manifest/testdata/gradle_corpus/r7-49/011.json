@@ -1,0 +1,20 @@
+{
+ "source": "r7-49",
+ "index": 11,
+ "name": "T T12 kts sub rootProject.extra[v]",
+ "files": {
+  "app/build.gradle.kts": "plugins { java }\nrootProject.extra[\"v\"] = \"2.0\"\ndependencies {\n    implementation(\"g:m:${rootProject.extra[\"v\"]}\")\n}\n",
+  "build.gradle.kts": "extra[\"v\"] = \"1.0\"\n",
+  "settings.gradle.kts": "rootProject.name = \"r49\"\ninclude(\"app\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

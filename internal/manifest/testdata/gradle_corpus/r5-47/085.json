@@ -1,0 +1,24 @@
+{
+ "source": "r5-47",
+ "index": 85,
+ "name": "Z Z4 settings is a link",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "b/build.gradle": "",
+  "build.gradle": "ext.v = '2.0'\n",
+  "conf/settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "settings.gradle": "conf/settings.gradle"
+ }
+}

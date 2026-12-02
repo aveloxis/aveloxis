@@ -133,6 +133,7 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 	// Cargo.toml of a workspace inherits from the same root, read once and
 	// never above the clone (v0.29.71).
 	walk := manifest.NewWalk(workDir, logger)
+	defer walk.Close()
 	if src != nil {
 		// v0.29.182: a Maven parent or BOM that is not in the clone is
 		// obtained from the configured Maven repositories, and stored.
@@ -153,6 +154,12 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 			return nil // one unreadable entry: skipped, the rest is walked
 		}
 		// Reject symlinks to prevent traversal attacks (see readManifestNames).
+		// filepath.Walk lstats every entry and does not descend into a
+		// link, and a link is skipped here: every path this walk hands the
+		// readers is workDir joined with real names, no link on the way
+		// (review 49, X6: so no manifest path the Gradle reader is asked
+		// for goes through a link out of the clone; its own resolver,
+		// gradle_fs.go, guards the paths a build names).
 		if info.Mode()&os.ModeSymlink != 0 {
 			return nil
 		}

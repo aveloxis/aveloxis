@@ -91,8 +91,8 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 	for r := 0; r < rounds; r++ {
 		tag := pathsTag("r28mix")
 		n1, n2, n3, n4 := smallUserID(), smallUserID(), smallUserID(), smallUserID()
-		g := 400_000 + int64(r) + n1%100_000
-		g2 := 900_000 + int64(r) + n2%50_000
+		g := mixGitLabNumber(t, store, 400_000, 100_000)
+		g2 := mixGitLabNumber(t, store, 900_000, 50_000)
 		x := adoptionHolder(t, store, tag, g)
 		seedIdentity(t, store, x, model.PlatformGitLab, g, tag, tag+"-a@example.org")
 		z1, z2, z4 := uuid.New().String(), uuid.New().String(), uuid.New().String()

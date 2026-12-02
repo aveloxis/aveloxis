@@ -1,0 +1,28 @@
+{
+ "source": "r4-46",
+ "index": 28,
+ "name": "P16 project version from own properties",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$version\"\n}\ndependencies { implementation \"g:n:${rootProject.version}\" }\n",
+  "a/gradle.properties": "version=3.0\n",
+  "gradle.properties": "version=1.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:n",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

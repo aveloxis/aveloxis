@@ -308,7 +308,7 @@ func TestAMergeNeverSoftDeletesARowCarryingAnotherAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	tag, n := pathsTag("r22-glloser"), smallUserID()
-	g := 500_000 + n%1000
+	g := mixGitLabNumber(t, store, 500_000, 1000)
 	x := adoptionHolder(t, store, tag, g)
 	seedIdentity(t, store, x, model.PlatformGitLab, g, tag, tag+"-a@example.org")
 	d := detID(1, n)
@@ -488,7 +488,7 @@ func extendedMix(t *testing.T, withMerge bool) {
 	for r := 0; r < extendedMixRounds; r++ {
 		tag := pathsTag("r22mix")
 		n1, n2, n3 := smallUserID(), smallUserID(), smallUserID()
-		g := 400_000 + int64(r) + n1%100_000
+		g := mixGitLabNumber(t, store, 400_000, 100_000)
 		x := adoptionHolder(t, store, tag, g)
 		seedIdentity(t, store, x, model.PlatformGitLab, g, tag, tag+"-a@example.org")
 		z1, z2 := uuid.New().String(), uuid.New().String()

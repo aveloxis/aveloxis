@@ -26,6 +26,7 @@ syslog
 !internal/manifest/testdata/manifest_corpus/*.json
 # 0.29.293: the Maven reader's corpus, one directory per source, each case with Maven's own answer.
 !internal/manifest/testdata/maven_corpus/*/*.json
+!internal/manifest/testdata/gradle_corpus/*/*.json
 !internal/pkgid/testdata/*.json
 # data-test snapshot inputs (0.29.142): the release's content rules, the
 # statement probes and the fleet shapes — named patterns only, so a scratch

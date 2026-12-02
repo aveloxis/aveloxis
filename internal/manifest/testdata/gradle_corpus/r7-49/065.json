@@ -1,0 +1,26 @@
+{
+ "source": "r7-49",
+ "index": 65,
+ "name": "X X03 gradle dir link l/../cat, l -> x/y",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.mm\n}\n",
+  "cat/libs.versions.toml": "[libraries]\nmm = \"g:m:1.0\"\n",
+  "settings.gradle": "rootProject.name = 'r49'\n",
+  "x/cat/libs.versions.toml": "[libraries]\nmm = \"g:m:2.0\"\n",
+  "x/y/keep": ""
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle": "l/../cat",
+  "l": "x/y"
+ }
+}

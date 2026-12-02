@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 10,
+ "name": "W O11 groovy resolution strategy and release flag",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ngroup = 'org.rs'\nversion = '1.0.0'\next.guavaVersion = '32.1.3-jre'\nconfigurations.all {\n    resolutionStrategy {\n        force \"com.google.guava:guava:$guavaVersion\"\n        cacheChangingModulesFor 0, 'seconds'\n    }\n}\ntasks.withType(JavaCompile) {\n    options.compilerArgs += ['-Xlint:deprecation']\n    options.fork = true\n}\ndependencies {\n    implementation \"com.google.guava:guava:$guavaVersion\"\n    implementation \"org.rs:util:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rs'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "com.google.guava:guava",
+   "mode": "declared",
+   "tool": "32.1.3-jre"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.rs:util",
+   "mode": "declared",
+   "tool": "1.0.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,22 @@
+{
+ "source": "r11-53",
+ "index": 32,
+ "name": "R R04 apply from a script linked out of the clone (/etc/hosts is not Groovy: Gradle fails) [the recording shows Gradle failed: Script compilation failed on c.gradle; recorded as (build failed)]",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply from: 'c.gradle'\ndependencies {\n    implementation 'g:m:2.0'\n}\n",
+  "settings.gradle": "rootProject.name = 'r53'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(build failed)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "c.gradle": "/etc/hosts"
+ }
+}

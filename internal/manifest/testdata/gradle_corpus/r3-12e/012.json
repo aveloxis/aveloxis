@@ -1,0 +1,24 @@
+{
+ "source": "r3-12e",
+ "index": 12,
+ "name": "GE19 samples/demo own build with a subproject; both builds have gradle.properties",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "samples/demo/gradle.properties": "libVersion=3.0\n",
+  "samples/demo/settings.gradle": "rootProject.name = 'sample'\ninclude 'sub'\n",
+  "samples/demo/sub/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "in": "samples/demo",
+ "subjects": [
+  {
+   "manifest": "samples/demo/sub/build.gradle",
+   "module": ":sub",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.293 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.295 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=df4d3618"></script>
+      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2123,6 +2123,10 @@ another profile of the same pom is active.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code>: Gradle; more than one platform (or a platform and Spring’s
 dependency-management plugin) gives the dependency a version and they do not agree in a
 way that can be settled.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no project’s. The settings file
+of its build includes no project in that directory (no <code class="docutils literal notranslate"><span class="pre">include</span></code> names it, the project
+was moved elsewhere with <code class="docutils literal notranslate"><span class="pre">projectDir</span></code>, or <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> names another file), so Gradle
+never evaluates it. The declarations are kept, with no version.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>: Gradle; the version is written with a value that is not read. In
 0.29.215 that is an expression too long to be read whole; 0.29.217 adds more cases (see
 its entry above).</p></li>

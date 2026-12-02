@@ -1,0 +1,24 @@
+{
+ "source": "r11-53",
+ "index": 9,
+ "name": "C C02 projectDir lnk -> real and another projectDir real (one dir both ways)",
+ "files": {
+  "build.gradle": "",
+  "real/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'a', 'b'\nproject(':a').projectDir = file('lnk')\nproject(':b').projectDir = file('real')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "real"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "source": "s1-builder",
+ "index": 52,
+ "name": "ext in the root, named through rootProject",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:${rootProject.ext.libVersion}\"\n}\n",
+  "build.gradle": "ext.libVersion = '2.0'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

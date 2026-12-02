@@ -43,7 +43,7 @@ func TestTheCommitResolverDoesNotAdoptARowOnceTheAccountHasAnother(t *testing.T)
 	for _, variant := range []string{"its derived-id row", "its derived-id row with no identity row", "an identity row on another row", "the address search's link"} {
 		t.Run(variant, func(t *testing.T) {
 			tag, n := pathsTag("full-adopt-late"), smallUserID()
-			x := adoptionHolder(t, store, tag, 900_000+n%1000)
+			x := adoptionHolder(t, store, tag, mixGitLabNumber(t, store, 900_000, 50_000))
 			z := uuid.New().String()
 			removeContributors(t, store, detID(1, n), z)
 			if variant == "the address search's link" {
@@ -125,7 +125,7 @@ func TestTheCommitResolverWritesTheIdentityRowOfTheRowItWrites(t *testing.T) {
 	ctx := context.Background()
 	t.Run("an adopted row", func(t *testing.T) {
 		tag, n := pathsTag("full-adopt-ident"), smallUserID()
-		x := adoptionHolder(t, store, tag, 900_000+n%1000)
+		x := adoptionHolder(t, store, tag, mixGitLabNumber(t, store, 900_000, 50_000))
 		removeContributors(t, store, detID(1, n))
 		created, got, err := store.UpsertContributorFull(ctx, detID(1, n), tag, n, tag+"-a@example.org")
 		if err != nil || created || got != x {

@@ -1601,7 +1601,8 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_libyear (
     -- obtained: inherited_not_found, inherited_lookup_failed or
     -- inherited_repository_refused; 0.29.215 adds profile_managed,
     -- platforms_disagree and value_not_read; 0.29.286 adds
-    -- profile_not_determined (docs/schema.md). NULL otherwise.
+    -- profile_not_determined; 0.29.294 adds not_a_project (docs/schema.md).
+    -- NULL otherwise.
     version_reason   TEXT,
     -- v0.29.185: the package repository hosts whose fetched poms this
     -- version was worked out through (a parent from one, a BOM from

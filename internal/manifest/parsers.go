@@ -1416,50 +1416,71 @@ func (e *ManifestTooLargeError) Error() string {
 // held. The bound is on the bytes of the file: a UTF-16 file's text is
 // about half of them.
 func ReadManifestWithin(path string, max int64) ([]byte, error) {
-	var data []byte
-	if max <= 0 {
-		var err error
-		if data, err = os.ReadFile(path); err != nil {
-			return nil, err
-		}
-	} else {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		if info, err := f.Stat(); err != nil {
-			return nil, err
-		} else if info.Mode().IsRegular() && info.Size() > max {
-			return nil, &ManifestTooLargeError{Path: path, Size: info.Size(), Max: max}
-		}
-		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
-			// A regular file is read into ONE buffer of its length (and a
-			// byte, to see that it grew). io.ReadAll grows its buffer by
-			// doubling and copying, which held two to three times the
-			// file between two looks of a memory watchdog (0.29.215,
-			// review round 8: 243 MiB read at a 256 MiB limit reached 828
-			// MiB resident).
-			data = make([]byte, info.Size()+1)
-			n, rerr := io.ReadFull(f, data)
-			if rerr == nil {
-				return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max} // it grew past the length it had
-			}
-			if !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
-				return nil, rerr
-			}
-			data = data[:n]
-		} else {
-			if data, err = io.ReadAll(io.LimitReader(f, max+1)); err != nil {
-				return nil, err
-			}
-			if int64(len(data)) > max {
-				return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max}
-			}
-		}
+	data, err := readBytesWithin(path, max)
+	if err != nil {
+		return nil, err
 	}
-	data = decodeIfUTF16(data)
-	return bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}), nil
+	return decodeManifestBytes(data), nil
+}
+
+// readBytesWithin is the package's one raw read of a file, under the bound of
+// ReadManifestWithin: the bytes as they are on disk. ReadManifestWithin
+// decodes them; gradle.properties is handed to Properties.load as bytes
+// (Gradle reads it so: review 46, H15).
+func readBytesWithin(path string, max int64) ([]byte, error) {
+	if max <= 0 {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readOpenedWithin(f, path, max)
+}
+
+// readOpenedWithin is readBytesWithin's reading of a file already open
+// (the Gradle reader opens its files through an os.Root: gradle_fs.go):
+// never more than max+1 bytes of it held, a regular file longer than max
+// refused from its length before any of it is read.
+func readOpenedWithin(f *os.File, path string, max int64) ([]byte, error) {
+	var data []byte
+	if info, err := f.Stat(); err != nil {
+		return nil, err
+	} else if info.Mode().IsRegular() && info.Size() > max {
+		return nil, &ManifestTooLargeError{Path: path, Size: info.Size(), Max: max}
+	}
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+		// A regular file is read into ONE buffer of its length (and a
+		// byte, to see that it grew). io.ReadAll grows its buffer by
+		// doubling and copying, which held two to three times the
+		// file between two looks of a memory watchdog (0.29.215,
+		// review round 8: 243 MiB read at a 256 MiB limit reached 828
+		// MiB resident).
+		data = make([]byte, info.Size()+1)
+		n, rerr := io.ReadFull(f, data)
+		if rerr == nil {
+			return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max} // it grew past the length it had
+		}
+		if !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
+			return nil, rerr
+		}
+		return data[:n], nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max}
+	}
+	return data, nil
+}
+
+// decodeManifestBytes is ReadManifestWithin's decoding: UTF-16 to UTF-8,
+// a UTF-8 byte-order mark dropped.
+func decodeManifestBytes(data []byte) []byte {
+	return bytes.TrimPrefix(decodeIfUTF16(data), []byte{0xef, 0xbb, 0xbf})
 }
 
 // decodeIfUTF16 detects UTF-16 BOM and converts to UTF-8. Some Windows-created

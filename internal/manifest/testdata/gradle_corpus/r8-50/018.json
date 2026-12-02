@@ -1,0 +1,26 @@
+{
+ "source": "r8-50",
+ "index": 18,
+ "name": "R R19 gradle dir -> cfg/../gradle-real, cfg -> a/b",
+ "files": {
+  "a/b/keep": "",
+  "a/gradle-real/libs.versions.toml": "[libraries]\nmm = \"g:m:2.0\"\n",
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.mm\n}\n",
+  "gradle-real/libs.versions.toml": "[libraries]\nmm = \"g:m:9.9\"\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "cfg": "a/b",
+  "gradle": "cfg/../gradle-real"
+ }
+}

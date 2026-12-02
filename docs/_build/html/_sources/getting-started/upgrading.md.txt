@@ -166,6 +166,19 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.295: the Gradle reader follows Gradle's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. This release completes the Maven and Gradle corrections to 0.29.286.**
+
+- **What changes.** Each Gradle build is evaluated the way Gradle evaluates it: the settings file first (which directories are projects), `gradle.properties` as Java reads them, then each project, root first, in one pass from top to bottom. `allprojects`, `subprojects`, `project(':x')` and `apply from:` take effect where they are written; `afterEvaluate` runs last. A statement the reader cannot evaluate makes only the names it could set unknown. Detail and the known differences: the Gradle section of [Analysis](../architecture/analysis.md).
+- **Lockfiles.** Where dependency locking is on, the lock state decides the version; the static reading is not used for that dependency.
+- **`not_a_project`.** A build file that no build evaluates (not included by any settings file) keeps its rows without a version, with the new `version_reason` `not_a_project`. The REST API lists it with the other reasons.
+- **Files and links.** Every file the reader opens goes through `os.Root` on the clone: nothing outside the clone is read, and links are followed as the kernel follows them, within bounds (refused: links that leave the clone, absolute links, more than 16 links on one path).
+- **What you will see.** At each Gradle repository's next analysis its dependency versions move toward what Gradle builds; some versions stored before are now withheld, with their reason.
+- **Tests.** The per-package test timeout is 120 minutes.
+
+**0.29.294: tests and CI only. No schema or configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the Gradle corrections to 0.29.286 follow.**
+
+- Nothing changes in what Aveloxis collects or stores. The contributor tests draw their GitLab account numbers from one allocator that never hands out a number already in the database, and the test suite's per-package timeout is 60 minutes.
+
 **0.29.293: the Maven reader follows Maven's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the Gradle corrections to 0.29.286 follow.**
 
 - **What changes.** Each Maven build is read the way Maven builds it: the build's command line (`.mvn/maven.config`, `.mvn/jvm.config`) first, then profile activation, inheritance, one interpolation, then imports, started at the root pom of each build. A pom that two builds reach is read with each; a value they do not give alike is withheld (`value_not_read`). Detail and the full rules: the "Maven: read as a tree" section of [Analysis](../architecture/analysis.md).

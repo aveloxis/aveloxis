@@ -1,0 +1,35 @@
+{
+ "source": "r6-48",
+ "index": 11,
+ "name": "W O13 groovy publishing pom block and a sibling by version",
+ "files": {
+  "build.gradle": "allprojects {\n    group = 'org.pub'\n    version = '0.7.0'\n}\nsubprojects {\n    apply plugin: 'java-library'\n    apply plugin: 'maven-publish'\n    java { withSourcesJar() }\n    publishing {\n        publications {\n            mavenJava(MavenPublication) {\n                from components.java\n                pom.withXml { asNode().appendNode('description', 'x') }\n            }\n        }\n    }\n    tasks.withType(Javadoc) { options.encoding = 'UTF-8' }\n    test { systemProperties += ['user.timezone': 'UTC'] }\n}\n",
+  "client/build.gradle": "dependencies {\n    api \"org.pub:model:$version\"\n    implementation 'com.squareup.okhttp3:okhttp:4.12.0'\n}\n",
+  "model/build.gradle": "dependencies {\n    compileOnly 'org.projectlombok:lombok:1.18.30'\n}\n",
+  "settings.gradle": "rootProject.name = 'pub'\ninclude 'model', 'client'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "client/build.gradle",
+   "module": ":client",
+   "dep": "org.pub:model",
+   "mode": "declared",
+   "tool": "0.7.0"
+  },
+  {
+   "manifest": "client/build.gradle",
+   "module": ":client",
+   "dep": "com.squareup.okhttp3:okhttp",
+   "mode": "declared",
+   "tool": "4.12.0"
+  },
+  {
+   "manifest": "model/build.gradle",
+   "module": ":model",
+   "dep": "org.projectlombok:lombok",
+   "mode": "declared",
+   "tool": "1.18.30"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

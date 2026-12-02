@@ -1,0 +1,21 @@
+{
+ "source": "r3-12e",
+ "index": 6,
+ "name": "GE10 include 'libs:core' with root subprojects ext and root gradle.properties",
+ "files": {
+  "build.gradle": "subprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "libs/core/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'libs:core'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "libs/core/build.gradle",
+   "module": ":libs:core",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

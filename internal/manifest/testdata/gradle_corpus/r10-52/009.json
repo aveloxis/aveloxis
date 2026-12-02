@@ -1,0 +1,59 @@
+{
+ "source": "r10-52",
+ "index": 9,
+ "name": "N N09b link sum 3 dirs x 8 + 8 = 33 (3 dirs x 8 + gradle.properties link + 8 = 33 links)",
+ "files": {
+  "build.gradle": "",
+  "r0/k": "",
+  "r0/r1/k": "",
+  "r0/r1/r2/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "r0/r1/r2/k": "",
+  "r0/r1/r2/p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('l0_0/l1_0/l2_0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "r0/r1/r2/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "l0_0": "l0_1",
+  "l0_1": "l0_2",
+  "l0_2": "l0_3",
+  "l0_3": "l0_4",
+  "l0_4": "l0_5",
+  "l0_5": "l0_6",
+  "l0_6": "l0_7",
+  "l0_7": "r0",
+  "r0/l1_0": "l1_1",
+  "r0/l1_1": "l1_2",
+  "r0/l1_2": "l1_3",
+  "r0/l1_3": "l1_4",
+  "r0/l1_4": "l1_5",
+  "r0/l1_5": "l1_6",
+  "r0/l1_6": "l1_7",
+  "r0/l1_7": "r1",
+  "r0/r1/l2_0": "l2_1",
+  "r0/r1/l2_1": "l2_2",
+  "r0/r1/l2_2": "l2_3",
+  "r0/r1/l2_3": "l2_4",
+  "r0/r1/l2_4": "l2_5",
+  "r0/r1/l2_5": "l2_6",
+  "r0/r1/l2_6": "l2_7",
+  "r0/r1/l2_7": "r2",
+  "r0/r1/r2/f0": "f1",
+  "r0/r1/r2/f1": "f2",
+  "r0/r1/r2/f2": "f3",
+  "r0/r1/r2/f3": "f4",
+  "r0/r1/r2/f4": "f5",
+  "r0/r1/r2/f5": "f6",
+  "r0/r1/r2/f6": "f7",
+  "r0/r1/r2/f7": "p.properties",
+  "r0/r1/r2/gradle.properties": "f0"
+ }
+}

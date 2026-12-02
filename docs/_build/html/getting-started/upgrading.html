@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.293 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.295 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=df4d3618"></script>
+      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2073,6 +2073,19 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.295: the Gradle reader follows Gradle’s own order. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. This release completes the Maven and Gradle corrections to 0.29.286.</strong></p>
+<ul class="simple">
+<li><p><strong>What changes.</strong> Each Gradle build is evaluated the way Gradle evaluates it: the settings file first (which directories are projects), <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code> as Java reads them, then each project, root first, in one pass from top to bottom. <code class="docutils literal notranslate"><span class="pre">allprojects</span></code>, <code class="docutils literal notranslate"><span class="pre">subprojects</span></code>, <code class="docutils literal notranslate"><span class="pre">project(':x')</span></code> and <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span></code> take effect where they are written; <code class="docutils literal notranslate"><span class="pre">afterEvaluate</span></code> runs last. A statement the reader cannot evaluate makes only the names it could set unknown. Detail and the known differences: the Gradle section of <a class="reference internal" href="../architecture/analysis.html"><span class="std std-doc">Analysis</span></a>.</p></li>
+<li><p><strong>Lockfiles.</strong> Where dependency locking is on, the lock state decides the version; the static reading is not used for that dependency.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">not_a_project</span></code>.</strong> A build file that no build evaluates (not included by any settings file) keeps its rows without a version, with the new <code class="docutils literal notranslate"><span class="pre">version_reason</span></code> <code class="docutils literal notranslate"><span class="pre">not_a_project</span></code>. The REST API lists it with the other reasons.</p></li>
+<li><p><strong>Files and links.</strong> Every file the reader opens goes through <code class="docutils literal notranslate"><span class="pre">os.Root</span></code> on the clone: nothing outside the clone is read, and links are followed as the kernel follows them, within bounds (refused: links that leave the clone, absolute links, more than 16 links on one path).</p></li>
+<li><p><strong>What you will see.</strong> At each Gradle repository’s next analysis its dependency versions move toward what Gradle builds; some versions stored before are now withheld, with their reason.</p></li>
+<li><p><strong>Tests.</strong> The per-package test timeout is 120 minutes.</p></li>
+</ul>
+<p><strong>0.29.294: tests and CI only. No schema or configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Still not for deployment: the Gradle corrections to 0.29.286 follow.</strong></p>
+<ul class="simple">
+<li><p>Nothing changes in what Aveloxis collects or stores. The contributor tests draw their GitLab account numbers from one allocator that never hands out a number already in the database, and the test suite’s per-package timeout is 60 minutes.</p></li>
+</ul>
 <p><strong>0.29.293: the Maven reader follows Maven’s own order. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Still not for deployment: the Gradle corrections to 0.29.286 follow.</strong></p>
 <ul class="simple">
 <li><p><strong>What changes.</strong> Each Maven build is read the way Maven builds it: the build’s command line (<code class="docutils literal notranslate"><span class="pre">.mvn/maven.config</span></code>, <code class="docutils literal notranslate"><span class="pre">.mvn/jvm.config</span></code>) first, then profile activation, inheritance, one interpolation, then imports, started at the root pom of each build. A pom that two builds reach is read with each; a value they do not give alike is withheld (<code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>). Detail and the full rules: the “Maven: read as a tree” section of <a class="reference internal" href="../architecture/analysis.html"><span class="std std-doc">Analysis</span></a>.</p></li>

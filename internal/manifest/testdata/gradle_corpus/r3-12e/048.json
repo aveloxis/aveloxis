@@ -1,0 +1,22 @@
+{
+ "source": "r3-12e",
+ "index": 48,
+ "name": "GO-subprojects-TS",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    apply plugin: 'java'\n    apply from: \"$rootDir/versions2.gradle\"\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n",
+  "versions2.gradle": "ext.libVersion = '5.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

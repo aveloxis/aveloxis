@@ -9652,7 +9652,7 @@ components:
           description: How the version was worked out when it was not simply declared (`locked`, `locked-several`, `managed`). Absent otherwise.
         version_reason:
           type: string
-          enum: [inherited_not_found, inherited_lookup_failed, inherited_repository_refused, profile_managed, profile_not_determined, platforms_disagree, value_not_read]
+          enum: [inherited_not_found, inherited_lookup_failed, inherited_repository_refused, profile_managed, profile_not_determined, platforms_disagree, value_not_read, not_a_project]
           description: |
             Why there is no version, when the build file names none that can
             be relied on. Absent otherwise. A value a client does not know
@@ -9683,6 +9683,12 @@ components:
             profile would change, and for what a default profile beside it
             sets (Maven switches a default profile off when another
             profile of the same pom is active).
+            `not_a_project` (0.29.294): Gradle; the build file is no
+            project's: the settings file of its build includes no project
+            there (no include names the directory, the project was moved
+            with projectDir, or buildFileName names another file), so
+            Gradle never evaluates it. Its declarations are kept, with no
+            version.
             `platforms_disagree` (0.29.215): Gradle; more than one platform
             (or a platform and Spring's dependency-management plugin) gives
             the dependency a version, and they do not agree in a way that

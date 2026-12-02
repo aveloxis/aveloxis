@@ -1,0 +1,32 @@
+{
+ "source": "r12-54",
+ "index": 16,
+ "name": "N N17 settings.gradle an 8-link chain",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app/gradle.properties": "v=2.0\n",
+  "build.gradle": "",
+  "real.settings": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('app')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "s0": "s1",
+  "s1": "s2",
+  "s2": "s3",
+  "s3": "s4",
+  "s4": "s5",
+  "s5": "s6",
+  "s6": "s7",
+  "s7": "real.settings",
+  "settings.gradle": "s0"
+ }
+}

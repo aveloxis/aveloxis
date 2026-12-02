@@ -140,19 +140,25 @@ func TestGradlePlatformForms(t *testing.T) {
 	versionless := "\ndependencies { implementation 'com.fasterxml.jackson.core:jackson-databind' }\n"
 	cases := map[string]map[string]string{
 		"from the root's subprojects block": {
+			"settings.gradle":  "include 'app'\n",
 			"build.gradle":     "subprojects { dependencies { implementation platform('org.springframework.boot:spring-boot-dependencies:3.2.0') } }",
 			"app/build.gradle": versionless,
 		},
 		"from the root's allprojects block (kts)": {
-			"build.gradle.kts": `allprojects { dependencies { "implementation"(platform("org.springframework.boot:spring-boot-dependencies:3.2.0")) } }`,
-			"app/build.gradle": versionless,
+			"settings.gradle.kts": "include(\"app\")\n",
+			"build.gradle.kts":    `allprojects { dependencies { "implementation"(platform("org.springframework.boot:spring-boot-dependencies:3.2.0")) } }`,
+			"app/build.gradle":    versionless,
 		},
 		"a catalogue accessor": {
+			"settings.gradle":           "include 'app'\n",
 			"gradle/libs.versions.toml": "[libraries]\nboot-bom = { module = \"org.springframework.boot:spring-boot-dependencies\", version = \"3.2.0\" }\n",
 			"app/build.gradle":          "dependencies { implementation platform(libs.boot.bom)\n implementation 'com.fasterxml.jackson.core:jackson-databind' }",
 		},
 		"dependency-management imports": {
-			"app/build.gradle": "dependencyManagement { imports { mavenBom \"org.springframework.boot:spring-boot-dependencies:${bootVersion}\" } }\next.bootVersion = '3.2.0'" + versionless,
+			// ext first: Gradle runs the file in one pass, and with the
+			// assignment after the import the build fails (unknown
+			// property); the two-pass reader read this order too.
+			"app/build.gradle": "ext.bootVersion = '3.2.0'\ndependencyManagement { imports { mavenBom \"org.springframework.boot:spring-boot-dependencies:${bootVersion}\" } }\n" + versionless,
 		},
 		"the Spring Boot plugin with dependency management": {
 			"app/build.gradle": "plugins {\n id 'java'\n id 'org.springframework.boot' version '3.2.0'\n id 'io.spring.dependency-management' version '1.1.4'\n}" + versionless,

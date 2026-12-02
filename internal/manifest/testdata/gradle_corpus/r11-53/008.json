@@ -1,0 +1,30 @@
+{
+ "source": "r11-53",
+ "index": 8,
+ "name": "C C01 nested projects a/b and a/b/c, each its own gradle.properties",
+ "files": {
+  "a/b/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/b/c/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/b/c/gradle.properties": "v=2.0\n",
+  "a/b/gradle.properties": "v=1.5\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'p1', 'p2'\nproject(':p1').projectDir = file('a/b')\nproject(':p2').projectDir = file('a/b/c')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/build.gradle",
+   "module": ":p1",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "a/b/c/build.gradle",
+   "module": ":p2",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

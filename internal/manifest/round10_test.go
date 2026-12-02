@@ -145,7 +145,11 @@ func TestASpringPropertyIsTakenOnlyWhereTheFileSurelySetsIt(t *testing.T) {
 		// then the reader could not tell whose the assignment was, and gave
 		// no version (value_not_read).
 		"inside subprojects, for the root": {r8Build(r9Plugins + "subprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "2.14.1", ""},
-		"inside allprojects, for the root": {r8Build(r9Plugins + "allprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "", notRead},
+		// allprojects runs on the root too (DefaultProject.allprojects; the
+		// harness's "allprojects assigns, then the root's own ext"): the
+		// root's property, set once (0.29.294; the two-pass reader could
+		// not tell the root from the projects below and withheld).
+		"inside allprojects, for the root": {r8Build(r9Plugins + "allprojects {\n ext['x.version'] = '2.17.1'\n}\n" + r9Deps), "build.gradle", "2.17.1", ""},
 		"an entry of a map":                {r8Build(r9Plugins + "ext.x = [version: '9']\n" + r9Deps), "build.gradle", "2.14.1", ""},
 	} {
 		got := r8Gradle(t, r9Boot(), c.files, c.rel)

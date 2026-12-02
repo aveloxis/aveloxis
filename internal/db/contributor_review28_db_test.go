@@ -66,7 +66,7 @@ func TestAMergeNeverTakesAnotherAccountsRowWithoutItsIdentityRow(t *testing.T) {
 	ctx := context.Background()
 	seed := func(t *testing.T, what string) (tag string, a, g int64, dg, da string) {
 		tag, a = pathsTag(what), smallUserID()
-		g = 750_000 + a%1000
+		g = mixGitLabNumber(t, store, 750_000, 1000)
 		dg, da = detID(2, g), detID(1, a)
 		mustExecRetry(ctx, t, store, `DELETE FROM aveloxis_data.contributor_identities WHERE platform_id = 2 AND platform_user_id = $1`, g)
 		seedRow(t, store, dg, tag, tag+"-g@example.org", 0, nil, g, "", tag)

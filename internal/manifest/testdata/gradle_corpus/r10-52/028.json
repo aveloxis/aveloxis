@@ -1,0 +1,42 @@
+{
+ "source": "r10-52",
+ "index": 28,
+ "name": "H H06 three copies same size/mtime/mode, middle one a hard link of the first",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/gradle.properties": "v=1.5\n",
+  "b/gradle.properties": "v=2.0\n",
+  "build.gradle": "",
+  "c/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "c/gradle.properties": "v=3.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'a', 'b', 'c'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "b/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "c/build.gradle",
+   "module": ":c",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "hard": {
+  "b/build.gradle": "a/build.gradle"
+ },
+ "same_mtime": true
+}

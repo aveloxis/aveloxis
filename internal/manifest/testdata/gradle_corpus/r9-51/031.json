@@ -1,0 +1,24 @@
+{
+ "source": "r9-51",
+ "index": 31,
+ "name": "G G11 apply from via a link whose target is lf/../common.gradle, lf -> a file",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ntry { apply from: 'c.gradle' } catch (e) { }\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "common.gradle": "ext.v = '2.0'\n",
+  "settings.gradle": "rootProject.name = 'r51'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "c.gradle": "lf/../common.gradle",
+  "lf": "settings.gradle"
+ }
+}

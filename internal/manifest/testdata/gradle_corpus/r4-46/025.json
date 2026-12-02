@@ -1,0 +1,27 @@
+{
+ "source": "r4-46",
+ "index": 25,
+ "name": "P12 CRLF and CR continuation",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\ndependencies { implementation \"g:n:$w\" }\n",
+  "gradle.properties": "v=2.\\\r5\r\nw=3.0\r\n",
+  "settings.gradle": "rootProject.name = 'rv'\n\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.5"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:n",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

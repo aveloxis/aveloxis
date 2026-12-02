@@ -1,0 +1,19 @@
+{
+ "source": "r4-46",
+ "index": 91,
+ "name": "K6b kotlin property()",
+ "files": {
+  "build.gradle.kts": "plugins { java }\n\ndependencies {\n    implementation(\"g:m:${property(\"v\")}\")\n}\n",
+  "gradle.properties": "v=6.2\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "6.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

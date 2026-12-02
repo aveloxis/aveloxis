@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 77,
+ "name": "K K9 if expression",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval v = if (hasProperty(\"flag\")) \"2.0\" else \"1.0\"\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "gradle.properties": "flag=x\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

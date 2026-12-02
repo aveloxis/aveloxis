@@ -1,0 +1,28 @@
+{
+ "source": "r6-48",
+ "index": 3,
+ "name": "W O04 groovy group path for publishing",
+ "files": {
+  "api/build.gradle": "dependencies {\n    compileOnly 'com.google.code.findbugs:jsr305:3.0.2'\n}\n",
+  "build.gradle": "allprojects {\n    group = 'net.gp'\n    version = '5.0.1'\n}\nsubprojects {\n    apply plugin: 'java-library'\n    apply plugin: 'maven-publish'\n    def groupPath = project.group.toString().replace('.', '/')\n    publishing {\n        repositories { maven { url = rootProject.uri(\"build/repo/${groupPath}\") } }\n    }\n}\n",
+  "impl/build.gradle": "dependencies {\n    api \"${project.group}:api:${project.version}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'gp'\ninclude 'api', 'impl'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "impl/build.gradle",
+   "module": ":impl",
+   "dep": "net.gp:api",
+   "mode": "declared",
+   "tool": "5.0.1"
+  },
+  {
+   "manifest": "api/build.gradle",
+   "module": ":api",
+   "dep": "com.google.code.findbugs:jsr305",
+   "mode": "declared",
+   "tool": "3.0.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

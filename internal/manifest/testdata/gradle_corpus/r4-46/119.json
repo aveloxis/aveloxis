@@ -1,0 +1,19 @@
+{
+ "source": "r4-46",
+ "index": 119,
+ "name": "Y14 negated string property",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = !offline ? '1.0' : '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "offline=false\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

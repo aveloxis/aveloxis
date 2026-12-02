@@ -51,21 +51,6 @@ var knownBuildToolDifferences = []knownDifference{
 		rule: "Maven 3 does not look in the build for a parent whose <relativePath/> is empty: only in the repositories. " +
 			"(Once the parent is installed the answer is the reader's; Maven 4 looks in the build. The reader's choice may be the wanted one.)"},
 
-	// Gradle.
-	{tool: "gradle", caseName: "a catalogue written in the settings file", manifest: "app/build.gradle", dep: "g:m",
-		toolSays: "3.1", readerSays: "(not declared)", class: classMissing,
-		rule: "versionCatalogs { libs { version(...); library(...) } } in the settings file is a catalogue like libs.versions.toml"},
-	// Gradle: a name the build assigns twice. Gradle runs the script and the
-	// last assignment before the use stands. The reader does not run it: two
-	// different values in one file are usually the two branches of a
-	// condition, and it gives none. Since 0.29.277 the row says so.
-	{tool: "gradle", caseName: "a value assigned twice before its use", manifest: "app/build.gradle", dep: "g:m",
-		toolSays: "2.0", readerSays: "withheld:value_not_read", class: classWithheld,
-		rule: "the last assignment before the use is the value; the reader gives none for a name assigned twice with different values, and says value_not_read"},
-	{tool: "gradle", caseName: "a value assigned twice in the root, read by a subproject", manifest: "app/build.gradle", dep: "g:m",
-		toolSays: "2.0", readerSays: "withheld:value_not_read", class: classWithheld,
-		rule: "the root's last assignment is what the subproject inherits; the reader hands down no value for a name the file above assigns twice, and says value_not_read"},
-	{tool: "gradle", caseName: "allprojects assigns, then the root's own ext", manifest: "build.gradle", dep: "g:m",
-		toolSays: "4.0", readerSays: "withheld:value_not_read", class: classWithheld,
-		rule: "the root's own later assignment stands for the root (the subproject keeps the block's 2.0, which the reader reads); for the root the reader sees two values and gives none"},
+	// Gradle: none (0.29.294: the reader evaluates in Gradle's order; the
+	// remaining differences are the corpus's, gradle_corpus_known.tsv).
 }

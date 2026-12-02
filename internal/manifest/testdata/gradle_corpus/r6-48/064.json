@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 64,
+ "name": "U U15b kotlin with(extra) set",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"1.0\"\nwith(extra) { set(\"v\", \"2.0\") }\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"u\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

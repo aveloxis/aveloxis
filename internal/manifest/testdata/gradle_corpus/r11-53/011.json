@@ -1,0 +1,29 @@
+{
+ "source": "r11-53",
+ "index": 11,
+ "name": "C C04 a build file deep under a kept project dir, not a project (up-walk)",
+ "files": {
+  "build.gradle": "",
+  "p/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "p/gradle.properties": "v=2.0\n",
+  "p/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/build.gradle": "apply plugin: 'java'\ndependencies { implementation 'g:m:3.0' }\n",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'p'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "p/build.gradle",
+   "module": ":p",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "p/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/u/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -82,7 +82,7 @@ func TestTheOperatorMergeNeverTakesALoserThatCarriesAnotherAccount(t *testing.T)
 	}
 	t.Run("a random-id loser with a GitLab account", func(t *testing.T) {
 		tag, a := pathsTag("r25-h1a"), smallUserID()
-		g := 600_000 + a%1000
+		g := mixGitLabNumber(t, store, 600_000, 1000)
 		l, da, dg := uuid.New().String(), detID(1, a), detID(2, g)
 		seedRow(t, store, l, tag, tag+"@example.org", 0, nil, nil, "", "")
 		seedIdentity(t, store, l, model.PlatformGitHub, a, tag, "")
@@ -96,7 +96,7 @@ func TestTheOperatorMergeNeverTakesALoserThatCarriesAnotherAccount(t *testing.T)
 	})
 	t.Run("the GitLab account's own derived row as the loser", func(t *testing.T) {
 		tag, a := pathsTag("r25-h1b"), smallUserID()
-		g := 700_000 + a%1000
+		g := mixGitLabNumber(t, store, 700_000, 1000)
 		dg, da := detID(2, g), detID(1, a)
 		seedRow(t, store, dg, tag, tag+"@example.org", 0, nil, g, "", tag)
 		seedIdentity(t, store, dg, model.PlatformGitLab, g, tag, "")
@@ -176,7 +176,7 @@ func TestTheOperatorMergeReadsItsPairUnderTheLocks(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	tag, a := pathsTag("r25-mergelock"), smallUserID()
-	g := 650_000 + a%1000
+	g := mixGitLabNumber(t, store, 650_000, 1000)
 	l, da := uuid.New().String(), detID(1, a)
 	seedRow(t, store, l, tag, tag+"@example.org", 0, nil, nil, "", "")
 	seedIdentity(t, store, l, model.PlatformGitHub, a, tag, "")
@@ -219,7 +219,7 @@ func TestALinkWritesNothingWhenAKeptCandidateCarriesTheAccount(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	tag, a := pathsTag("r25-l1"), smallUserID()
-	g1, g2 := 810_000+a%1000, 820_000+a%1000
+	g1, g2 := mixGitLabNumber(t, store, 810_000, 1000), mixGitLabNumber(t, store, 820_000, 1000)
 	o1, o2, z := uuid.New().String(), uuid.New().String(), uuid.New().String()
 	seedRow(t, store, o1, tag, tag+"-o1@example.org", 0, nil, g1, "", tag)
 	seedIdentity(t, store, o1, model.PlatformGitHub, a, tag, "")

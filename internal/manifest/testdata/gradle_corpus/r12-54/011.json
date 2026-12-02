@@ -1,0 +1,25 @@
+{
+ "source": "r12-54",
+ "index": 11,
+ "name": "N N12 p/build.gradle -> ../q/build.gradle, q project :zb after :app",
+ "files": {
+  "build.gradle": "",
+  "p/gradle.properties": "v=2.0\n",
+  "q/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "q/gradle.properties": "v=1.5\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app', 'zb'\nproject(':app').projectDir = file('p')\nproject(':zb').projectDir = file('q')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "q/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "p/build.gradle": "../q/build.gradle"
+ }
+}

@@ -1,0 +1,22 @@
+{
+ "source": "s1-builder",
+ "index": 17,
+ "name": "a script applied inside subprojects reads a name the block assigns after it",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    apply from: \"$rootDir/versions.gradle\"\n    ext.base = '4'\n}\n",
+  "gradle.properties": "base=1\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = \"${base}.2\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

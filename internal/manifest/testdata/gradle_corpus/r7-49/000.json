@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 0,
+ "name": "T T01 project.ext.v after ext.v",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\nproject.ext.v = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

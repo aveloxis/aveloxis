@@ -1,0 +1,25 @@
+{
+ "source": "r10-52",
+ "index": 19,
+ "name": "N N19 apply from 'l/m/../c.gradle', l -> deep/z (lexical .. as Gradle)",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply from: 'l/m/../c.gradle'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "deep/c.gradle": "ext.v = '3.0'\n",
+  "deep/z/c.gradle": "ext.v = '2.0'\n",
+  "deep/z/m/k": "",
+  "settings.gradle": "rootProject.name = 'r52'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "l": "deep/z"
+ }
+}

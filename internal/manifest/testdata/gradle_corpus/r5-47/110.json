@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 110,
+ "name": "V V23 version from gradle.properties",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$version\"\n}\n",
+  "gradle.properties": "version=2.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

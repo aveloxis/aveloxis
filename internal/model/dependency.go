@@ -283,6 +283,15 @@ type VulnScanTarget struct {
 // lockfile sources are internal/versionuse's.
 const VersionSourceManaged = "managed"
 
+// VersionSourceLocked and VersionSourceLockedSeveral (0.29.177; defined
+// here since 0.29.294 so the Gradle reader's lock stage and versionuse use
+// the one spelling): the version is the one lock state resolves the
+// dependency to; several versions are locked and the declared one is kept.
+const (
+	VersionSourceLocked        = "locked"
+	VersionSourceLockedSeveral = "locked-several"
+)
+
 // Why a Maven dependency has no version when its pom gives it none and the
 // pom that manages it could not be obtained (repo_deps_libyear.version_reason,
 // 0.29.181).
@@ -354,6 +363,12 @@ const (
 	// two builds of the repository, each started at its own root pom with
 	// its own .mvn, give a pom they both build differently.
 	VersionReasonValueNotRead = "value_not_read"
+	// VersionReasonNotAProject (0.29.294): Gradle. The build file is no
+	// project's: the settings file of its build includes no project there
+	// (no include names it, the project was moved away with projectDir, or
+	// another file name was set with buildFileName), so Gradle never
+	// evaluates it. Its declarations are kept, with no version.
+	VersionReasonNotAProject = "not_a_project"
 	// VersionReasonProfileNotDetermined (0.29.277): Maven. The version
 	// depends on a profile of the build's own poms whose activation this
 	// reader cannot decide, because it is decided by the machine that
@@ -375,5 +390,6 @@ const (
 // to (the manifest reader's parent, internal/collector).
 func VersionReasons() []string {
 	return []string{VersionReasonInheritedNotFound, VersionReasonInheritedLookupFailed, VersionReasonInheritedRepositoryRefused,
-		VersionReasonProfileManaged, VersionReasonPlatformsDisagree, VersionReasonValueNotRead, VersionReasonProfileNotDetermined}
+		VersionReasonProfileManaged, VersionReasonPlatformsDisagree, VersionReasonValueNotRead, VersionReasonProfileNotDetermined,
+		VersionReasonNotAProject}
 }

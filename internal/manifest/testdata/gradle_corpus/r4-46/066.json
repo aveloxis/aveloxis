@@ -1,0 +1,19 @@
+{
+ "source": "r4-46",
+ "index": 66,
+ "name": "L44 apply from new File",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\napply from: new File(rootDir, 'x.gradle')\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x.gradle": "ext.v = '5.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "5.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

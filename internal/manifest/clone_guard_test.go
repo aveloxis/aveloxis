@@ -95,8 +95,10 @@ func TestALinkInsideTheCloneIsRead(t *testing.T) {
 		// Its own variable: `v` reaches app/ from the root build above it.
 		"app/build.gradle": "apply from: 'linked.gradle'\ndependencies {\n  implementation \"com.example:lib:${w}\"\n}\n",
 	})
-	mustSymlink(t, filepath.Join(root, "real"), filepath.Join(root, "shared"))
-	mustSymlink(t, filepath.Join(root, "real", "other.gradle"), filepath.Join(root, "app", "linked.gradle"))
+	// Relative links (the Gradle reader resolves through an os.Root, which
+	// refuses an absolute link, inside the clone or not: review 51).
+	mustSymlink(t, "real", filepath.Join(root, "shared"))
+	mustSymlink(t, filepath.Join("..", "real", "other.gradle"), filepath.Join(root, "app", "linked.gradle"))
 	got := func(rel string) string {
 		for _, d := range NewWalk(root, nil).Read(filepath.Join(root, rel), Options{}).Deps {
 			if d.Name == "com.example:lib" {
@@ -108,8 +110,19 @@ func TestALinkInsideTheCloneIsRead(t *testing.T) {
 	if v := got("build.gradle"); v != "3.1" {
 		t.Errorf("through a directory link that stays inside the clone: version %q, want 3.1", v)
 	}
+	// A file that is itself a link, to a file inside the clone, is read as
+	// Gradle reads it (0.29.294, review 46 H14; until then it was refused).
+	if v := got("app/build.gradle"); v != "4.4" {
+		t.Errorf("an applied script that is a link inside the clone: version %q, want 4.4", v)
+	}
+	// An absolute link, even one to a file inside the clone, is refused
+	// (os.Root; review 51's decision, documented): the value is not read.
+	if err := os.Remove(filepath.Join(root, "app", "linked.gradle")); err != nil {
+		t.Fatal(err)
+	}
+	mustSymlink(t, filepath.Join(root, "real", "other.gradle"), filepath.Join(root, "app", "linked.gradle"))
 	if v := got("app/build.gradle"); v == "4.4" {
-		t.Errorf("a file that is itself a link was read: version %q", v)
+		t.Errorf("an absolute link inside the clone: version %q read; os.Root refuses an absolute link", v)
 	}
 }
 

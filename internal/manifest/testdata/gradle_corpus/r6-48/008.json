@@ -1,0 +1,35 @@
+{
+ "source": "r6-48",
+ "index": 8,
+ "name": "W O09 groovy deps map, all*.exclude, dependsOn +=",
+ "files": {
+  "build.gradle": "ext.deps = [\n    commonsLang: 'org.apache.commons:commons-lang3:3.14.0',\n    slf4j      : 'org.slf4j:slf4j-api:2.0.9',\n]\nallprojects {\n    version = '3.1.0'\n    group = 'org.dm'\n}\nsubprojects {\n    apply plugin: 'java'\n    configurations {\n        all*.exclude group: 'commons-logging', module: 'commons-logging'\n    }\n    jar.dependsOn += 'classes'\n    javadoc.options.addStringOption('Xdoclint:none', '-quiet')\n}\n",
+  "settings.gradle": "rootProject.name = 'dm'\ninclude 'x', 'y'\n",
+  "x/build.gradle": "dependencies {\n    implementation deps.commonsLang\n    implementation deps.slf4j\n}\n",
+  "y/build.gradle": "dependencies {\n    implementation \"org.dm:x:${version}\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "x/build.gradle",
+   "module": ":x",
+   "dep": "org.apache.commons:commons-lang3",
+   "mode": "declared",
+   "tool": "3.14.0"
+  },
+  {
+   "manifest": "x/build.gradle",
+   "module": ":x",
+   "dep": "org.slf4j:slf4j-api",
+   "mode": "declared",
+   "tool": "2.0.9"
+  },
+  {
+   "manifest": "y/build.gradle",
+   "module": ":y",
+   "dep": "org.dm:x",
+   "mode": "declared",
+   "tool": "3.1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

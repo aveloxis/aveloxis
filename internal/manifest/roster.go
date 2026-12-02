@@ -110,6 +110,11 @@ func NewWalk(root string, logger *slog.Logger) *Walk {
 // asked.
 func (w *Walk) SetPomSource(src PomSource) { w.pom.remote = src }
 
+// Close ends the pass: the files the Gradle reader holds open (its os.Root
+// on the clone and the directories kept open) are closed. The walk's owner
+// calls it when the pass is done (review 52).
+func (w *Walk) Close() { w.gradle.Close() }
+
 // SetRemotePomLimit sets how many parent and BOM coordinates this walk may
 // ask its PomSource for (0.29.213). Past it a pom that is wanted is not
 // asked for, and what depends on it is reported as not obtained. The walk

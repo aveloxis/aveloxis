@@ -80,7 +80,33 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		return out
 	}
 	day := 24 * time.Hour
-	rec := &recordingDigestMailer{}
+	// The mailer reads the database's clock as it sends (R3T-3, review
+	// round 3 over 0.29.303): a run's stored clock, last_run_at, is the
+	// clock its window was read at, so it is never after the send. The
+	// source pin on runVulnDigest's readAt is one line; this is its
+	// behaviour.
+	dbNow := func() time.Time {
+		t.Helper()
+		now, err := store.DatabaseNow(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return now
+	}
+	runClockNotAfterSend := func(what string, rec *recordingDigestMailer) {
+		t.Helper()
+		var ran *time.Time
+		if err := pool.QueryRow(ctx, `SELECT last_run_at FROM aveloxis_ops.vuln_digest_state`).Scan(&ran); err != nil {
+			t.Fatal(err)
+		}
+		if rec.sentAt.IsZero() {
+			t.Fatalf("%s: premise: the mail was not sent (or not timed)", what)
+		}
+		if ran == nil || ran.After(rec.sentAt) {
+			t.Errorf("%s: the run's stored clock is %v, the mail went at %v; want the clock its window was read at, before the send", what, ran, rec.sentAt)
+		}
+	}
+	rec := &recordingDigestMailer{clock: dbNow}
 	// The stamp file of earlier releases, in a directory of this test: a
 	// run writes it (review round 1, D1), and it must never be the
 	// operator's own.
@@ -90,7 +116,7 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 	stampTime := func() time.Time { t.Helper(); return readDigestStamp(stampFile) }
 	rewind := func() { // makes the next run due, keeping the record
 		t.Helper()
-		if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours'`); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours', last_run_at = NOW() - interval '25 hours'`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -103,21 +129,22 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE aveloxis_data.advisories SET malicious = TRUE WHERE vuln_id = 'DIGEST-MAL-OLD'`); err != nil {
 		t.Fatal(err)
 	}
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if rec.calls != 1 || len(mine(rec.top)) != 0 {
 		t.Fatalf("the baseline run: %d sends, top section %v; want one mail with nothing in the top section", rec.calls, mine(rec.top))
 	}
 	if got := mine(rec.items); len(got) != 1 || got[0] != "DIGEST-CRIT" {
 		t.Fatalf("the ordinary section: %v, want the new critical finding (a malicious package's UNKNOWN severity is under the floor)", got)
 	}
-	if _, _, due, err := store.DigestWindow(ctx, day); err != nil || due {
+	runClockNotAfterSend("the baseline run", rec)
+	if _, _, _, due, err := store.DigestWindow(ctx, day, 0); err != nil || due {
 		t.Errorf("after a digest: due %v, err %v; want the last-sent time advanced", due, err)
 	}
 	// The file an OLDER binary reads is kept current (summary/70, 5.10):
 	// started after a rollback, it must not mail again everything since
 	// the deploy. It holds this run's time, to the second.
 	firstStamp := stampTime()
-	if _, now, _, err := store.DigestWindow(ctx, day); err != nil || firstStamp.IsZero() || now.Sub(firstStamp) > time.Minute || firstStamp.After(now.Add(time.Second)) {
+	if _, now, _, _, err := store.DigestWindow(ctx, day, 0); err != nil || firstStamp.IsZero() || now.Sub(firstStamp) > time.Minute || firstStamp.After(now.Add(time.Second)) {
 		t.Errorf("after a sent digest the stamp file holds %v (database now %v, err %v); want this run's time", firstStamp, now, err)
 	}
 	// Beside it, the owner file names this database (review round 2,
@@ -130,7 +157,7 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		t.Errorf("after a sent digest the owner file holds %q (%v), want this database's name %q", got, err, wantOwner)
 	}
 	// 2. Inside the interval: nothing.
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if rec.calls != 1 {
 		t.Errorf("a run inside the interval sent (%d calls)", rec.calls)
 	}
@@ -149,23 +176,24 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewind()
-	sinceBefore, _, _, _ := store.DigestWindow(ctx, day)
+	sinceBefore, _, _, _, _ := store.DigestWindow(ctx, day, 0)
 	for _, failure := range []error{errors.New("smtp down"), fmt.Errorf("%w: test", mailer.ErrRecipientSkipped)} {
 		failing := &recordingDigestMailer{err: failure}
 		s.digestMailer = failing
-		s.runVulnDigest(ctx)
+		runDigestAfterSlack(ctx, s)
 		if failing.calls != 1 {
 			t.Fatalf("the failing send was attempted %d times", failing.calls)
 		}
-		if since, _, due, _ := store.DigestWindow(ctx, day); !due || !since.Equal(sinceBefore) {
+		if since, _, _, due, _ := store.DigestWindow(ctx, day, 0); !due || !since.Equal(sinceBefore) {
 			t.Errorf("after a failed send (%v): since %v (was %v), due %v; want the same window, still due", failure, since, sinceBefore, due)
 		}
 	}
 	// The next run mails it: once, in the top section, with its facts, and
 	// not again in the ordinary section.
-	rec = &recordingDigestMailer{}
+	rec = &recordingDigestMailer{clock: dbNow}
 	s.digestMailer = rec
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
+	runClockNotAfterSend("the run after the failed sends", rec)
 	if got := mine(rec.top); len(got) != 1 || got[0] != "DIGEST-EXPLOITED" {
 		t.Fatalf("the top section after the failed sends: %v, want the exploited finding, mailed by the next run", got)
 	}
@@ -183,7 +211,7 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 	rewind()
 	rec = &recordingDigestMailer{}
 	s.digestMailer = rec
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if len(mine(rec.top)) != 0 {
 		t.Errorf("the top section mailed %v a second time", mine(rec.top))
 	}
@@ -192,21 +220,21 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	rewind()
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if _, err := pool.Exec(ctx, `UPDATE aveloxis_data.advisories SET exploited = TRUE, exploited_sources = '{kev}' WHERE vuln_id = 'DIGEST-EXPLOITED'`); err != nil {
 		t.Fatal(err)
 	}
 	rewind()
 	rec = &recordingDigestMailer{}
 	s.digestMailer = rec
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if got := mine(rec.top); len(got) != 1 || got[0] != "DIGEST-EXPLOITED" {
 		t.Errorf("after the fact was cleared and set again: top section %v, want it mailed again", got)
 	}
 
 	// 6. A shutdown says nothing and changes nothing.
 	rewind()
-	before, _, _, _ := store.DigestWindow(ctx, day)
+	before, _, _, _, _ := store.DigestWindow(ctx, day, 0)
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	var logs bytes.Buffer
@@ -217,7 +245,7 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 	if rec.calls != 0 || logs.Len() != 0 {
 		t.Errorf("a shutdown: %d sends, log %q; want neither", rec.calls, logs.String())
 	}
-	if after, _, _, _ := store.DigestWindow(ctx, day); !after.Equal(before) {
+	if after, _, _, _, _ := store.DigestWindow(ctx, day, 0); !after.Equal(before) {
 		t.Error("a shutdown moved the window")
 	}
 	s.logger = logger
@@ -238,7 +266,7 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		s.logger = slog.New(slog.NewTextHandler(&logs, nil))
 		rec = &recordingDigestMailer{}
 		s.digestMailer = rec
-		s.runVulnDigest(ctx)
+		runDigestAfterSlack(ctx, s)
 		s.logger = logger
 		for _, id := range mine(rec.top) {
 			if id == "DIGEST-EUVD-ONLY" {
@@ -292,7 +320,7 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 	}
 	s := &Scheduler{store: store, logger: logger, digestStampPath: stamp}
 	s.seedDigestState(ctx)
-	if since, _, due, err := store.DigestWindow(ctx, day); err != nil || due || !since.Equal(old) {
+	if since, _, _, due, err := store.DigestWindow(ctx, day, 0); err != nil || due || !since.Equal(old) {
 		t.Errorf("seeded from the file: since %v (want %v), due %v, err %v", since, old, due, err)
 	}
 	// A later start with an OLDER file value changes nothing.
@@ -300,7 +328,7 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.seedDigestState(ctx)
-	if since, _, _, _ := store.DigestWindow(ctx, day); !since.Equal(old) {
+	if since, _, _, _, _ := store.DigestWindow(ctx, day, 0); !since.Equal(old) {
 		t.Errorf("a second seed with an older file moved the time to %v", since)
 	}
 	// A later start with a NEWER file value advances it: an older binary
@@ -316,14 +344,14 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 	// user on two databases share the file, and each start took the
 	// other's later time, so the findings in between were never mailed).
 	s.seedDigestState(ctx)
-	if since, _, _, _ := store.DigestWindow(ctx, day); !since.Equal(old) {
+	if since, _, _, _, _ := store.DigestWindow(ctx, day, 0); !since.Equal(old) {
 		t.Errorf("a newer stamp with no owner file moved the time to %v, want %v kept", since, old)
 	}
 	if err := os.WriteFile(digestStampOwnerFile(stamp), []byte(strings.Repeat("0", 64)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s.seedDigestState(ctx)
-	if since, _, _, _ := store.DigestWindow(ctx, day); !since.Equal(old) {
+	if since, _, _, _, _ := store.DigestWindow(ctx, day, 0); !since.Equal(old) {
 		t.Errorf("another database's stamp moved the time to %v, want %v kept", since, old)
 	}
 	// Written by this database's own run (the form writeDigestStamp
@@ -336,7 +364,7 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.seedDigestState(ctx)
-	if since, _, _, _ := store.DigestWindow(ctx, day); !since.Equal(newer) {
+	if since, _, _, _, _ := store.DigestWindow(ctx, day, 0); !since.Equal(newer) {
 		t.Errorf("a seed with this database's newer file left the time at %v, want %v", since, newer)
 	}
 	// A database with no row does not take another database's stamp
@@ -346,7 +374,7 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.seedDigestState(ctx)
-	if since, now, due, err := store.DigestWindow(ctx, day); err != nil || !due || !since.Equal(now.Add(-day)) {
+	if since, now, _, due, err := store.DigestWindow(ctx, day, 0); err != nil || !due || !since.Equal(now.Add(db.DigestPublishSlack-day)) {
 		t.Errorf("a new database beside another's stamp: since %v, now %v, due %v, err %v; want one interval back", since, now, due, err)
 	}
 	if err := writeDigestStamp(stamp, newer, ""); err != nil {
@@ -366,8 +394,8 @@ func TestDigestStateIsSeededFromTheEarlierFile(t *testing.T) {
 			}
 		}
 		s.seedDigestState(ctx)
-		since, now, due, err := store.DigestWindow(ctx, day)
-		if err != nil || !due || !since.Equal(now.Add(-day)) {
+		since, now, _, due, err := store.DigestWindow(ctx, day, 0)
+		if err != nil || !due || !since.Equal(now.Add(db.DigestPublishSlack-day)) {
 			t.Errorf("with no readable file (%q): since %v, now %v, due %v, err %v; want one interval back", content, since, now, due, err)
 		}
 	}
@@ -422,12 +450,12 @@ func TestRunVulnDigestNamesNoMoreThanTheMailersLimit(t *testing.T) {
 		cfg: Config{Mail: &config.MailConfig{OperatorEmail: "ops@example.com", VulnDigestMinSeverity: "CRITICAL"}}}
 	due := func() {
 		t.Helper()
-		if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours'`); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours', last_run_at = NOW() - interval '25 hours'`); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The baseline run, with nothing flagged yet.
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	// Three malicious-package findings appear.
 	for i := 1; i <= 3; i++ {
 		id := fmt.Sprintf("DIGLIM-%d", i)
@@ -460,7 +488,7 @@ func TestRunVulnDigestNamesNoMoreThanTheMailersLimit(t *testing.T) {
 		return n
 	}
 	due()
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if got := mine(); got != 2 || rec.waiting != 1 {
 		t.Fatalf("the first run named %d findings and told the mailer %d wait; want 2 and 1 (the mailer's limit is 2)", got, rec.waiting)
 	}
@@ -468,7 +496,7 @@ func TestRunVulnDigestNamesNoMoreThanTheMailersLimit(t *testing.T) {
 		t.Fatalf("the record holds %d findings after a mail that named 2: a finding recorded and not named is never named", got)
 	}
 	due()
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	if got := mine(); got != 1 || rec.waiting != 0 {
 		t.Fatalf("the second run named %d findings with %d waiting; want the third and none", got, rec.waiting)
 	}
@@ -527,8 +555,8 @@ func TestRunVulnDigestNamesAWaitingFlaggedFindingFirstBelow(t *testing.T) {
 	s := &Scheduler{store: store, logger: logger, digestMailer: rec, digestStampPath: filepath.Join(t.TempDir(), "vuln-digest-last"),
 		cfg: Config{Mail: &config.MailConfig{OperatorEmail: "ops@example.com", VulnDigestMinSeverity: "ALL"}}}
 	// The baseline run, with nothing flagged yet.
-	s.runVulnDigest(ctx)
-	if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours'`); err != nil {
+	runDigestAfterSlack(ctx, s)
+	if _, err := pool.Exec(ctx, `UPDATE aveloxis_ops.vuln_digest_state SET last_sent_at = NOW() - interval '25 hours', last_run_at = NOW() - interval '25 hours'`); err != nil {
 		t.Fatal(err)
 	}
 	for _, f := range []struct{ id, severity string }{{"DIGWAIT-MAL-1", "UNKNOWN"}, {"DIGWAIT-MAL-2", "UNKNOWN"}, {"DIGWAIT-PLAIN", "CRITICAL"}} {
@@ -542,7 +570,7 @@ func TestRunVulnDigestNamesAWaitingFlaggedFindingFirstBelow(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE aveloxis_data.advisories SET malicious = TRUE WHERE vuln_id LIKE 'DIGWAIT-MAL-%'`); err != nil {
 		t.Fatal(err)
 	}
-	s.runVulnDigest(ctx)
+	runDigestAfterSlack(ctx, s)
 	var top, below []string
 	for _, it := range rec.top {
 		if it.RepoID == repoID {

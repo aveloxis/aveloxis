@@ -314,14 +314,14 @@ func TestRepoCacheStateMovesWithTheDataWrite(t *testing.T) {
 		Severity: "HIGH", Source: "osv.dev"}
 	moves("a vulnerability insert", func() error { return store.InsertVulnerabilityBatch(ctx, id, []*model.VulnerabilityRow{row}) })
 	moves("a vulnerability resolution", func() error {
-		n, err := store.MarkStaleVulnerabilitiesResolved(ctx, id, nil, nil, false, nil, model.DecisionGuard{})
+		n, err := closeStaleUnderLock(ctx, t, store, id, nil, nil, false, nil, model.DecisionGuard{})
 		if err == nil && n != 1 {
 			t.Errorf("resolved %d rows, want 1", n)
 		}
 		return err
 	})
 	before := fp()
-	if n, err := store.MarkStaleVulnerabilitiesResolved(ctx, id, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 0 {
+	if n, err := closeStaleUnderLock(ctx, t, store, id, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 0 {
 		t.Fatalf("a resolution with nothing to resolve: %d, %v", n, err)
 	}
 	if fp() != before {

@@ -219,9 +219,11 @@ func TestEveryProcessThatAddsRepositoriesTellsTheStoreItsGitLab(t *testing.T) {
 	srctest.MinCount(t, "bodies the exempt functions reach, read", followed, len(neverAddsARepository))
 }
 
-// callName finds a call: an identifier followed by "(", with the byte
-// before it (a "." for a method call).
-var callName = regexp.MustCompile(`(^|[^\w])(\w+)\(`)
+// callName finds a call: an identifier followed by "(", and the "." before
+// it for a method call. It reads no other byte before the name (N2, the
+// narrow check of 0.29.300): a pattern that consumed one consumed the "("
+// of an outer call, and the inner call of wrap(runX(...)) was never read.
+var callName = regexp.MustCompile(`(\.?)\b(\w+)\(`)
 
 // reachedBodies is the body of the function name and of every function of
 // the package it reaches by calls, transitively, keyed by the function. A
@@ -353,11 +355,15 @@ var neverAddsARepository = map[string]string{
 type storeShapes struct {
 	storeMethods map[string]bool
 	local, dbPkg map[string]*ast.InterfaceType
+	// pkgVars are the package-level variables of cmd/aveloxis: a store
+	// assigned to one outlives the function that opened it (N1).
+	pkgVars map[string]bool
 }
 
 func readStoreShapes(t *testing.T, cmdFiles map[string]string) storeShapes {
 	t.Helper()
-	sh := storeShapes{storeMethods: map[string]bool{}, local: map[string]*ast.InterfaceType{}, dbPkg: map[string]*ast.InterfaceType{}}
+	sh := storeShapes{storeMethods: map[string]bool{}, local: map[string]*ast.InterfaceType{}, dbPkg: map[string]*ast.InterfaceType{},
+		pkgVars: map[string]bool{}}
 	read := func(files map[string]string, into map[string]*ast.InterfaceType, methods bool) {
 		for file, code := range files {
 			f, err := parser.ParseFile(token.NewFileSet(), file, code, 0)
@@ -371,6 +377,11 @@ func readStoreShapes(t *testing.T, cmdFiles map[string]string) storeShapes {
 						if ts, ok := spec.(*ast.TypeSpec); ok {
 							if it, ok := ts.Type.(*ast.InterfaceType); ok {
 								into[ts.Name.Name] = it
+							}
+						}
+						if vs, ok := spec.(*ast.ValueSpec); ok && !methods && d.Tok == token.VAR {
+							for _, n := range vs.Names {
+								sh.pkgVars[n.Name] = true
 							}
 						}
 					}
@@ -450,9 +461,13 @@ func (sh storeShapes) holdsStore(e ast.Expr) bool {
 // return-statement reading):
 //   - a result of the function (or of a closure in it) has a type that can
 //     hold the store (holdsStore);
-//   - an assignment puts a store value in a field (x.f = store); or
+//   - an assignment puts a store value in a field (x.f = store), in a
+//     package-level variable, through a pointer (*p = store) or into a map
+//     or slice element (m[k] = store) (N1, the narrow check of 0.29.300);
 //   - a return statement carries a store value (a closure returning it, a
-//     composite literal holding it).
+//     composite literal holding it); or
+//   - a bare return returns a named result that holds a store value (N1),
+//     of the function or of a closure in it.
 //
 // A store value is the variable itself or an alias of it (s := store, var s
 // T = store, followed transitively). A use as a method's receiver
@@ -550,6 +565,82 @@ func storeHandedOut(t *testing.T, file, code string, sh storeShapes) map[string]
 				return true
 			})
 		}
+		// Names this function declares (parameters, results, receiver,
+		// := and var, in closures too): an assignment to one is not to a
+		// package-level variable. A name both declared here and a package
+		// variable is read as the local one.
+		locals := map[string]bool{}
+		declare := func(fl *ast.FieldList) {
+			if fl == nil {
+				return
+			}
+			for _, f := range fl.List {
+				for _, n := range f.Names {
+					locals[n.Name] = true
+				}
+			}
+		}
+		declare(fn.Recv)
+		declare(fn.Type.Params)
+		declare(fn.Type.Results)
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			switch x := n.(type) {
+			case *ast.FuncLit:
+				declare(x.Type.Params)
+				declare(x.Type.Results)
+			case *ast.AssignStmt:
+				if x.Tok == token.DEFINE {
+					for _, l := range x.Lhs {
+						if id, ok := l.(*ast.Ident); ok {
+							locals[id.Name] = true
+						}
+					}
+				}
+			case *ast.RangeStmt:
+				if x.Tok == token.DEFINE {
+					for _, e := range []ast.Expr{x.Key, x.Value} {
+						if id, ok := e.(*ast.Ident); ok {
+							locals[id.Name] = true
+						}
+					}
+				}
+			case *ast.ValueSpec:
+				for _, id := range x.Names {
+					locals[id.Name] = true
+				}
+			}
+			return true
+		})
+		// A bare return in body b of a function of type ft (a closure in b
+		// is read on its own) hands out a named result holding a store
+		// value.
+		bareReturnHandsOut := func(ft *ast.FuncType, b *ast.BlockStmt) bool {
+			holds := false
+			if ft.Results != nil {
+				for _, f := range ft.Results.List {
+					for _, n := range f.Names {
+						holds = holds || stores[n.Name]
+					}
+				}
+			}
+			if !holds || b == nil {
+				return false
+			}
+			found := false
+			ast.Inspect(b, func(n ast.Node) bool {
+				switch x := n.(type) {
+				case *ast.FuncLit:
+					return false
+				case *ast.ReturnStmt:
+					found = found || len(x.Results) == 0
+				}
+				return !found
+			})
+			return found
+		}
+		if bareReturnHandsOut(fn.Type, fn.Body) {
+			out[fn.Name.Name] = true
+		}
 		resultHolds := func(ft *ast.FuncType) bool {
 			if ft.Results == nil {
 				return false
@@ -567,7 +658,7 @@ func storeHandedOut(t *testing.T, file, code string, sh storeShapes) map[string]
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			switch x := n.(type) {
 			case *ast.FuncLit:
-				if resultHolds(x.Type) {
+				if resultHolds(x.Type) || bareReturnHandsOut(x.Type, x.Body) {
 					out[fn.Name.Name] = true
 				}
 			case *ast.ReturnStmt:
@@ -578,7 +669,16 @@ func storeHandedOut(t *testing.T, file, code string, sh storeShapes) map[string]
 				}
 			case *ast.AssignStmt:
 				for i, l := range x.Lhs {
-					if _, field := l.(*ast.SelectorExpr); !field {
+					// Where the value goes: a field, through a pointer, into
+					// an element, or a package-level variable.
+					outward := false
+					switch lv := l.(type) {
+					case *ast.SelectorExpr, *ast.StarExpr, *ast.IndexExpr, *ast.IndexListExpr:
+						outward = true
+					case *ast.Ident:
+						outward = x.Tok != token.DEFINE && sh.pkgVars[lv.Name] && !locals[lv.Name]
+					}
+					if !outward {
 						continue
 					}
 					if len(x.Rhs) == len(x.Lhs) && carries(x.Rhs[i]) || len(x.Rhs) == 1 && carries(x.Rhs[0]) {

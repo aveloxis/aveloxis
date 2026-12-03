@@ -53,6 +53,15 @@ type PostgresStore struct {
 	capacity     capacityConfig
 	capacityOnce sync.Once
 	capacityNote *capacity.Notifier
+	// linkSlots bounds how many repository link locks this process holds
+	// at once (link_lock.go): one per LinkLockSlotDivisor connections of
+	// the pool, at least one.
+	linkSlotsOnce sync.Once
+	linkSlots     chan struct{}
+	// digestTrackingWarned: DigestWindow has said, at WARN, that this
+	// session's transaction start is not in pg_stat_activity, and has not
+	// seen it since (noteDigestTracking, R7W-4).
+	digestTrackingWarned atomic.Bool
 	// signupEscrow seals each new account's address (v0.29.89; set by the
 	// web at start, SetSignupEscrowRecipient); nil seals nothing.
 	signupEscrow age.Recipient

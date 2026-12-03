@@ -73,7 +73,7 @@ func TestWithdrawnFindingsLeaveEveryCurrentCount(t *testing.T) {
 	if len(uses) != 0 {
 		t.Errorf("a package whose only finding is withdrawn shows versions in use: %+v", uses)
 	}
-	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), "LOW", true, true)
+	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), "LOW", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestAnOmissionDoesNotCloseAWithdrawnFinding(t *testing.T) {
 	// no longer a target.
 	guard := model.DecisionGuard{TargetsReadAt: asked, AnswerAskedAt: map[string]time.Time{
 		"pkg:npm/wd-a@1.0.0": asked, "pkg:npm/wd-b@1.0.0": asked}}
-	n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, nil, guard)
+	n, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, nil, guard)
 	if err != nil {
 		t.Fatal(err)
 	}

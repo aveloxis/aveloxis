@@ -1812,8 +1812,9 @@ type MailConfig struct {
 
 	// VulnDigestIntervalHours is the minimum gap between digest
 	// emails (default 24). The ticker checks hourly; a digest is
-	// sent only when the interval has elapsed AND new findings
-	// exist — quiet windows produce no email.
+	// sent only when the interval has elapsed (less half a check,
+	// db.DigestWindow; 0.29.303) AND new findings exist — quiet
+	// windows produce no email.
 	VulnDigestIntervalHours int `json:"vuln_digest_interval_hours"`
 }
 

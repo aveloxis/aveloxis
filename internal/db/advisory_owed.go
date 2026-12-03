@@ -36,15 +36,16 @@ import (
 const advisoryHoldInitialFill = "advisory_hold_initial_fill"
 
 // advisoryDisplayedSQL is what a cached answer can show of an advisory row
-// aliased a: its displayed form (advisoryVariantSQL) and the facts read
-// beside it. A write owes a stamp exactly when this value differs before
+// aliased a: its displayed form (advisoryVariantSQL), the facts read beside
+// it, and the digest of the sources' statements it is sent with
+// (assertions_digest, R4-4: source_values). A write owes a stamp exactly when this value differs before
 // and after it. TestEveryAdvisoryColumnACachedReaderNamesIsDisplayed holds
 // it a superset of the advisory columns the readers name, so that a column
 // a reader starts to show cannot be left out.
 const advisoryDisplayedSQL = `(` + advisoryVariantSQL + ` || jsonb_build_object(
 		'published_at', a.published_at, 'withdrawn_at', a.withdrawn_at, 'malicious', a.malicious,
 		'exploited', a.exploited, 'exploited_sources', a.exploited_sources, 'likely', a.likely,
-		'cve_rejected', a.cve_rejected))`
+		'cve_rejected', a.cve_rejected, 'assertions', a.assertions_digest))`
 
 // oweAdvisoryStampSQL writes the owed stamp of one advisory write, in the
 // writer's transaction, after the write: one row when the displayed value

@@ -44,6 +44,15 @@ var Policies = []sqlscan.Registered{
 		Reason: "v0.29.173: written on insert (0.29.172) and never changed; the fill's UPDATE is guarded on the key being empty, so it cannot overwrite a key or race the insert"},
 	{Table: "aveloxis_data.repo_lockfile_packages", Column: "package_key", Policy: sqlscan.FillEmptyOnly,
 		Reason: "v0.29.173: as repo_deps_libyear.package_key"},
+	// R4-4 (2026-12-02): the digest of an advisory's source statements is
+	// derived, never carried: every write computes it from what the sources
+	// say now (recomputeAdvisoryFactsSQL; the migrate's baseline fill,
+	// which writes only a row with none).
+	{Table: "aveloxis_data.advisories", Column: "assertions_digest", Policy: sqlscan.AlwaysRefresh,
+		Reason: "R4-4 (2026-12-02): derived from the advisory's source statements at every write (advisory_assertions, cve_records through its identifier set), never from the stored value; the comparison with the stored digest is in WHERE, which decides whether the row changed and owes a stamp"},
+	// R7W-1 (review round 1 of 0.29.301): the digest run's clock.
+	{Table: "aveloxis_ops.vuln_digest_state", Column: "last_run_at", Policy: sqlscan.KeepCarryOrNow,
+		Reason: "R7W-1, R2D-1: a digest run that sent stamps the clock its window was read at (handed in, DigestCommit.RunAt; a Sent commit without one is refused), one that did not keeps the stored clock (CommitDigestRun's CASE on Sent); it decides when the next digest is due (TestDigestIsDueOncePerIntervalWhileATransactionStaysOpen, TestDigestCadenceOnAFixedTickerIsOneInterval), and nothing else writes it"},
 	{Table: "aveloxis_data.repos", Column: "vuln_scan_last_run", Policy: sqlscan.AlwaysRefresh,
 		Reason: "completed-scan stamp — every completed vulnerability scan re-stamps NOW(); never written on error paths (v0.28.1 A4)"},
 	{Table: "aveloxis_data.messages", Column: "msg_text_clean", Policy: sqlscan.AlwaysRefresh,

@@ -689,7 +689,7 @@ func TestAdvisorySourceStateAndLock(t *testing.T) {
 	if err != nil || st.Stamp != "2026.11.27" || st.FileRows != 1808 || st.LoadedAt == nil {
 		t.Fatalf("after a recorded load: %+v, %v", st, err)
 	}
-	release, held, err := store.HoldAdvisorySourceLock(ctx, "kev")
+	first, held, err := store.HoldAdvisorySourceLock(ctx, "kev")
 	if err != nil || !held {
 		t.Fatalf("first hold: held %v, err %v", held, err)
 	}
@@ -699,13 +699,13 @@ func TestAdvisorySourceStateAndLock(t *testing.T) {
 	if other, ok, err := store.HoldAdvisorySourceLock(ctx, "epss"); err != nil || !ok {
 		t.Errorf("another source's lock while the first is held: held %v, err %v", ok, err)
 	} else {
-		other()
+		other.Release()
 	}
-	release()
+	first.Release()
 	if rel, ok, err := store.HoldAdvisorySourceLock(ctx, "kev"); err != nil || !ok {
 		t.Errorf("after the release: held %v, err %v", ok, err)
 	} else {
-		rel()
+		rel.Release()
 	}
 	if _, _, err := store.HoldAdvisorySourceLock(ctx, "no-such-source"); err == nil {
 		t.Error("a lock for a source that is not one was given")

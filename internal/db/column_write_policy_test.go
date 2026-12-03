@@ -553,7 +553,13 @@ var columnWriteFrozen = map[string]string{
 	// caseVariantRead test seam to the struct, and its type caseVariantRows
 	// is the seventeenth declaration read; the two statements are computed
 	// exactly as before.
-	"PostgresStore.ReplaceRepoLibyear": "89ecce64c93f76b8/17",
+	// 7530c0d7f3f50a7c/17: B5 (2026-12-02) added the link-lock slot fields
+	// (linkSlotsOnce, linkSlots) to the struct; the two statements are
+	// computed exactly as before.
+	// 5e8af551c5badac0/17: review round 1 of 0.29.301 (R7W-4) added the
+	// digestTrackingWarned field to the struct; the two statements are
+	// computed exactly as before.
+	"PostgresStore.ReplaceRepoLibyear": "5e8af551c5badac0/17",
 }
 
 // columnWriteSites registers the SQL arguments of the store that are a

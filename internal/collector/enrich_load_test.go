@@ -46,6 +46,9 @@ type fakeEnrichStore struct {
 	applyErr  error
 	// onSnapshot sees the guard of every snapshot call.
 	onSnapshot func(db.ClearGuard)
+	// lostAt: the source lock's confirmation fails from this one on (1 =
+	// the first); 0 never.
+	lostAt int
 }
 
 func newFakeEnrichStore() *fakeEnrichStore {
@@ -58,12 +61,41 @@ func (f *fakeEnrichStore) note(s string) {
 	f.mu.Unlock()
 }
 
-func (f *fakeEnrichStore) HoldAdvisorySourceLock(_ context.Context, source string) (func(), bool, error) {
+func (f *fakeEnrichStore) HoldAdvisorySourceLock(_ context.Context, source string) (db.SourceLock, bool, error) {
 	if f.busy {
 		return nil, false, nil
 	}
 	f.note("lock")
-	return func() { f.note("unlock") }, true, nil
+	return &fakeSourceLock{f: f}, true, nil
+}
+
+// fakeSourceLock is the fake store's source lock. lostAt makes the
+// confirmation that many confirmations in (1 = the first) fail, and every
+// one after it: the lock was lost there.
+type fakeSourceLock struct {
+	f        *fakeEnrichStore
+	confirms int
+	released bool
+}
+
+func (l *fakeSourceLock) Confirm(context.Context) error {
+	l.confirms++
+	l.f.note("confirm")
+	if l.released {
+		return errors.New("confirmed after its release")
+	}
+	if l.f.lostAt > 0 && l.confirms >= l.f.lostAt {
+		return errors.New("the source lock's session is gone")
+	}
+	return nil
+}
+
+func (l *fakeSourceLock) Release() {
+	if l.released {
+		return
+	}
+	l.released = true
+	l.f.note("unlock")
 }
 
 func (f *fakeEnrichStore) GetAdvisorySourceState(_ context.Context, source string) (db.AdvisorySourceState, error) {
@@ -155,8 +187,9 @@ func TestLoadKEV(t *testing.T) {
 		t.Errorf("the guard handed to the store is %+v, want the caller's %+v", store.guard, opts.Guard)
 	}
 	// The hold starts before anything is applied and ends after the load
-	// is recorded; the lock spans all of it.
-	if want := "lock,hold,snapshot,record,release-hold,unlock"; store.did() != want {
+	// is recorded; the lock spans all of it, and is confirmed held before
+	// the apply and before the record (R2L-5).
+	if want := "lock,hold,confirm,snapshot,confirm,record,release-hold,unlock"; store.did() != want {
 		t.Errorf("order of store calls: %s, want %s", store.did(), want)
 	}
 	if st := store.state[db.SourceKEV]; st.Stamp != "2026.11.27" || st.FileRows != 2 || out.Stamp != "2026.11.27" {
@@ -495,7 +528,7 @@ func TestConfirmSource(t *testing.T) {
 	if _, err := ConfirmSource(ctx, store, quiet(), db.SourceKEV, opts, func(string, int) bool { return true }); err != nil {
 		t.Fatal(err)
 	}
-	if want := "lock,hold,snapshot,snapshot,record,release-hold,unlock"; store.did() != want {
+	if want := "lock,hold,snapshot,confirm,snapshot,confirm,record,release-hold,unlock"; store.did() != want {
 		t.Errorf("a confirmed load: %s, want %s", store.did(), want)
 	}
 	if len(guards) != 2 || !guards[0].MeasureOnly || guards[1].MeasureOnly || !guards[1].Confirmed {
@@ -807,7 +840,7 @@ func TestLoadEUVDWithoutTheFileSnapshotsTheWalkAndSaysSo(t *testing.T) {
 			if got := sortedIDs(store.snapshot[db.SourceEUVD]); !reflect.DeepEqual(got, euvdWalkIDs) {
 				t.Errorf("snapshot = %v, want the walk alone %v", got, euvdWalkIDs)
 			}
-			if store.did() != "lock,hold,snapshot,record,release-hold,unlock" {
+			if store.did() != "lock,hold,confirm,snapshot,confirm,record,release-hold,unlock" {
 				t.Errorf("calls %s; want an ordinary recorded snapshot", store.did())
 			}
 			if out.Note != EnrichEUVDFileNotRead {
@@ -946,6 +979,38 @@ func TestALoadWithHeldRemovalsSaysSoAndNamesTheCommand(t *testing.T) {
 		}
 		if held == 0 && buf.Len() != 0 {
 			t.Errorf("a load with nothing held logged at ERROR: %q", buf.String())
+		}
+	}
+}
+
+// R2L-5: a load whose source lock cannot be confirmed held applies
+// nothing when that is before the apply, and records nothing when it is
+// after (the next load applies the file again); both fail the load, and the
+// lock is released either way.
+func TestALoadStopsWhereItsSourceLockIsLost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, kevBody)
+	}))
+	t.Cleanup(srv.Close)
+	pointAt(t, &kevCatalogueURL, srv.URL)
+	for _, c := range []struct {
+		lostAt int
+		calls  string
+	}{
+		{1, "lock,hold,confirm,unlock"},
+		{2, "lock,hold,confirm,snapshot,confirm,unlock"},
+	} {
+		store := newFakeEnrichStore()
+		store.lostAt = c.lostAt
+		_, err := LoadKEV(context.Background(), store, quiet(), EnrichOptions{})
+		if err == nil {
+			t.Errorf("the lock lost at confirmation %d: the load did not fail", c.lostAt)
+		}
+		if store.did() != c.calls {
+			t.Errorf("the lock lost at confirmation %d: calls %s, want %s", c.lostAt, store.did(), c.calls)
+		}
+		if st := store.state[db.SourceKEV]; st.Stamp != "" {
+			t.Errorf("the lock lost at confirmation %d: the file %q was recorded as applied", c.lostAt, st.Stamp)
 		}
 	}
 }

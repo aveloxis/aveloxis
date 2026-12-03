@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -227,5 +228,55 @@ func TestOmittedAdvisoryCheckHoldsAnAdvisoryWhoseReadPanics(t *testing.T) {
 	}
 	if len(store.upserted) != 2*osvDetailWorkers {
 		t.Errorf("%d of the %d readable advisories were stored", len(store.upserted), 2*osvDetailWorkers)
+	}
+}
+
+// concurrentNotFoundStore counts how many RecordAdvisoryNotFound calls are
+// in flight at once, and the most it saw. It does not serialise them
+// itself: each call holds the store for a moment, so calls that overlap are
+// seen to.
+type concurrentNotFoundStore struct {
+	fakeOmittedStore
+	inFlight, most atomic.Int32
+}
+
+func (f *concurrentNotFoundStore) RecordAdvisoryNotFound(_ context.Context, _ string) (bool, error) {
+	n := f.inFlight.Add(1)
+	defer f.inFlight.Add(-1)
+	for {
+		m := f.most.Load()
+		if n <= m || f.most.CompareAndSwap(m, n) {
+			break
+		}
+	}
+	time.Sleep(2 * time.Millisecond)
+	return false, nil
+}
+
+// B5R-4 (carried from review round 1 of 0.29.301): the withdrawal check runs
+// under a repository's link lock, and the count of connections a link holds
+// (db.HoldRepositoryLinkLock: the lock's session and one more) relies on the
+// check's store writes running one at a time. Its reads run on
+// osvDetailWorkers workers; its not-found records are written under the
+// check's mutex, so never two at once.
+func TestTheWithdrawalChecksNotFoundRecordsRunOneAtATime(t *testing.T) {
+	store := &concurrentNotFoundStore{fakeOmittedStore: fakeOmittedStore{states: map[string]model.AdvisoryState{}}}
+	asked := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	askedAt := map[string]time.Time{}
+	for i := 0; i < 8*osvDetailWorkers; i++ {
+		askedAt[fmt.Sprintf("GONE-%02d", i)] = asked
+	}
+	fetch := func(context.Context, string) (model.AdvisoryRecord, error) {
+		return model.AdvisoryRecord{}, ErrAdvisoryNotFound
+	}
+	check := omittedAdvisoryCheck(store, slog.New(slog.NewTextHandler(io.Discard, nil)), 7, fetch)
+	if _, unread := check(context.Background(), askedAt); len(unread) != 0 {
+		t.Fatalf("unread %v: every advisory was answered not-found", keysOf(unread))
+	}
+	if osvDetailWorkers < 2 {
+		t.Fatalf("osvDetailWorkers is %d: this test needs reads that can overlap", osvDetailWorkers)
+	}
+	if most := store.most.Load(); most != 1 {
+		t.Errorf("%d not-found records were written at once; want one at a time (the link holds one connection for its statements)", most)
 	}
 }

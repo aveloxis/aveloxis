@@ -46,6 +46,23 @@
 // And one error exit: writing the findings fails. Nothing is closed and the
 // repository is not marked, because a partial view must never close anything.
 //
+// One linker per repository at a time (B5, 2026-12-02). Every exit that
+// reads or writes the store holds the repository's link lock
+// (Store.HoldRepositoryLinkLock) from before its first read of the findings
+// to after its last write, so the read-decide-write of one link is never
+// interleaved with another's. Before, a scan that had read what was open
+// could close a finding a re-link wrote a moment later: its targets were
+// read after the re-link's and its answer for the purl was not complete,
+// so neither decision guard refused the close. A link that cannot take the
+// lock reads and writes nothing.
+//
+// The lock is a database session's and the link's statements are not, so
+// it can be lost while the link goes on (B5R-1). Before every close the
+// link confirms it on its own session; a close it cannot confirm is
+// refused, nothing is marked, and the link fails with
+// ErrLinkLockNotConfirmed: its caller fails the scan, which is retried,
+// and that is never worse than a close another linker may have made wrong.
+//
 // Closing and marking are each allowed to fail without failing the scan: the
 // findings are written, and the next scan closes and marks again. The Outcome
 // carries those errors for the caller to log.
@@ -67,6 +84,7 @@ package linking
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"time"
@@ -83,11 +101,14 @@ type Store interface {
 	// MarkStaleVulnerabilitiesResolved closes every current finding of the
 	// repository whose "vuln_id|package_purl" is not in seenKeys and whose
 	// package name is not in preserveNames, and returns how many it closed.
+	// It runs under lock, the repository's link lock this link holds, on
+	// that lock's own session (R2L-3): a lock lost after its confirmation
+	// fails the close instead of letting it run unlocked.
 	//
 	// selfOnly limits the close to findings about the repository's own
 	// package. reasons maps a finding's SeenKey to why it would close; it
 	// is stored only on a finding the statement closes.
-	MarkStaleVulnerabilitiesResolved(ctx context.Context, repoID int64, seenKeys []string, preserveNames []string, selfOnly bool, reasons map[string]string, guard model.DecisionGuard) (int64, error)
+	MarkStaleVulnerabilitiesResolved(ctx context.Context, lock model.LinkLock, repoID int64, seenKeys []string, preserveNames []string, selfOnly bool, reasons map[string]string, guard model.DecisionGuard) (int64, error)
 	// GetFindingsDecidedAfter returns, of the findings named with the
 	// asked-at time of the answer the scan holds for each, those a newer
 	// answer has already decided.
@@ -100,6 +121,11 @@ type Store interface {
 	GetRepoInventoryNotes(ctx context.Context, repoID int64) ([]model.InventoryNote, error)
 	// SetVulnScanLastRun marks the repository as scanned now.
 	SetVulnScanLastRun(ctx context.Context, repoID int64) error
+	// HoldRepositoryLinkLock waits for, and takes, the repository's link
+	// lock. Linking takes it before its first read of the findings,
+	// confirms it before every close, and releases it after its last
+	// write.
+	HoldRepositoryLinkLock(ctx context.Context, repoID int64) (model.LinkLock, error)
 	// ConfirmFindings records, for open findings a re-link found present
 	// and unchanged ("vuln_id|package_purl"), the asked-at time of the
 	// answer that confirmed them (by purl), and nothing else: not the
@@ -229,6 +255,12 @@ type Outcome struct {
 	guard model.DecisionGuard
 }
 
+// ErrLinkLockNotConfirmed is the closing error of a link whose repository
+// lock could not be confirmed held before its close (B5R-1): nothing was
+// closed and nothing marked, and the scan must fail (its caller checks with
+// errors.Is) so that it is retried.
+var ErrLinkLockNotConfirmed = errors.New("the repository's link lock could not be confirmed held before the close; nothing was closed")
+
 // SeenKey is a finding's identity within a repository, as the closing
 // statement compares it.
 func SeenKey(v *model.VulnerabilityRow) string {
@@ -240,6 +272,24 @@ func SeenKey(v *model.VulnerabilityRow) string {
 // exit it took. asked is true when there ARE sendable targets: nothing was
 // done, and the caller queries and then calls WithAnswers.
 func WithoutAnswers(ctx context.Context, store Store, repoID int64, u Universe) (out Outcome, asked bool) {
+	var lock model.LinkLock
+	// The two exits that read and write the store do it under the link
+	// lock. Without it they close and mark nothing: the closing error
+	// says why, and the repository is not marked.
+	if (u.Candidates == 0 && len(u.UnsendableNames) == 0 && !u.DependenciesUnknown) ||
+		(u.Candidates > 0 && u.Sendable == 0) {
+		held, err := store.HoldRepositoryLinkLock(ctx, repoID)
+		if err != nil {
+			out.Exit = NothingToScan
+			if u.Candidates > 0 {
+				out.Exit = AllMalformed
+			}
+			out.CloseErr = err
+			return out, false
+		}
+		defer held.Release()
+		lock = held
+	}
 	switch {
 	case u.Candidates == 0 && len(u.UnsendableNames) == 0 && u.DependenciesUnknown:
 		// No target, and no evidence of what the repository depends on. An
@@ -255,8 +305,11 @@ func WithoutAnswers(ctx context.Context, store Store, repoID int64, u Universe) 
 		// not marked scanned. If the notes cannot be read it is not marked
 		// either.
 		rejected, err := hasRejectedName(ctx, store, repoID)
-		out.close(ctx, store, repoID, u, nil, nil, false)
+		out.close(ctx, store, lock, repoID, u, nil, nil, false)
 		switch {
+		case errors.Is(out.CloseErr, ErrLinkLockNotConfirmed):
+			// The close was refused: nothing may be marked.
+			out.Exit = NothingToScan
 		case err != nil:
 			out.Exit = NothingToScan
 			if out.CloseErr == nil {
@@ -274,7 +327,7 @@ func WithoutAnswers(ctx context.Context, store Store, repoID int64, u Universe) 
 		return out, false
 	case u.Sendable == 0:
 		out.Exit = AllMalformed
-		out.close(ctx, store, repoID, u, nil, u.UnsendableNames, u.DependenciesUnknown)
+		out.close(ctx, store, lock, repoID, u, nil, u.UnsendableNames, u.DependenciesUnknown)
 		return out, false
 	}
 	return Outcome{}, true
@@ -282,10 +335,18 @@ func WithoutAnswers(ctx context.Context, store Store, repoID int64, u Universe) 
 
 // WithAnswers links the findings that the answers for the sendable targets
 // produced. findings may be empty: every target was asked about and none is
-// affected. An error means the findings could not be written; nothing was
-// closed and the repository was not marked.
+// affected. An error means the link lock could not be taken, or the findings
+// could not be written; nothing was closed and the repository was not
+// marked.
 func WithAnswers(ctx context.Context, store Store, repoID int64, u Universe, findings []*model.VulnerabilityRow) (Outcome, error) {
 	out := Outcome{Exit: Scanned}
+	// The read-decide-write below is one link's: no other link of this
+	// repository runs inside it.
+	lock, err := store.HoldRepositoryLinkLock(ctx, repoID)
+	if err != nil {
+		return out, fmt.Errorf("taking the repository's link lock: %w", err)
+	}
+	defer lock.Release()
 	// What is open now, read BEFORE anything is written: the closures are
 	// labelled against it, and a successor takes its predecessor's first
 	// detection in the same insert. A scan that cannot read it writes
@@ -325,7 +386,12 @@ func WithAnswers(ctx context.Context, store Store, repoID int64, u Universe, fin
 	out.Held, out.IncompleteTargets, out.NotEvaluable = len(plan.held), plan.incompleteTargets, len(u.NotEvaluable)
 	out.Withdrawn = len(plan.withdrawn)
 	keep := append(append(plan.seen, plan.held...), plan.withdrawn...)
-	out.closeWith(ctx, store, repoID, keep, u.UnsendableNames, u.DependenciesUnknown, plan.reasons)
+	out.closeWith(ctx, store, lock, repoID, keep, u.UnsendableNames, u.DependenciesUnknown, plan.reasons)
+	if errors.Is(out.CloseErr, ErrLinkLockNotConfirmed) {
+		// Not a close failure the next scan repairs: the link ran
+		// without exclusion from some point on, so it fails, unmarked.
+		return out, out.CloseErr
+	}
 	if plan.nothingAnswered {
 		out.Exit = NothingAnswered
 		return out, nil
@@ -442,6 +508,21 @@ func planClosures(ctx context.Context, store Store, repoID int64, u Universe, fi
 // checkOmitted takes out of the closing candidates the findings that a
 // complete answer for their own purl omitted and whose advisory is
 // withdrawn, or could not be read (Universe.OmittedCheck).
+//
+// It runs under the repository's link lock, and its OSV reads with it (B5R-4,
+// review round 1 of 0.29.301), on purpose. Its writes are the advisories'
+// (a record read, a not-found remembered), not the repository's, and other
+// writers make them without the lock; but its QUESTION is part of the
+// link's read: which advisories a complete answer omitted for findings open
+// NOW, from the open findings read under the lock, and its answer decides
+// which of them close. Asked before the lock, it would be asked about a set
+// another link can change before the close, which is the interleaving the
+// lock exists to stop; asking it twice (before, then again for what
+// changed) would read every open finding of the repository twice per link.
+// The cost of keeping it inside is that a link of the same repository waits
+// for those reads, which are bounded (osvHTTPClient's Timeout each, six at
+// a time); a wait past an ordinary link is said at WARN, and the re-linker
+// gives such a repository up for its pass (db.LinkLockWait).
 func (plan *closurePlan) checkOmitted(ctx context.Context, u Universe) {
 	if u.OmittedCheck == nil {
 		return
@@ -488,7 +569,7 @@ func (plan *closurePlan) checkOmitted(ctx context.Context, u Universe) {
 // closures first. If the open findings or the notes cannot be read it closes
 // nothing and records the error as the closing failure; a closure with a
 // label it could not compute would read as a fix.
-func (o *Outcome) close(ctx context.Context, store Store, repoID int64, u Universe, seen, preserve []string, selfOnly bool) {
+func (o *Outcome) close(ctx context.Context, store Store, lock model.LinkLock, repoID int64, u Universe, seen, preserve []string, selfOnly bool) {
 	plan, err := planClosures(ctx, store, repoID, u, nil)
 	if err != nil {
 		o.CloseErr = err
@@ -496,15 +577,30 @@ func (o *Outcome) close(ctx context.Context, store Store, repoID int64, u Univer
 	}
 	// No answers on these exits: only the target-set read time guards.
 	o.guard = model.DecisionGuard{TargetsReadAt: u.TargetsReadAt}
-	o.closeWith(ctx, store, repoID, seen, preserve, selfOnly, plan.reasons)
+	o.closeWith(ctx, store, lock, repoID, seen, preserve, selfOnly, plan.reasons)
 }
 
 // closeWith closes the current findings the scan no longer reports, with
 // their labels. selfOnly is the closing rule's precondition: when nothing is
 // known about the repository's dependencies, only findings about its own
 // package may close.
-func (o *Outcome) closeWith(ctx context.Context, store Store, repoID int64, seen, preserve []string, selfOnly bool, reasons map[string]string) {
-	n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, seen, preserve, selfOnly, reasons, o.guard)
+//
+// It closes only under the repository's link lock, confirmed on the lock's
+// own session first (B5R-1): a lock that is not held, or cannot be read,
+// refuses the close with ErrLinkLockNotConfirmed. A nil lock refuses too:
+// no caller may close without one. The close itself runs on that session
+// too (the store's, R2L-3), so the lock cannot be lost between the
+// confirmation and the close without the close failing.
+func (o *Outcome) closeWith(ctx context.Context, store Store, lock model.LinkLock, repoID int64, seen, preserve []string, selfOnly bool, reasons map[string]string) {
+	if lock == nil {
+		o.CloseErr = fmt.Errorf("%w: no lock was taken", ErrLinkLockNotConfirmed)
+		return
+	}
+	if err := lock.Confirm(ctx); err != nil {
+		o.CloseErr = fmt.Errorf("%w: %w", ErrLinkLockNotConfirmed, err)
+		return
+	}
+	n, err := store.MarkStaleVulnerabilitiesResolved(ctx, lock, repoID, seen, preserve, selfOnly, reasons, o.guard)
 	if err != nil {
 		o.CloseErr = err
 		return

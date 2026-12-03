@@ -23,6 +23,13 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      # zsh for the scripts package's live comparison of the docs' shell-fence
+      # rule with a real zsh (TestZshRefusalRuleMatchesZsh), which skips where
+      # zsh is absent; the runner image has none (operator, 2026-12-02).
+      # TestCIInstallsZshBeforeItsGoTests holds this step before the tests.
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+
       # -timeout 20m (0.29.224): Go's default is 10 minutes a package. On
       # this two-core runner under -race with coverage, on 0.29.219,
       # internal/manifest took 545 and 552 s and internal/db 516 and 526 s

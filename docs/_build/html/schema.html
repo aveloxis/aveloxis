@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.300 documentation</title>
+  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.304 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6d33a8cd"></script>
+      <script src="_static/documentation_options.js?v=9142b26a"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -6549,32 +6549,37 @@ repository’s bad hour does not change a dependency’s version.</p>
 <td><p>Computed</p></td>
 <td><p>A CVE record of the advisory’s identifier or of one of its aliases is rejected (<code class="docutils literal notranslate"><span class="pre">cve_records</span></code>). It is that source’s statement; the advisory is not withdrawn by it.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">affected_digest</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">assertions_digest</span></code></p></td>
+<td><p>TEXT</p></td>
+<td><p>Computed</p></td>
+<td><p>SHA-256 (hex) of what the sources say of the advisory’s identifier and aliases: each exploitation catalogue entry and each rejected CVE record, with its source, identifier and the time it began, sorted; what the vulnerability rows send as <code class="docutils literal notranslate"><span class="pre">source_values</span></code>. When it changes the advisory’s holders owe a cache stamp, as when one of the facts above changes, so a catalogue that lists a second identifier of an advisory it already flags refreshes the pages. Exploit-probability scores are not in it. The migrate gives every row that has none its first digest without owing a stamp. After that a row has none when it was created by a write that does not derive its facts: a release before this one, or a finding batch that stores an advisory it found missing only after it read which ones it must derive (one deleted in between). Its first derivation owes the stamp, once.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">affected_digest</span></code></p></td>
 <td><p>TEXT</p></td>
 <td><p>Computed</p></td>
 <td><p>SHA-256 of the affected entries in a canonical form: only entries with a <code class="docutils literal notranslate"><span class="pre">package_key</span></code>, each with its ranges, events and enumerated versions, everything sorted. Two records with one digest match the same repositories at the same versions. Empty when no entry has a key.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fetched_at</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fetched_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>Computed</p></td>
 <td><p>When the fetched record was stored.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_failures</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_failures</span></code></p></td>
 <td><p>INTEGER</p></td>
 <td><p>Computed</p></td>
 <td><p>0.29.238. How many fetches by the advisory drain have failed in a row. Reset when a record is stored.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_retry_at</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fetch_retry_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>Computed</p></td>
 <td><p>0.29.238. When the drain may ask for the advisory again: after <em>n</em> failures in a row, <em>n</em> squared hours later, at most a week; a day after a not-found. NULL when nothing is pending.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>Computed</p></td>
 <td><p>When the row was first written.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">updated_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>Computed</p></td>
 <td><p>When the row was last written.</p></td>
@@ -9217,14 +9222,19 @@ row; nothing distrusts a host by itself.</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">last_sent_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>The digest run</p></td>
-<td><p>When the last digest window was evaluated; the next window opens here. NULL until one was: the first window then opens one interval back. Seeded at the first <code class="docutils literal notranslate"><span class="pre">serve</span></code> start on 0.29.248 from <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/vuln-digest-last</span></code> when that file is readable.</p></td>
+<td><p>The end of the last window: the start of the oldest transaction of Aveloxis’s role that was open when that run read (0.29.301), or the run’s clock less one second when none was (the second since 0.29.302; 0.29.301 used the run’s clock). The next window opens here. NULL until a window was evaluated: the first window then opens one interval back. Releases before 0.29.301 stored the run’s clock here. Seeded at the first <code class="docutils literal notranslate"><span class="pre">serve</span></code> start on 0.29.248 from <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/vuln-digest-last</span></code> when that file is readable.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">baseline_at</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">last_run_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>The digest run</p></td>
+<td><p>0.29.302; the read clock and the half check since 0.29.303 (0.29.302 stored the clock of the run’s commit, and due at exactly one interval). The clock at which the last run that evaluated its window without a failed send read that window (a quiet run, with nothing to mail, counts), which decides when the next digest is due: one interval after it, less half of the hourly check. Apart from <code class="docutils literal notranslate"><span class="pre">last_sent_at</span></code> because a transaction left open holds the window’s end back for as long as it lasts. NULL until a run of 0.29.302 or later evaluates a window; <code class="docutils literal notranslate"><span class="pre">last_sent_at</span></code> decides then.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">baseline_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
 <td><p>The digest run</p></td>
 <td><p>When the run that recorded, without mailing, every finding already flagged as malicious or known exploited took place. NULL until then.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">source_marks</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">source_marks</span></code></p></td>
 <td><p>TEXT[]</p></td>
 <td><p>The digest run</p></td>
 <td><p>The enrichment sources whose first load a digest run has seen complete. What only an unmarked source flags is recorded, not mailed.</p></td>

@@ -1963,6 +1963,11 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.advisories (
     exploited_sources TEXT[] NOT NULL DEFAULT '{}',
     likely            BOOLEAN NOT NULL DEFAULT FALSE,
     cve_rejected      BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The digest of what the sources say of the set (each catalogue entry,
+    -- each rejected CVE record, with the time it began): what the API sends
+    -- as source_values. A change to it owes the advisory's holders a stamp
+    -- as a change to the facts does. NULL until first computed.
+    assertions_digest TEXT,
     affected_digest  TEXT NOT NULL DEFAULT '',
     fetched_at       TIMESTAMPTZ,
     -- The drain's backoff for this identifier: how many fetches have failed
@@ -2840,14 +2845,23 @@ CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_owed (
 );
 
 -- vuln_digest_state (0.29.248): the operator digest's one row. last_sent_at
--- is the time of the last digest (a file per host user until this
--- release), NULL until one was sent. baseline_at is set by the run that
--- recorded, without mailing, every finding the top section then admitted;
--- source_marks names the enrichment sources whose first-load period a
--- digest run has seen over.
+-- is the end of the last window (0.29.301: the start of the oldest
+-- transaction open when that run read, or, when none was, the run's clock;
+-- less a second since 0.29.302), where the next window opens; NULL until a
+-- window was evaluated. Releases before 0.29.301 stored the run's clock
+-- there (a file per host user until 0.29.248). last_run_at (0.29.302; the
+-- read clock and the half check since 0.29.303) is the clock at which the
+-- last run that evaluated its window without a failed send read it, which
+-- decides when the next digest is due (an interval after it, less half of
+-- the hourly check); NULL until a run of 0.29.302 or later did, and
+-- last_sent_at serves then.
+-- baseline_at is set by the run that recorded, without mailing, every
+-- finding the top section then admitted; source_marks names the enrichment
+-- sources whose first-load period a digest run has seen over.
 CREATE TABLE IF NOT EXISTS aveloxis_ops.vuln_digest_state (
     singleton    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
     last_sent_at TIMESTAMPTZ,
+    last_run_at  TIMESTAMPTZ,
     baseline_at  TIMESTAMPTZ,
     source_marks TEXT[] NOT NULL DEFAULT '{}'
 );

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration &mdash; Aveloxis 0.29.300 documentation</title>
+  <title>Configuration &mdash; Aveloxis 0.29.304 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
+      <script src="../_static/documentation_options.js?v=9142b26a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2191,7 +2191,7 @@ a half against its own reference table below:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">database.pool_max_conns</span></code></p></td>
 <td><p>int</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
-<td><p>Caps <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code>’s connection pool (v0.29.58). <code class="docutils literal notranslate"><span class="pre">0</span></code> derives the size from the scheduler’s connection demand capped by the server’s budget and logs the derivation at startup; a positive value is honored as written. See <a class="reference internal" href="../guide/scaling.html#database-connection-pool"><span class="std std-ref">Database connection pool</span></a>. Other commands always use a pool of 20.</p></td>
+<td><p>Caps <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code>’s connection pool (v0.29.58). <code class="docutils literal notranslate"><span class="pre">0</span></code> derives the size from the scheduler’s connection demand capped by the server’s budget and logs the derivation at startup; a positive value is honored as written. See <a class="reference internal" href="../guide/scaling.html#database-connection-pool"><span class="std std-ref">Database connection pool</span></a>. Other commands always use a pool of 20. A pool of one connection cannot link vulnerability findings (a link holds its repository’s lock on one connection and runs its statements on another; 0.29.301), so every scan fails with <code class="docutils literal notranslate"><span class="pre">1</span></code>. A process holds at most one such lock per five connections, at least one.</p></td>
 </tr>
 </tbody>
 </table>
@@ -3155,7 +3155,7 @@ a half against its own reference table below:</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mail.vuln_digest_interval_hours</span></code></p></td>
 <td><p>int</p></td>
-<td><p>Minimum gap between digest emails (default 24). The scheduler checks hourly; a digest is sent only when the interval has elapsed AND new findings exist — quiet windows produce no email.</p></td>
+<td><p>Minimum gap between digest emails (default 24). The scheduler checks hourly; a digest is sent only when the interval has elapsed (less half an hour, half the hourly check, so a check that falls on the interval is not missed by a moment; since 0.29.303) AND new findings exist — quiet windows produce no email.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mail.vuln_digest_include_transitive</span></code></p></td>
 <td><p>bool</p></td>
@@ -3716,7 +3716,12 @@ vulnerability findings</strong> at or above <code class="docutils literal notran
 <p>Semantics worth knowing:</p>
 <ul class="simple">
 <li><p>The scheduler checks hourly, but sends at most one digest per
-<code class="docutils literal notranslate"><span class="pre">vuln_digest_interval_hours</span></code> (default 24). Quiet windows (no new
+<code class="docutils literal notranslate"><span class="pre">vuln_digest_interval_hours</span></code> (default 24). A digest is due once that
+interval, less half an hour (half the hourly check), has passed since
+the last one read its window, so each digest comes exactly one interval
+after the one before (0.29.303; 0.29.302 sent each one an hour late);
+after a <code class="docutils literal notranslate"><span class="pre">serve</span></code> restart moves the hourly checks, one digest can come up
+to half an hour early. Quiet windows (no new
 findings) produce <strong>no email</strong> — the window still advances.</p></li>
 <li><p>The very first digest after enabling covers only one interval back,
 NOT all history — enabling the feature on an established fleet does
@@ -3749,14 +3754,25 @@ the stored time advances it at a start, when the owner file beside it
 (<code class="docutils literal notranslate"><span class="pre">vuln-digest-last.owner</span></code>) names this database (0.29.266). Two <code class="docutils literal notranslate"><span class="pre">serve</span></code> processes on ONE
 database still both mail a digest that is due: run the digest from
 one of them.</p></li>
-<li><p><strong>A gap in the ordinary section.</strong> The ordinary section lists findings
-by the time their scan’s write began. A finding whose write was still
-open while a digest ran is not seen by that digest, and the next one
-starts after it: such a finding is in no digest’s ordinary section.
-This is as old as the digest (v0.27.12) and concerns the writes in
-flight at the moment a digest runs. The top section goes by its own
-record and is not affected; the vulnerabilities pages show every
-finding.</p></li>
+<li><p><strong>Writes in flight at a digest.</strong> The ordinary section lists findings
+by the time their scan’s write began. Each digest covers the times
+from where the previous one ended up to, not including, the start of
+the oldest transaction still open in the database under Aveloxis’s
+role (or its own clock less one second when none is open: a second
+covers the moment between a transaction’s start and its appearing in
+<code class="docutils literal notranslate"><span class="pre">pg_stat_activity</span></code>), and the next one begins exactly there. So a
+finding whose write was still open while a digest ran is listed by
+the next one (releases up to 0.29.300 left such a finding out of
+every digest’s ordinary section). A transaction left open
+for longer than <code class="docutils literal notranslate"><span class="pre">vuln_digest_interval_hours</span></code> holds every later
+finding back until it ends; <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs it at WARN (<code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">transaction</span> <span class="pre">open</span> <span class="pre">for</span> <span class="pre">longer</span> <span class="pre">than</span> <span class="pre">the</span> <span class="pre">digest</span> <span class="pre">interval</span> <span class="pre">holds</span> <span class="pre">the</span> <span class="pre">window's</span> <span class="pre">end</span></code>,
+with the pid). It does not make digests more frequent: whether a
+digest is due goes by the clock of the last run that evaluated its
+window, whatever the window’s end (0.29.302). Sessions of other database roles, a backup’s
+for example, do not hold the window. With <code class="docutils literal notranslate"><span class="pre">track_activities</span></code> off on
+the server no open transaction can be seen, so each window ends at
+its run’s clock; <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs that at WARN once (<code class="docutils literal notranslate"><span class="pre">this</span> <span class="pre">session's</span> <span class="pre">transaction</span> <span class="pre">start</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">in</span> <span class="pre">pg_stat_activity</span></code>). The top section goes
+by its own record and is not affected.</p></li>
 <li><p><strong>The top section (0.29.248).</strong> Findings whose advisory marks a
 malicious package, or is listed as known exploited, are mailed once
 each, ahead of everything else, whatever their severity and whatever

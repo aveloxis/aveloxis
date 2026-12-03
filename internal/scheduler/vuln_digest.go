@@ -30,11 +30,18 @@ import (
 // is also new in the window, above the floor and inside the include knobs;
 // one that is not is named only at its turn in the top section.
 //
-// Whether a digest is due, the window and the last-sent time are the
+// The window is [the previous run's end, this run's end), and its end is
+// the start of the oldest transaction still open in the database
+// (0.29.301), or now less a second (the second since 0.29.302)
+// (db.DigestWindow; R7-3): a finding is timed by the start of the
+// transaction that writes it, and one whose write is open while a run reads
+// is left to the next window, not lost between two.
+//
+// Whether a digest is due, the window and the stored window end are the
 // database's (one file per host user until 0.29.248; two serve processes
 // on one host, each with its own database, advanced each other's window).
 // Two serve processes on ONE database are not made safe by this: both read
-// "due" and both mail (review round 1, D4; the file had the same hole). The last-sent time advances
+// "due" and both mail (review round 1, D4; the file had the same hole). The stored window end advances
 // after every evaluated window, quiet ones included, in the transaction
 // that writes the record, and not after a failed read or send (a mailer
 // skip included): the same window is tried again, and a failed send
@@ -45,7 +52,7 @@ func (s *Scheduler) runVulnDigest(ctx context.Context) {
 	if s.digestMailer == nil || s.cfg.Mail == nil || s.cfg.Mail.OperatorEmail == "" {
 		return
 	}
-	since, now, due, err := s.store.DigestWindow(ctx, s.cfg.Mail.VulnDigestInterval())
+	since, end, readAt, due, err := s.store.DigestWindow(ctx, s.cfg.Mail.VulnDigestInterval(), vulnDigestCheckEvery)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return // shutdown, not a failure
@@ -77,7 +84,7 @@ func (s *Scheduler) runVulnDigest(ctx context.Context) {
 		return
 	}
 	plan := planTopSection(top, s.digestMailer.ItemLimit())
-	items, err := s.store.GetNewVulnerabilityFindings(ctx, since,
+	items, err := s.store.GetNewVulnerabilityFindings(ctx, since, end,
 		s.cfg.Mail.VulnDigestMinSeverityOrDefault(), s.cfg.Mail.VulnDigestIncludeTransitive,
 		s.cfg.Mail.VulnDigestIncludeDev)
 	if err != nil {
@@ -123,14 +130,16 @@ func (s *Scheduler) runVulnDigest(ctx context.Context) {
 			return
 		}
 		s.logger.Info("vuln digest sent", "to", platform.RedactEmail(s.cfg.Mail.OperatorEmail),
-			"findings", len(ordinary), "malicious_or_exploited", len(mailed), "window_since", since)
+			"findings", len(ordinary), "malicious_or_exploited", len(mailed), "window_since", since, "window_end", end)
 		if plan.deferred > 0 {
 			s.logger.Info("vuln digest: more malicious or known-exploited findings are new than one digest names; the mail says how many wait, and the next digests name them, longest detected first",
 				"named_now", len(mailed), "left_for_the_next_digests", plan.deferred)
 		}
 	}
 	commit := plan.commit
-	commit.Sent, commit.Now = true, now
+	// The run's clock is its read's (R2D-1): the next digest is due an
+	// interval after this read, as the checks that decide it are.
+	commit.Sent, commit.End, commit.RunAt = true, end, readAt
 	// The mail has gone: the record must be written even on a shutdown,
 	// or the next run mails the same findings again.
 	if err := s.store.CommitDigestRun(detached, commit); err != nil {
@@ -160,7 +169,9 @@ func (s *Scheduler) runVulnDigest(ctx context.Context) {
 		if oerr != nil {
 			owner = ""
 		}
-		if err := writeDigestStamp(path, now, owner); err != nil {
+		// The window's end, which is what an older binary's "since" means
+		// (it reads after it, to the second; this release starts AT it).
+		if err := writeDigestStamp(path, end, owner); err != nil {
 			s.logger.Warn("vuln digest: its stamp file could not be written. Nothing is wrong for this release, which keeps the time in the database; a release before 0.29.248 started after a rollback would mail again from the file's older time",
 				"path", path, "error", err)
 		}
@@ -300,6 +311,14 @@ func (s *Scheduler) vulnDigestReady() (bool, error) {
 	return true, nil
 }
 
+// vulnDigestCheckEvery is how often serve checks whether a digest is due.
+// The interval is whole hours (mail.vuln_digest_interval_hours), so a check
+// falls on every interval; db.DigestWindow takes the period, and a digest is
+// due half a check before a whole interval has passed (0.29.303), so a
+// check whose read is a moment quicker than the last digest's does not wait
+// a whole check (R2D-1).
+const vulnDigestCheckEvery = time.Hour
+
 // startVulnDigest starts the hourly digest check when vulnDigestReady allows
 // it, and says so in the log either way: ERROR once when a configured digest
 // could never be delivered, INFO when it starts, nothing when it is not
@@ -314,7 +333,7 @@ func (s *Scheduler) startVulnDigest() (<-chan time.Time, func()) {
 	if !ready {
 		return nil, func() {}
 	}
-	ticker := time.NewTicker(1 * time.Hour)
+	ticker := time.NewTicker(vulnDigestCheckEvery)
 	s.logger.Info("operator vulnerability digest enabled",
 		"operator_email", platform.RedactEmail(s.cfg.Mail.OperatorEmail),
 		"min_severity", s.cfg.Mail.VulnDigestMinSeverityOrDefault(),

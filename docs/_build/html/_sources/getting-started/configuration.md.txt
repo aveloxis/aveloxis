@@ -244,7 +244,7 @@ Every field is optional except `database` credentials and at least one API key s
 | `database.password` | string | (required) | Database password. |
 | `database.dbname` | string | (required) | Database name. |
 | `database.sslmode` | string | `"prefer"` | PostgreSQL SSL mode. Options: `disable`, `allow`, `prefer`, `require`, `verify-ca`, `verify-full`. Fine for a Unix socket or a loopback host; for a remote host anything weaker than `require` is warned about at start (the connection may be unencrypted and the server unverified) — use `verify-full`, with the server's CA in the process's `PGSSLROOTCERT`. |
-| `database.pool_max_conns` | int | `0` | Caps `aveloxis serve`'s connection pool (v0.29.58). `0` derives the size from the scheduler's connection demand capped by the server's budget and logs the derivation at startup; a positive value is honored as written. See [Database connection pool](../guide/scaling.md#database-connection-pool). Other commands always use a pool of 20. |
+| `database.pool_max_conns` | int | `0` | Caps `aveloxis serve`'s connection pool (v0.29.58). `0` derives the size from the scheduler's connection demand capped by the server's budget and logs the derivation at startup; a positive value is honored as written. See [Database connection pool](../guide/scaling.md#database-connection-pool). Other commands always use a pool of 20. A pool of one connection cannot link vulnerability findings (a link holds its repository's lock on one connection and runs its statements on another; 0.29.301), so every scan fails with `1`. A process holds at most one such lock per five connections, at least one. |
 
 ### GitHub
 
@@ -510,7 +510,7 @@ See the [Email section below](#email-gmail-smtp-optional) for setup details. The
 | `mail.gmail_user` | string | Gmail address used for SMTP auth and as the `From` address. Empty disables the mailer: nothing is sent (see [Disabling](#disabling) for what changes). |
 | `mail.operator_email` | string | Where fleet-level operator notifications go: the new-vulnerabilities digest (v0.27.12) and new add-request submissions awaiting approval (v0.27.20). Empty (default) disables operator notifications entirely. |
 | `mail.vuln_digest_min_severity` | string | Severity floor for the vulnerability digest: `CRITICAL`, `HIGH` (default — admits CRITICAL+HIGH), `MEDIUM`, `LOW`, or `ALL`. Unrecognized values fall back to `HIGH`. |
-| `mail.vuln_digest_interval_hours` | int | Minimum gap between digest emails (default 24). The scheduler checks hourly; a digest is sent only when the interval has elapsed AND new findings exist — quiet windows produce no email. |
+| `mail.vuln_digest_interval_hours` | int | Minimum gap between digest emails (default 24). The scheduler checks hourly; a digest is sent only when the interval has elapsed (less half an hour, half the hourly check, so a check that falls on the interval is not missed by a moment; since 0.29.303) AND new findings exist — quiet windows produce no email. |
 | `mail.vuln_digest_include_transitive` | bool | `false` | Include `dependency_kind='transitive'` findings in the operator vulnerability digest (v0.27.21). Default off so the first transitive-enabled cycles don't flood the digest with utility-package findings. |
 | `mail.vuln_digest_include_dev` | bool | `false` | v0.27.46 (summary/19 P3): include findings on non-runtime-scope dependencies (dev/test/build/optional/peer) in the operator digest. Default off so the `dev_build_deps` Python expansion never floods the email; runtime-scope findings always digest. |
 | `mail.gmail_app_password` | string | The 16-character App Password (spaces allowed). Not the account's regular password. |
@@ -897,7 +897,12 @@ vulnerability findings** at or above `mail.vuln_digest_min_severity`.
 Semantics worth knowing:
 
 - The scheduler checks hourly, but sends at most one digest per
-  `vuln_digest_interval_hours` (default 24). Quiet windows (no new
+  `vuln_digest_interval_hours` (default 24). A digest is due once that
+  interval, less half an hour (half the hourly check), has passed since
+  the last one read its window, so each digest comes exactly one interval
+  after the one before (0.29.303; 0.29.302 sent each one an hour late);
+  after a `serve` restart moves the hourly checks, one digest can come up
+  to half an hour early. Quiet windows (no new
   findings) produce **no email** — the window still advances.
 - The very first digest after enabling covers only one interval back,
   NOT all history — enabling the feature on an established fleet does
@@ -930,14 +935,27 @@ Semantics worth knowing:
   (`vuln-digest-last.owner`) names this database (0.29.266). Two `serve` processes on ONE
   database still both mail a digest that is due: run the digest from
   one of them.
-- **A gap in the ordinary section.** The ordinary section lists findings
-  by the time their scan's write began. A finding whose write was still
-  open while a digest ran is not seen by that digest, and the next one
-  starts after it: such a finding is in no digest's ordinary section.
-  This is as old as the digest (v0.27.12) and concerns the writes in
-  flight at the moment a digest runs. The top section goes by its own
-  record and is not affected; the vulnerabilities pages show every
-  finding.
+- **Writes in flight at a digest.** The ordinary section lists findings
+  by the time their scan's write began. Each digest covers the times
+  from where the previous one ended up to, not including, the start of
+  the oldest transaction still open in the database under Aveloxis's
+  role (or its own clock less one second when none is open: a second
+  covers the moment between a transaction's start and its appearing in
+  `pg_stat_activity`), and the next one begins exactly there. So a
+  finding whose write was still open while a digest ran is listed by
+  the next one (releases up to 0.29.300 left such a finding out of
+  every digest's ordinary section). A transaction left open
+  for longer than `vuln_digest_interval_hours` holds every later
+  finding back until it ends; `serve` logs it at WARN (`a transaction
+  open for longer than the digest interval holds the window's end`,
+  with the pid). It does not make digests more frequent: whether a
+  digest is due goes by the clock of the last run that evaluated its
+  window, whatever the window's end (0.29.302). Sessions of other database roles, a backup's
+  for example, do not hold the window. With `track_activities` off on
+  the server no open transaction can be seen, so each window ends at
+  its run's clock; `serve` logs that at WARN once (`this session's
+  transaction start is not in pg_stat_activity`). The top section goes
+  by its own record and is not affected.
 - **The top section (0.29.248).** Findings whose advisory marks a
   malicious package, or is listed as known exploited, are mailed once
   each, ahead of everything else, whatever their severity and whatever

@@ -174,7 +174,7 @@ func TestMarkStaleVulnerabilitiesResolvedSelfOnly(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, []string{"PYSEC-self-2|pkg:pypi/own"}, nil, true, nil, model.DecisionGuard{})
+	n, err := closeStaleUnderLock(ctx, t, store, repoID, []string{"PYSEC-self-2|pkg:pypi/own"}, nil, true, nil, model.DecisionGuard{})
 	if err != nil || n != 1 {
 		t.Fatalf("self-only close: closed %d, err %v; want exactly the one self finding no longer reported", n, err)
 	}
@@ -186,7 +186,7 @@ func TestMarkStaleVulnerabilitiesResolvedSelfOnly(t *testing.T) {
 		t.Errorf("%d findings still open, want 3: both dependency findings and the reported self one", open)
 	}
 	// Not limited: the dependency findings close as before.
-	n, err = store.MarkStaleVulnerabilitiesResolved(ctx, repoID, []string{"PYSEC-self-2|pkg:pypi/own"}, nil, false, nil, model.DecisionGuard{})
+	n, err = closeStaleUnderLock(ctx, t, store, repoID, []string{"PYSEC-self-2|pkg:pypi/own"}, nil, false, nil, model.DecisionGuard{})
 	if err != nil || n != 2 {
 		t.Errorf("unlimited close: closed %d, err %v; want the 2 dependency findings", n, err)
 	}

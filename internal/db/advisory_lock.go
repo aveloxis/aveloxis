@@ -5,7 +5,9 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -16,6 +18,11 @@ import (
 // just canceled (the v0.27.130 lesson).
 const advisoryUnlockTimeout = 10 * time.Second
 
+// lockSessionIdleTimeoutOffSQL turns idle_session_timeout off for the
+// session that has just taken a lock (keepLockSessionAlive). A variable only
+// so that a test can make it fail; nothing else assigns it.
+var lockSessionIdleTimeoutOffSQL = `SET idle_session_timeout = 0`
+
 // heldAdvisoryLock is a session-level advisory lock and the pool connection
 // whose session holds it. The lock lives exactly as long as that session, so
 // work that must happen only while the lock is held runs on conn: if the
@@ -23,6 +30,52 @@ const advisoryUnlockTimeout = 10 * time.Second
 type heldAdvisoryLock struct {
 	conn *pgxpool.Conn
 	id   int64
+	// pair, when set, makes it the two-key lock (class, key) instead of
+	// id: the two-key space is the server's other one, apart from every
+	// one-key lock (a repository's link lock, B5).
+	pair *[2]int32
+	// idleOff: the session's idle_session_timeout was turned off when the
+	// lock was taken, and the release puts it back before the connection
+	// returns to the pool.
+	idleOff bool
+	logger  *slog.Logger
+}
+
+// name is how a log line names the lock.
+func (l *heldAdvisoryLock) name() string {
+	if l.pair != nil {
+		return fmt.Sprintf("(%#x, %d)", l.pair[0], l.pair[1])
+	}
+	return fmt.Sprintf("%#x", l.id)
+}
+
+// keepLockSessionAlive turns idle_session_timeout off on the session that
+// has just taken l (R3P-1, review round 3 over 0.29.303). A held lock's
+// session sits idle while its holder works on other connections: a source's
+// load fetches for minutes, a link waits on OSV. A server, role or database
+// idle_session_timeout shorter than that ended the session (57P05) and the
+// lock with it, so every load failed its confirm and long links had their
+// close refused at every try. The setting is the session's own and the
+// release resets it before the connection goes back to the pool, so it
+// cannot reach a statement that is not a lock's (testdb's noIdleTimeout
+// turns it off for testdb's idle connections for the same reason; the
+// parameter exists from PostgreSQL 14, the documented minimum). A SET that
+// fails is said at WARN and the lock is kept: it is held as it was before
+// this, with the session exposed to the timeout.
+func (s *PostgresStore) keepLockSessionAlive(ctx context.Context, l *heldAdvisoryLock) {
+	if _, err := l.conn.Exec(ctx, lockSessionIdleTimeoutOffSQL); err != nil {
+		if errors.Is(err, context.Canceled) {
+			// A shutdown, not a refused setting: the holder's next
+			// statement returns the context's error.
+			return
+		}
+		if s.logger != nil {
+			s.logger.Warn("advisory lock: could not turn idle_session_timeout off on the lock's session; the lock is held, and a server, role or database idle_session_timeout shorter than the time it is held idle ends the session and the lock with it",
+				"lock", l.name(), "error", err)
+		}
+		return
+	}
+	l.idleOff = true
 }
 
 // tryHoldAdvisoryLock takes advisory lock id on a connection of its own,
@@ -45,18 +98,104 @@ func (s *PostgresStore) tryHoldAdvisoryLock(ctx context.Context, id int64) (*hel
 		conn.Release()
 		return nil, false, nil
 	}
-	return &heldAdvisoryLock{conn: conn, id: id}, true, nil
+	l := &heldAdvisoryLock{conn: conn, id: id, logger: s.logger}
+	s.keepLockSessionAlive(ctx, l)
+	return l, true, nil
+}
+
+// tryHoldAdvisoryLockPair is tryHoldAdvisoryLock for the two-key lock
+// (class, key).
+func (s *PostgresStore) tryHoldAdvisoryLockPair(ctx context.Context, class, key int32) (*heldAdvisoryLock, bool, error) {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return nil, false, fmt.Errorf("acquiring a connection for advisory lock (%#x, %d): %w", class, key, err)
+	}
+	var held bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1, $2)`, class, key).Scan(&held); err != nil {
+		conn.Release()
+		return nil, false, fmt.Errorf("advisory lock (%#x, %d): %w", class, key, err)
+	}
+	if !held {
+		conn.Release()
+		return nil, false, nil
+	}
+	l := &heldAdvisoryLock{conn: conn, pair: &[2]int32{class, key}, logger: s.logger}
+	s.keepLockSessionAlive(ctx, l)
+	return l, true, nil
+}
+
+// confirm reads, on the lock's own session, whether that session still
+// holds the lock: nil only when it does. Any error, the session's included,
+// is "not confirmed" (SR-5). The session is named by the backend pid the
+// connection was opened with (pg_backend_pid() is spelled only by
+// probingSessionSQL, SR-17), and the read runs on that same connection, so
+// a terminated session fails the read itself. pg_locks shows a two-key lock
+// as (classid, objid) = (class, key) with objsubid 2, and a one-key lock as
+// its high and low 32 bits with objsubid 1. The one check of a held session
+// lock (the link lock's, B5R-1; an enrichment source's, R2L-5).
+func (l *heldAdvisoryLock) confirm(ctx context.Context) error {
+	classID, objID, subID := int64(uint32(l.id>>32)), int64(uint32(l.id)), 1
+	if l.pair != nil {
+		classID, objID, subID = int64(uint32(l.pair[0])), int64(uint32(l.pair[1])), 2
+	}
+	var held bool
+	if err := l.conn.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_locks
+		               WHERE locktype = 'advisory' AND granted AND pid = $1
+		                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		                 AND classid = $2::bigint::oid AND objid = $3::bigint::oid AND objsubid = $4)`,
+		int32(l.conn.Conn().PgConn().PID()), classID, objID, subID).Scan(&held); err != nil {
+		return fmt.Errorf("confirming the lock on its session: %w", err)
+	}
+	if !held {
+		return errAdvisoryLockNotHeld
+	}
+	return nil
 }
 
 // release unlocks and returns the connection to the pool. An unconfirmed
 // unlock destroys the session instead, so the lock can never outlive its
-// holder on a pooled connection.
+// holder on a pooled connection; so does a failed reset of the session's
+// idle_session_timeout, so the lock's setting can never reach the pool.
 func (l *heldAdvisoryLock) release() {
+	_ = l.releaseChecked()
+}
+
+// errAdvisoryLockNotHeld: the session that took the lock answered the unlock
+// with false, so the lock was no longer its own.
+var errAdvisoryLockNotHeld = errors.New("the session that took the lock no longer held it")
+
+// releaseChecked is release, and says why the unlock was not confirmed: the
+// unlock's error (the session is gone, a broken socket, the timeout), or
+// errAdvisoryLockNotHeld. nil means the lock was held until this release.
+func (l *heldAdvisoryLock) releaseChecked() error {
 	ctx, cancel := context.WithTimeout(context.Background(), advisoryUnlockTimeout)
 	defer cancel()
 	var unlocked bool
-	if err := l.conn.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, l.id).Scan(&unlocked); err != nil || !unlocked {
+	var err error
+	if l.pair != nil {
+		err = l.conn.QueryRow(ctx, `SELECT pg_advisory_unlock($1, $2)`, l.pair[0], l.pair[1]).Scan(&unlocked)
+	} else {
+		err = l.conn.QueryRow(ctx, `SELECT pg_advisory_unlock($1)`, l.id).Scan(&unlocked)
+	}
+	if err == nil && !unlocked {
+		err = errAdvisoryLockNotHeld
+	}
+	switch {
+	case err != nil:
 		_ = l.conn.Conn().Close(ctx)
+	case l.idleOff:
+		// Back to the session's own value (the server's, role's,
+		// database's or connection's) before the pool hands the
+		// connection to a statement that holds no lock.
+		if _, rerr := l.conn.Exec(ctx, `RESET idle_session_timeout`); rerr != nil {
+			if l.logger != nil {
+				l.logger.Warn("advisory lock: could not reset idle_session_timeout on the lock's session after the unlock; the connection is closed instead of going back to the pool",
+					"lock", l.name(), "error", rerr)
+			}
+			_ = l.conn.Conn().Close(ctx)
+		}
 	}
 	l.conn.Release()
+	return err
 }

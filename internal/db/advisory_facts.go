@@ -29,6 +29,8 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -62,28 +64,99 @@ const lockAdvisoriesOfSourceIDsSQL = `
 	ORDER BY a.vuln_id
 	FOR NO KEY UPDATE OF a`
 
+// advisorySourceStatementsOfIDsSQL is every source's statement about an
+// identifier in the source-identifier sets of a WITH query named ids
+// (vuln_id, sid): each catalogue entry that lists one as exploited, and each
+// rejected CVE record. Its columns are vuln_id, kind, source, source_id and
+// changed_at (when the statement began). It is what the API sends as a
+// finding's source_values (advisorySourceStatementsSQL) and what an
+// advisory's assertions_digest digests (advisoryAssertionsDigestsSQL): one
+// spelling, so a change to what is displayed is a change to the digest.
+const advisorySourceStatementsOfIDsSQL = `
+	SELECT i.vuln_id, 'exploited' AS kind, x.source, x.source_id, x.changed_at
+	FROM ids i JOIN aveloxis_data.advisory_assertions x ON x.source_id = i.sid
+	UNION ALL
+	SELECT i.vuln_id, 'cve_rejected', '` + cveRecordSourceName + `', c.cve_id, c.changed_at
+	FROM ids i JOIN aveloxis_data.cve_records c ON c.cve_id = i.sid
+	WHERE c.state = '` + model.CVEStateRejected + `'`
+
+// advisoryIDsOfArgSQL is the source-identifier sets of the advisories $1,
+// as the WITH query ids that advisorySourceStatementsOfIDsSQL reads: each
+// advisory's own identifier and its aliases. It reads the identifiers from
+// the argument, not from advisories, so a statement that writes advisories
+// computes from tables other than the one it writes; an identifier with no
+// advisory row drops out where the statement joins advisories.
+const advisoryIDsOfArgSQL = `ids AS (
+		SELECT u.id AS vuln_id, u.id AS sid FROM unnest($1::text[]) AS u(id)
+		UNION
+		SELECT al.vuln_id, al.alias
+		FROM aveloxis_data.advisory_aliases al WHERE al.vuln_id = ANY($1::text[])
+	)`
+
+// advisoryAssertionsDigestsSQL is, for each advisory of ids, the digest of
+// its statements (R4-4, 2026-12-02): SHA-256, in hex, of a canonical JSON
+// array with one [kind, source, identifier, began] per statement, sorted,
+// the time in UTC to the microsecond (the session's zone does not enter).
+// No statement digests '[]'. Scores are not in it: they are not displayed
+// with a finding (they have their own route, never cached) and change
+// daily.
+const advisoryAssertionsDigestsSQL = `
+	SELECT v.vuln_id,
+	       encode(sha256(convert_to(COALESCE(
+	           jsonb_agg(jsonb_build_array(s.kind, s.source, s.source_id,
+	                                       to_char(s.changed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US'))
+	                     ORDER BY s.kind, s.source, s.source_id) FILTER (WHERE s.kind IS NOT NULL),
+	           '[]'::jsonb)::text, 'UTF8')), 'hex') AS digest
+	FROM (SELECT DISTINCT vuln_id FROM ids) AS v
+	LEFT JOIN (` + advisorySourceStatementsOfIDsSQL + `) AS s ON s.vuln_id = v.vuln_id
+	GROUP BY v.vuln_id`
+
+// advisoryLikelySQL is the band rule over the advisory being written (a),
+// its facts (f) and the settings (st): set at the upper value, cleared below
+// the lower one or with no score, kept in between, and left as it is when
+// no band is stored. The value the derivation writes and the one it
+// compares with the stored value, one spelling.
+const advisoryLikelySQL = `CASE WHEN st.likely_upper IS NULL THEN a.likely
+	            WHEN f.score IS NULL THEN FALSE
+	            WHEN f.score >= st.likely_upper THEN TRUE
+	            WHEN f.score < st.likely_lower THEN FALSE
+	            ELSE a.likely END`
+
 // recomputeAdvisoryFactsSQL derives the stored facts of the advisories $1
 // from what the sources say of their source-identifier sets, writes the
 // rows whose facts differ, and returns those.
 //
 //   - exploited_sources: the catalogues asserting any identifier of the
 //     set, sorted; exploited: there is one.
+//
 //   - cve_rejected: a CVE record of the set is rejected.
+//
 //   - likely: the band. The highest score of the set at or above the upper
 //     value sets it; a score below the lower value, or no score at all,
 //     clears it; in between it keeps what it was. With no band stored (no
 //     serve has started on this database) it is left as it is.
 //
+//   - assertions_digest (R4-4): the digest of the statements themselves
+//     (advisoryAssertionsDigestsSQL). A second catalogue entry for an
+//     advisory a catalogue already flags changes no aggregate above and
+//     changes what is displayed (source_values); the digest makes it a
+//     changed row. A row with no digest is changed too: a load derives an
+//     advisory only when something of its identifiers changed (a
+//     statement, a score, the band), and whether the page changed cannot
+//     be told without the old digest, so it owes the stamp (an extra stamp
+//     costs a refresh; a missing one leaves a page stale). The migrate
+//     gives every row its first digest without a stamp
+//     (fillAdvisoryAssertionsDigests); without that fill, every advisory
+//     would be changed at its next derivation. After it a row has none
+//     when a write that does not derive its facts created it: a release
+//     before this one, or InsertVulnerabilityBatch storing an advisory it
+//     read as present (so not one it derives) that was deleted before its
+//     insert (R44-2, review round 1 of 0.29.301).
+//
 // The joins multiply rows (assertions by records by scores); every
 // aggregate is one that multiplication cannot change.
 const recomputeAdvisoryFactsSQL = `
-	WITH ids AS (
-		SELECT a.vuln_id, a.vuln_id AS sid
-		FROM aveloxis_data.advisories a WHERE a.vuln_id = ANY($1::text[])
-		UNION
-		SELECT al.vuln_id, al.alias
-		FROM aveloxis_data.advisory_aliases al WHERE al.vuln_id = ANY($1::text[])
-	), facts AS (
+	WITH ` + advisoryIDsOfArgSQL + `, facts AS (
 		SELECT i.vuln_id,
 		       COALESCE(array_agg(DISTINCT x.source ORDER BY x.source) FILTER (WHERE x.source IS NOT NULL), '{}') AS sources,
 		       COALESCE(bool_or(c.state = '` + model.CVEStateRejected + `'), FALSE) AS rejected,
@@ -93,26 +166,20 @@ const recomputeAdvisoryFactsSQL = `
 		LEFT JOIN aveloxis_data.cve_records c ON c.cve_id = i.sid
 		LEFT JOIN aveloxis_data.advisory_scores sc ON sc.source_id = i.sid
 		GROUP BY i.vuln_id
-	), want AS (
-		SELECT f.vuln_id, f.sources, f.rejected,
-		       CASE WHEN st.likely_upper IS NULL THEN a.likely
-		            WHEN f.score IS NULL THEN FALSE
-		            WHEN f.score >= st.likely_upper THEN TRUE
-		            WHEN f.score < st.likely_lower THEN FALSE
-		            ELSE a.likely END AS likely
-		FROM facts f
-		JOIN aveloxis_data.advisories a ON a.vuln_id = f.vuln_id
-		LEFT JOIN aveloxis_ops.advisory_settings st ON st.singleton
+	), digests AS (` + advisoryAssertionsDigestsSQL + `
 	)
 	UPDATE aveloxis_data.advisories a
-	SET exploited = cardinality(w.sources) > 0, exploited_sources = w.sources,
-	    cve_rejected = w.rejected, likely = w.likely, updated_at = NOW()
-	FROM want w
-	WHERE a.vuln_id = w.vuln_id
-	  AND (a.exploited_sources IS DISTINCT FROM w.sources
-	       OR a.exploited IS DISTINCT FROM (cardinality(w.sources) > 0)
-	       OR a.cve_rejected IS DISTINCT FROM w.rejected
-	       OR a.likely IS DISTINCT FROM w.likely)
+	SET exploited = cardinality(f.sources) > 0, exploited_sources = f.sources,
+	    cve_rejected = f.rejected, likely = ` + advisoryLikelySQL + `, assertions_digest = d.digest, updated_at = NOW()
+	FROM facts f
+	JOIN digests d ON d.vuln_id = f.vuln_id
+	LEFT JOIN aveloxis_ops.advisory_settings st ON st.singleton
+	WHERE a.vuln_id = f.vuln_id
+	  AND (a.exploited_sources IS DISTINCT FROM f.sources
+	       OR a.exploited IS DISTINCT FROM (cardinality(f.sources) > 0)
+	       OR a.cve_rejected IS DISTINCT FROM f.rejected
+	       OR a.likely IS DISTINCT FROM ` + advisoryLikelySQL + `
+	       OR a.assertions_digest IS DISTINCT FROM d.digest)
 	RETURNING a.vuln_id`
 
 // oweAdvisoryFactStampsSQL owes one stamp for each advisory $1 whose facts
@@ -164,6 +231,78 @@ func recomputeAdvisoryFacts(ctx context.Context, tx pgx.Tx, vulnIDs []string, ow
 		return 0, err
 	}
 	return len(changed), nil
+}
+
+// fillAdvisoryAssertionsDigestSQL gives each advisory of $1 that has no
+// assertions_digest the digest of its statements now, and owes nothing: on
+// the first migrate with the column every advisory is in this state, and
+// what the sources say today is the baseline a later change is compared
+// with. Without it each advisory's next derivation would count it changed
+// (recomputeAdvisoryFactsSQL) and owe a stamp to every holder: on
+// production about 5.6M (repository, advisory) pairs, and the daily score
+// load derives most advisories. The caller's transaction has locked the
+// rows (lockAdvisoriesForDigestFillSQL).
+const fillAdvisoryAssertionsDigestSQL = `
+	WITH ` + advisoryIDsOfArgSQL + `, digests AS (` + advisoryAssertionsDigestsSQL + `
+	)
+	UPDATE aveloxis_data.advisories a
+	SET assertions_digest = d.digest
+	FROM digests d
+	WHERE d.vuln_id = a.vuln_id AND a.assertions_digest IS NULL`
+
+// lockAdvisoriesForDigestFillSQL locks the advisories $1 in identifier
+// order, as every advisory writer does, in a statement of its own: the fill
+// that follows then reads a snapshot taken after every earlier holder of
+// these rows committed.
+const lockAdvisoriesForDigestFillSQL = `
+	SELECT l.vuln_id FROM aveloxis_data.advisories l
+	WHERE l.vuln_id = ANY($1::text[])
+	ORDER BY l.vuln_id
+	FOR NO KEY UPDATE`
+
+// fillAdvisoryAssertionsDigests is the migrate's baseline of
+// assertions_digest (fillAdvisoryAssertionsDigestSQL), in windows of
+// advisoryFactBatch identifiers walked in key order, each its own
+// transaction; it returns how many rows it filled. A row a release before
+// this one creates after the fill (a rolling deploy) has no digest until
+// something derives its facts; that derivation owes its stamp, once.
+func (s *PostgresStore) fillAdvisoryAssertionsDigests(ctx context.Context) (int64, error) {
+	var filled int64
+	after := ""
+	for {
+		ids, err := s.queryStrings(ctx, `
+			SELECT vuln_id FROM aveloxis_data.advisories
+			WHERE assertions_digest IS NULL AND vuln_id > $1
+			ORDER BY vuln_id LIMIT $2`, after, advisoryFactBatch)
+		if err != nil {
+			return filled, err
+		}
+		if len(ids) == 0 {
+			return filled, nil
+		}
+		var n int64
+		err = s.withRetry(ctx, func(ctx context.Context) error {
+			tx, err := s.pool.Begin(ctx)
+			if err != nil {
+				return err
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, lockAdvisoriesForDigestFillSQL, ids); err != nil {
+				return err
+			}
+			tag, err := tx.Exec(ctx, fillAdvisoryAssertionsDigestSQL, ids)
+			if err != nil {
+				return err
+			}
+			n = tag.RowsAffected()
+			return tx.Commit(ctx)
+		})
+		if err != nil {
+			return filled, err
+		}
+		filled += n
+		after = ids[len(ids)-1]
+	}
 }
 
 // recomputeFactsOfSourceIDs is a load's derivation, inside its transaction
@@ -568,20 +707,73 @@ const advisorySourceLockBase int64 = 0x41564C5853524300
 
 // HoldAdvisorySourceLock takes the source's lock without waiting: a load
 // and the operator's confirmation of the same source hold it, so that a
-// load cannot land between the confirmation's fetch and its apply. held is
-// false when another holder has it. The caller calls release.
-func (s *PostgresStore) HoldAdvisorySourceLock(ctx context.Context, source string) (release func(), held bool, err error) {
+// load cannot land between the confirmation's fetch and its apply, and two
+// loads of one source never apply at once. held is false when another
+// holder has it. The caller calls the lock's Release.
+//
+// The lock is a session's, and the load's statements run on other
+// connections, so it can be lost while the load goes on: the session is
+// terminated or its socket breaks (R2L-5, review round 2 of 0.29.301/302;
+// the link lock's B5R-1). A load fetches for minutes with the session idle,
+// so the session turns idle_session_timeout off while it holds the lock
+// (keepLockSessionAlive, R3P-1); where it cannot, it can also time out. Two loads of a source applying at once can leave neither file's
+// state: a snapshot clears what the other asserts, and the later stamp is
+// recorded over a mixed result, which the next load then skips as the
+// file already applied. So the load confirms the lock (Confirm) before it
+// applies and again before it records the file as applied, and Release
+// says at WARN when the lock was no longer held.
+func (s *PostgresStore) HoldAdvisorySourceLock(ctx context.Context, source string) (lock SourceLock, held bool, err error) {
 	for i, name := range AdvisorySources {
 		if name != source {
 			continue
 		}
-		lock, ok, err := s.tryHoldAdvisoryLock(ctx, advisorySourceLockBase+int64(i))
+		l, ok, err := s.tryHoldAdvisoryLock(ctx, advisorySourceLockBase+int64(i))
 		if err != nil || !ok {
 			return nil, false, err
 		}
-		return lock.release, true, nil
+		return &advisorySourceLock{store: s, lock: l, source: source}, true, nil
 	}
 	return nil, false, fmt.Errorf("%q is not an enrichment source (%v)", source, AdvisorySources)
+}
+
+// SourceLock is a held enrichment source lock (HoldAdvisorySourceLock).
+// Confirm says whether the lock's own session still holds it: nil only when
+// it does, an error when it does not or that cannot be read (SR-5). Release
+// ends it; it may be called more than once.
+type SourceLock interface {
+	Confirm(ctx context.Context) error
+	Release()
+}
+
+// advisorySourceLock is a held source lock (SourceLock).
+type advisorySourceLock struct {
+	store    *PostgresStore
+	lock     *heldAdvisoryLock
+	source   string
+	once     sync.Once
+	released atomic.Bool
+}
+
+func (l *advisorySourceLock) Confirm(ctx context.Context) error {
+	if l.released.Load() {
+		return fmt.Errorf("source %s: its lock was already released", l.source)
+	}
+	if err := l.lock.confirm(ctx); err != nil {
+		return fmt.Errorf("source %s's lock: %w", l.source, err)
+	}
+	return nil
+}
+
+// Release unlocks and says at WARN when the lock was no longer held: what
+// the load wrote after it was lost was written without it.
+func (l *advisorySourceLock) Release() {
+	l.once.Do(func() {
+		l.released.Store(true)
+		if err := l.lock.releaseChecked(); err != nil && l.store.logger != nil {
+			l.store.logger.Warn("enrichment source: the source's lock was not held when its load ended (its session was terminated, timed out or lost its connection); the load confirms it before its apply and before it records the file, and stops at the first that fails",
+				"source", l.source, "error", err)
+		}
+	})
 }
 
 // AddExploitedAssertions adds a source's assertions for identifiers and
@@ -1001,15 +1193,17 @@ func (s *PostgresStore) SetLikelyBand(ctx context.Context, upper, lower float64)
 
 // resetLikelyFactsSQL sets likely from the upper value alone for the
 // advisories $1: the highest score of the source-identifier set is at or
-// above it, or the fact is clear.
+// above it, or the fact is clear. The set is advisoryIDsOfArgSQL's (R44-3,
+// review round 1 of 0.29.301: it spelled the set again, reading the
+// advisory's own identifier from advisories; an identifier with no
+// advisory row now drops out at the UPDATE's join instead, which writes
+// the same rows). likelyWouldClearSQL and exploitedWouldClearSQL do not
+// use it: neither reads the sets of the advisories an argument names (the
+// first reads the set of every likely advisory, its argument being the new
+// scores; the second asks, per flagged advisory, whether an assertion
+// remains on its own set).
 const resetLikelyFactsSQL = `
-	WITH ids AS (
-		SELECT a.vuln_id, a.vuln_id AS sid
-		FROM aveloxis_data.advisories a WHERE a.vuln_id = ANY($1::text[])
-		UNION
-		SELECT al.vuln_id, al.alias
-		FROM aveloxis_data.advisory_aliases al WHERE al.vuln_id = ANY($1::text[])
-	), want AS (
+	WITH ` + advisoryIDsOfArgSQL + `, want AS (
 		SELECT i.vuln_id,
 		       COALESCE(MAX(sc.score) >= (SELECT st.likely_upper FROM aveloxis_ops.advisory_settings st WHERE st.singleton), FALSE) AS likely
 		FROM ids i

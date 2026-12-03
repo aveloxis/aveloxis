@@ -90,7 +90,7 @@ func TestUnpinnedFindingsAreNotExposure(t *testing.T) {
 		t.Errorf("batch stats = %+v; want 3/1/2", b)
 	}
 	// The operator digest never mails an unknown-version advisory.
-	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), "LOW", true, true)
+	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), "LOW", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,10 +142,11 @@ func TestEveryExposureReadUsesThePredicate(t *testing.T) {
 			allowed = 3 // the two predicate spellings and unknownVersionSQL (their builder, exposureExprSQL, is in entered_exposure_db_test.go since 0.29.220)
 		}
 		if strings.HasSuffix(upsertFile, name) || strings.HasSuffix(name, upsertFile) {
-			// 0.29.166: the finding upsert's old and new class, as text held
-			// equal to exposureExprSQL by
-			// TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes.
-			allowed = 3
+			// 0.29.166: the finding upsert's old and new class, and the
+			// refused-answer update's (R7W-7), as text held equal to
+			// exposureExprSQL by
+			// TestTheFindingWritesSpellTheEntryIntoExposureAsOneRule.
+			allowed = 5
 		}
 		if strings.HasSuffix(name, "migrate.go") {
 			allowed = 1 // the v0.27.51 scope backfill

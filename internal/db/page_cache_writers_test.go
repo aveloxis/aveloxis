@@ -133,6 +133,7 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"RecordAdvisoryNotFound":           {"unread", "not_found_at, fill_state, gone_from_state, fetch_retry_at, updated_at: no cached answer reads them"},
 	"seedAdvisoriesFromFindings":       {"migrate", "the seed of the advisory store"},
 	"seedOrphanAdvisories":             {"migrate", "the orphan pass around the foreign key"},
+	"fillAdvisoryAssertionsDigests":    {"migrate", "the baseline of assertions_digest (R4-4): a row with none takes the digest of what the sources say now and owes nothing by design (TestTheFirstAssertionDigestIsABaselineAndOwesNothing); a later change is owed by the derivation"},
 	"ReplaceScorecard":                 {"stamps", "the job's scorecard phase and run-scorecard"},
 	"ReplaceScancodeSnapshot":          {"stamps", "the decoupled scancode worker"},
 	"HealUnknownLibyear":               {"stamps", "heal-libyear --apply"},

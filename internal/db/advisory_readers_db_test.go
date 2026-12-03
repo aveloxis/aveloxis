@@ -106,7 +106,7 @@ func TestTheCountsReadTheAdvisoryStore(t *testing.T) {
 func TestTheDigestReadsTheAdvisoryStore(t *testing.T) {
 	store := openTestStore(t)
 	repoID := readerFixture(t, store, "RDD-")
-	items, err := store.GetNewVulnerabilityFindings(context.Background(), time.Now().Add(-time.Hour), "CRITICAL", true, true)
+	items, err := store.GetNewVulnerabilityFindings(context.Background(), time.Now().Add(-time.Hour), time.Now().Add(time.Hour), "CRITICAL", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}

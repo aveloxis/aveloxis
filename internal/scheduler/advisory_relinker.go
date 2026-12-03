@@ -137,6 +137,16 @@ func advisoryRelinkPass(ctx context.Context, store advisoryRelinkStore, relink r
 		if errors.Is(rerr, context.Canceled) || ctx.Err() != nil {
 			return context.Canceled
 		}
+		if errors.Is(rerr, db.ErrLinkLockBusy) {
+			// Another link held the repository's lock for longer than a
+			// link takes (B5R-5): one stuck holder must not stop the
+			// re-linker. The repository is skipped for this pass and handed
+			// to the pending table, which retries it after its backoff.
+			failed++
+			logger.Warn("advisory re-linker: another link held the repository's link lock for longer than a link takes; the repository is skipped for this pass and retried after its backoff",
+				"repo_id", h.RepoID, "packages", len(h.Keys), "error", rerr)
+			return store.NoteRelinkFailure(ctx, h.RepoID, h.Keys, !wasPending)
+		}
 		if rerr != nil {
 			failed++
 			logger.Warn("advisory re-linker: a repository could not be re-linked; it is retried after its backoff, and its next scan carries the change in any case",

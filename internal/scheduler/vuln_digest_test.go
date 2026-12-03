@@ -14,6 +14,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/mailer"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // TestVulnDigestTickerGating pins the run-loop wiring: the ticker is
@@ -49,6 +50,11 @@ type recordingDigestMailer struct {
 	deliverErr error
 	limit      int
 	waiting    int
+	// clock, when set, is read at each send into sentAt: the database's
+	// clock (TestRunVulnDigestEndToEnd), against which the run's stored
+	// clock is checked.
+	clock  func() time.Time
+	sentAt time.Time
 }
 
 func (r *recordingDigestMailer) ItemLimit() int { return r.limit }
@@ -57,6 +63,9 @@ func (r *recordingDigestMailer) Deliverable(string) error { return r.deliverErr 
 
 func (r *recordingDigestMailer) SendVulnerabilityDigest(to string, since time.Time, top, items []db.VulnDigestItem, topWaiting int) error {
 	r.waiting = topWaiting
+	if r.clock != nil {
+		r.sentAt = r.clock()
+	}
 	r.calls++
 	r.since = since
 	r.top, r.items = top, items
@@ -126,5 +135,29 @@ func TestStartVulnDigest(t *testing.T) {
 				t.Errorf("log has %q:\n%s", tc.noLog, logs.String())
 			}
 		})
+	}
+}
+
+// R2D-1 (review round 2 of 0.29.301/302): the due decision is told the
+// period the digest is checked on (db.DigestWindow puts the boundary half a
+// check before the interval: TestDigestDueIsHalfACheckEitherSideOfTheInterval
+// drives it), and it must be the ticker's own period: told none, a check a
+// moment quicker than the last digest's waits a whole hour more; told a
+// longer one, a digest comes early. One constant feeds both, and the run
+// hands back the clock its window was read at.
+func TestTheDigestIsCheckedOnThePeriodItsDueDecisionIsTold(t *testing.T) {
+	run := srctest.StripGoComments(srctest.PackageFunc(t, "internal/scheduler", "func (s *Scheduler) runVulnDigest("))
+	if n := strings.Count(run, "s.store.DigestWindow(ctx, s.cfg.Mail.VulnDigestInterval(), vulnDigestCheckEvery)"); n != 1 {
+		t.Errorf("runVulnDigest reads its window %d times with the ticker's period; want once", n)
+	}
+	if n := strings.Count(run, "commit.Sent, commit.End, commit.RunAt = true, end, readAt"); n != 1 {
+		t.Errorf("runVulnDigest commits the clock its window was read at %d times; want once", n)
+	}
+	start := srctest.StripGoComments(srctest.PackageFunc(t, "internal/scheduler", "func (s *Scheduler) startVulnDigest("))
+	if n := strings.Count(start, "time.NewTicker(vulnDigestCheckEvery)"); n != 1 {
+		t.Errorf("startVulnDigest makes its ticker of vulnDigestCheckEvery %d times; want once", n)
+	}
+	if vulnDigestCheckEvery != time.Hour {
+		t.Errorf("the digest is checked every %v; the docs (configuration.md, upgrading.md) say hourly, and half a check early", vulnDigestCheckEvery)
 	}
 }

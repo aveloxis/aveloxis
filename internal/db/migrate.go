@@ -3024,6 +3024,24 @@ func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.L
 		logger.Error("schema migration error", "step", "start the advisory first-fill hold", "error", err)
 		*errs = append(*errs, fmt.Errorf("start the advisory first-fill hold: %w", err))
 	}
+	// R4-4 (2026-12-02): the digest of each advisory's source statements,
+	// and its baseline for the rows that have none. The table exists on
+	// every database that ran 0.29.237, so the column needs its guard
+	// (SR-8). The fill is not ledgered: it runs at every migrate and
+	// touches only rows with no digest, which a release before this one
+	// may have created meanwhile.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "assertions_digest", "TEXT")
+	if n, err := pg.fillAdvisoryAssertionsDigests(ctx); err != nil {
+		logger.Error("schema migration error", "step", "fill the advisories' assertion digests", "error", err)
+		*errs = append(*errs, fmt.Errorf("fill the advisories' assertion digests: %w", err))
+	} else if n > 0 {
+		logger.Info("filled the assertion digest of advisories that had none; no stamp is owed for it", "advisories", n)
+	}
+	// R7W-1 (review round 1 of 0.29.301): the clock of the digest's last
+	// run, apart from its window's end. The table exists on every database
+	// that ran 0.29.248, so the column needs its guard (SR-8). NULL until a
+	// run evaluates its window; DigestWindow reads last_sent_at then.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.vuln_digest_state", "last_run_at", "TIMESTAMPTZ")
 }
 
 // MigrateAdvisoryLockID is the postgres advisory-lock id used by

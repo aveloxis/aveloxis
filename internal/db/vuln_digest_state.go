@@ -5,11 +5,13 @@ package db
 
 // The digest's state in the database (0.29.248; summary/70, 5.4).
 //
-// Two things are kept. The time of the last digest, which was one file per
+// Two things are kept. The last digest's times, which were one file per
 // host user until this release (two serve processes on one host, each with
 // its own database, advanced each other's window; two on ONE database both
-// mail a digest that is due, then as now): it decides the ordinary section's window, by the
-// database clock. And the record of what the top section has mailed: one
+// mail a digest that is due, then as now): its window's end decides where
+// the ordinary section's next window opens (since 0.29.301), and its run's
+// clock when the next digest is due (since 0.29.302; the clock its window
+// was read at since 0.29.303), both by the database clock (DigestWindow). And the record of what the top section has mailed: one
 // row per repository, advisory and package. The top section has no window.
 // A finding is mailed when it is admitted and has no row; its row is
 // written in the transaction that advances the last-sent time, so a failed
@@ -96,22 +98,167 @@ func (s *PostgresStore) DigestStampOwner(ctx context.Context) (string, error) {
 }
 
 // DigestWindow says whether a digest is due and what the ordinary section's
-// window is, by the database clock. With no last-sent time the window opens
-// one interval back (not at the epoch: switching the digest on must not
-// mail the whole history) and a digest is due. Otherwise it is due when an
-// interval has passed, and the window opens at the last-sent time.
-func (s *PostgresStore) DigestWindow(ctx context.Context, interval time.Duration) (since, now time.Time, due bool, err error) {
-	var last *time.Time
-	err = s.pool.QueryRow(ctx, `
-		SELECT NOW(), (SELECT last_sent_at FROM aveloxis_ops.vuln_digest_state WHERE singleton)`).Scan(&now, &last)
+// window is, by the database clock. The window is [since, end): a run
+// reports the findings whose time (entered_exposure_at, else
+// first_detected_at) is at or after since and before end, and the next run's
+// since is this run's end (R7-3, decided 2026-12-02).
+//
+// end is the start of the oldest transaction still open in this database,
+// or the read's clock less DigestPublishSlack when that is earlier (always,
+// when none is open). A finding's time is NOW() in the transaction that
+// writes it, which is that transaction's START, and a transaction still
+// open while the digest reads commits later with a time the window has
+// passed. Ending the window at the oldest open start leaves every such
+// finding to the next window, and a finding with a time before end was
+// committed before this read. Only this role's backends are looked at
+// (digestHolderSQL; pg_stat_activity masks another role's transaction start
+// unless this role holds pg_read_all_stats): Aveloxis's processes write as
+// one role, and a backup or a person's session under another role does not
+// hold the window back. A writer running as another role is not waited
+// for. One transaction left open for longer than an interval holds every
+// later finding out of the ordinary section until it ends; DigestWindow
+// logs that (WARN). When this session's own transaction start cannot be
+// read (track_activities is off, or its pg_stat_activity row is missing),
+// no other session's can be either: the window then ends at the read's
+// clock less the slack, and DigestWindow says so at WARN, once until the
+// start can be read again (R7W-4).
+//
+// Whether a digest is due is decided by the clock of the last run that
+// evaluated its window without a failed send (last_run_at, 0.29.302), never
+// by the window's end (R7W-1): the end can stay behind an open transaction
+// for hours (the weekly matview rebuild is one), and a due read from it was
+// true at every check, mailing the top section at every one. The clock is
+// the one this read returns (readAt; since 0.29.303), which the run hands
+// back as DigestCommit.RunAt: the clock of its commit (0.29.302's) is later
+// by the run's length, and on the scheduler's fixed checks the next one
+// then fell short of the interval and every digest went out one check late
+// (R2D-1: 24 h became 25 h). A digest is due when an interval has passed
+// since that run, less half of checkEvery, the period of the caller's
+// checks (digestDue; since 0.29.303). With no run clock stored (the last
+// digest ran on a release before 0.29.302) last_sent_at serves, which
+// releases before 0.29.301 wrote with the clock of their run and 0.29.301
+// with its window's end; the later of the two serves when both are set (a
+// rolled-back binary that mailed moves last_sent_at, and its run was then).
+//
+// With no stored end the window opens one interval back (not at the epoch:
+// switching the digest on must not mail the whole history), or at end when
+// that is earlier, and a digest is due. Otherwise the window opens at the
+// stored end, last_sent_at: a release before 0.29.301 stored the clock of
+// its run there, and releases since read it as that run's end. The first
+// run after that upgrade covers [the older run's clock, end); a finding an
+// older run missed (its write open across that run, with a time before the
+// run's clock) stays missed.
+func (s *PostgresStore) DigestWindow(ctx context.Context, interval, checkEvery time.Duration) (since, end, readAt time.Time, due bool, err error) {
+	var now time.Time
+	var last, lastRun, mine, oldest *time.Time
+	var pid *int32
+	var app *string
+	err = s.pool.QueryRow(ctx, digestWindowSQL).Scan(&now, &last, &lastRun, &mine, &oldest, &pid, &app)
 	if err != nil {
-		return time.Time{}, time.Time{}, false, err
+		return time.Time{}, time.Time{}, time.Time{}, false, err
+	}
+	s.noteDigestTracking(mine != nil)
+	end = now.Add(-DigestPublishSlack)
+	if oldest != nil && oldest.Before(end) {
+		end = *oldest
+		if now.Sub(end) >= interval && s.logger != nil && pid != nil && app != nil {
+			s.logger.Warn("vuln digest: a transaction open for longer than the digest interval holds the window's end at its start; findings written since are mailed after it ends",
+				"open_since", end, "pid", *pid, "application_name", *app)
+		}
 	}
 	if last == nil {
-		return now.Add(-interval), now, true, nil
+		since = now.Add(-interval)
+		if end.Before(since) {
+			since = end
+		}
+		return since, end, now, true, nil
 	}
-	return *last, now, now.Sub(*last) >= interval, nil
+	ran := *last
+	if lastRun != nil && lastRun.After(ran) {
+		ran = *lastRun
+	}
+	return *last, end, now, digestDue(now, ran, interval, checkEvery), nil
 }
+
+// digestDue says whether a digest whose last run read the clock at ran is
+// due at now (0.29.303, R2D-1): once interval has passed, less half of
+// checkEvery, the period of the caller's checks (the scheduler's hourly ticker; 0 means
+// exactly the interval). Each run's clock is its read's, which a check
+// reaches a varying moment after its tick (the goroutine starts, a pool
+// connection is free, the statement starts); checked at exactly the
+// interval, a read a moment quicker than the one before falls just short,
+// and that digest waits a whole check (an hour) longer, a coin flip at
+// every digest. Half a check puts the boundary midway between two checks,
+// as far as it can be from both: a check due by the clock is due, and the
+// check before it is not, for any difference between two reads' delays
+// under half a check either way. The cost is the other side of the same
+// half: when the checks' phase moves (a restart), a digest can come up to
+// half a check before a whole interval has passed.
+func digestDue(now, ran time.Time, interval, checkEvery time.Duration) bool {
+	return now.Sub(ran) >= interval-checkEvery/2
+}
+
+// DigestPublishSlack is how far before the read's clock a window ends when
+// no older transaction holds it back (R7W-3; 0.29.302). PostgreSQL fixes a
+// transaction's NOW() as its first statement starts and publishes it in
+// pg_stat_activity.xact_start a moment later, in the same backend, before
+// that statement runs; a digest that reads in that gap does not see the
+// writer, and a window ending at the read's own clock would pass the
+// writer's time. The gap is a few function calls of one backend with no
+// lock wait or I/O between them, microseconds even on a loaded server; a
+// second is orders of magnitude above it, and costs only that a window
+// ends a second before its run's clock (the next window starts there, so
+// nothing is lost). Nothing waits for it.
+const DigestPublishSlack = time.Second
+
+// noteDigestTracking logs at WARN, once until it changes back, that this
+// session's own transaction start is not in pg_stat_activity: with
+// track_activities off for the server no session's is, so no open writer
+// can hold the window back and it ends at the read's clock less the slack.
+// This was silent before R7W-4.
+func (s *PostgresStore) noteDigestTracking(visible bool) {
+	if visible {
+		s.digestTrackingWarned.Store(false)
+		return
+	}
+	if s.digestTrackingWarned.Swap(true) || s.logger == nil {
+		return
+	}
+	s.logger.Warn("vuln digest: this session's transaction start is not in pg_stat_activity (track_activities is off, or its row is missing); where the writing sessions are not tracked either, no open transaction can hold a digest window back, each window ends at its run's clock, and a finding whose write is open at that moment is in no digest's ordinary section")
+}
+
+// digestHolderSQL says whether pg_stat_activity row a is a transaction that
+// holds a digest window's end back: a client session of this database under
+// the role of the reading session (me.usesysid, from its own row), other
+// than the reading session itself, with a transaction open.
+// pg_stat_activity is cluster-wide, hence the database filter. One
+// spelling, read by digestWindowSQL and by TestDigestHolderTruthTable over
+// rows aliased a and me. A constant, so the statement it is part of is one
+// the write-policy analyzer reads.
+const digestHolderSQL = `a.datname = current_database()
+		  AND a.usesysid = me.usesysid
+		  AND a.pid <> pg_backend_pid()
+		  AND a.backend_type = 'client backend'
+		  AND a.xact_start IS NOT NULL`
+
+// digestWindowSQL reads the database clock, the stored end of the last
+// window and the clock of the last run that evaluated its window without a
+// failed send, this session's own
+// transaction start (NULL when tracking is off or its row is missing), and
+// the oldest transaction that holds the window back (digestHolderSQL): its
+// start, pid and application name. me has no FROM clause, so it is always
+// one row and the read always returns one.
+const digestWindowSQL = `
+	SELECT NOW(), st.last_sent_at, st.last_run_at, me.xact_start, o.xact_start, o.pid, o.application_name
+	FROM (SELECT (SELECT s.usesysid FROM pg_stat_activity s WHERE s.pid = pg_backend_pid()) AS usesysid,
+	             (SELECT s.xact_start FROM pg_stat_activity s WHERE s.pid = pg_backend_pid()) AS xact_start) AS me
+	LEFT JOIN aveloxis_ops.vuln_digest_state st ON st.singleton
+	LEFT JOIN LATERAL (
+		SELECT a.xact_start, a.pid, a.application_name
+		FROM pg_stat_activity a
+		WHERE ` + digestHolderSQL + `
+		ORDER BY a.xact_start
+		LIMIT 1) AS o ON TRUE`
 
 // HoldDigestWindow pins a failed first run's window: with no last-sent
 // time, every later tick would open the window one interval back from its
@@ -254,17 +401,29 @@ type DigestCommit struct {
 	// whose first-load period this run saw over.
 	Baseline    bool
 	MarkSources []string
-	// Sent advances the last-sent time to the run's own now (the time
-	// DigestWindow returned). False for a run whose send failed: it
-	// commits its deletes and nothing else.
-	Sent bool
-	Now  time.Time
+	// Sent advances the stored window end (last_sent_at) to End, the
+	// run's window end (DigestWindow's second value), never back, and
+	// stamps RunAt, the run's clock (DigestWindow's third value), as
+	// last_run_at, which decides when the next digest is due (R7W-1,
+	// R2D-1). False for a run whose send failed: it commits its deletes
+	// and nothing else. A Sent commit without a RunAt is refused.
+	Sent  bool
+	End   time.Time
+	RunAt time.Time
 }
+
+// errDigestCommitWithoutRunClock: a commit of a run that sent must say when
+// the run read its window (DigestCommit.RunAt); stamping the commit's own
+// clock instead made every digest one check late (R2D-1).
+var errDigestCommitWithoutRunClock = errors.New("a digest run that sent commits the clock its window was read at (DigestCommit.RunAt), and none was given")
 
 // CommitDigestRun writes a run in one transaction: the record's new rows,
 // its deletes, the marks, and the last-sent time. A failed send therefore
 // records nothing (the caller passes only Delete).
 func (s *PostgresStore) CommitDigestRun(ctx context.Context, c DigestCommit) error {
+	if c.Sent && c.RunAt.IsZero() {
+		return errDigestCommitWithoutRunClock
+	}
 	split := func(keys []DigestKey) (repos []int64, vulns, pkgs []string) {
 		sort.Slice(keys, func(i, j int) bool {
 			a, b := keys[i], keys[j]
@@ -325,8 +484,15 @@ func (s *PostgresStore) CommitDigestRun(ctx context.Context, c DigestCommit) err
 			    -- out of order (the first to read the clock is the slower
 			    -- to send), and the later time must stand, or the window
 			    -- between the two is mailed again (review round 7).
-			    last_sent_at = CASE WHEN $3::boolean THEN GREATEST(last_sent_at, $4::timestamptz) ELSE last_sent_at END
-			WHERE singleton`, c.Baseline, c.MarkSources, c.Sent, NullTime(c.Now)); err != nil {
+			    last_sent_at = CASE WHEN $3::boolean THEN GREATEST(last_sent_at, $4::timestamptz) ELSE last_sent_at END,
+			    -- R7W-1: the clock of the run, which decides when the next
+			    -- digest is due: the clock its window was read at (R2D-1),
+			    -- not this commit's, which is later by the run's length. Not
+			    -- GREATEST: two serve processes on one database read and
+			    -- commit their runs within moments of each other, and either
+			    -- clock keeps the next digest an interval away.
+			    last_run_at = CASE WHEN $3::boolean THEN $5::timestamptz ELSE last_run_at END
+			WHERE singleton`, c.Baseline, c.MarkSources, c.Sent, NullTime(c.End), NullTime(c.RunAt)); err != nil {
 			return err
 		}
 		return tx.Commit(ctx)

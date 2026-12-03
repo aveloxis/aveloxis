@@ -61,6 +61,7 @@ internal/collector TestHasBareCloneDoesNotReadAStatFailureAsNoClone
 internal/collector TestScanGoModGraphReportsWalkFailureAsIncomplete
 internal/pidfile TestRemoveIfOwnReportsARefusedUnlink
 internal/scheduler TestRunFacadeAndAnalysis_ReturnsTheFacadeError
+# 0.29.297 (approved by the operator, 2026-12-02): the no-clone guard behaviour test, beside its sibling.
 internal/scheduler TestTheNoCloneGuardSkipsAnalysisAndScorecardOnEveryPlatform
 # Process / network behaviour of the host:
 cmd/aveloxis TestStopComponentDoesNotSignalOnePIDTwice
@@ -122,7 +123,7 @@ internal/collector TestWhitespaceWalkErrorDoesNotDeadlock
 internal/collector TestWhitespaceWalkRevParseErrorCarriesGitStderr
 internal/mailinglist TestPublicInboxFetchMonthFromGitArchive
 scripts TestCheckKeysNamesKeysLikeTheLogs
-# summary/70 5.11 group D (needs review): the zsh fence rule is checked against
+# summary/70 5.11 group D, 0.29.297 (approved by the operator, 2026-12-02): the zsh fence rule is checked against
 # zsh itself where zsh is installed (a developer Mac has it; the Linux runner
 # image does not).
 scripts TestZshRefusalRuleMatchesZsh

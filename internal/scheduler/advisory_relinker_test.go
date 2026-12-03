@@ -765,3 +765,37 @@ func TestServePassesTheFillSettingToTheRelinker(t *testing.T) {
 		t.Error("keyFillRows is no longer the effective step read before the re-linker starts")
 	}
 }
+
+// B5R-5 (review round 1 of 0.29.301): a repository whose link lock another
+// link holds for longer than a link takes is skipped for this pass, said at
+// WARN, and handed to the pending table, and the pass goes on to the next
+// repository: one stuck holder does not stop the re-linker.
+func TestARelinkPassSkipsARepositoryWhoseLockIsHeld(t *testing.T) {
+	logs := &lockedBuffer{}
+	logger := slog.New(slog.NewTextHandler(logs, nil))
+	store := &fakeRelinkStore{fillsComplete: true, owed: []db.OwedAdvisoryStamp{{OwedID: 1, VulnID: "ADV-A"}},
+		holders: map[string][]db.RelinkHolder{"ADV-A": {{RepoID: 10, Keys: []string{"npm|a"}}, {RepoID: 11, Keys: []string{"npm|a"}}}}}
+	var relinked []int64
+	if _, _, err := advisoryRelinkPass(context.Background(), store, func(_ context.Context, repoID int64, _ map[string]bool) (bool, error) {
+		relinked = append(relinked, repoID)
+		if repoID == 10 {
+			return false, fmt.Errorf("re-linking: taking the repository's link lock: repository 10, after 1m0s: %w", db.ErrLinkLockBusy)
+		}
+		return true, nil
+	}, logger, nil, 10, 10); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(relinked, []int64{10, 11}) {
+		t.Errorf("re-linked %v, want 10 then 11: a held lock must not stop the pass", relinked)
+	}
+	if !reflect.DeepEqual(store.failed, map[int64][]string{10: {"npm|a"}}) {
+		t.Errorf("pending after the pass: %v, want repository 10 handed to the retry table", store.failed)
+	}
+	if len(store.deleted) != 1 {
+		t.Errorf("owed rows deleted: %v, want the pass's one (the skipped repository is the pending table's now)", store.deleted)
+	}
+	out := logs.String()
+	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "skipped for this pass") || !strings.Contains(out, "repo_id=10") {
+		t.Errorf("the skip was not said at WARN naming repository 10:\n%s", out)
+	}
+}

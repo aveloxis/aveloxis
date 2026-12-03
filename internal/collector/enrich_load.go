@@ -133,7 +133,7 @@ type EnrichOutcome struct {
 
 // enrichStore is what the loaders need of the store.
 type enrichStore interface {
-	HoldAdvisorySourceLock(ctx context.Context, source string) (release func(), held bool, err error)
+	HoldAdvisorySourceLock(ctx context.Context, source string) (lock db.SourceLock, held bool, err error)
 	GetAdvisorySourceState(ctx context.Context, source string) (db.AdvisorySourceState, error)
 	RecordAdvisorySourceLoad(ctx context.Context, source, stamp string, fileRows int) error
 	StartAdvisorySourceHold(ctx context.Context, source string) error
@@ -179,10 +179,20 @@ type sourceReader func(ctx context.Context, store enrichStore, logger *slog.Logg
 // number of facts the file would clear measured against the store as it is
 // now, whether to apply; the fetch, the measurement and the apply happen
 // under the one hold of the source's lock, so no load lands between them.
+//
+// The lock is a database session's (db.HoldAdvisorySourceLock), held idle
+// across the fetch, and can be lost while the load goes on (R2L-5). It is
+// confirmed on its session before the apply, so a load that lost it applies
+// nothing, and again before the file is recorded as applied: a lock lost
+// during the apply leaves the file unrecorded, and the next load applies it
+// again whole. What is left is the apply itself, on other connections: a
+// second loader can take the lock lost during it and apply at the same
+// time; the stamp it records may then stand over a mixed result until the
+// source's file next changes.
 func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, source string, opts EnrichOptions,
 	read sourceReader, confirm func(stamp string, wouldClear int) bool) (EnrichOutcome, error) {
 	out := EnrichOutcome{Source: source}
-	release, held, err := store.HoldAdvisorySourceLock(ctx, source)
+	lock, held, err := store.HoldAdvisorySourceLock(ctx, source)
 	if err != nil {
 		return out, fmt.Errorf("taking the lock of source %s: %w", source, err)
 	}
@@ -190,7 +200,7 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		out.Skipped = EnrichBusy
 		return out, nil
 	}
-	defer release()
+	defer lock.Release()
 	prev, err := store.GetAdvisorySourceState(ctx, source)
 	if err != nil {
 		return out, fmt.Errorf("reading the state of source %s: %w", source, err)
@@ -227,8 +237,14 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		}
 		guard.Confirmed = true
 	}
+	if err := lock.Confirm(ctx); err != nil {
+		return out, fmt.Errorf("source %s: its lock could not be confirmed held before the apply, so nothing was applied: %w", source, err)
+	}
 	if out.Load, err = file.apply(ctx, guard); err != nil {
 		return out, fmt.Errorf("loading source %s: %w", source, err)
+	}
+	if err := lock.Confirm(ctx); err != nil {
+		return out, fmt.Errorf("source %s: its lock could not be confirmed held after the apply, so the file is not recorded as applied and the next load applies it again: %w", source, err)
 	}
 	if err := store.RecordAdvisorySourceLoad(ctx, source, file.stamp, file.rows); err != nil {
 		return out, fmt.Errorf("recording the load of source %s: %w", source, err)

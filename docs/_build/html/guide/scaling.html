@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Scaling &mdash; Aveloxis 0.29.300 documentation</title>
+  <title>Scaling &mdash; Aveloxis 0.29.304 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
+      <script src="../_static/documentation_options.js?v=9142b26a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2161,7 +2161,7 @@ migrate, the heals) use the default pool of 20.</p>
 <td><p>each renames contributors through the store</p></td>
 </tr>
 <tr class="row-odd"><td><p>Background loops</p></td>
-<td><p>one each</p></td>
+<td><p>one each (the advisory re-linker and the enrichment-source loader two each: the lock session each holds for a link or a load)</p></td>
 <td><p>among them the health probe, stall detector, org refresh, the leftover-staging drain and its heartbeat, the metadata backfill, staging cleanup, the digest, the matview rebuild, the run loop itself, a one-request allowance for the monitor, and each periodic single-flight task (breadth, activity classification and history, enrichment, search resolve, gone recheck, affiliations, user-org scans); the mailing-list, Jira and ScanCode singletons are charged in their own rows, only when enabled — the registry in <code class="docutils literal notranslate"><span class="pre">internal/scheduler/pool_demand.go</span></code>, tripwired against every goroutine label in the scheduler, collector, distribution and db packages</p></td>
 </tr>
 </tbody>

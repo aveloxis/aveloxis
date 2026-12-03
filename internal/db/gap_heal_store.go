@@ -26,10 +26,13 @@ import (
 // GapHealCandidate is one repo the healer should visit, with the
 // metadata counts the gap fill compares against.
 type GapHealCandidate struct {
-	RepoID     int64
-	Owner      string
-	Name       string
-	Platform   model.Platform
+	RepoID   int64
+	Owner    string
+	Name     string
+	Platform model.Platform
+	// GitURL is repo_git: the host guard (platform.GitLabRepoHostCheck,
+	// summary/77) asks a GitLab repository's host before its forge lists.
+	GitURL     string
 	MetaIssues int64
 	MetaPRs    int64
 	Gap        int64 // GREATEST(meta−stored,0) summed — reporting only
@@ -68,7 +71,7 @@ func gapHealCandidatesSQL(all bool) string {
 	// whose force-list mode needs no metadata counts. Normal gap mode
 	// still excludes them naturally (0 > last_* is never true).
 	return `
-		SELECT q.repo_id, r.repo_owner, r.repo_name, r.platform_id,
+		SELECT q.repo_id, r.repo_owner, r.repo_name, r.platform_id, r.repo_git,
 		       COALESCE(ri.issues_count, 0), COALESCE(ri.pr_count, 0),
 		       GREATEST(COALESCE(ri.issues_count, 0) - ` + nativeGatheredIssuesSQL + `, 0) + GREATEST(COALESCE(ri.pr_count, 0) - COALESCE(q.last_prs, 0), 0)
 		FROM aveloxis_ops.collection_queue q
@@ -116,7 +119,7 @@ func (s *PostgresStore) GetGapHealCandidates(ctx context.Context, afterRepoID in
 	for rows.Next() {
 		var c GapHealCandidate
 		var plat int
-		if err := rows.Scan(&c.RepoID, &c.Owner, &c.Name, &plat, &c.MetaIssues, &c.MetaPRs, &c.Gap); err != nil {
+		if err := rows.Scan(&c.RepoID, &c.Owner, &c.Name, &plat, &c.GitURL, &c.MetaIssues, &c.MetaPRs, &c.Gap); err != nil {
 			return nil, err
 		}
 		c.Platform = model.Platform(plat)

@@ -21,6 +21,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/collector"
 	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/db"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // fakeRelinkStore honours the boundaries of the store it stands in for: the
@@ -210,7 +211,7 @@ func TestAdvisoryRelinkerConverges(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	passes, changed := 0, 0
 	for {
-		more, n, err := advisoryRelinkPass(context.Background(), store, relink, logger, 3, 2)
+		more, n, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 3, 2)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -258,7 +259,7 @@ func TestAdvisoryRelinkPassKeepsWhatItCouldNotFinish(t *testing.T) {
 	if _, _, err := advisoryRelinkPass(context.Background(), store, func(context.Context, int64, map[string]bool) (bool, error) {
 		t.Error("a repository was re-linked although the holders could not be read")
 		return false, nil
-	}, logger, 10, 10); err == nil {
+	}, logger, nil, 10, 10); err == nil {
 		t.Error("a failed holder read was not reported")
 	}
 	if len(store.deleted) != 0 {
@@ -271,7 +272,7 @@ func TestAdvisoryRelinkPassKeepsWhatItCouldNotFinish(t *testing.T) {
 			return false, boom
 		}
 		return true, nil
-	}, logger, 10, 10); err != nil {
+	}, logger, nil, 10, 10); err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(store.cleared, map[int64][]string{7: {"npm|a"}}) || !reflect.DeepEqual(store.failed, map[int64][]string{8: {"npm|b"}}) {
@@ -288,14 +289,14 @@ func TestAdvisoryRelinkerWaitsForTheKeyFills(t *testing.T) {
 		holders: map[string][]db.RelinkHolder{"ADV-A": {{RepoID: 10, Keys: []string{"npm|a"}}}}}
 	calls := 0
 	relink := func(context.Context, int64, map[string]bool) (bool, error) { calls++; return false, nil }
-	if more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 10, 10); err != nil || more {
+	if more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 10, 10); err != nil || more {
 		t.Fatalf("with the fills incomplete: more %v, err %v", more, err)
 	}
 	if calls != 0 || len(store.deleted) != 0 || !reflect.DeepEqual(store.relinkOn, []bool{false}) {
 		t.Errorf("with the fills incomplete: %d re-links, deleted %v, recording set to %v; want nothing done and recording off", calls, store.deleted, store.relinkOn)
 	}
 	store.fillsComplete = true
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 10, 10); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 10, 10); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 || !reflect.DeepEqual(store.relinkOn, []bool{false, true}) {
@@ -308,7 +309,7 @@ func TestAdvisoryRelinkerWaitsForTheKeyFills(t *testing.T) {
 	_, _, _ = advisoryRelinkPass(ctx, store, func(context.Context, int64, map[string]bool) (bool, error) {
 		cancel()
 		return false, context.Canceled
-	}, logger, 10, 10)
+	}, logger, nil, 10, 10)
 	if len(store.deleted) != 0 || len(store.failed) != 0 {
 		t.Errorf("after a shutdown: deleted %v, pending %v; want the rows left as they were", store.deleted, store.failed)
 	}
@@ -341,7 +342,7 @@ func TestAdvisoryTickerKnob(t *testing.T) {
 				calls++
 				cancel() // one re-link is enough; the loop then ends as on a shutdown
 				return true, nil
-			}, slog.New(slog.NewTextHandler(io.Discard, nil)), cfg.Collection.AdvisoryTickerValue(), time.Hour, func() { store.changedCalls++ })
+			}, slog.New(slog.NewTextHandler(io.Discard, nil)), cfg.Collection.AdvisoryTickerValue(), false, time.Hour, func() { store.changedCalls++ })
 		}()
 		select {
 		case <-done:
@@ -397,7 +398,7 @@ func TestAdvisoryRelinkPassResumesWhereItStopped(t *testing.T) {
 		calls = append(calls, repoID)
 		return true, nil
 	}
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 1); !errors.Is(err, context.Canceled) {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the interrupted pass: %v, want the shutdown", err)
 	}
 	if len(store.deleted) != 0 {
@@ -411,7 +412,7 @@ func TestAdvisoryRelinkPassResumesWhereItStopped(t *testing.T) {
 	// point) must not be skipped: it is the NEXT batch's.
 	store.owed = append(store.owed, db.OwedAdvisoryStamp{OwedID: 3, VulnID: "GHSA-b"})
 	stopAt, calls = 0, nil
-	more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 1)
+	more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +426,7 @@ func TestAdvisoryRelinkPassResumesWhereItStopped(t *testing.T) {
 		t.Error("an owed row arrived during the batch and the pass reports nothing more to do")
 	}
 	calls = nil
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 1); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 1); err != nil {
 		t.Fatal(err)
 	}
 	if len(calls) != 1 || calls[0] != 5 {
@@ -457,7 +458,7 @@ func TestTheRelinkPassClockStartsAfterItsBatchIsTaken(t *testing.T) {
 		return true, nil
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 10); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 10); err != nil {
 		t.Fatal(err)
 	}
 	if at, ran := starts[7]; !ran || !at.IsZero() {
@@ -477,7 +478,7 @@ func TestTheRelinkPassClockStartsAfterItsBatchIsTaken(t *testing.T) {
 	}
 	store.pending = map[int64][]string{11: {"npm|a"}}
 	store.fromNew = nil
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 10); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 10); err != nil {
 		t.Fatal(err)
 	}
 	if got, noted := store.fromNew[11]; !noted || got {
@@ -494,14 +495,14 @@ func TestARelinkResumePointWithNoBatchIsCleared(t *testing.T) {
 		t.Fatal("a repository was re-linked with nothing owed")
 		return false, nil
 	}
-	more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 10)
+	more, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 10)
 	if err != nil || !more {
 		t.Fatalf("the pass over a gone batch: more %v, err %v; want one more pass asked for", more, err)
 	}
 	if store.cursorSet {
 		t.Fatal("the resume point of a gone batch is still set: every pass would ask for another")
 	}
-	if more, _, err = advisoryRelinkPass(context.Background(), store, relink, logger, 100, 10); err != nil || more {
+	if more, _, err = advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 10); err != nil || more {
 		t.Errorf("the pass after the clear: more %v, err %v; want nothing more", more, err)
 	}
 }
@@ -532,7 +533,7 @@ func TestTheRelinkLoopReportsChangedFindings(t *testing.T) {
 		go func() {
 			defer close(done)
 			runAdvisoryRelinker(ctx, store, func(context.Context, int64, map[string]bool) (bool, error) { return c.did, nil },
-				logger, true, 10*time.Millisecond, func() { reported++; reportedCh <- struct{}{} })
+				logger, true, false, 10*time.Millisecond, func() { reported++; reportedCh <- struct{}{} })
 		}()
 		wait := func(ch <-chan struct{}, what string) {
 			t.Helper()
@@ -580,7 +581,7 @@ func TestARelinkBatchThatGrewIsWalkedAgain(t *testing.T) {
 		calls = append(calls, repoID)
 		return true, nil
 	}
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 1); !errors.Is(err, context.Canceled) {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the interrupted pass: %v", err)
 	}
 	if store.cursorAfter != 10 || store.cursorRows != 1 {
@@ -589,7 +590,7 @@ func TestARelinkBatchThatGrewIsWalkedAgain(t *testing.T) {
 	// The late row: an identifier UNDER the batch's bound of 2.
 	store.owed = append([]db.OwedAdvisoryStamp{{OwedID: 1, VulnID: "GHSA-late"}}, store.owed...)
 	stopAt, calls = 0, nil
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, 100, 1); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, 100, 1); err != nil {
 		t.Fatal(err)
 	}
 	if want := []int64{5, 10, 20, 30}; !reflect.DeepEqual(calls, want) {
@@ -622,7 +623,7 @@ func TestAFullRelinkBatchThatGrewIsWalkedAgain(t *testing.T) {
 		calls = append(calls, repoID)
 		return true, nil
 	}
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, take, 1); !errors.Is(err, context.Canceled) {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, take, 1); !errors.Is(err, context.Canceled) {
 		t.Fatalf("the interrupted pass: %v", err)
 	}
 	if store.cursorBound != 3 || store.cursorRows != take {
@@ -632,7 +633,7 @@ func TestAFullRelinkBatchThatGrewIsWalkedAgain(t *testing.T) {
 	// more than the limit it was first taken with.
 	store.owed = append([]db.OwedAdvisoryStamp{{OwedID: 1, VulnID: "GHSA-late"}}, store.owed...)
 	stopAt, calls = 0, nil
-	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, take, 1); err != nil {
+	if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, nil, take, 1); err != nil {
 		t.Fatal(err)
 	}
 	if want := []int64{5, 10, 20}; !reflect.DeepEqual(calls, want) {
@@ -640,5 +641,127 @@ func TestAFullRelinkBatchThatGrewIsWalkedAgain(t *testing.T) {
 	}
 	if len(store.deleted) != 3 || store.cursorSet {
 		t.Errorf("after the pass: deleted %v, resume point set %v; want the three rows deleted and the point cleared", store.deleted, store.cursorSet)
+	}
+}
+
+// The wait for the package-key fills is logged once per change of state,
+// not on every pass (review round 1, B11); with the fill switched off
+// (collection.package_key_fill_rows = 0) it is a WARN that names the
+// setting, since the wait then never ends by itself.
+func TestTheFillWaitIsLoggedOncePerChangeOfState(t *testing.T) {
+	const line = "waiting for the package-key fills"
+	count := func(logs string, level string) (n int) {
+		for _, l := range strings.Split(logs, "\n") {
+			if strings.Contains(l, line) {
+				if !strings.Contains(l, "level="+level) {
+					t.Errorf("the wait was logged at the wrong level, want %s: %s", level, l)
+				}
+				n++
+			}
+		}
+		return n
+	}
+	relink := func(context.Context, int64, map[string]bool) (bool, error) { return false, nil }
+	for _, c := range []struct {
+		name    string
+		fillOff bool
+		level   string
+	}{{"fill on", false, "INFO"}, {"fill off", true, "WARN"}} {
+		t.Run(c.name, func(t *testing.T) {
+			var buf strings.Builder
+			logger := slog.New(slog.NewTextHandler(&buf, nil))
+			store := &fakeRelinkStore{}
+			wait := &fillWaitNote{fillOff: c.fillOff}
+			pass := func() {
+				t.Helper()
+				if _, _, err := advisoryRelinkPass(context.Background(), store, relink, logger, wait, 10, 10); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for range 3 {
+				pass()
+			}
+			if n := count(buf.String(), c.level); n != 1 {
+				t.Fatalf("three passes waiting logged the wait %d times, want once:\n%s", n, buf.String())
+			}
+			if c.fillOff && !strings.Contains(buf.String(), "collection.package_key_fill_rows is 0") {
+				t.Errorf("with the fill off the wait does not name the setting:\n%s", buf.String())
+			}
+			// Complete: no wait line. Waiting again is a change of state:
+			// one line more, and only one for two more passes.
+			store.fillsComplete = true
+			pass()
+			if n := count(buf.String(), c.level); n != 1 {
+				t.Fatalf("a complete pass logged the wait (%d lines)", n)
+			}
+			store.fillsComplete = false
+			pass()
+			pass()
+			if n := count(buf.String(), c.level); n != 2 {
+				t.Fatalf("waiting again after a complete pass: %d lines, want 2:\n%s", n, buf.String())
+			}
+		})
+	}
+}
+
+// The loop owns ONE note for its life, and serve's fill setting reaches it:
+// several passes of runAdvisoryRelinker with the fill off log one WARN.
+func TestTheRelinkLoopLogsTheFillWaitOnce(t *testing.T) {
+	var buf lockedBuffer
+	logger := slog.New(slog.NewTextHandler(&buf, nil))
+	store := &countingFillStore{fakeRelinkStore: &fakeRelinkStore{}, passes: make(chan struct{}, 64)}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		runAdvisoryRelinker(ctx, store, func(context.Context, int64, map[string]bool) (bool, error) { return false, nil },
+			logger, true, true, time.Millisecond, nil)
+	}()
+	for range 4 {
+		select {
+		case <-store.passes:
+		case <-time.After(10 * time.Second):
+			cancel()
+			t.Fatal("the loop did not make four passes")
+		}
+	}
+	cancel()
+	<-done
+	if n := strings.Count(buf.String(), "waiting for the package-key fills"); n != 1 {
+		t.Fatalf("four passes with the fill off logged the wait %d times, want once:\n%s", n, buf.String())
+	}
+	if !strings.Contains(buf.String(), "level=WARN") {
+		t.Errorf("with the fill off the wait is not a WARN:\n%s", buf.String())
+	}
+}
+
+// countingFillStore signals each pass's read of the fills.
+type countingFillStore struct {
+	*fakeRelinkStore
+	passes chan struct{}
+}
+
+func (c *countingFillStore) PackageKeyFillsComplete(ctx context.Context) (bool, error) {
+	select {
+	case c.passes <- struct{}{}:
+	default: // the test has read its four; the loop runs on until cancelled
+	}
+	return c.fakeRelinkStore.PackageKeyFillsComplete(ctx)
+}
+
+// The wiring: serve hands the loop "the fill is off" from the SAME effective
+// step it gives the fill (keyFillRows, PackageKeyFillRowsOrDefault), so the
+// WARN fires exactly when the fill does not run.
+func TestServePassesTheFillSettingToTheRelinker(t *testing.T) {
+	body := srctest.StripGoComments(srctest.PackageFunc(t, "internal/scheduler", "func (s *Scheduler) Run("))
+	call := strings.Index(body, "runAdvisoryRelinker(ctx, s.store,")
+	if call < 0 {
+		t.Fatal("Run no longer starts runAdvisoryRelinker: re-point this pin")
+	}
+	if !strings.Contains(body[call:], "}, s.logger, tickerOn, keyFillRows == 0, settleEvery,") {
+		t.Errorf("Run's runAdvisoryRelinker call does not pass keyFillRows == 0 as the fill-off flag:\n%s", body[call:min(len(body), call+1200)])
+	}
+	if !strings.Contains(body[:call], "keyFillRows := s.cfg.Collection.PackageKeyFillRowsOrDefault()") {
+		t.Error("keyFillRows is no longer the effective step read before the re-linker starts")
 	}
 }

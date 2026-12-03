@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -476,7 +477,7 @@ func TestRepositoriesForMetadataRefreshAreKeysetPagedOverForgeRepositories(t *te
 			t.Errorf("row %d is repository %d: not after the cursor, or not in order", i, r.RepoID)
 		}
 	}
-	if seen[first] != (RepoMetadataBackfillTarget{RepoID: first, Owner: owner, Name: name, PlatformID: 1}) {
+	if r := seen[first]; r.RepoID != first || r.Owner != owner || r.Name != name || r.PlatformID != 1 || !strings.HasSuffix(r.GitURL, "/"+owner+"/"+name) {
 		t.Errorf("the first repository is listed as %+v", seen[first])
 	}
 	if _, ok := seen[second]; !ok {

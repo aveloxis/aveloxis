@@ -67,7 +67,7 @@ PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt psql "postgres://aveloxis:PASSW
 ```bash
 # aveloxis binary (Go 1.26+) — the SAME version the primary runs,
 # never @latest: the worker never migrates, so a newer binary than the
-# schema stamp refuses to start (v0.29.68; it logged an ERROR and read
+# schema stamp refuses to start (v0.29.68: it logged an ERROR and read
 # columns the database did not have yet). Release tags are v-prefixed
 # (v0.29.4), so set the bare number that aveloxis version prints on the
 # primary and let the @v prefix supply the tag form:
@@ -75,7 +75,7 @@ PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt psql "postgres://aveloxis:PASSW
 PRIMARY_VERSION=0.29.4
 go install "github.com/aveloxis/aveloxis/cmd/aveloxis@v${PRIMARY_VERSION}"
 
-# git is required for the shallow clones; then the analysis tools
+# git is required for the shallow clones, and then the analysis tools
 # (scancode needs Python 3.10+ and pipx):
 aveloxis install-tools
 ```

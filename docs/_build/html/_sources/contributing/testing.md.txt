@@ -718,7 +718,7 @@ go test ./internal/collector/ -run TestSalvageHelperBehavioral -v
 # Pattern match
 go test ./internal/db/ -run "TestUTF8Tracer.*" -v
 
-# Race detector (run periodically; slows tests ~2x)
+# Race detector (run periodically, it slows tests ~2x)
 go test ./... -race
 
 # Force re-run (skip caching)

@@ -122,7 +122,10 @@ func TestUpsertContributorBatchRecoversFromPkeyRenameCollision(t *testing.T) {
 	// what each form does to the rows is held by
 	// TestARenameWritesTheLoginColumnOfItsOwnForge and
 	// TestTheRelabelWritesNoLoginOntoARowWithAnotherNumber.
-	for column, forge := range map[string]string{"gh_login": "observedOnGitHubSQL", "gl_username": "observedOnGitLabSQL"} {
+	// gl_username also carries the one rule for which GitLab server writes
+	// the gl_* mirror (gitLabMirrorOpenToObservedServerSQL; review round 1
+	// of 0.29.296, A1), held by TestASecondGitLabServerNeverOverwritesServer2sMirror.
+	for column, forge := range map[string]string{"gh_login": "observedOnGitHubSQL", "gl_username": "observedOnGitLabSQL \\+ ` AND ` \\+ gitLabMirrorOpenToObservedServerSQL"} {
 		shape := regexp.MustCompile(column + `\s*=\s*CASE WHEN ` + "` \\+ " + forge + " \\+ ` AND ` \\+ mirrorIsOfObservedForgeUserSQL \\+ ` THEN \\$2 ELSE " + column + " END")
 		if !shape.MatchString(recoverySQL) {
 			t.Errorf("renameRecoveryUpdateSQL must set %s to the observed login ($2, no COALESCE) for an observation of that forge whose account the mirror describes, and keep it otherwise", column)

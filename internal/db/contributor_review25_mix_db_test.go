@@ -29,12 +29,17 @@ func rowIsLive(t *testing.T, store *PostgresStore, id string) bool {
 // in its mirror and its identity rows.
 func forgeAccountsOn(t *testing.T, store *PostgresStore, id string, p int16) int64 {
 	t.Helper()
-	col := "gh_user_id"
-	if p == int16(model.PlatformGitLab) {
-		col = "gl_id"
+	// The number mirror of the server: gh_user_id is platform 1's and gl_id
+	// platform 2's; another server has none (0.30.0's rule).
+	mirror := "SELECT NULL::bigint AS v WHERE FALSE"
+	switch p {
+	case int16(model.PlatformGitHub):
+		mirror = "SELECT gh_user_id v FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid AND gh_user_id > 0"
+	case int16(model.PlatformGitLab):
+		mirror = "SELECT gl_id v FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid AND gl_id > 0"
 	}
 	return pathsInt(t, store, `SELECT COUNT(DISTINCT v) FROM (
-		SELECT `+col+` v FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid AND `+col+` > 0
+		`+mirror+`
 		UNION ALL SELECT platform_user_id FROM aveloxis_data.contributor_identities WHERE cntrb_id = $1::uuid AND platform_id = $2 AND platform_user_id > 0) q`, id, p)
 }
 
@@ -63,7 +68,9 @@ func review25Mix(t *testing.T, rounds int) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	w := racedWriters()
-	const writers = 19
+	// 19 writers, and two for the second GitLab server (summary/77).
+	const writers = 21
+	ensureTestPlatform(t, store, secondGitLabServer)
 	sessions := make([]*PostgresStore, writers)
 	bufs := make([]*bytes.Buffer, writers)
 	for i := range sessions {
@@ -121,7 +128,12 @@ func review25Mix(t *testing.T, rounds int) {
 		d1, d2, d3, d4 := detID(1, n1), detID(1, n2), detID(1, n3), detID(1, n4)
 		seedRow(t, store, d3, tag+"-old3", tag+"-c@example.com", 0, n3, nil, tag+"-old3", "")
 		seedIdentity(t, store, d3, model.PlatformGitHub, n3, tag+"-old3", "")
-		removeContributors(t, store, d1, d2, d4, detID(2, g), detID(2, g2))
+		// s2 is the second GitLab server's user of the number g2: ANOTHER
+		// person than server 2's g2, under the same login with another
+		// address (rule 2 keeps them apart). Two rows, ids that differ in
+		// byte 0.
+		s2 := detID(int16(secondGitLabServer), g2)
+		removeContributors(t, store, d1, d2, d4, detID(2, g), detID(2, g2), s2)
 		y2, y4 := uuid.New().String(), uuid.New().String()
 		seedRow(t, store, y2, tag+"-y", tag+"-y@example.org", 0, nil, nil, "", "")
 		seedIdentity(t, store, y2, model.PlatformGitHub, n2, tag, "")
@@ -129,9 +141,9 @@ func review25Mix(t *testing.T, rounds int) {
 		seedRow(t, store, y4, tag+"-y4", tag+"-y4@example.org", 0, nil, nil, "", "")
 		seedIdentity(t, store, y4, model.PlatformGitHub, n4, tag+"-y4", "")
 		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, gh_user_id, gh_login) VALUES ($1::uuid, '', $2, $3)`, d4, n4, tag+"-y4")
-		rows := []string{x, z1, z2, z4, d1, d2, d3, d4, y2, y4, detID(2, g), detID(2, g2)}
+		rows := []string{x, z1, z2, z4, d1, d2, d3, d4, y2, y4, detID(2, g), detID(2, g2), s2}
 		losers := map[string]bool{y2: true, y4: true}
-		accts := []acct{{1, n1}, {1, n2}, {1, n3}, {1, n4}, {2, g}, {2, g2}}
+		accts := []acct{{1, n1}, {1, n2}, {1, n3}, {1, n4}, {2, g}, {2, g2}, {int16(secondGitLabServer), g2}}
 		allAccts = append(allAccts, accts...)
 		type cachedAsk struct {
 			i     int
@@ -168,6 +180,12 @@ func review25Mix(t *testing.T, rounds int) {
 			func() error { _, err := cres(15, 2, g, tag, tag+"-a@example.org"); return answer(err) },
 			func() error { return answer(w["batch"](sessions[16], 2, g2, tag+"-g2", tag+"-g2@example.org")) },
 			func() error { return answer(w["resolve"](sessions[17], 2, g2, tag+"-g2", tag+"-g2@example.org")) },
+			func() error {
+				return answer(w["batch"](sessions[19], secondGitLabServer, g2, tag+"-g2", tag+"-g2s@example.net"))
+			},
+			func() error {
+				return answer(w["resolve"](sessions[20], secondGitLabServer, g2, tag+"-g2", tag+"-g2s@example.net"))
+			},
 			func() error {
 				// The operator merge: several batches, each a sample then the
 				// merges, at random moments of the round.
@@ -229,6 +247,14 @@ func review25Mix(t *testing.T, rounds int) {
 				cls["row-with-two-gitlab-accounts"]++
 				why = append(why, fmt.Sprintf("row %s carries %d GitLab accounts", id, k))
 			}
+			if k := forgeAccountsOn(t, store, id, int16(secondGitLabServer)); k > 1 {
+				cls["row-with-two-second-server-accounts"]++
+				why = append(why, fmt.Sprintf("row %s carries %d accounts of server %d", id, k, secondGitLabServer))
+			}
+		}
+		if a, b := ownerOf(t, store, model.PlatformGitLab, g2), ownerOf(t, store, secondGitLabServer, g2); a == "" || a == b {
+			cls["two-servers-user-on-one-row"]++
+			why = append(why, fmt.Sprintf("user %d of server 2 on %q and of server %d on %q", g2, a, secondGitLabServer, b))
 		}
 		// The end of the round is a batch boundary for the cached resolvers:
 		// each checks its cache against the merge epoch (SyncMergeEpoch),

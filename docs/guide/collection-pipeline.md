@@ -87,6 +87,19 @@ repository page and on every API endpoint, and the clone fails with
 
 If a redirect resolves to a URL that already exists in `aveloxis_data.repos`, the duplicate entry is dequeued. Only one copy of each repo is collected.
 
+### A GitLab repository off the configured instance
+
+A forge numbers its users per server, so a GitLab repository is collected over the API only from the configured GitLab instance (`gitlab.base_url`; gitlab.com by default). A GitLab URL on another host is stored as a generic git repository when it is added ([add-repo's platform detection](commands.md#platform-detection)). An organization scan stores each project under the `web_url` GitLab reports for it, so `gitlab.base_url` must be on the host GitLab gives as its external URL (its `external_url`), or the scanned projects are stored as generic git. A repository an earlier release stored as GitLab on such a host is guarded at each collection, before prelim:
+
+- Prelim (whose 404 or 410 would mark the repository gone) and the API phases do not run, and the GitLab API client is never called for it. The facade, analysis, scorecard, SBOM and vulnerability phases run, as for any git-only repository.
+- The same check runs again after prelim: a repository whose prelim follows a redirect to another host in that job is treated the same way from there on (its API phases are skipped).
+- The job is recorded **not successful**: `last_error` begins `repository is on a GitLab host that is not the configured GitLab instance`, names the repository's host, the configured instance and the fix, and then says what the job did. `force_full_collect` is set, so its API history is collected in full once that server is the configured one. The job is logged at ERROR.
+- The repository is never marked gone, and its stored platform is not changed.
+
+The periodic metadata backfill, `aveloxis collect`, `aveloxis backfill-repo-metadata` and `aveloxis heal-collection-gaps` refuse such a repository the same way, with the same reason, each saying what it does: `collect` stores and collects nothing for it, the backfills skip it, and `heal-collection-gaps` skips it with one ERROR line per run, counts it as `skipped_off_instance` (not as a failure, so a run that heals everything else exits 0), and says in `--dry-run` that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (`GitLab host guard … gitlab_instance=…`).
+
+To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until 0.30.0's `gitlab.instances`), or remove the repository.
+
 ---
 
 ## Phase 1: Staging (staged pipeline only)

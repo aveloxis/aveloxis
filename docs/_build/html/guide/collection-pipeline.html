@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.29.295 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.29.300 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
+      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -487,6 +487,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -1999,6 +2000,18 @@ restored repository is re-enqueued on its own</p></li>
 <section id="duplicate-checking">
 <h3>Duplicate checking<a class="headerlink" href="#duplicate-checking" title="Link to this heading"></a></h3>
 <p>If a redirect resolves to a URL that already exists in <code class="docutils literal notranslate"><span class="pre">aveloxis_data.repos</span></code>, the duplicate entry is dequeued. Only one copy of each repo is collected.</p>
+</section>
+<section id="a-gitlab-repository-off-the-configured-instance">
+<h3>A GitLab repository off the configured instance<a class="headerlink" href="#a-gitlab-repository-off-the-configured-instance" title="Link to this heading"></a></h3>
+<p>A forge numbers its users per server, so a GitLab repository is collected over the API only from the configured GitLab instance (<code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code>; gitlab.com by default). A GitLab URL on another host is stored as a generic git repository when it is added (<a class="reference internal" href="commands.html#platform-detection"><span class="std std-ref">add-repo’s platform detection</span></a>). An organization scan stores each project under the <code class="docutils literal notranslate"><span class="pre">web_url</span></code> GitLab reports for it, so <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> must be on the host GitLab gives as its external URL (its <code class="docutils literal notranslate"><span class="pre">external_url</span></code>), or the scanned projects are stored as generic git. A repository an earlier release stored as GitLab on such a host is guarded at each collection, before prelim:</p>
+<ul class="simple">
+<li><p>Prelim (whose 404 or 410 would mark the repository gone) and the API phases do not run, and the GitLab API client is never called for it. The facade, analysis, scorecard, SBOM and vulnerability phases run, as for any git-only repository.</p></li>
+<li><p>The same check runs again after prelim: a repository whose prelim follows a redirect to another host in that job is treated the same way from there on (its API phases are skipped).</p></li>
+<li><p>The job is recorded <strong>not successful</strong>: <code class="docutils literal notranslate"><span class="pre">last_error</span></code> begins <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">is</span> <span class="pre">on</span> <span class="pre">a</span> <span class="pre">GitLab</span> <span class="pre">host</span> <span class="pre">that</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">the</span> <span class="pre">configured</span> <span class="pre">GitLab</span> <span class="pre">instance</span></code>, names the repository’s host, the configured instance and the fix, and then says what the job did. <code class="docutils literal notranslate"><span class="pre">force_full_collect</span></code> is set, so its API history is collected in full once that server is the configured one. The job is logged at ERROR.</p></li>
+<li><p>The repository is never marked gone, and its stored platform is not changed.</p></li>
+</ul>
+<p>The periodic metadata backfill, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code>, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">backfill-repo-metadata</span></code> and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">heal-collection-gaps</span></code> refuse such a repository the same way, with the same reason, each saying what it does: <code class="docutils literal notranslate"><span class="pre">collect</span></code> stores and collects nothing for it, the backfills skip it, and <code class="docutils literal notranslate"><span class="pre">heal-collection-gaps</span></code> skips it with one ERROR line per run, counts it as <code class="docutils literal notranslate"><span class="pre">skipped_off_instance</span></code> (not as a failure, so a run that heals everything else exits 0), and says in <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (<code class="docutils literal notranslate"><span class="pre">GitLab</span> <span class="pre">host</span> <span class="pre">guard</span> <span class="pre">…</span> <span class="pre">gitlab_instance=…</span></code>).</p>
+<p>To collect it over the API, point <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> at that server’s API URL (one GitLab server per deployment until 0.30.0’s <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code>), or remove the repository.</p>
 </section>
 </section>
 <hr class="docutils" />

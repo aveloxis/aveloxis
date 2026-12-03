@@ -61,6 +61,7 @@ internal/collector TestHasBareCloneDoesNotReadAStatFailureAsNoClone
 internal/collector TestScanGoModGraphReportsWalkFailureAsIncomplete
 internal/pidfile TestRemoveIfOwnReportsARefusedUnlink
 internal/scheduler TestRunFacadeAndAnalysis_ReturnsTheFacadeError
+internal/scheduler TestTheNoCloneGuardSkipsAnalysisAndScorecardOnEveryPlatform
 # Process / network behaviour of the host:
 cmd/aveloxis TestStopComponentDoesNotSignalOnePIDTwice
 internal/collector TestExecErrMapsAKilledSubprocessToContextCanceled
@@ -121,6 +122,10 @@ internal/collector TestWhitespaceWalkErrorDoesNotDeadlock
 internal/collector TestWhitespaceWalkRevParseErrorCarriesGitStderr
 internal/mailinglist TestPublicInboxFetchMonthFromGitArchive
 scripts TestCheckKeysNamesKeysLikeTheLogs
+# summary/70 5.11 group D (needs review): the zsh fence rule is checked against
+# zsh itself where zsh is installed (a developer Mac has it; the Linux runner
+# image does not).
+scripts TestZshRefusalRuleMatchesZsh
 # Checkout shape (a source tarball has no git work tree; a public checkout has no CLAUDE.md):
 internal/collector TestNoStaleCycloneDXVersion
 scripts TestClaudeMdStaysWithinContextBudget

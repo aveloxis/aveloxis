@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.295 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.300 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
+      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -487,6 +487,7 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -2036,7 +2037,7 @@
 </section>
 <section id="examples">
 <h3>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start with defaults (collection.workers, default 12; dashboard on 127.0.0.1:5555)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start with defaults (collection.workers, default 12, and the dashboard on 127.0.0.1:5555)</span>
 aveloxis<span class="w"> </span>serve
 
 <span class="c1"># Start with 4 workers and a custom dashboard address (8082 is the port of the web GUI)</span>
@@ -2414,9 +2415,9 @@ aveloxis<span class="w"> </span>add-repo<span class="w"> </span>--from-augur
 <section id="platform-detection">
 <h3>Platform detection<a class="headerlink" href="#platform-detection" title="Link to this heading"></a></h3>
 <ul class="simple">
-<li><p>URLs containing <code class="docutils literal notranslate"><span class="pre">github.com</span></code> are treated as GitHub</p></li>
-<li><p>URLs containing <code class="docutils literal notranslate"><span class="pre">gitlab</span></code> in the hostname are treated as GitLab</p></li>
-<li><p>A URL under the configured GitLab instance’s web URL (<code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> without its <code class="docutils literal notranslate"><span class="pre">/api/v4</span></code>, an install under a sub-path included) is treated as GitLab; the <code class="docutils literal notranslate"><span class="pre">gitlab_hosts</span></code> key of releases before 0.29.100 was never read and is reported as ignored at start</p></li>
+<li><p>URLs on <code class="docutils literal notranslate"><span class="pre">github.com</span></code> are treated as GitHub</p></li>
+<li><p>A URL under the configured GitLab instance’s web URL (<code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> without its <code class="docutils literal notranslate"><span class="pre">/api/v4</span></code>, an install under a sub-path included; <code class="docutils literal notranslate"><span class="pre">https://gitlab.com</span></code> by default) is treated as GitLab, whatever its host name says; the <code class="docutils literal notranslate"><span class="pre">gitlab_hosts</span></code> key of releases before 0.29.100 was never read and is reported as ignored at start</p></li>
+<li><p>A GitLab URL on any <strong>other</strong> host (one whose host name contains <code class="docutils literal notranslate"><span class="pre">gitlab</span></code>, such as <code class="docutils literal notranslate"><span class="pre">gitlab.example.org</span></code> while the configured instance is gitlab.com, or <code class="docutils literal notranslate"><span class="pre">gitlab.com</span></code> while the configured instance is self-hosted) is stored as a <strong>generic git</strong> repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server’s. Host names are compared without letter case, a leading <code class="docutils literal notranslate"><span class="pre">www.</span></code>, a trailing slash or the scheme’s default port; another port is another server. This is the same rule on every add path (<code class="docutils literal notranslate"><span class="pre">add-repo</span></code>, <code class="docutils literal notranslate"><span class="pre">add-repo</span> <span class="pre">--from-augur</span></code>, <code class="docutils literal notranslate"><span class="pre">import-foundations</span></code>, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in <code class="docutils literal notranslate"><span class="pre">last_error</span></code> (see <a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance"><span class="std std-ref">collection pipeline</span></a>). An organization scan stores each project under the <code class="docutils literal notranslate"><span class="pre">web_url</span></code> GitLab reports, so <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0’s <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code></p></li>
 </ul>
 </section>
 </section>

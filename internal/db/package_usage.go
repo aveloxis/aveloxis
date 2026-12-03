@@ -97,6 +97,16 @@ func (s *PostgresStore) SupplyChainViewsKeyed(ctx context.Context) (bool, error)
 // refreshed without error: set when the keys were all filled BEFORE that
 // began, cleared when they were not (a view rebuilt before the fills
 // finished holds rows with no key, so an earlier mark no longer holds).
+//
+// Two refreshes can race (review round 1, C6, declined): an `aveloxis
+// refresh-views` from the CLI that read the fills as incomplete, finishing
+// after serve's refresh that read them complete, writes false last and
+// leaves the mark unset over views that are in fact keyed. That is the safe
+// side: an unset mark reads "not known" (the declaring counts are not
+// matched to the views), serve's next start finds the fills complete and
+// the mark unset and asks for a refresh, and any later refresh that reads
+// the fills complete sets it. A lock held from the read of the fills
+// through this write would serialise two builds of hours for that gap.
 func (s *PostgresStore) setFleetUsageKeyed(ctx context.Context, keyed bool) error {
 	return s.withRetry(ctx, func(ctx context.Context) error {
 		_, err := s.pool.Exec(ctx, `

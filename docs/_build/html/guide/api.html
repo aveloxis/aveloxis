@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.295 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.300 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
+      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -487,6 +487,7 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -2521,7 +2522,10 @@ organization URL on that instance is registered as a GitLab group and a
 repository URL on it is collected as a GitLab repository, whatever its
 host name says. A GitLab group on another instance (or on any instance
 while <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> is empty) is refused at the add (<code class="docutils literal notranslate"><span class="pre">400</span></code>) and at the
-decision (<code class="docutils literal notranslate"><span class="pre">409</span></code>), as a GitHub organization off <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> is.</p></li>
+decision (<code class="docutils literal notranslate"><span class="pre">409</span></code>), as a GitHub organization off <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> is. A
+GitLab repository URL on another instance is accepted and stored as a
+generic git repository (collected git-only): its users are another
+server’s.</p></li>
 <li><p><strong>A forge ID is a positive decimal integer</strong>: <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/v1/admin/forge-id-changes/{repoID}/adopt</span></code>
 refuses anything else with <code class="docutils literal notranslate"><span class="pre">400</span></code> instead of recording it.</p></li>
 <li><p><strong>A collection copy’s <code class="docutils literal notranslate"><span class="pre">group_name</span></code> is bounded</strong> like any group name (at

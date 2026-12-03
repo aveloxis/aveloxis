@@ -240,7 +240,7 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 					if terr := r.store.pool.QueryRow(ctx, `
 						WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS address,
 						                    $5::text AS login, $6::smallint AS github, $7::smallint AS gitlab,
-						                    $8::uuid AS det_id, $9::text AS instance)
+						                    $8::uuid AS det_id)
 						SELECT `+takesObservationSQL+`
 						FROM aveloxis_data.contributors
 						WHERE cntrb_id = $1::uuid AND COALESCE(cntrb_deleted, 0) = 0`,
@@ -375,11 +375,22 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 			if userID > 0 {
 				var ghLogin, glUsername string
 				var ghUserID, glID any
-				switch model.Platform(platformID) {
-				case model.PlatformGitHub:
+				// 0.30.0's mirror rule (summary/77): gh_* mirror github.com
+				// alone; gl_username every GitLab server, gl_id server 2
+				// alone (a number means nothing without its server). It is
+				// inside the one rule for the gl_* mirror
+				// (gitLabMirrorOpenToObservedServerSQL, forge_user.go) with
+				// no fragment of its own: another server's username is
+				// written on a NEW row (no gl_id), and the conflict arm sets
+				// gl_username only with a gl_id it fills from empty, which
+				// another server never carries (EXCLUDED.gl_id is NULL).
+				switch p := model.Platform(platformID); {
+				case p == model.PlatformGitHub:
 					ghLogin, ghUserID = login, userID
-				case model.PlatformGitLab:
+				case p == model.PlatformGitLab:
 					glUsername, glID = login, userID
+				case p.IsGitLab():
+					glUsername = login
 				}
 				err = tx.QueryRow(ctx, `
 				INSERT INTO aveloxis_data.contributors
@@ -529,7 +540,7 @@ func (r *ContributorResolver) adoptByLogin(ctx context.Context, holderID string,
 		err = tx.QueryRow(ctx, `
 			WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
 			                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
-			                    $15::uuid AS det_id, $16::text AS instance)
+			                    $15::uuid AS det_id)
 			INSERT INTO aveloxis_data.contributor_identities
 				(cntrb_id, platform_id, platform_user_id, login, name, email,
 				 avatar_url, profile_url, node_id, user_type, is_admin)

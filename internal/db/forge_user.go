@@ -13,8 +13,8 @@ package db
 // accounts. So every contributor write that has a number decides by the
 // number, through what this file owns:
 //
-//   - forgeUser, the key (forge, instance, number), and contributorID, the
-//     ONE derivation of the contributors row id from it;
+//   - forgeUser, the key (server, number), and contributorID, the ONE
+//     derivation of the contributors row id from it;
 //   - the SQL fragments below, the ONE spelling of "this row carries another
 //     user number of the observed forge", of "this row is the observed forge
 //     user's own", and of the two rules under which a row found by its LOGIN
@@ -25,14 +25,22 @@ package db
 // spell none of it themselves; TestForgeUserIdentityHasOneOwner fails when a
 // second spelling appears.
 //
-// Instances. A database holds github.com and at most one GitLab instance
-// today, contributor_identities is unique on (platform_id, platform_user_id)
-// and the derived id has no room for an instance. The key carries one all the
-// same, always empty for the one instance of a forge a database has, and
-// everything here treats a non-empty one as ANOTHER forge: no id is derived
-// for it (ErrForgeInstanceHasNoIDLayout), and no stored number is "the same
-// forge" as it, so that a later second server falls under the cautious rule
-// for another forge and never under "same number, same person".
+// Servers. A forge numbers its users per server, so the key's forge is the
+// SERVER: its platform_id, one per server, as 0.30.0 builds them (summary/77
+// option P, the operator's decision of 2026-09-14 and 2026-12-02):
+// github.com is 1, the database's historical GitLab server 2, and every
+// other GitLab server an id of model.GitLabInstanceIDMin..Max.
+// contributor_identities is unique on (platform_id, platform_user_id), the
+// derived id has the server's platform_id in byte 0, and "the same forge"
+// in the rules below is the same platform_id: a user of server 198 is
+// ANOTHER forge to a row of server 2 (rule 2), and never "same number, same
+// person" as a user of 2. The FAMILY (is it GitLab, is it a forge at all)
+// is model.Platform.IsGitLab / IsForge and their SQL twins
+// (forge_platform_sql.go). Before chunk 2's storage step (summary/77) the
+// key carried an instance field, always empty, and refused to derive an id
+// for a non-empty one; a server's own platform_id replaced it. No code on
+// this release observes a server other than 1 and 2: collection from
+// another server is 0.30.0's.
 
 import (
 	"errors"
@@ -45,18 +53,10 @@ import (
 // user number that is not positive), so no contributor id derives from it.
 var ErrForgeUserNotIdentified = errors.New("the observation names no forge user by number")
 
-// ErrForgeInstanceHasNoIDLayout is returned when the key names a user of a forge instance
-// other than the one a database holds for that forge. No contributor id
-// layout exists for an instance yet, and deriving the id from the forge and
-// the number alone would make the user of one server the user of another.
-var ErrForgeInstanceHasNoIDLayout = errors.New("no contributor id layout exists for a forge instance")
-
-// forgeUser is one account as its forge names it: the forge, the instance of
-// that forge ("" for the one instance a database holds today), and the
-// forge's numeric user id.
+// forgeUser is one account as its forge names it: the server (its
+// platform_id) and the server's numeric user id.
 type forgeUser struct {
 	platform int16
-	instance string
 	userID   int64
 }
 
@@ -74,9 +74,6 @@ func (u forgeUser) contributorID() (string, error) {
 	if !u.identified() {
 		return "", fmt.Errorf("%w (platform %d, user id %d)", ErrForgeUserNotIdentified, u.platform, u.userID)
 	}
-	if u.instance != "" {
-		return "", fmt.Errorf("%w (platform %d, instance %q, user id %d)", ErrForgeInstanceHasNoIDLayout, u.platform, u.instance, u.userID)
-	}
 	return PlatformUUID(int(u.platform), u.userID).String(), nil
 }
 
@@ -89,13 +86,18 @@ func GitHubUserContributorID(userID int64) (string, error) {
 	return gitHubUser(userID).contributorID()
 }
 
-// obsArgs is the six values the short obs takes, in its order. A key that
+// obsArgs is the five values the short obs takes, in its order. A key that
 // names no user sends a NULL number, which the fragments read as "a login
-// alone". A user of ANOTHER INSTANCE is sent with its number and its
-// instance and with no derived id: the fragments then read every stored
-// number as another forge's (rule 2), and nothing as "the same user". It
-// must not be sent as a NULL number: a login alone is the weakest rule, and
-// an account of another server would adopt any row by its login.
+// alone". A user of another server is sent with its own platform_id, its
+// number and its derived id: the fragments then read every stored number of
+// another platform_id as another forge's (rule 2), and nothing as "the same
+// user".
+//
+// github and gitlab are the servers whose numbers the MIRROR columns hold:
+// gh_user_id is platform 1's and gl_id platform 2's (0.30.0's mirror rule:
+// gl_id is filled for platform 2 only, since a number means nothing without
+// its server and the column has none beside it). They are those two
+// servers, not the families, on purpose.
 func (u forgeUser) obsArgs() []any {
 	var userID, detID any
 	if u.identified() {
@@ -104,18 +106,18 @@ func (u forgeUser) obsArgs() []any {
 	if id, err := u.contributorID(); err == nil {
 		detID = id
 	}
-	return []any{u.platform, userID, u.instance, int16(model.PlatformGitHub), int16(model.PlatformGitLab), detID}
+	return []any{u.platform, userID, int16(model.PlatformGitHub), int16(model.PlatformGitLab), detID}
 }
 
 // The fragments below are written over the row a statement has in hand,
 // named contributors (the table, unaliased), and over the statement's obs
-// CTE, of which they read platform_id, user_id, instance, github, gitlab,
-// address and det_id. observation.obsArgs gives a full obs its values. A
+// CTE, of which they read platform_id, user_id, github, gitlab, address and
+// det_id. observation.obsArgs gives a full obs its values. A
 // statement that decides for a forge user with no address and no login in
 // hand (the commit resolver's upsert, the link, the merge candidates, the
 // mirror columns, the login history) spells a short obs of its own, in the
-// order of forgeUser.obsArgs: platform_id, user_id, instance, github,
-// gitlab, det_id, and an empty address where the address is read.
+// order of forgeUser.obsArgs: platform_id, user_id, github, gitlab, det_id,
+// and an empty address where the address is read.
 
 // idNumberOfAnotherUser stands, among a row's numbers, for the user number
 // its own id was derived from when that is not the observed user's: the
@@ -128,7 +130,8 @@ const idNumberOfAnotherUser = `-1`
 //
 //   - differing: one is of the observed forge and is ANOTHER number;
 //   - same: one is the observed number of the observed forge;
-//   - other: one is of another forge, or of another instance.
+//   - other: one is of another forge (another platform_id: another forge
+//     or another server of one).
 //
 // A number is a POSITIVE number, in each of the three places: no forge
 // issues another, and releases before 0.29.215 stored 0 in the mirror
@@ -141,34 +144,38 @@ const idNumberOfAnotherUser = `-1`
 // identity rows, and its own ID when that is a derived one (a row at the
 // derived id of a forge user is that user's row, with or without a mirror
 // or an identity row; such rows exist, the resolver made them so for
-// years). A derived id is told by its last seven bytes, which both layouts
-// of PlatformUUID leave zero and a random id does not; its first byte is
-// the forge, and only an id whose first byte is a forge that numbers its
-// users (GitHub, GitLab) is read as a number: any other first byte is an id
-// that only looks derived, and carries none.
+// years). A derived id is told by its tail, bytes 9..15, which layout A
+// leaves zero and layout B' zero but for its marker in byte 15, and a random
+// id has with odds of 2^-55 (contributorRowIDIsDerivedSQL); its first byte
+// is the server (contributorRowIDForgeSQL), and only an id whose first byte
+// is a forge that numbers its users (GitHub, a GitLab server:
+// rowIDForgeIsAForgeSQL, the twin of model.Platform.IsForge) is read as a
+// number: any other first byte is an id that only looks derived, and
+// carries none.
 //
-// "Of the observed forge" is the same platform AND the empty instance: the
-// stored numbers are all of the one instance a database holds, so for an
-// observation of any other instance every stored number is "other".
+// "Of the observed forge" is the same platform_id. The mirror numbers are
+// of the two servers obs.github and obs.gitlab name (platform 1's
+// gh_user_id, platform 2's gl_id), so for an observation of any other
+// server they are "other".
 //
 // The identity rows are read by idx_contributor_identities_cntrb.
 const forgeNumbersOfRowSQL = `(SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
 		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
 		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
 		       WHERE contributors.gh_user_id > 0
 		       UNION ALL
-		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
 		       WHERE contributors.gl_id > 0
 		       UNION ALL
-		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
 		       FROM aveloxis_data.contributor_identities di
 		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
 		       UNION ALL
-		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+		       SELECT (obs.platform_id = ` + contributorRowIDForgeSQL + `),
 		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE ` + idNumberOfAnotherUser + ` END
-		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n)`
+		       WHERE ` + contributorRowIDIsDerivedSQL + `
+		         AND ` + rowIDForgeIsAForgeSQL + `) n)`
 
 // carriesAnotherUserOfTheForgeSQL: the row carries a user number of the
 // observed forge that is not the observed one (rule 1). Such a row is
@@ -189,8 +196,8 @@ const carriesAnotherUserOfTheForgeSQL = `(SELECT nums.differing FROM obs, LATERA
 // 19 ms). The two must agree row for row
 // (TestTheSetwiseGitHubUserTestAgreesWithTheFragment).
 const carriesNoGitHubUserSetwiseSQL = `(COALESCE(contributors.gh_user_id, 0) <= 0
-		  AND NOT (right(contributors.cntrb_id::text, 15) = '00-000000000000'
-		           AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int = $2)
+		  AND NOT (` + contributorRowIDIsDerivedSQL + `
+		           AND ` + contributorRowIDForgeSQL + ` = $2)
 		  AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities gi
 		                  WHERE gi.cntrb_id = contributors.cntrb_id
 		                    AND gi.platform_id = $2 AND gi.platform_user_id > 0))`
@@ -206,13 +213,17 @@ const carriesNoGitHubUserSetwiseSQL = `(COALESCE(contributors.gh_user_id, 0) <= 
 // number is there (a positive one), only for that number; when it is empty, for the user
 // whose derived id the row sits at, and otherwise only when the row carries
 // no other number of that forge (in an identity row, or as its own id).
-// Never for an observation with no number or of another instance.
+// Never for an observation with no number.
+//
+// A GitLab server other than 2 has no number mirror (gl_id is platform 2's),
+// so for its observation the first two arms never apply: the row at its
+// derived id, or one that carries no other number of that server.
 //
 // The row's numbers are read (carriesAnotherUserOfTheForgeSQL, one probe of
 // the identity table) only in the last arm: a CASE runs the subquery of the
 // arm it takes and no other, and the arms before it need the row alone.
 const mirrorIsOfObservedForgeUserSQL = `(SELECT CASE
-		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+		            WHEN obs.user_id IS NULL THEN FALSE
 		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
 		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
 		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
@@ -224,7 +235,7 @@ const mirrorIsOfObservedForgeUserSQL = `(SELECT CASE
 // belongs to this row. The mirror columns and the login history of a row
 // are written from an identity only under it.
 const ownsObservedForgeUserSQL = `EXISTS (SELECT 1 FROM obs, aveloxis_data.contributor_identities oi
-		        WHERE oi.cntrb_id = contributors.cntrb_id AND obs.instance = ''
+		        WHERE oi.cntrb_id = contributors.cntrb_id
 		          AND oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
 		          AND oi.platform_user_id > 0)`
 
@@ -238,7 +249,7 @@ const ownsObservedForgeUserSQL = `EXISTS (SELECT 1 FROM obs, aveloxis_data.contr
 const liveOwnerOfObservedForgeUserSQL = `(SELECT oi.cntrb_id
 		 FROM aveloxis_data.contributor_identities oi
 		 JOIN aveloxis_data.contributors oc ON oc.cntrb_id = oi.cntrb_id AND COALESCE(oc.cntrb_deleted, 0) = 0
-		 WHERE obs.instance = '' AND oi.platform_id = obs.platform_id
+		 WHERE oi.platform_id = obs.platform_id
 		   AND oi.platform_user_id = obs.user_id AND oi.platform_user_id > 0)`
 
 // isAMailboxSQL: the address mb.email is a mailbox: not blank, not a GitHub
@@ -257,7 +268,7 @@ const isAMailboxSQL = `(BTRIM(COALESCE(mb.email, '')) <> ''
 // user has no identity row.
 const ownerOfObservedForgeUserSQL = `(SELECT ai.cntrb_id
 		 FROM aveloxis_data.contributor_identities ai
-		 WHERE obs.instance = '' AND ai.platform_id = obs.platform_id
+		 WHERE ai.platform_id = obs.platform_id
 		   AND ai.platform_user_id = obs.user_id AND ai.platform_user_id > 0)`
 
 // adoptableByLoginSQL: may this row, FOUND BY ITS LOGIN, take the
@@ -268,7 +279,7 @@ const ownerOfObservedForgeUserSQL = `(SELECT ai.cntrb_id
 //   - Rule 1, the same forge: no when the row carries another user number
 //     of the observed forge. A soft-deleted row takes no numbered
 //     observation either: it is a merge's loser.
-//   - Rule 2, another forge or another instance: a row that carries a
+//   - Rule 2, another forge or another server of it: a row that carries a
 //     number of another forge and none of the observed one may be the same
 //     person (many use one handle on both), EXCEPT when both sides have an
 //     address and they differ. The row's addresses are its cntrb_email,
@@ -381,9 +392,40 @@ const (
 )
 
 // observedOnGitHubSQL and observedOnGitLabSQL: the observation is of that
-// forge, on the one instance a database holds. A forge's login mirror
-// (gh_login, gl_username) is written only for an observation of that forge.
+// forge. A forge's login mirror (gh_login, gl_username) is written only for
+// an observation of that forge. gh_login mirrors github.com (platform 1)
+// alone; gl_username mirrors every GitLab server (0.30.0's mirror rule, the
+// operator's choice of 2026-12-02), so its test is the family's
+// (obsPlatformIsAGitLabServerSQL), and a writer of the gl_* mirror adds
+// gitLabMirrorOpenToObservedServerSQL beside it: a server-2 account's
+// username is kept, and a row with no server-2 account shows the most
+// recently observed GitLab username. The identity rows keep each account
+// apart.
 const (
-	observedOnGitHubSQL = `(SELECT obs.instance = '' AND obs.platform_id = obs.github FROM obs)`
-	observedOnGitLabSQL = `(SELECT obs.instance = '' AND obs.platform_id = obs.gitlab FROM obs)`
+	observedOnGitHubSQL = `(SELECT obs.platform_id = obs.github FROM obs)`
+	observedOnGitLabSQL = `(SELECT ` + obsPlatformIsAGitLabServerSQL + ` FROM obs)`
 )
+
+// gitLabMirrorOpenToObservedServerSQL is the one rule for which GitLab
+// server may write a row's gl_* mirror (gl_username, gl_web_url,
+// gl_avatar_url, gl_full_name, gl_state; gl_id is server 2's alone): an
+// observation of server 2 (obs.gitlab) may, by the mirror rules above and
+// exactly as before; an observation of any other server only when the row's
+// gl_id holds no number (NULL or not positive). gl_id is server 2's, so a
+// row that holds it describes server 2's account, and a second server's
+// account on the same row (its identity row) would otherwise put its
+// username beside server 2's number, where no later server-2 observation
+// under the row's own login restores it (review round 1 of 0.29.296, A1).
+//
+// Every writer of the gl_* mirror from an observation carries it, or states
+// at its site why it needs none: the batch's relabel (renameRecoveryUpdateSQL)
+// and the rule-carrying fill (gitLabMirrorFillSQL) carry it; the lean fill
+// (gitLabProvenMirrorFillSQL) is sent for server 2 alone; the resolver's
+// insert writes gl_username for another server only on a new row or with a
+// gl_id it fills in the same statement, which another server never carries.
+// It is never evaluated for an observation of GitHub, because the statements
+// that carry it are GitLab-only: the relabel ANDs it with
+// observedOnGitLabSQL, and the rule-carrying fill is sent for a GitLab
+// identity alone. (For GitHub it would read FALSE on a row with a positive
+// gl_id: obs.platform_id is 1, never obs.gitlab.)
+const gitLabMirrorOpenToObservedServerSQL = `(SELECT obs.platform_id = obs.gitlab OR COALESCE(contributors.gl_id, 0) <= 0 FROM obs)`

@@ -487,3 +487,45 @@ func TestFreshEnrichmentWorkDir(t *testing.T) {
 		t.Errorf("a directory that could not be removed was handed back: %q", got)
 	}
 }
+
+// An exploited fact that names no source cannot be tied to a first load,
+// so it is mailed, not held back, even when no source is marked (review
+// round 6, R6-15: the arm survived its mutant).
+func TestAnExploitedFactWithNoSourceIsNotHeldBack(t *testing.T) {
+	st := db.DigestTopState{Sent: map[db.DigestKey]bool{}, BaselineTaken: true,
+		Admitted: []db.TopDigestFinding{topFinding(1, "ADV-NOSOURCE", "npm|a", exploitedBy())}}
+	plan := planTopSection(st, 0)
+	if got := mailedIDs(plan); len(got) != 1 || got[0] != "ADV-NOSOURCE" || plan.heldForFirstLoad != 0 || len(plan.commit.Recorded) != 0 {
+		t.Errorf("an exploited fact with no source: mail %v, held %d, recorded %v; want it mailed", got, plan.heldForFirstLoad, plan.commit.Recorded)
+	}
+}
+
+// Past the limit, findings detected at the SAME time are named in the
+// mail's order (review round 3, R3-2: no fixture had a tie, so the stable
+// sort could be any sort). Twenty keys alternate between two detection
+// times, the older ten at the even places; a limit of five names the first
+// five of the older ten in the order they were read. (An unstable sort of
+// this input names others: measured with sort.Slice, which picks places
+// 10, 18, 2, 16 and 4.)
+func TestTiesPastTheTopSectionsLimitKeepTheMailsOrder(t *testing.T) {
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	st := db.DigestTopState{Sent: map[db.DigestKey]bool{}, BaselineTaken: true}
+	var want []string
+	for i := range 20 {
+		id := fmt.Sprintf("MAL-%02d", i)
+		detected := at
+		if i%2 == 0 {
+			detected = at.Add(-100 * time.Hour)
+			if len(want) < 5 {
+				want = append(want, id)
+			}
+		}
+		st.Admitted = append(st.Admitted, db.TopDigestFinding{
+			VulnDigestItem: db.VulnDigestItem{RepoID: int64(i + 1), VulnID: id, Malicious: true, FirstDetectedAt: detected},
+			Key:            db.DigestKey{RepoID: int64(i + 1), VulnID: id, PackageKey: "npm|p"}, Mailable: true})
+	}
+	plan := planTopSection(st, 5)
+	if got := mailedIDs(plan); !reflect.DeepEqual(got, want) || plan.deferred != 15 {
+		t.Errorf("named %v with %d waiting; want %v and 15", got, plan.deferred, want)
+	}
+}

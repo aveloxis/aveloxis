@@ -29,8 +29,10 @@ func TestReadModifiedSince(t *testing.T) {
 	served := 0
 	ignoreRange := false
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/npm/modified_id.csv", "/GitHub Actions/modified_id.csv":
+		// The RAW path (review round 7, R7-11): a decoded path reads the
+		// same with the ecosystem escaped or not, and so held nothing.
+		switch r.URL.EscapedPath() {
+		case "/npm/modified_id.csv", "/GitHub%20Actions/modified_id.csv", "/Some%2FEcosystem/modified_id.csv":
 			rec := httptest.NewRecorder()
 			if ignoreRange {
 				r.Header.Del("Range")
@@ -81,6 +83,10 @@ func TestReadModifiedSince(t *testing.T) {
 	// The ecosystem's name is escaped in the path.
 	if entries, _, found, err = ReadModifiedSince(ctx, "GitHub Actions", top.Add(-time.Minute)); err != nil || !found || len(entries) != 2 {
 		t.Errorf("an ecosystem with a space in its name: %d entries, found %v, %v", len(entries), found, err)
+	}
+	// A slash in the name is part of the name, not a path segment.
+	if entries, _, found, err = ReadModifiedSince(ctx, "Some/Ecosystem", top.Add(-time.Minute)); err != nil || !found || len(entries) != 2 {
+		t.Errorf("an ecosystem with a slash in its name: %d entries, found %v, %v", len(entries), found, err)
 	}
 	// No list for the ecosystem is not a failure.
 	if _, _, found, err = ReadModifiedSince(ctx, "Bioconductor", top); err != nil || found {

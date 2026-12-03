@@ -215,6 +215,7 @@ func runServe(cfgPath, monitorAddr string, workers int, useAugurKeys, allowSecon
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// F13 (v0.27.131): serve startup trusts a current schema stamp and
 	// skips the migration re-walk (observed 1h42m of backfill-window
@@ -427,6 +428,7 @@ func runAPI(cfgPath, addr string) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// api does not run migrations — check if schema is current, and refuse
 	// a schema behind this binary (worklist item 49: it served queries
@@ -601,6 +603,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// Schema migrations only run from `aveloxis serve` startup and
@@ -640,7 +643,10 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 	for _, repoURL := range repoURLs {
 		client, owner, repo, err := collector.ClientForRepo(repoURL, platform.GitLabHints(cfg.GitLab.BaseURL), ghClient, glClient)
 		if err != nil {
-			logger.Error("skipping repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			// What this command does, said here (review round 1 of
+			// 0.29.296, B5): the host guard's refusal names the host and the
+			// fix only, and collect stores and collects nothing for it.
+			logger.Error("skipping repo: not stored, nothing collected", "url", platform.RedactURLUserinfo(repoURL), "error", err)
 			continue
 		}
 
@@ -788,6 +794,7 @@ func runAddRepo(cfgPath string, repoURLs []string, priority int) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// add-repo trusts that the operator has already run
@@ -885,6 +892,7 @@ func runImportFromAugur(cfgPath string, priority int) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// import-from-augur trusts that the operator has already run
@@ -1156,6 +1164,7 @@ func runPrioritize(cfgPath, target string) error {
 		return err
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// Parse as a repo URL, then look up the tracked row (never create one).
 	_, parseErr := platform.ParseRepoURLWithHints(target, platform.GitLabHints(cfg.GitLab.BaseURL))
@@ -1225,6 +1234,7 @@ func runRecollect(cfgPath string, targets []string) error {
 		return err
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	var firstErr error
 	for _, target := range targets {
@@ -1510,6 +1520,7 @@ Create a GitLab OAuth app at: https://gitlab.com/-/profile/applications`,
 				return err
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 			// NOTE: web does NOT run migrations. Use `aveloxis migrate` or
 			// `aveloxis serve` for that. Running migrations from both serve
 			// and web simultaneously causes conflicts.
@@ -1915,6 +1926,10 @@ func (v *backendVerifier) verify(appName string) {
 			v.broken = true
 			return
 		}
+		// Kept in the verifier, so told the GitLab instance here (review
+		// round 2 of 0.29.296, R2A-2). Its logger is WARN, so the store's
+		// INFO line about the instance is not printed by `aveloxis stop`.
+		store.SetGitLabBaseURL(cfg.GitLab.BaseURL)
 		v.cfg, v.store = cfg, store
 	}
 	verifyBackendsDisconnected(v.out, v.store, v.cfg, appName)

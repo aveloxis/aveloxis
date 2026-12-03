@@ -213,6 +213,37 @@ jobs:
           # skipped because the job never installed scorecard.
           go test ./internal/collector/ -run TestLiveScorecardOutputShape -count=1 -v
 
+  # summary/70 5.11 group D (the 0.29.230 hand run, item (b)): scancode
+  # installed WITHOUT the pluggy bound every install holds
+  # (collector.scancodePluggyPin), then the same output canary as the tools
+  # job. It is ALLOWED TO FAIL (continue-on-error): today it fails, because
+  # scancode-toolkit-mini does not start with the newest pluggy. Its first
+  # green run says a scancode release starts with it, and the bound can go
+  # (with the docs that name it: TestScancodePluggyPinIsTheSameEverywhere).
+  # A green run also needs the installed scancode version in the canary's
+  # scancodeValidatedVersions; a new version fails on that list first.
+  # The install is scancode's own (pipx, as install-tools does it, with the
+  # same libmagic injection and nothing else), not install-tools, which
+  # always holds the bound. TestTheUnpinnedScancodeJobIsAllowedToFail holds
+  # its shape.
+  scancode-unpinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install scancode without the pluggy bound
+        run: |
+          pipx install scancode-toolkit-mini
+          pipx inject scancode-toolkit-mini typecode-libmagic
+      - name: Run the scancode canary against the unbounded install
+        env:
+          AVELOXIS_TEST_TOOLS: "1"
+        run: go test ./internal/collector/ -run TestLiveScancodeOutputShape -count=1 -v -timeout 15m
+
   # v0.29.67 (worklist 53): the SPDX project's validator (pyspdxtools) and
   # CycloneDX's (cyclonedx-python-lib) check generated SBOMs independently of
   # our own parser and schema reading. Dev/CI only: never a runtime component.

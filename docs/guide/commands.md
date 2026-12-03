@@ -57,7 +57,7 @@ See [`configuration.md` -> scancode worker](../getting-started/configuration.md)
 ### Examples
 
 ```bash
-# Start with defaults (collection.workers, default 12; dashboard on 127.0.0.1:5555)
+# Start with defaults (collection.workers, default 12, and the dashboard on 127.0.0.1:5555)
 aveloxis serve
 
 # Start with 4 workers and a custom dashboard address (8082 is the port of the web GUI)
@@ -344,9 +344,9 @@ aveloxis add-repo --from-augur
 
 ### Platform detection
 
-- URLs containing `github.com` are treated as GitHub
-- URLs containing `gitlab` in the hostname are treated as GitLab
-- A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included) is treated as GitLab; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
+- URLs on `github.com` are treated as GitHub
+- A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included; `https://gitlab.com` by default) is treated as GitLab, whatever its host name says; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
+- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing slash or the scheme's default port; another port is another server. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0's `gitlab.instances`
 
 ---
 

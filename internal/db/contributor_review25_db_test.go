@@ -22,12 +22,17 @@ import (
 // number, an identity row, or the derived id.
 func liveRowsOfForge(t *testing.T, store *PostgresStore, p int16, uid int64) int64 {
 	t.Helper()
-	col := "gh_user_id"
-	if p == int16(model.PlatformGitLab) {
-		col = "gl_id"
+	// The number mirror of the account's server: gh_user_id is platform 1's
+	// and gl_id platform 2's; another server has none (0.30.0's rule).
+	mirror := "FALSE"
+	switch p {
+	case int16(model.PlatformGitHub):
+		mirror = "c.gh_user_id = $1"
+	case int16(model.PlatformGitLab):
+		mirror = "c.gl_id = $1"
 	}
 	return pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors c WHERE COALESCE(c.cntrb_deleted,0)=0
-		AND (c.`+col+` = $1 OR c.cntrb_id = $2::uuid OR EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
+		AND (`+mirror+` OR c.cntrb_id = $2::uuid OR EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
 			WHERE i.cntrb_id=c.cntrb_id AND i.platform_id=$3 AND i.platform_user_id=$1))`, uid, detID(p, uid), p)
 }
 

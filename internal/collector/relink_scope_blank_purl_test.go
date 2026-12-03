@@ -42,4 +42,7 @@ func TestRestrictToScopeKeepsThePurllessNames(t *testing.T) {
 	if !reflect.DeepEqual(set.BlankPurlNames, []string{"foo", "unrelated"}) {
 		t.Errorf("the purl-less names after the restriction: %v; want them kept, so that the re-link's close preserves their findings as the scan's does", set.BlankPurlNames)
 	}
+	if set.BlankPurlSkipped != 2 {
+		t.Errorf("the purl-less count after the restriction: %d; want 2, kept with the names it counts", set.BlankPurlSkipped)
+	}
 }

@@ -52,7 +52,7 @@ When `(platform, platform_user_id)` is known with `platform_user_id > 0`, `cntrb
 
 When `platform_user_id == 0` (commit author with no resolved platform user), `cntrb_id` is a random `gen_random_uuid()`. This is the only legal source of nondeterminism, typically affecting <1% of contributors.
 
-A row that existed before the numbered observation keeps its id (R2): a row made from a login alone, or an email-only row the address search linked, that a numbered observation is attached to under the rules of [Login is not identity](#login-is-not-identity). The id is derived in one place, `forgeUser.contributorID` in `internal/db/forge_user.go`, which is `PlatformUUID(platform, platform_user_id)` for the one instance of a forge a database holds and refuses any other instance.
+A row that existed before the numbered observation keeps its id (R2): a row made from a login alone, or an email-only row the address search linked, that a numbered observation is attached to under the rules of [Login is not identity](#login-is-not-identity). The id is derived in one place, `forgeUser.contributorID` in `internal/db/forge_user.go`, which is `PlatformUUID(platform, platform_user_id)` where `platform` is the server's own `platform_id`: github.com is 1, the database's GitLab server 2, and every other GitLab server an id of 100–199 (the range 0.30.0 registers servers in). A user of one server and the user of the same number on another are two people with two ids, which differ in byte 0.
 
 ### R2: Identity-key immutability
 
@@ -327,7 +327,8 @@ The pull-request owner references of GitHub's GraphQL path carry the owner's num
 - **The GitHub profile enrichment leaves a row whose login changed hands unfilled.** Its login answers for another account, so nothing is written, and it is asked again after each cooldown (one request every 30 days) for as long as it stays thin. Asking GitHub by the row's number instead would fill it; that is not built.
 - **A row with an empty `cntrb_login`** is not offered to the GitHub profile enrichment and is not a candidate of `migrate-cntrb-ids`.
 - **A login alone still decides when there is no number.** A reference with no user number goes to the row that holds its login, a soft-deleted one included.
-- **One GitLab instance.** A user number is an identity only on the server that issued it. A database holds github.com and at most one GitLab instance, `contributor_identities` is unique on the platform and the number, and the derived id has no room for an instance. The key of a forge user carries an instance all the same (empty for the one instance a database holds), no contributor id is derived for a non-empty one, and the rules treat it as another forge. Nothing passes an instance in yet.
+- **One GitLab server is collected.** A user number is an identity only on the server that issued it, and each server is its own `platform_id` (summary/77, the operator's decision): `contributor_identities` (unique on `platform_id` and the number), the login history and the derived id's byte 0 all carry it, and the rules read a user of another server as another forge (rule 2), never as "same number, same person". No code on this release observes a server other than github.com and the configured GitLab instance: registering servers and collecting from a second one are 0.30.0's. Until then a GitLab repository on any other host is stored as generic git at its add and collected git-only (the host guard, [collection pipeline](../guide/collection-pipeline.md)), so no other server's users are written.
+- **The per-forge mirror columns describe one account each.** `gh_*` mirror the row's github.com account. `gl_username`, `gl_web_url`, `gl_avatar_url`, `gl_full_name` and `gl_state` mirror the row's account on any GitLab server, and `gl_id` the account on server 2 only (0.30.0's rule, the operator's choice of 2026-12-02). A server-2 account's username is kept: a server other than 2 writes the `gl_*` mirror only on a row whose `gl_id` holds no number. A row with no server-2 account shows the most recently observed GitLab username. The identity rows keep each account apart. Each mirror column has a registered write policy.
 
 ---
 
@@ -432,23 +433,25 @@ Global commit-search is the reason mailing-list senders resolve at all for the c
 
 The deterministic UUID encoding is byte-compatible with Augur:
 
-| Byte(s) | Content |
-|---|---|
-| 0 | Platform ID (1 = GitHub, 2 = GitLab) |
-| 1–4 | Platform user ID (big-endian uint32, when `userID ≤ MaxUint32`) |
-| 1–8 | Platform user ID (big-endian uint64, when `userID > MaxUint32`) |
-| Remaining | Zero-filled |
+| Layout | When | Bytes |
+|---|---|---|
+| A | user ID 0 … 2³²−1 | `[0]` platform ID, `[1:5]` user ID (big-endian uint32), `[5:16]` zero. Augur's layout |
+| B′ | user ID above 2³²−1 (or negative) | `[0]` platform ID, `[1:9]` user ID (big-endian uint64), `[9:15]` zero, `[15]` = `0x01` |
+
+The platform ID in byte 0 is the server's `platform_id`: 1 for github.com, 2 for the database's GitLab server, 100–199 for other GitLab servers.
 
 Example: GitHub user `12345` (platform=1):
 
 ```
 Byte 0:  0x01
 Bytes 1-4: 0x00003039  (12345 big-endian)
-Remaining: 0x00000000000000000000
-UUID:    01003039-0000-0000-0000-000000000000
+Remaining: 0x0000000000000000000000
+UUID:    01000030-3900-0000-0000-000000000000
 ```
 
-The 8-byte fallback for IDs above 2³² is non-Augur-compatible by necessity (Augur predates GitHub's overflow concern). Existing rows in either layout are never re-encoded. The function is in `internal/db/github_uuid.go`.
+Layout B′ is not Augur-compatible by necessity (Augur has no representation for a user ID above 2³²−1). Its marker byte keeps it apart from layout A: without it, user k and user k×2³² had one id (the eight-byte layout's high 32 bits land in bytes 1–4 and its low 32 bits, bytes 5–8, are zero). Layout A is byte for byte what every release has written; no stored id changes, as no row of either production database was in the earlier eight-byte layout.
+
+The function is `platformUUIDInternal` in `internal/db/github_uuid.go`. Beside it are its SQL twins, the one spelling of the layout in SQL: `identityDerivedIDSQL` derives the id of an identity row (the id migration and the collision merge build ids set-wise with it), and `contributorRowIDIsDerivedSQL` and `contributorRowIDForgeSQL` read a row's id (its derived tail, and byte 0). A test runs them in the database against the Go function over both layouts.
 
 ---
 

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.29.295 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.29.300 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
+      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -487,6 +487,7 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -2699,11 +2700,11 @@ grep<span class="w"> </span>-i<span class="w"> </span>restart<span class="w"> </
 <span class="c1">#    List-only mode: needrestart reports what *would* restart but never does it,</span>
 <span class="c1">#    so a library update no longer bounces postgresql under a live fleet.</span>
 sudo<span class="w"> </span>sed<span class="w"> </span>-i<span class="w"> </span><span class="s2">&quot;s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = &#39;l&#39;;/&quot;</span><span class="w"> </span>/etc/needrestart/needrestart.conf
-<span class="c1">#    (or, to keep auto-restart for everything EXCEPT postgresql, add a blacklist</span>
-<span class="c1">#     entry instead:  $nrconf{override_rc} = { qr(^postgresql) =&gt; 0 };  )</span>
+<span class="c1">#    Or, to keep auto-restart for everything EXCEPT postgresql, add the</span>
+<span class="c1">#    blacklist entry shown after this block to the same file instead.</span>
 
-<span class="c1"># B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC;</span>
-<span class="c1">#    09:00 below stands for whatever is genuinely low-traffic for your fleet):</span>
+<span class="c1"># B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,</span>
+<span class="c1">#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):</span>
 sudo<span class="w"> </span>systemctl<span class="w"> </span>edit<span class="w"> </span>apt-daily-upgrade.timer
 <span class="c1">#    [Timer]</span>
 <span class="c1">#    OnCalendar=</span>
@@ -2716,6 +2717,10 @@ sudo<span class="w"> </span>dpkg-reconfigure<span class="w"> </span>-plow<span c
 <span class="c1"># Verify nothing restarts postgresql automatically afterward:</span>
 sudo<span class="w"> </span>needrestart<span class="w"> </span>-r<span class="w"> </span>l<span class="w">        </span><span class="c1"># &#39;l&#39; = list only; should NOT show postgresql being restarted</span>
 systemctl<span class="w"> </span>list-timers<span class="w"> </span>--all<span class="w">  </span><span class="c1"># confirm the apt-daily-upgrade window moved</span>
+</pre></div>
+</div>
+<p>The blacklist entry for option A, a line of Perl in <code class="docutils literal notranslate"><span class="pre">/etc/needrestart/needrestart.conf</span></code> (not a shell command):</p>
+<div class="highlight-perl notranslate"><div class="highlight"><pre><span></span><span class="nv">$nrconf</span><span class="p">{</span><span class="n">override_rc</span><span class="p">}</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="sx">qr(^postgresql)</span><span class="w"> </span><span class="o">=&gt;</span><span class="w"> </span><span class="mi">0</span><span class="w"> </span><span class="p">};</span>
 </pre></div>
 </div>
 <p>A custom backup cron doing <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">restart</span> <span class="pre">postgresql</span></code> (found via <code class="docutils literal notranslate"><span class="pre">crontab</span> <span class="pre">-l</span></code> / <code class="docutils literal notranslate"><span class="pre">/etc/cron.*</span></code>) should either use online backup (<code class="docutils literal notranslate"><span class="pre">pg_basebackup</span></code> / WAL archiving — no restart needed) or run in a maintenance window you’ve coordinated with collection.</p>
@@ -3372,7 +3377,7 @@ state: while duplicates remain it logs</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w"> </span><span class="c1"># first: the deploy steps not done yet, if any</span>
 <span class="w">                                    </span><span class="c1"># (the migrate creates the LOWER(repo_git)</span>
 <span class="w">                                    </span><span class="c1"># lookup index and WARNs + skips the unique</span>
-<span class="w">                                    </span><span class="c1"># index while dups remain; with no checklist,</span>
+<span class="w">                                    </span><span class="c1"># index while dups remain. With no checklist:</span>
 <span class="w">                                    </span><span class="c1"># stop all, migrate --skip-views, start all)</span>
 aveloxis<span class="w"> </span>stop<span class="w"> </span>serve<span class="w">                 </span><span class="c1"># optional — dedup-repos skips mid-flight</span>
 <span class="w">                                    </span><span class="c1"># pairs, but a quiet window drains all in one run</span>
@@ -3390,7 +3395,15 @@ existing row, and the Phase 0 self-heal corrects any stored casing that
 differs from the forge’s canonical spelling. The unique index is the
 final DB-level guarantee once the fleet is clean. Generic-git repos
 (platform 3) deliberately stay byte-exact — unknown hosts may be
-case-sensitive.</p>
+case-sensitive. The one exception is a GitLab URL on a host that is not
+the configured GitLab instance: it is stored as generic git, but an add
+that parsed it as GitLab (and <code class="docutils literal notranslate"><span class="pre">FindRepoByURL</span></code>) resolves its case variants
+to the stored row, since GitLab paths are case-insensitive on any server.
+The unique index and <code class="docutils literal notranslate"><span class="pre">dedup-repos</span></code> do not cover such rows; two adds of
+such a URL at once wait for each other on an advisory lock instead
+(0.29.300). Duplicates of such a URL can come only from 0.29.296–0.29.299;
+remove the extra row by hand (the 0.29.300 entry of the upgrade guide has
+the query that finds them).</p>
 </section>
 <hr class="docutils" />
 <section id="orphaned-postgres-backend-after-aveloxis-stop-serve">

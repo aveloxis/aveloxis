@@ -52,15 +52,20 @@ type relinkRepo func(ctx context.Context, repoID int64, scope map[string]bool) (
 //
 // With on false (collection.advisory_ticker), re-linking is off: no row is
 // recorded, and scans carry every change, as before.
-func runAdvisoryRelinker(ctx context.Context, store advisoryRelinkStore, relink relinkRepo, logger *slog.Logger, on bool, interval time.Duration, changed func()) {
+//
+// fillOff is collection.package_key_fill_rows = 0: the fills never
+// complete by themselves, so the wait is logged at WARN, naming the
+// setting (review round 1, B11).
+func runAdvisoryRelinker(ctx context.Context, store advisoryRelinkStore, relink relinkRepo, logger *slog.Logger, on, fillOff bool, interval time.Duration, changed func()) {
 	if !on {
 		if err := store.SetAdvisoryRelink(ctx, false); err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 			logger.Warn("advisory re-linker: could not switch the recording of re-links off", "error", err)
 		}
 		return
 	}
+	wait := &fillWaitNote{fillOff: fillOff}
 	for {
-		more, n, err := advisoryRelinkPass(ctx, store, relink, logger, advisorySettleTake, advisorySettleRepoBatch)
+		more, n, err := advisoryRelinkPass(ctx, store, relink, logger, wait, advisorySettleTake, advisorySettleRepoBatch)
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 			return // shutdown, not a failure
 		}
@@ -81,9 +86,32 @@ func runAdvisoryRelinker(ctx context.Context, store advisoryRelinkStore, relink 
 	}
 }
 
+// fillWaitNote logs the wait for the package-key fills once per change of
+// state, not on every pass (review round 1, B11: the line came every
+// interval for as long as the fills ran). The loop owns one for its life.
+type fillWaitNote struct {
+	fillOff bool // collection.package_key_fill_rows is 0
+	waiting bool // the last pass found the fills incomplete
+}
+
+// note records this pass's state and logs on entering the wait.
+func (w *fillWaitNote) note(logger *slog.Logger, complete bool) {
+	if complete || w.waiting {
+		w.waiting = !complete
+		return
+	}
+	w.waiting = true
+	if w.fillOff {
+		logger.Warn("advisory re-linker: waiting for the package-key fills, which are off (collection.package_key_fill_rows is 0); re-linking does not start until they complete, no re-link is recorded and scans carry every change")
+		return
+	}
+	logger.Info("advisory re-linker: waiting for the package-key fills; until they are complete no re-link is recorded and scans carry every change")
+}
+
 // advisoryRelinkPass is one pass. It reports whether more is owed than it
-// took, and how many repositories had a finding written or closed.
-func advisoryRelinkPass(ctx context.Context, store advisoryRelinkStore, relink relinkRepo, logger *slog.Logger, take, repoBatch int) (more bool, changed int, err error) {
+// took, and how many repositories had a finding written or closed. wait
+// carries the fill wait's state across passes; nil is a fresh one.
+func advisoryRelinkPass(ctx context.Context, store advisoryRelinkStore, relink relinkRepo, logger *slog.Logger, wait *fillWaitNote, take, repoBatch int) (more bool, changed int, err error) {
 	// The holders are looked up by the package key and by nothing else.
 	complete, err := store.PackageKeyFillsComplete(ctx)
 	if err != nil {
@@ -92,8 +120,11 @@ func advisoryRelinkPass(ctx context.Context, store advisoryRelinkStore, relink r
 	if err := store.SetAdvisoryRelink(ctx, complete); err != nil {
 		return false, 0, err
 	}
+	if wait == nil {
+		wait = &fillWaitNote{}
+	}
+	wait.note(logger, complete)
 	if !complete {
-		logger.Info("advisory re-linker: waiting for the package-key fills; until they are complete no re-link is recorded and scans carry every change")
 		return false, 0, nil
 	}
 	relinked, failed := 0, 0

@@ -546,7 +546,14 @@ func TestNoProtectedWriteGoesUnread(t *testing.T) {
 // a change to it fails TestNoProtectedWriteGoesUnread with the new digest;
 // read how the variable is computed before recording it.
 var columnWriteFrozen = map[string]string{
-	"PostgresStore.ReplaceRepoLibyear": "542965e8c1f0c231/16",
+	// 935f08615d5638a9: summary/77 added the GitLab hint fields to the
+	// PostgresStore struct, one of the declarations the digest reads; the
+	// two statements are computed exactly as before.
+	// 89ecce64c93f76b8/17: review round 3 of 0.29.296 (R3A-1) added the
+	// caseVariantRead test seam to the struct, and its type caseVariantRows
+	// is the seventeenth declaration read; the two statements are computed
+	// exactly as before.
+	"PostgresStore.ReplaceRepoLibyear": "89ecce64c93f76b8/17",
 }
 
 // columnWriteSites registers the SQL arguments of the store that are a

@@ -29,6 +29,7 @@ func TestMain(m *testing.M) {
 	// An analysis reads manifests in a child that is this program started
 	// again (manifest_child.go): this test binary is that child when asked.
 	runManifestChildIfAskedInATest()
+	runCrashHandOverChildIfAsked()       // manifest_child_exit_fast_test.go's panicking child
 	runMisbehavingManifestChildIfAsked() // manifest_child_test.go's stand-ins
 	SetOutboundPolicy(outboundtest.Policy())
 	standInForOSV() // lives as long as the process

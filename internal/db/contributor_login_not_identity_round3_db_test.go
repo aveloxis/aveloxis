@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -57,7 +58,7 @@ func TestARowAtARandomIDThatCarriesOnlyItsMirrorNumber(t *testing.T) {
 func TestAnIdentityRowIsOfItsForgeAndItsNumber(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
-	fragments := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, ''::text AS instance,
+	fragments := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
 		                    $4::smallint AS github, $5::smallint AS gitlab, $6::uuid AS det_id, ''::text AS address)
 		SELECT (` + ownsObservedForgeUserSQL + `)::text || '|' ||
 		       COALESCE((SELECT own.cntrb_id::text FROM obs LEFT JOIN LATERAL ` + liveOwnerOfObservedForgeUserSQL + ` own ON TRUE), 'nobody') || '|' ||
@@ -146,33 +147,40 @@ func TestARowThatCarriesTheObservedNumberIsAdoptedWhateverElseItCarries(t *testi
 	}
 }
 
-// An observation of ANOTHER INSTANCE of a forge writes no mirror: each of
-// the fragments a mirror write is made of says so by itself (in the relabel
-// they stand side by side, and either alone hid the other's absence).
-func TestEachMirrorFragmentRefusesAnotherInstanceByItself(t *testing.T) {
+// Each of the fragments a mirror write is made of reads the SERVER by
+// itself (in the relabel they stand side by side, and either alone hid the
+// other's absence): gh_login is github.com's alone, gl_username every
+// GitLab server's (0.30.0's mirror rule, summary/77), and a platform that
+// is no forge is observed on neither.
+func TestEachMirrorFragmentReadsTheServerByItself(t *testing.T) {
 	store := openTestStore(t)
 	row := uuid.New().String()
 	seedRow(t, store, row, "", "", 0, nil, nil, "", "")
-	ask := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS instance,
-		                    $5::smallint AS github, $6::smallint AS gitlab, NULL::uuid AS det_id, ''::text AS address)
+	ask := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
+		                    $4::smallint AS github, $5::smallint AS gitlab, NULL::uuid AS det_id, ''::text AS address)
 		SELECT concat_ws('|', ` + mirrorIsOfObservedForgeUserSQL + `::text, ` + observedOnGitHubSQL + `::text, ` + observedOnGitLabSQL + `::text)
 		FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`
+	examined := 0
 	for _, c := range []struct {
 		platform model.Platform
-		instance string
 		want     string
 	}{
-		{model.PlatformGitHub, "", "true|true|false"},
-		{model.PlatformGitLab, "", "true|false|true"},
-		{model.PlatformGitHub, "github.example.org", "false|false|false"},
-		{model.PlatformGitLab, "gitlab.example.org", "false|false|false"},
+		{model.PlatformGitHub, "true|true|false"},
+		{model.PlatformGitLab, "true|false|true"},
+		{model.GitLabInstanceIDMin, "true|false|true"},
+		{secondGitLabServer, "true|false|true"},
+		{model.GitLabInstanceIDMax, "true|false|true"},
+		{model.GitLabInstanceIDMax + 1, "true|false|false"},
+		{model.PlatformGenericGit, "true|false|false"},
 	} {
-		got := pathsText(t, store, ask, row, int16(c.platform), smallUserID(), c.instance,
+		got := pathsText(t, store, ask, row, int16(c.platform), smallUserID(),
 			int16(model.PlatformGitHub), int16(model.PlatformGitLab))
 		if got != c.want {
-			t.Errorf("platform %d, instance %q, a row with no number: mirror is its|observed on GitHub|observed on GitLab = %q, want %q", c.platform, c.instance, got, c.want)
+			t.Errorf("platform %d, a row with no number: mirror is its|observed on GitHub|observed on GitLab = %q, want %q", c.platform, got, c.want)
 		}
+		examined++
 	}
+	srctest.MinCount(t, "platforms examined", examined, 7)
 }
 
 // One batch carries one forge user twice, each time with another address:
@@ -390,32 +398,37 @@ func TestTheLinkNeverMergesARowThatCarriesAnotherNumberBesideTheLinkedOne(t *tes
 	}
 }
 
-// A numbered forge user that no contributor id derives for (a user of a
-// forge instance other than the one a database holds; no collector sends
-// one today) is not written as a login alone, which would hand it to
-// whoever holds its login: nothing is written for it, and it is counted
-// apart from failures.
-func TestANumberedUserWithNoDerivableIDIsNotWrittenAsALoginAlone(t *testing.T) {
+// A user of a second GitLab server is its own account: its number is the
+// number of ANOTHER person on server 2, so the batch makes its own row at
+// its own derived id (byte 0 its platform_id) and leaves server 2's user of
+// that number, its row, mirror and identity, as they were. Until chunk 2's
+// storage step such a user derived no id and the batch skipped it
+// (summary/77); with the same login and another address, rule 2 keeps the
+// two apart.
+func TestAUserOfASecondGitLabServerIsItsOwnAccount(t *testing.T) {
 	store := openTestStore(t)
-	ctx := context.Background()
-	h := newLoginHolder(t, store, "no-layout", model.PlatformGitLab, holderNoNumber, "")
+	ensureTestPlatform(t, store, secondGitLabServer)
+	h := newLoginHolder(t, store, "second-server", model.PlatformGitLab, holderMirrorAndIdentity, "row@example.org")
 	before := everythingOf(t, store, h.id)
-	tx := batchTx(t, store)
-	var got captured
-	var tally observedTally
-	sp := 0
-	contrib := &model.Contributor{Login: h.login, Company: "of another server"}
-	elsewhere := observation{platform: int16(model.PlatformGitLab), instance: "gitlab.example.org", userID: smallUserID(), login: h.login}
-	if err := store.upsertOneContributor(ctx, tx, contrib.Login, contrib, nil, nil, got.add, &sp, elsewhere, &tally); err != nil {
+	own := detID(int16(secondGitLabServer), h.uid)
+	removeContributors(t, store, own)
+	t.Cleanup(func() { removeContributors(t, store, own) })
+	if err := store.UpsertContributorBatch(context.Background(), []model.Contributor{
+		observedAs(secondGitLabServer, h.uid, h.login, h.login, "other@example.net")}); err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.Commit(ctx); err != nil {
-		t.Fatal(err)
+	if got := ownerOf(t, store, secondGitLabServer, h.uid); got != own {
+		t.Errorf("server %d's user %d is on %q, want its own row at its derived id %s", secondGitLabServer, h.uid, got, own)
 	}
-	if tally.skippedNoIDLayout != 1 || len(got.kinds) != 0 || sp != 0 {
-		t.Errorf("skipped for no id layout: %d, reported as failed: %v, savepoints: %d; want 1, none, 0", tally.skippedNoIDLayout, got.kinds, sp)
+	if got := ownerOf(t, store, model.PlatformGitLab, h.uid); got != h.id {
+		t.Errorf("server 2's user %d moved to %q, want %s", h.uid, got, h.id)
 	}
-	mustBeUntouched(t, store, "the row that holds the login", h.id, before)
+	mustBeUntouched(t, store, "server 2's row of the same number", h.id, before)
+	// The mirror rule: gl_username for every GitLab server, gl_id for 2.
+	if got := pathsText(t, store, `SELECT COALESCE(gl_username, '') || '|' || COALESCE(gl_id::text, 'null')
+		FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, own); got != h.login+"|null" {
+		t.Errorf("server %d's row: gl_username|gl_id = %q, want %q", secondGitLabServer, got, h.login+"|null")
+	}
 }
 
 // A reference with NO number whose login a soft-deleted row holds: the

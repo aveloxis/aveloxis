@@ -827,6 +827,11 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.293": v029293DeployChecklist,
 	"0.29.294": v029294DeployChecklist,
 	"0.29.295": v029295DeployChecklist,
+	"0.29.296": v029296DeployChecklist,
+	"0.29.297": v029297DeployChecklist,
+	"0.29.298": v029298DeployChecklist,
+	"0.29.299": v029299DeployChecklist,
+	"0.29.300": v029300DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -1856,6 +1861,9 @@ func openDeployGate(cfgPath string, bound time.Duration) (gate deployGate, query
 	if err != nil {
 		return nil, nil, nil, err // an untyped nil gate: no typed-nil interface
 	}
+	// The gate is handed out, so the store is told the GitLab instance here
+	// (review round 2 of 0.29.296, R2A-2), though deployGate adds nothing.
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL)
 	queryCtx, queryCancel := context.WithTimeout(context.Background(), bound)
 	return store, queryCtx, func() {
 		queryCancel()
@@ -2223,6 +2231,26 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // upgrade and the monthly update; repo_labor rows record their scc version;
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
+
+// v029300DeployChecklist — 0.29.300: 0.29.300: the closing Low items of the review loop of 0.29.296-0.29.299 (summary/77): a demoted GitLab add
+// is serialised by an advisory lock; three lookup commands told the GitLab instance; no schema change.
+var v029300DeployChecklist = withStartNote(v029299DeployChecklist, "0.29.300: no new table or column and no configuration change. Two spellings that differ in letter case of a GitLab repository URL off the configured instance, added at the same moment, are now one repository (before, a concurrent add could store two). register-mailing-list, load-apache-lists and mark-gone-repos look repositories up against the configured GitLab instance, and log the host-guard line.")
+
+// v029299DeployChecklist — 0.29.299: review round 2 over 0.29.298 (summary/77), Low items: case variants of a GitLab URL off the
+// configured instance are one row; the host-guard wiring follows every store a helper hands out; no schema change.
+var v029299DeployChecklist = withStartNote(v029298DeployChecklist, "0.29.299: no new table or column and no configuration change. Two spellings that differ in letter case of a GitLab repository URL off the configured instance, added one after the other, are now one repository (stored as generic git), as two spellings on the configured instance always were. backfill-repo-metadata skips such a repository with one line per run instead of counting it as failed. Commands that open the database through a helper (start, deploy-checklist --pending, the advisory-source commands) log the GitLab host-guard line too.")
+
+// v029298DeployChecklist — 0.29.298: 0.29.298: review round 1 of 0.29.296 and 0.29.297 (summary/77): the host guard after a redirect, one rule for
+// the gl_* mirror, every store opener wired; no schema change.
+var v029298DeployChecklist = withStartNote(v029297DeployChecklist, "0.29.298: no new table or column and no configuration change. Every process logs one line at start naming the GitLab instance the host guard compares against. A GitLab repository that a redirect moves to another host is collected git-only from that same job. heal-collection-gaps skips (and exits 0 for) a GitLab repository off the configured instance instead of counting it as failed. A second GitLab server's account never changes the gl_* columns of a row that holds an account on the configured GitLab server.")
+
+// v029297DeployChecklist — 0.29.297: 0.29.297: chunk 2's owed tests and the 5.11 group C and D items; the re-linker's wait for the
+// package-key fills is logged once per change of state; no schema change.
+var v029297DeployChecklist = withStartNote(v029296DeployChecklist, "0.29.297: no new table or column and no configuration change. The advisory re-linker's line about waiting for the package-key fills is logged once each time it starts waiting, not on every pass, and at WARN, naming collection.package_key_fill_rows, when that setting is 0. Everything else in this release is tests, CI steps and documentation wording.")
+
+// v029296DeployChecklist — 0.29.296: 0.29.296: contributors from several servers, the storage step (summary/77): one platform_id per server,
+// the GitLab host guard, layout B' for numbers above 2^32; no schema change.
+var v029296DeployChecklist = withStartNote(v029295DeployChecklist, "0.29.296: no new table or column and no configuration change. A GitLab repository on a host that is not the configured GitLab instance (gitlab.base_url) is stored as generic git when added; one an earlier release stored as GitLab on such a host is collected git-only, its job recorded not successful with the reason in last_error and force_full_collect set, and it is never marked gone. Find such rows before you start: platform_id 2 with a repo_git off the configured host. A contributor id for a user number above 2^32 carries a marker byte; no stored id changes.")
 
 // v029295DeployChecklist — 0.29.295: the Gradle reader evaluates a build in Gradle's own order (summary/76): settings, then each project
 // in one pass; lockfiles decide where locking is on; paths resolved through os.Root; no schema change.

@@ -85,6 +85,55 @@ var Policies = []sqlscan.Registered{
 	// and the batch's relabel wrote a GitLab rename into gh_login.
 	{Table: "aveloxis_data.contributors", Column: "gl_username", Policy: sqlscan.AlwaysRefresh,
 		Reason: "the current-username mirror of the row's GitLab account, as gh_login is of its GitHub account: the latest observed username replaces the stored one (the batch's relabel of a renamed GitLab user), and the usernames a person has had are kept in contributor_login_history. The writers that do not refresh it are Exceptions: the mirror fills (an empty username only, or set together with an empty number) and the resolver's insert"},
+	// The other per-forge mirror columns (summary/77 §1, item 5; 0.30.0's
+	// mirror rule, the operator's choice of 2026-12-02: gh_* describe the
+	// row's github.com account, gl_* its account on any GitLab server, gl_id
+	// server 2's). Registered by what their writers do: every writer fills an
+	// empty value and keeps a stored one (the two mirror fills of the batch,
+	// backfillDenormalizedIdentity and fillProvenMirror, and the commit
+	// resolver's backfillGHColumns for gh_avatar_url, gh_url, gh_html_url
+	// and gh_type), COALESCE(NULLIF(col, ''), v). gh_state has one writer,
+	// the v0.20.12 placeholder INSERT (DO NOTHING on conflict).
+	{Table: "aveloxis_data.contributors", Column: "gh_avatar_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror, backfillGHColumns; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror, backfillGHColumns; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_html_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror, backfillGHColumns; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_type", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror, backfillGHColumns; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_site_admin", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_gravatar_id", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_followers_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_following_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_gists_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_starred_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_subscriptions_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_organizations_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_repos_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_events_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_received_events_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's github.com account: filled from the identity when empty, a stored value kept (backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gh_state", Policy: sqlscan.InsertOnly,
+		Reason: "the v0.20.12 placeholder backfill's marker ('unresolved'), written with the row it inserts and by nothing else (summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gl_web_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's account on a GitLab server (0.30.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gl_avatar_url", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's account on a GitLab server (0.30.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gl_full_name", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's account on a GitLab server (0.30.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+	{Table: "aveloxis_data.contributors", Column: "gl_state", Policy: sqlscan.FillEmptyOnly,
+		Reason: "a mirror of the row's account on a GitLab server (0.30.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
 	{Table: "aveloxis_data.contributor_identities", Column: "platform_id", Policy: sqlscan.InsertOnly,
 		Reason: "R4: half of the row's unique key"},
 	{Table: "aveloxis_data.contributor_identities", Column: "platform_user_id", Policy: sqlscan.InsertOnly,
@@ -244,7 +293,7 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Fragment: `COALESCE(NULLIF(EXCLUDED.cntrb_canonical, ''), contributors.cntrb_canonical)`,
 		Statement: `WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
         			                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
-        			                    $16::uuid AS det_id, $17::text AS instance)
+        			                    $16::uuid AS det_id)
         			INSERT INTO aveloxis_data.contributors
         				(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
         				 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -282,20 +331,19 @@ var Exceptions = append(append([]sqlscan.Exception{
         		      LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums,
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums,
         		      LATERAL (SELECT COALESCE(bool_or(TRUE), FALSE) AS present,
         		                      COALESCE(bool_or(LOWER(BTRIM(a.email)) = LOWER(BTRIM(obs.address))), FALSE) AS equal
         		               FROM (SELECT mb.email
@@ -315,7 +363,7 @@ var Exceptions = append(append([]sqlscan.Exception{
         		 FROM obs LEFT JOIN LATERAL (SELECT oi.cntrb_id
         		 FROM aveloxis_data.contributor_identities oi
         		 JOIN aveloxis_data.contributors oc ON oc.cntrb_id = oi.cntrb_id AND COALESCE(oc.cntrb_deleted, 0) = 0
-        		 WHERE obs.instance = '' AND oi.platform_id = obs.platform_id
+        		 WHERE oi.platform_id = obs.platform_id
         		   AND oi.platform_user_id = obs.user_id AND oi.platform_user_id > 0) own ON TRUE)
         			RETURNING cntrb_id, (xmax = 0),
         		CASE WHEN (SELECT obs.address <> ''
@@ -386,79 +434,76 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Reason: "a merge of two rows of one person: the winner's value is kept and only an empty one is filled from the loser's (winner first), in the transaction that re-points the loser's aliases to the winner (operator 2026-11-21: merge statements are fill-only; another row of the table is not an incoming value, so the statement is pinned here)"},
 	{Table: "aveloxis_data.contributors", Column: "gh_login", Kind: sqlscan.KindAssign, File: "internal/db/commit_resolver_store.go", Decl: "PostgresStore.UpsertContributorFull",
 		Fragment: `CASE WHEN (SELECT obs.user_id IS NULL FROM obs) OR (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END`,
 		Statement: `WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id, $7::text AS address,
         			                    $8::text AS login, $9::smallint AS github, $10::smallint AS gitlab,
-        			                    $11::uuid AS det_id, $12::text AS instance)
+        			                    $11::uuid AS det_id)
         			UPDATE aveloxis_data.contributors
         			SET gh_login = CASE WHEN (SELECT obs.user_id IS NULL FROM obs) OR (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END,
         			    gh_user_id = COALESCE(gh_user_id, CASE WHEN (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $3::bigint END),
         			    cntrb_canonical = COALESCE(NULLIF(cntrb_canonical,''), $4),
@@ -601,8 +646,7 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Reason: "the v0.25.6 ledgered one-shot backfill: fills an EMPTY canonical (the WHERE, pinned here) from the contributor's own alias rows"},
 	{Table: "aveloxis_data.contributors", Column: "gh_login", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "backfillDenormalizedIdentity",
 		Fragment: `CASE WHEN gh_user_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gh_login,''), $3) END`,
-		Statement: `WITH obs AS (SELECT $19::smallint AS platform_id, $20::bigint AS user_id, $21::text AS instance,
-        			                    $22::smallint AS github, $23::smallint AS gitlab, $24::uuid AS det_id)
+		Statement: `WITH obs AS (SELECT $19::smallint AS platform_id, $20::bigint AS user_id, $21::smallint AS github, $22::smallint AS gitlab, $23::uuid AS det_id)
         			UPDATE aveloxis_data.contributors SET
         				gh_user_id = COALESCE(gh_user_id, $2),
         				gh_login = CASE WHEN gh_user_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gh_login,''), $3) END,
@@ -624,109 +668,104 @@ var Exceptions = append(append([]sqlscan.Exception{
         				gh_received_events_url = COALESCE(NULLIF(gh_received_events_url,''), $18)
         			WHERE cntrb_id = $1::uuid
         			  AND EXISTS (SELECT 1 FROM obs, aveloxis_data.contributor_identities oi
-        		        WHERE oi.cntrb_id = contributors.cntrb_id AND obs.instance = ''
-        		          AND oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
+        		        WHERE oi.cntrb_id = contributors.cntrb_id AND oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
         		          AND oi.platform_user_id > 0)
         			  AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs)`,
 		Reason: "the mirror of an identity row onto the contributor's row fills an empty login only: in the batch upsert a rename reaches gh_login by renameRecoveryUpdateSQL, with its history row, and this statement must not undo it with the login of an older identity; the login is SET, not filled, only when the number beside it is being filled from empty in this statement (a stored login with no number is a login nothing vouched for). Its WHERE (pinned here) writes only the row the identity belongs to and only when the mirror is that account's to write (forge_user.go)"},
 	{Table: "aveloxis_data.contributors", Column: "gh_login", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "relabelRenamed",
-		Fragment: `CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.github FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+		Fragment: `CASE WHEN (SELECT obs.platform_id = obs.github FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END`,
 		Statement: `WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
         	                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
-        	                    $15::uuid AS det_id, $16::text AS instance)
+        	                    $15::uuid AS det_id)
         	UPDATE aveloxis_data.contributors
-        	SET gh_login        = CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.github FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        	SET gh_login        = CASE WHEN (SELECT obs.platform_id = obs.github FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END,
-        	    gl_username     = CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.gitlab FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        	    gl_username     = CASE WHEN (SELECT (obs.platform_id = 2 OR obs.platform_id BETWEEN 100 AND 199) FROM obs) AND (SELECT obs.platform_id = obs.gitlab OR COALESCE(contributors.gl_id, 0) <= 0 FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gl_username END,
         	    cntrb_email     = COALESCE(NULLIF(cntrb_email, ''),     $3),
@@ -782,79 +821,76 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Reason: "the batch's rename relabel refreshes gh_login with the observed login ONLY for an observation of a GitHub user whose account the row's mirror describes (mirrorIsOfObservedForgeUserSQL, forge_user.go), and keeps the stored login otherwise: a row has one mirror and may carry a second account's identity row, and a GitLab rename goes to gl_username. Until this rule the statement set gh_login for any forge and any account that reached the row"},
 	{Table: "aveloxis_data.contributors", Column: "gh_user_id", Kind: sqlscan.KindAssign, File: "internal/db/commit_resolver_store.go", Decl: "PostgresStore.UpsertContributorFull",
 		Fragment: `COALESCE(gh_user_id, CASE WHEN (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $3::bigint END)`,
 		Statement: `WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id, $7::text AS address,
         			                    $8::text AS login, $9::smallint AS github, $10::smallint AS gitlab,
-        			                    $11::uuid AS det_id, $12::text AS instance)
+        			                    $11::uuid AS det_id)
         			UPDATE aveloxis_data.contributors
         			SET gh_login = CASE WHEN (SELECT obs.user_id IS NULL FROM obs) OR (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END,
         			    gh_user_id = COALESCE(gh_user_id, CASE WHEN (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $3::bigint END),
         			    cntrb_canonical = COALESCE(NULLIF(cntrb_canonical,''), $4),
@@ -898,7 +934,7 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Fragment: `COALESCE(NULLIF(EXCLUDED.cntrb_canonical, ''), contributors.cntrb_canonical)`,
 		Statement: `WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
         		                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
-        		                    $16::uuid AS det_id, $17::text AS instance)
+        		                    $16::uuid AS det_id)
         		INSERT INTO aveloxis_data.contributors
         			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
         			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -915,7 +951,7 @@ var Exceptions = append(append([]sqlscan.Exception{
         			tool_version = EXCLUDED.tool_version,
         			data_collection_date = NOW()
         		WHERE $11::bigint IS NULL
-        		   OR (contributors.cntrb_id = $18::uuid
+        		   OR (contributors.cntrb_id = $17::uuid
         		       AND (contributors.cntrb_id = $1::uuid OR COALESCE(contributors.cntrb_deleted, 0) = 0))
         		RETURNING cntrb_id, (xmax = 0),
         		CASE WHEN (SELECT obs.address <> ''
@@ -1006,8 +1042,7 @@ var Exceptions = append(append([]sqlscan.Exception{
 		Reason: "the resolver's insert of a numbered forge user, in the arm that meets a row already at that user's derived id: the username is set together with an EMPTY gl_id being filled (the row is that account's by its id), and kept when the number is already there; the GitLab twin of the gh_login exception of this statement"},
 	{Table: "aveloxis_data.contributors", Column: "gl_username", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "backfillDenormalizedIdentity",
 		Fragment: `CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END`,
-		Statement: `WITH obs AS (SELECT $8::smallint AS platform_id, $9::bigint AS user_id, $10::text AS instance,
-        			                    $11::smallint AS github, $12::smallint AS gitlab, $13::uuid AS det_id)
+		Statement: `WITH obs AS (SELECT $8::smallint AS platform_id, $9::bigint AS user_id, $10::smallint AS github, $11::smallint AS gitlab, $12::uuid AS det_id)
         			UPDATE aveloxis_data.contributors SET
         				gl_id = COALESCE(gl_id, $2),
         				gl_username = CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END,
@@ -1017,34 +1052,33 @@ var Exceptions = append(append([]sqlscan.Exception{
         				gl_state = COALESCE(NULLIF(gl_state,''), $7)
         			WHERE cntrb_id = $1::uuid
         			  AND EXISTS (SELECT 1 FROM obs, aveloxis_data.contributor_identities oi
-        		        WHERE oi.cntrb_id = contributors.cntrb_id AND obs.instance = ''
-        		          AND oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
+        		        WHERE oi.cntrb_id = contributors.cntrb_id AND oi.platform_id = obs.platform_id AND oi.platform_user_id = obs.user_id
         		          AND oi.platform_user_id > 0)
+        			  AND (SELECT obs.platform_id = obs.gitlab OR COALESCE(contributors.gl_id, 0) <= 0 FROM obs)
         			  AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs)`,
-		Reason: "the mirror of a GitLab identity row onto the contributor's row fills an empty username only (a rename reaches gl_username by the relabel, with its history row), and SETS it only when gl_id is being filled from empty in this statement: a stored username with no number beside it is one nothing vouched for. Its WHERE writes only the row the identity row belongs to and only when the mirror is that account's (ownsObservedForgeUserSQL, mirrorIsOfObservedForgeUserSQL)"},
+		Reason: "the mirror of a GitLab identity row onto the contributor's row fills an empty username only (a rename reaches gl_username by the relabel, with its history row), and SETS it only when gl_id is being filled from empty in this statement: a stored username with no number beside it is one nothing vouched for. Its WHERE writes only the row the identity row belongs to, only when the mirror is that account's (ownsObservedForgeUserSQL, mirrorIsOfObservedForgeUserSQL), and, for a GitLab server other than 2, only on a row whose gl_id holds no number (gitLabMirrorOpenToObservedServerSQL): a server-2 account's username is kept, and a row with no server-2 account shows the most recently observed GitLab username (review round 1 of 0.29.296, A1)"},
 	{Table: "aveloxis_data.contributors", Column: "gl_username", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "fillProvenMirror",
 		Fragment: `CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END`,
 		Statement: `UPDATE aveloxis_data.contributors SET
@@ -1058,80 +1092,77 @@ var Exceptions = append(append([]sqlscan.Exception{
         			  AND (COALESCE(gl_id, 0) <= 0 OR gl_id = $2)`,
 		Reason: "the GitLab twin of the proven GitHub mirror fill: fills an empty username only, and SETS it only when gl_id is being filled from empty in this statement; a rename reaches gl_username by the relabel. Its WHERE refuses a mirror that holds another number (gitLabMirrorEmptyOrOfArg2SQL). It is the lean statement of the common path (\"The lean guards\", forge_user.go)."},
 	{Table: "aveloxis_data.contributors", Column: "gl_username", Kind: sqlscan.KindAssign, File: "internal/db/postgres.go", Decl: "relabelRenamed",
-		Fragment: `CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.gitlab FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+		Fragment: `CASE WHEN (SELECT (obs.platform_id = 2 OR obs.platform_id BETWEEN 100 AND 199) FROM obs) AND (SELECT obs.platform_id = obs.gitlab OR COALESCE(contributors.gl_id, 0) <= 0 FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gl_username END`,
 		Statement: `WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
         	                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
-        	                    $15::uuid AS det_id, $16::text AS instance)
+        	                    $15::uuid AS det_id)
         	UPDATE aveloxis_data.contributors
-        	SET gh_login        = CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.github FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        	SET gh_login        = CASE WHEN (SELECT obs.platform_id = obs.github FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gh_login END,
-        	    gl_username     = CASE WHEN (SELECT obs.instance = '' AND obs.platform_id = obs.gitlab FROM obs) AND (SELECT CASE
-        		            WHEN obs.user_id IS NULL OR obs.instance <> '' THEN FALSE
+        	    gl_username     = CASE WHEN (SELECT (obs.platform_id = 2 OR obs.platform_id BETWEEN 100 AND 199) FROM obs) AND (SELECT obs.platform_id = obs.gitlab OR COALESCE(contributors.gl_id, 0) <= 0 FROM obs) AND (SELECT CASE
+        		            WHEN obs.user_id IS NULL THEN FALSE
         		            WHEN obs.platform_id = obs.github AND contributors.gh_user_id > 0 THEN contributors.gh_user_id = obs.user_id
         		            WHEN obs.platform_id = obs.gitlab AND contributors.gl_id > 0 THEN contributors.gl_id = obs.user_id
         		            WHEN contributors.cntrb_id = obs.det_id THEN TRUE
         		            ELSE NOT (SELECT nums.differing FROM obs, LATERAL (SELECT COALESCE(bool_or(n.this_forge AND n.user_id <> obs.user_id), FALSE) AS differing,
         		        COALESCE(bool_or(n.this_forge AND n.user_id = obs.user_id), FALSE) AS same,
         		        COALESCE(bool_or(NOT n.this_forge), FALSE) AS other
-        		 FROM (SELECT (obs.instance = '' AND obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
+        		 FROM (SELECT (obs.platform_id = obs.github) AS this_forge, contributors.gh_user_id AS user_id
         		       WHERE contributors.gh_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = obs.gitlab), contributors.gl_id
+        		       SELECT (obs.platform_id = obs.gitlab), contributors.gl_id
         		       WHERE contributors.gl_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = di.platform_id), di.platform_user_id
+        		       SELECT (obs.platform_id = di.platform_id), di.platform_user_id
         		       FROM aveloxis_data.contributor_identities di
         		       WHERE di.cntrb_id = contributors.cntrb_id AND di.platform_user_id > 0
         		       UNION ALL
-        		       SELECT (obs.instance = '' AND obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
+        		       SELECT (obs.platform_id = ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int),
         		              CASE WHEN contributors.cntrb_id = obs.det_id THEN obs.user_id ELSE -1 END
-        		       WHERE right(contributors.cntrb_id::text, 15) = '00-000000000000'
-        		         AND ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (obs.github, obs.gitlab)) n) nums)
+        		       WHERE right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001') AND (('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int IN (1, 2) OR ('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int BETWEEN 100 AND 199)) n) nums)
         		        END
         		 FROM obs) THEN $2 ELSE gl_username END,
         	    cntrb_email     = COALESCE(NULLIF(cntrb_email, ''),     $3),
@@ -1184,7 +1215,7 @@ var Exceptions = append(append([]sqlscan.Exception{
         		        AND stored.login <> obs.login
         		        AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributor_login_history h
         		                        WHERE h.cntrb_id = i.cntrb_id AND h.platform_id = i.platform_id AND h.login = stored.login))`,
-		Reason: "the batch's relabel of a known contributor observed under another login: gl_username takes the observed login for an observation of GitLab whose account the row's mirror describes (observedOnGitLabSQL, mirrorIsOfObservedForgeUserSQL) and is kept otherwise: a GitHub rename does not reach it, and a row that carries a second account's identity row keeps the username of the account it belongs to. Until the login rules the relabel wrote every rename into gh_login, whatever the forge"},
+		Reason: "the batch's relabel of a known contributor observed under another login: gl_username takes the observed login for an observation of GitLab whose account the row's mirror describes (observedOnGitLabSQL, mirrorIsOfObservedForgeUserSQL) and, for a GitLab server other than 2, only on a row whose gl_id holds no number (gitLabMirrorOpenToObservedServerSQL; review round 1 of 0.29.296, A1); it is kept otherwise: a GitHub rename does not reach it, a row that carries a second account's identity row keeps the username of the account it belongs to, and a server-2 account's username is kept, so a row with no server-2 account shows the most recently observed GitLab username. Until the login rules the relabel wrote every rename into gh_login, whatever the forge"},
 	{Table: "aveloxis_data.contributors", Column: "gh_login", Kind: sqlscan.KindAssign, File: "internal/db/commit_resolver_store.go", Decl: "PostgresStore.UpsertContributorFull",
 		Fragment: `CASE WHEN $2::bigint IS NULL OR (COALESCE(gh_user_id, 0) <= 0 OR gh_user_id = $2) THEN $3 ELSE gh_login END`,
 		Statement: `UPDATE aveloxis_data.contributors

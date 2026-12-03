@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 
@@ -27,9 +28,27 @@ var (
 	testGitLabNumbersUsed = map[int64]bool{}
 )
 
+// secondGitLabServer is the platform_id the tests give a second GitLab
+// server (inside model.GitLabInstanceIDMin..Max, as 0.30.0 numbers them).
+// Its platforms row is seeded by the test that uses it (ensureTestPlatform):
+// nothing on this release registers one.
+const secondGitLabServer model.Platform = 198
+
+// ensureTestPlatform seeds the platforms row a test's identity rows of
+// platform p reference. It is left in place: the per-package database is
+// the test run's own, and identity rows of other tests may reference it.
+func ensureTestPlatform(t *testing.T, store *PostgresStore, p model.Platform) {
+	t.Helper()
+	mustExecRetry(context.Background(), t, store, `
+		INSERT INTO aveloxis_data.platforms (platform_id, platform_name)
+		VALUES ($1, $2) ON CONFLICT (platform_id) DO NOTHING`, int16(p), fmt.Sprintf("_test GitLab server %d", p))
+}
+
 // freshGitLabTestNumber returns the first number draw gives that is not an
-// identity row's GitLab number, not the GitLab-derived id of a contributor
-// row, and not a number this process handed out already. It fails the test
+// identity row's GitLab number, on server 2 or on the tests' second server
+// (secondGitLabServer), not the id derived for it on either server of a
+// contributor row, and not a number this process handed out already: the
+// mixes give one number to an account of each server. It fails the test
 // after many draws in a row are taken (the range is then too small).
 func freshGitLabTestNumber(t *testing.T, store *PostgresStore, draw func() int64) int64 {
 	t.Helper()
@@ -44,9 +63,10 @@ func freshGitLabTestNumber(t *testing.T, store *PostgresStore, draw func() int64
 		var taken bool
 		if err := store.pool.QueryRow(context.Background(), `
 			SELECT EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities
-			               WHERE platform_id = $1 AND platform_user_id = $2)
-			    OR EXISTS (SELECT 1 FROM aveloxis_data.contributors WHERE cntrb_id = $3::uuid)`,
-			int16(model.PlatformGitLab), n, PlatformUUID(int(model.PlatformGitLab), n).String()).Scan(&taken); err != nil {
+			               WHERE platform_id IN ($1, $4) AND platform_user_id = $2)
+			    OR EXISTS (SELECT 1 FROM aveloxis_data.contributors WHERE cntrb_id IN ($3::uuid, $5::uuid))`,
+			int16(model.PlatformGitLab), n, PlatformUUID(int(model.PlatformGitLab), n).String(),
+			int16(secondGitLabServer), PlatformUUID(int(secondGitLabServer), n).String()).Scan(&taken); err != nil {
 			t.Fatalf("freshGitLabTestNumber: %v", err)
 		}
 		if taken {

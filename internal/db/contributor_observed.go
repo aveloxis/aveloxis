@@ -90,11 +90,9 @@ const lockNotAvailable = "55P03"
 // steps act on: the forge and its numeric user id, the login the forge
 // gave for that id, and an address.
 type observation struct {
+	// platform is the server the sighting came from (its platform_id; one
+	// per server, forge_user.go).
 	platform int16
-	// instance is the forge instance the sighting came from: "" for the one
-	// instance of a forge a database holds, which is every sighting today
-	// (forge_user.go).
-	instance string
 	userID   int64
 	login    string
 	address  string
@@ -103,7 +101,7 @@ type observation struct {
 // user is the forge user the observation names: the key every decision
 // about whose observation this is goes by (forge_user.go).
 func (o observation) user() forgeUser {
-	return forgeUser{platform: o.platform, instance: o.instance, userID: o.userID}
+	return forgeUser{platform: o.platform, userID: o.userID}
 }
 
 // identified: the observation names a forge user by number. One that does
@@ -112,8 +110,7 @@ func (o observation) identified() bool { return o.platform != 0 && o.userID > 0 
 
 // deterministicID is the cntrb_id a contributors row gets when it is made
 // FOR the observed forge user (forgeUser.contributorID, the one derivation),
-// or nil for an observation that names no forge user or names one of a forge
-// instance no id can be derived for.
+// or nil for an observation that names no forge user.
 // The statements below take it as a parameter beside the forge user id and
 // require the contributor to be the row at that id. The two functions that
 // send them compute it here, from the observation they were given; it is
@@ -157,14 +154,12 @@ func observationOf(c *model.Contributor, idents []model.ContributorIdentity) obs
 	return observation{}
 }
 
-// obsArgs is the observation as the eight values every full obs CTE takes,
+// obsArgs is the observation as the seven values every full obs CTE takes,
 // in its order: platform_id, user_id, address, login, github, gitlab,
-// det_id, instance. An observation that is not identified sends NULLs and
-// no address, so the reports compute nothing for it and the rules of
-// forge_user.go read it as a login alone. One whose forge user has no
-// derivable id (another instance) sends its number WITH its instance and no
-// derived id: the rules then read it as an account of another forge, and
-// the reports, which ask for the row at the derived id, compute nothing.
+// det_id (github and gitlab as forgeUser.obsArgs sends them: the servers of
+// the mirror numbers). An observation that is not identified sends NULLs
+// and no address, so the reports compute nothing for it and the rules of
+// forge_user.go read it as a login alone.
 func (o observation) obsArgs() []any {
 	var platform, userID any
 	det := o.deterministicID()
@@ -172,7 +167,7 @@ func (o observation) obsArgs() []any {
 		platform, userID = o.platform, o.userID
 	}
 	return []any{platform, userID, o.usableAddress(), o.login,
-		int16(model.PlatformGitHub), int16(model.PlatformGitLab), det, o.instance}
+		int16(model.PlatformGitHub), int16(model.PlatformGitLab), det}
 }
 
 // observedAddressReportSQL is one RETURNING (or SELECT) column about the
@@ -625,7 +620,6 @@ type observedTally struct {
 	// a real failure that came after it.
 	skippedRowElsewhere   int    // the account's identity row is on another row
 	firstRowElsewhere     string // the login of the first such
-	skippedNoIDLayout     int    // a forge instance no contributor id derives for
 	identitiesNotAttached int    // a second numbered account inside one entry
 	// skippedNotObserved: entries of a batch that makes no rows whose
 	// account has no row (upsertContributorBatch). It has a line of its
@@ -642,13 +636,12 @@ type observedTally struct {
 // reportSkips logs, once, the observations a batch skipped for a reason
 // that is no failure. Nothing is logged when there were none.
 func (t *observedTally) reportSkips(logger *slog.Logger) {
-	if t.skippedRowElsewhere+t.skippedNoIDLayout+t.identitiesNotAttached == 0 {
+	if t.skippedRowElsewhere+t.identitiesNotAttached == 0 {
 		return
 	}
 	logger.Info("contributor batch: observations skipped (nothing was written for them)",
 		"account_has_a_row_elsewhere", t.skippedRowElsewhere,
 		"first_login_with_a_row_elsewhere", t.firstRowElsewhere,
-		"forge_instance_without_an_id_layout", t.skippedNoIDLayout,
 		"second_accounts_inside_one_entry", t.identitiesNotAttached)
 }
 

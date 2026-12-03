@@ -221,3 +221,25 @@ func TestSendVulnerabilityDigestOrdinarySectionHasItsOwnBudget(t *testing.T) {
 		t.Errorf("an ordinary section of %d: want %d named and 10 counted", len(many), DigestBodyMaxItems)
 	}
 }
+
+// The waiting count is stated from ONE finding up (review round 3, R3-1:
+// the test held 0 and 1,950 only, so a threshold of 2, or of anything up
+// to 1,950, passed): 1, 2 and 7 each appear in the subject and the body
+// with the number given.
+func TestTheTopSectionsWaitingCountIsStatedFromOne(t *testing.T) {
+	top := []VulnDigestItem{{RepoOwner: "o", RepoName: "r", VulnID: "MAL-1", Malicious: true, Class: "exposure"}}
+	for _, waiting := range []int{1, 2, 7} {
+		m, sent, _ := captureMailer(t)
+		if err := m.SendVulnerabilityDigest("ops@example.com", time.Now(), top, nil, waiting); err != nil {
+			t.Fatal(err)
+		}
+		msg := digestText(t, sent)
+		subject, _, _ := strings.Cut(msg, "\n")
+		if want := fmt.Sprintf("; %d more malicious or known-exploited to follow", waiting); !strings.HasSuffix(subject, want) {
+			t.Errorf("%d waiting: subject %q, want it to end %q", waiting, subject, want)
+		}
+		if want := fmt.Sprintf("and %d more of this section are new and are not named in it: one digest names %d here", waiting, DigestBodyMaxItems); !strings.Contains(msg, want) {
+			t.Errorf("%d waiting: the body lacks %q:\n%s", waiting, want, msg)
+		}
+	}
+}

@@ -253,11 +253,14 @@ func TestAnEmailOnlyRowLinkedByTheSearchAndThenObservedIsOneRowAndKeepsNoAddress
 
 // docsDeterministicIDSQL is the SQL spelling of PlatformUUID that the
 // measurement queries of docs/getting-started/upgrading.md (0.29.284) use,
-// over an identity row i. The store sends no such expression: it computes
-// the id in Go.
+// over an identity row i (layout B' since summary/77: the eight-byte layout
+// ends in the marker 0x01; the notes' results are unchanged, as no number
+// above 2^32-1 exists). The store sends no such expression: it computes the
+// id in Go, and builds it set-wise with identityDerivedIDSQL. This is a
+// spelling for a person to paste, pinned here against PlatformUUID.
 const docsDeterministicIDSQL = `(CASE WHEN i.platform_user_id <= 4294967295
               THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 14) END)::uuid`
+              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid`
 
 // The upgrade notes' queries test "the contributor is the row at the
 // identity's deterministic id" in SQL. That expression must give what

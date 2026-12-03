@@ -166,6 +166,38 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.300: the third review round's Low items. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Case variants off the configured GitLab instance, added at once.** Two case spellings of a GitLab URL on another host (stored as generic git) added at the same moment are now one repository too: such an add waits for any other add of the same URL in any letter case. A failed lookup of the stored spelling now fails the add instead of writing a row. Duplicates can come from 0.29.296–0.29.299 (one after the other on 0.29.296–0.29.298, at the same moment on 0.29.299). `dedup-repos` does not merge them (they are generic git to it); if you ran those builds, find them with `SELECT lower(repo_git), array_agg(repo_id ORDER BY repo_id) FROM aveloxis_data.repos WHERE platform_id = 3 GROUP BY 1 HAVING count(*) > 1` and remove the extra one by hand (a generic-git host can be case-sensitive, so check each pair is a GitLab host first).
+- **The host-guard line** now also appears for `register-mailing-list`, `load-apache-lists` and `mark-gone-repos`, which look repositories up by URL; their lookups now answer as `serve`, the web and the API do for a GitLab URL off the configured instance.
+
+**0.29.299: the second review round's Low items. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Case variants off the configured GitLab instance.** A GitLab URL on another host is stored as generic git (0.29.296); two spellings of it that differ only in letter case, added one after the other, are now one repository, as on the configured instance. Two spellings added at the same moment could still become two rows on this release (0.29.300 closes that).
+- **`backfill-repo-metadata`** skips a GitLab repository off the configured instance (`skipped_gitlab_off_instance`, one ERROR line per run) instead of counting it as failed.
+- **The host-guard line** now also appears for `start`, `deploy-checklist --pending` and the advisory-source commands, which open the database through a helper.
+- **`heal-collection-gaps --dry-run`** names the off-instance candidates apart in its last line.
+
+**0.29.298: the review round's fixes for 0.29.296 and 0.29.297. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **One start line.** Every process that adds or collects repositories logs `GitLab host guard: …` with `gitlab_instance`, the instance the guard compares against (or `none` when `gitlab.base_url` is empty).
+- **A redirect to another host.** When prelim follows a redirect of a GitLab repository to a host that is not the configured instance, the same job collects it git-only (as for a stored row on such a host); before, that one job still called the configured server's API.
+- **`heal-collection-gaps`.** A GitLab repository off the configured instance is skipped with one ERROR line per run and counted as `skipped_off_instance`, not as a failure, so a run that is otherwise clean exits 0. `--dry-run` says it would be skipped.
+- **A case variant** of a GitLab repository an earlier release stored on another host is now that row, not a second one.
+- **The `gl_*` columns.** An account on a GitLab server other than the configured one never changes the `gl_*` columns of a row that holds an account on the configured server (no such server is collected yet; this is for 0.30.0).
+- **CI.** One database-backed lockfile test moves to the integration workflow, where the database is; the comment-strip ratchet tracks values (its baseline is regenerated: 1,082 sites).
+
+**0.29.297: tests and CI for chunk 2, and one log line. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **The re-linker's wait line.** `advisory re-linker: waiting for the package-key fills` is logged once each time the re-linker starts waiting, not on every pass. When `collection.package_key_fill_rows` is `0` the fills never complete on their own, and the line is a WARN that names the setting.
+- **Nothing else changes at run time.** The rest is tests (the chunk's owed tests and surviving mutants, the neighbour-row sweep, the listing fixtures, migrate over duplicate list rows), two CI steps (the collector's race-reduced tests without the race detector; an allowed-to-fail scancode install without the pluggy bound) and shell examples in the docs reworded so zsh accepts them.
+
+**0.29.296: contributors from several servers, the storage step (summary/77). No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **GitLab on another host is git-only.** A GitLab repository URL whose host is not the configured GitLab instance (`gitlab.base_url`; gitlab.com by default) is stored as a generic git repository on every add path, with a warning. A repository an earlier release stored as GitLab on such a host is collected git-only: prelim and the API phases are skipped, its job is recorded not successful with the reason in `last_error`, `force_full_collect` is set, and it is never marked gone. Find such rows before upgrading: `SELECT repo_id, repo_git FROM aveloxis_data.repos WHERE platform_id = 2 AND repo_git NOT ILIKE 'https://gitlab.com/%'` (adjust the host for a self-hosted instance). Detail: [collection pipeline](../guide/collection-pipeline.md#a-gitlab-repository-off-the-configured-instance).
+- **Contributor ids above 2³².** A user number above 2³²−1 derives an id whose last byte is `0x01` (layout B′). No stored id changes: every id for a number below 2³² is byte for byte what it was, and no row of the measured databases was in the earlier eight-byte layout.
+- **Mirror columns.** Each `gh_*` and `gl_*` mirror column of `contributors` has a registered write policy; what the writers do is unchanged for github.com and the configured GitLab server.
+
 **0.29.295: the Gradle reader follows Gradle's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. This release completes the Maven and Gradle corrections to 0.29.286.**
 
 - **What changes.** Each Gradle build is evaluated the way Gradle evaluates it: the settings file first (which directories are projects), `gradle.properties` as Java reads them, then each project, root first, in one pass from top to bottom. `allprojects`, `subprojects`, `project(':x')` and `apply from:` take effect where they are written; `afterEvaluate` runs last. A statement the reader cannot evaluate makes only the names it could set unknown. Detail and the known differences: the Gradle section of [Analysis](../architecture/analysis.md).
@@ -306,7 +338,7 @@ WHERE i.platform_user_id > 0
   AND COALESCE(c.cntrb_deleted, 0) = 0
   AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
               THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 14) END)::uuid
+              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
   AND btrim(COALESCE(i.email, '')) <> ''
   AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
   AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'
@@ -330,7 +362,7 @@ SELECT
      AND COALESCE(c.cntrb_deleted, 0) = 0
      AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
                  THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-                 ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 14) END)::uuid
+                 ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
      AND btrim(COALESCE(i.email, '')) <> ''
      AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
      AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'

@@ -393,7 +393,9 @@ func (s *PostgresStore) MarkSenderResolveAttempt(ctx context.Context, email stri
 
 // accountHasALiveHomeSQL says whether a GitHub account ($1; 0 for a login
 // alone) has a live row: its identity row's contributor, or the row at its
-// derived id ($2), live.
+// derived id ($2), live. Platform 1, a literal: a sender is resolved through
+// the github.com address search, so its accounts are github.com's
+// (summary/77).
 const accountHasALiveHomeSQL = `
 	SELECT EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
 	               JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id

@@ -41,6 +41,12 @@ type PostgresStore struct {
 	// refused by LookupWebSession. Zero = no inactivity rule (a store
 	// nobody configured: tests); every process sets it from the config.
 	sessionIdle time.Duration
+	// gitlabHints is the configured GitLab instance's web base as the URL
+	// classifiers take it (platform.GitLabHints of gitlab.base_url), and
+	// gitlabSet whether the process set it (SetGitLabBaseURL). UpsertRepo's
+	// host guard reads it (gitLabHints).
+	gitlabHints []string
+	gitlabSet   bool
 
 	// v0.29.89 (summary/53): this process's aveloxis.json capacity words,
 	// and the once-a-day notifier for shadow allocation decisions.
@@ -69,6 +75,11 @@ type PostgresStore struct {
 	// it to park a transaction after a named quota row is written, so two
 	// saves can be interleaved on purpose (L10 round 3 F1: lock order).
 	capacityQuotaWritten func(name string)
+	// caseVariantRead is a test seam: nil in production; a test sets it to
+	// fail UpsertRepo's and FindRepoByURL's case-variant lookup among the
+	// rows it names (review round 3 of 0.29.296, R3A-1: a failed lookup is
+	// not "no variant", SR-5).
+	caseVariantRead func(among caseVariantRows) error
 
 	// backendPIDs are the server-side PIDs of THIS process's pool
 	// connections (v0.28.18), maintained by the pool's AfterConnect /
@@ -343,6 +354,43 @@ func (s *PostgresStore) SetAllowSecondServe(allowed bool) {
 // (WebConfig.SessionIdle); zero disables the rule.
 func (s *PostgresStore) SetSessionIdle(d time.Duration) { s.sessionIdle = d }
 
+// SetGitLabBaseURL tells the store this deployment's GitLab instance:
+// gitlab.base_url, as the config holds it ("" for none). UpsertRepo's host
+// guard keeps platform 2 only for a repository on that instance
+// (platform.RepoPlatformOnDeployment; summary/77). Set once at start by
+// every process that opens a store and adds or collects repositories
+// (TestEveryProcessThatAddsRepositoriesTellsTheStoreItsGitLab holds the
+// list, every opener of cmd/aveloxis being either one or a reviewed
+// exception). A store nobody set takes the default of gitlab.base_url,
+// platform.PublicGitLabAPIBase (gitlab.com), derived by the one rule.
+//
+// It logs ONE INFO line naming the instance the guard compares against,
+// after the transform (review round 1 of 0.29.296, M2: the effective value,
+// not gitlab.base_url as written).
+func (s *PostgresStore) SetGitLabBaseURL(apiBase string) {
+	s.gitlabHints, s.gitlabSet = platform.GitLabHints(apiBase), true
+	if s.logger != nil {
+		instance := "none (gitlab.base_url is empty): every GitLab URL is stored as generic git"
+		if len(s.gitlabHints) > 0 {
+			shown := make([]string, len(s.gitlabHints))
+			for i, h := range s.gitlabHints {
+				shown[i] = platform.RedactURLUserinfo(h)
+			}
+			instance = strings.Join(shown, ", ")
+		}
+		s.logger.Info("GitLab host guard: a GitLab repository is GitLab (platform 2) only on this instance; one on any other host is stored as generic git and collected git-only",
+			"gitlab_instance", instance, "gitlab_base_url", platform.RedactURLUserinfo(apiBase))
+	}
+}
+
+// gitLabHints is the configured GitLab instance's hint list (SetGitLabBaseURL).
+func (s *PostgresStore) gitLabHints() []string {
+	if !s.gitlabSet {
+		return platform.GitLabHints(platform.PublicGitLabAPIBase)
+	}
+	return s.gitlabHints
+}
+
 // SessionIdle is the bound SetSessionIdle set.
 func (s *PostgresStore) SessionIdle() time.Duration { return s.sessionIdle }
 
@@ -528,12 +576,58 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 	// owner/repo paths case-insensitively, so a URL differing from a
 	// stored row only by case is the SAME repository. Substitute the
 	// stored spelling so the ON CONFLICT below updates that row instead
-	// of inserting a duplicate. Lookup errors are deliberately ignored —
-	// the INSERT below surfaces any real connectivity problem.
+	// of inserting a duplicate. For GitHub and the configured GitLab, lookup
+	// errors are deliberately ignored — the INSERT below surfaces any real
+	// connectivity problem, and uq_repos_repo_git_ci is the backstop.
+	//
+	// lockDemoted: a forge URL the guard below demotes (review round 2 of
+	// 0.29.296, R2A-1) with no platform-1/2 row of its spelling. Its earlier
+	// spelling was stored as generic git, which the lookup here never reads,
+	// so the case variant is resolved among platform-3 rows too, in the
+	// INSERT's transaction under an advisory lock on the lower-cased URL
+	// (round 3, R3A-1): uq_repos_repo_git_ci is partial to platforms 1 and 2,
+	// so nothing else stopped two concurrent adders that both missed the
+	// lookup from inserting two rows. Before 0.29.296 both spellings were
+	// platform 2 and one row. A URL its caller added AS generic git never
+	// reaches here and stays byte-exact (v0.25.32).
+	lockDemoted := false
 	if r.Platform == model.PlatformGitHub || r.Platform == model.PlatformGitLab {
-		if stored, rerr := s.resolveCaseVariantURL(ctx, r.GitURL); rerr == nil && stored != "" {
+		demoted := s.demotedOnDeployment(r.Platform, r.GitURL)
+		_, stored, rerr := s.resolveCaseVariantURL(ctx, s.pool, r.GitURL, forgeRows)
+		switch {
+		case rerr != nil && demoted:
+			// No backstop index for the row this add will write: a failed
+			// lookup is not "no variant" (SR-5).
+			return 0, fmt.Errorf("repo %s/%s: case-variant lookup: %w", r.Owner, r.Name, rerr)
+		case rerr == nil && stored != "":
 			r.GitURL = stored
+		default:
+			lockDemoted = rerr == nil && demoted
 		}
+	}
+
+	// The host guard (summary/77 §1 item 1; 0.30.0's classifyRepoPlatform,
+	// with gitlab.base_url as its registry): a GitLab repository off the
+	// configured instance is generic git, whatever its caller parsed. Its
+	// users are numbered by another server, and a platform-2 row would have
+	// them read as the configured server's (SR-6). Enforced here, the one
+	// door every add goes through (SR-18), so no add path can store it
+	// otherwise; the job's guard (the scheduler) covers rows an earlier
+	// release stored.
+	//
+	// AFTER the case-variant resolution above, which reads the platform the
+	// caller parsed (review round 1 of 0.29.296, B3): demoted first, a case
+	// variant of a platform-2 row an earlier release stored off the
+	// instance skipped that resolution (platforms 1 and 2 only) and became
+	// a second row of the same repository. The demotion reaches a NEW row
+	// alone: an existing row keeps its platform, since ON CONFLICT
+	// (repo_git) below never writes platform_id, and its job's guard
+	// collects it git-only.
+	if p := platform.RepoPlatformOnDeployment(r.Platform, r.GitURL, s.gitLabHints()); p != r.Platform {
+		s.logger.Warn("repository is on a GitLab host that is not the configured GitLab instance — a new row is stored as generic git (platform 3); a row already stored keeps its platform, and its collection runs the git-only phases",
+			"repo_git", platform.RedactURLUserinfo(r.GitURL), "requested_platform_id", r.Platform, "platform_id", p,
+			"error", platform.GitLabRepoHostCheck(r.Platform, r.GitURL, s.gitLabHints()))
+		r.Platform = p
 	}
 
 	// Rename/transfer dedup (v0.27.102): when the caller supplies the
@@ -627,8 +721,8 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 			updatedAt = r.UpdatedAt
 		}
 
-		insert := func() error {
-			return s.pool.QueryRow(ctx, `
+		insert := func(q lockQuerier) error {
+			return q.QueryRow(ctx, `
 			INSERT INTO aveloxis_data.repos
 				(repo_group_id, platform_id, repo_git, repo_name, repo_owner,
 				 repo_description, primary_language, forked_from, repo_archived,
@@ -679,7 +773,10 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 			).Scan(&id)
 		}
 
-		err := insert()
+		if lockDemoted {
+			return s.insertDemotedRepo(ctx, r, insert)
+		}
+		err := insert(s.pool)
 		// Unique-index race (v0.25.32): the pre-insert case resolution and
 		// the INSERT are not atomic. When uq_repos_repo_git_ci exists and a
 		// concurrent writer lands the other case variant between our resolve
@@ -689,14 +786,54 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 		var pgErr *pgconn.PgError
 		if err != nil && errors.As(err, &pgErr) &&
 			pgErr.Code == "23505" && pgErr.ConstraintName == "uq_repos_repo_git_ci" {
-			if stored, rerr := s.resolveCaseVariantURL(ctx, r.GitURL); rerr == nil && stored != "" {
+			if _, stored, rerr := s.resolveCaseVariantURL(ctx, s.pool, r.GitURL, forgeRows); rerr == nil && stored != "" {
 				r.GitURL = stored
-				err = insert()
+				err = insert(s.pool)
 			}
 		}
 		return err
 	})
 	return id, err
+}
+
+// demotedRepoAddLockClass is the first key of the two-key advisory lock a
+// demoted add takes (insertDemotedRepo); the second is hashtext of the
+// lower-cased URL. The (int,int) lock space is distinct from the
+// single-bigint one (migrate, Jira registration, the dm_ aggregates), and
+// the class is not one of the other two-key classes ("avx", "avy", "avz",
+// "AVLE", 0x5C0). A hash collision only serialises two unrelated adds.
+const demotedRepoAddLockClass = 0x617677 // "avw"
+
+// insertDemotedRepo writes a repository the host guard demoted to generic
+// git (review round 3 of 0.29.296, R3A-1). It takes the advisory lock on the
+// lower-cased URL, resolves the case variant among platform-3 rows, and
+// inserts, in one READ COMMITTED transaction: a concurrent add of another
+// spelling waits for the lock, and its lookup (a new snapshot, after the
+// first add committed) reads the first row, so its INSERT updates that row.
+// The lock key is computed by the server's lower(), the same function the
+// lookup compares with. Only the pool connection the transaction holds is
+// used inside it (a pool read there can starve the pool under load).
+func (s *PostgresStore) insertDemotedRepo(ctx context.Context, r *model.Repo, insert func(lockQuerier) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("repo %s/%s: beginning the demoted add: %w", r.Owner, r.Name, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext(lower($2)))`,
+		int32(demotedRepoAddLockClass), r.GitURL); err != nil {
+		return fmt.Errorf("repo %s/%s: demoted add lock: %w", r.Owner, r.Name, err)
+	}
+	_, stored, err := s.resolveCaseVariantURL(ctx, tx, r.GitURL, demotedRows)
+	if err != nil {
+		return fmt.Errorf("repo %s/%s: case-variant lookup: %w", r.Owner, r.Name, err)
+	}
+	if stored != "" {
+		r.GitURL = stored
+	}
+	if err := insert(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ErrRepoNotFound is GetRepoByID's answer for an id no repository has: the
@@ -865,32 +1002,104 @@ func (s *PostgresStore) FindRepoByURL(ctx context.Context, gitURL string) (int64
 		return 0, err
 	}
 	if found != nil {
-		id = *found
+		return *found, nil
+	}
+	// The demoted forge URL's case variant, as UpsertRepo resolves it
+	// (review round 2 of 0.29.296, R2A-1): a URL the parser reads as GitLab
+	// but off the configured instance is stored as generic git, and its
+	// other spellings are that row. Without this, the web's and the API's
+	// lookup missed it and took the "new repository" branch, which
+	// UpsertRepo then resolved to the stored row anyway.
+	if p, perr := platform.ParseRepoURLWithHints(gitURL, s.gitLabHints()); perr == nil && s.demotedOnDeployment(p.Platform, gitURL) {
+		did, _, derr := s.resolveCaseVariantURL(ctx, s.pool, gitURL, demotedRows)
+		if derr != nil {
+			return 0, derr
+		}
+		id = did
 	}
 	return id, nil
 }
 
-// resolveCaseVariantURL returns the stored repo_git spelling of an
-// existing GitHub/GitLab row whose URL matches gitURL case-insensitively,
-// or "" when no such row exists. UpsertRepo substitutes the stored
-// spelling before its INSERT so ON CONFLICT (repo_git) targets the
-// existing row instead of creating a case-variant duplicate. The
-// platform_id IN (1, 2) gate keeps generic-git hosts byte-exact.
-func (s *PostgresStore) resolveCaseVariantURL(ctx context.Context, gitURL string) (string, error) {
-	var stored string
-	err := s.pool.QueryRow(ctx, `
-		SELECT repo_git FROM aveloxis_data.repos
+// demotedOnDeployment reports whether a repository its caller parsed as
+// platform p is stored on this deployment as generic git by the host guard
+// (platform.RepoPlatformOnDeployment; a GitLab URL off the configured
+// instance).
+func (s *PostgresStore) demotedOnDeployment(p model.Platform, gitURL string) bool {
+	return (p == model.PlatformGitHub || p == model.PlatformGitLab) &&
+		platform.RepoPlatformOnDeployment(p, gitURL, s.gitLabHints()) != p
+}
+
+// caseVariantRows names the rows a case-variant lookup reads.
+type caseVariantRows int
+
+const (
+	// forgeRows are GitHub and GitLab rows (platforms 1 and 2): their
+	// owner/repo paths are case-insensitive (v0.25.32).
+	forgeRows caseVariantRows = iota + 1
+	// demotedRows are generic-git rows (platform 3), read only for a forge
+	// URL the host guard demotes (demotedOnDeployment): GitLab paths are
+	// case-insensitive on any server, so its spellings are one repository
+	// (review round 2 of 0.29.296, R2A-1). A URL added AS generic git is
+	// never looked up and stays byte-exact (v0.25.32).
+	demotedRows
+)
+
+// caseVariantForgeSQL and caseVariantDemotedSQL are resolveCaseVariantURL's
+// statements: the row of $1's letters among platforms 1 and 2, or among
+// platform 3, exact spelling first, then the lowest repo_id.
+const (
+	caseVariantForgeSQL = `
+		SELECT repo_id, repo_git FROM aveloxis_data.repos
 		WHERE LOWER(repo_git) = LOWER($1) AND platform_id IN (1, 2)
 		ORDER BY (repo_git = $1) DESC, repo_id
-		LIMIT 1`, gitURL,
-	).Scan(&stored)
+		LIMIT 1`
+	caseVariantDemotedSQL = `
+		SELECT repo_id, repo_git FROM aveloxis_data.repos
+		WHERE LOWER(repo_git) = LOWER($1) AND platform_id = 3
+		ORDER BY (repo_git = $1) DESC, repo_id
+		LIMIT 1`
+)
+
+// resolveCaseVariantURL returns the stored row among `among` whose repo_git
+// matches gitURL case-insensitively (exact spelling first, then the lowest
+// repo_id), or (0, "", nil) when there is none. UpsertRepo substitutes the
+// stored spelling before its INSERT so ON CONFLICT (repo_git) targets the
+// existing row instead of creating a case-variant duplicate; FindRepoByURL
+// returns the demoted row's id. q is the pool, or the transaction a demoted
+// add holds its lock in.
+//
+// The one lookup for both row sets (review round 3 of 0.29.296, R3A-5: there
+// were two near-identical functions). The sets differ only in the platform
+// gate; the ordering is the same for both, so it is not a parameter. Each set
+// has its constant statement (caseVariantForgeSQL, caseVariantDemotedSQL),
+// not a bound array, so the platform-1/2 statement keeps the literal
+// predicate it has had since v0.25.32, and the SQL-argument reading
+// (TestNoProtectedWriteGoesUnread) reads both as constants.
+func (s *PostgresStore) resolveCaseVariantURL(ctx context.Context, q lockQuerier, gitURL string, among caseVariantRows) (int64, string, error) {
+	if s.caseVariantRead != nil {
+		if err := s.caseVariantRead(among); err != nil {
+			return 0, "", err
+		}
+	}
+	var row pgx.Row
+	switch among {
+	case forgeRows:
+		row = q.QueryRow(ctx, caseVariantForgeSQL, gitURL)
+	case demotedRows:
+		row = q.QueryRow(ctx, caseVariantDemotedSQL, gitURL)
+	default:
+		return 0, "", fmt.Errorf("case-variant lookup: unknown row set %d", among)
+	}
+	var id int64
+	var stored string
+	err := row.Scan(&id, &stored)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", nil
+			return 0, "", nil
 		}
-		return "", err
+		return 0, "", err
 	}
-	return stored, nil
+	return id, stored, nil
 }
 
 // refuseRenameTarget is the rename writers' one check of a new repo_git
@@ -1870,10 +2079,11 @@ func (s *PostgresStore) upsertContributorBatch(ctx context.Context, contribs []m
 	var notObserved int
 
 	// In-memory dedup. An entry is keyed by the forge user it names
-	// (forge, instance, number) when it names one, and by its login only
-	// when it has no number (forge_user.go): two entries with different
-	// numbers are two contributors even under ONE login (a recycled login,
-	// or the same username on both forges), and were one before, the second
+	// (its server's platform_id and its number) when it names one, and by
+	// its login only when it has no number (forge_user.go): two entries with
+	// different numbers are two contributors even under ONE login (a
+	// recycled login, the same username on two forges, or the same number on
+	// two servers), and were one before, the second
 	// account's identity appended to the first one's entry. Entries of one
 	// key are merged, the richest data winning (longest non-empty fields).
 	//
@@ -2179,10 +2389,6 @@ func (h contributorHome) known() bool { return h.id != "" }
 // the planner uses it for a login it does not know only when the query
 // says so itself.
 //
-// The entries are of the one instance a database holds (an entry of
-// another instance has no derived id and is not sent), so obs.instance is
-// the empty one.
-//
 // Its shape is for the planner. Each entry is answered inside a LATERAL
 // subquery that cannot be flattened (OFFSET 0), so the plan is a nested
 // loop of index probes whatever the batch size: for a known contributor
@@ -2197,7 +2403,7 @@ const knownHomesSQL = `
 		SELECT e.det_id::text, p.home_id::text, p.home_login, p.mirror_ok, p.dead_owner::text, p.login_holder::text
 		FROM unnest($1::uuid[], $2::smallint[], $3::bigint[], $4::text[]) AS e(det_id, platform_id, user_id, login)
 		CROSS JOIN LATERAL (
-			WITH obs AS (SELECT e.platform_id AS platform_id, e.user_id AS user_id, ''::text AS instance,
+			WITH obs AS (SELECT e.platform_id AS platform_id, e.user_id AS user_id,
 			                    $5::smallint AS github, $6::smallint AS gitlab, e.det_id AS det_id)
 			SELECT contributors.cntrb_id AS home_id, contributors.cntrb_login AS home_login,
 			       CASE WHEN contributors.cntrb_id IS NOT NULL THEN ` + mirrorIsOfObservedForgeUserSQL + ` END AS mirror_ok,
@@ -2238,7 +2444,7 @@ func (s *PostgresStore) knownHomes(ctx context.Context, tx pgx.Tx, ordered []*ba
 		u := e.obs.user()
 		id, err := u.contributorID()
 		if err != nil {
-			continue // a login alone, or an instance no id derives for
+			continue // a login alone: it names no forge user by number, so no id derives
 		}
 		ids, platforms, userIDs, logins = append(ids, id), append(platforms, u.platform), append(userIDs, u.userID), append(logins, e.contrib.Login)
 	}
@@ -2300,7 +2506,11 @@ func (s *PostgresStore) knownHomes(ctx context.Context, tx pgx.Tx, ordered []*ba
 // stale and put a GitLab username where the GitHub sweeps read a GitHub
 // login.) And only when the row's mirror is that forge user's to write
 // (mirrorIsOfObservedForgeUserSQL): a row that carries a second account's
-// identity row keeps the login of the account it belongs to.
+// identity row keeps the login of the account it belongs to. gl_username
+// also takes the one rule for which GitLab server writes the gl_* mirror
+// (gitLabMirrorOpenToObservedServerSQL): a server other than 2 relabels it
+// only on a row whose gl_id holds no number, so a server-2 account's
+// username is kept.
 //
 // It RETURNS what the alias and replaced-login steps decide by
 // (contributor_observed.go): the row's address after this write, whether
@@ -2310,10 +2520,10 @@ func (s *PostgresStore) knownHomes(ctx context.Context, tx pgx.Tx, ordered []*ba
 const renameRecoveryUpdateSQL = `
 	WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
 	                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
-	                    $15::uuid AS det_id, $16::text AS instance)
+	                    $15::uuid AS det_id)
 	UPDATE aveloxis_data.contributors
 	SET gh_login        = CASE WHEN ` + observedOnGitHubSQL + ` AND ` + mirrorIsOfObservedForgeUserSQL + ` THEN $2 ELSE gh_login END,
-	    gl_username     = CASE WHEN ` + observedOnGitLabSQL + ` AND ` + mirrorIsOfObservedForgeUserSQL + ` THEN $2 ELSE gl_username END,
+	    gl_username     = CASE WHEN ` + observedOnGitLabSQL + ` AND ` + gitLabMirrorOpenToObservedServerSQL + ` AND ` + mirrorIsOfObservedForgeUserSQL + ` THEN $2 ELSE gl_username END,
 	    cntrb_email     = COALESCE(NULLIF(cntrb_email, ''),     $3),
 	    cntrb_full_name = COALESCE(NULLIF(cntrb_full_name, ''), $4),
 	    cntrb_company   = COALESCE(NULLIF(cntrb_company, ''),   $5),
@@ -2374,7 +2584,7 @@ func identSavepointReleaseSQL(n uint) string { return fmt.Sprintf("RELEASE SAVEP
 const newcomerContributorInsertSQL = `
 		WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
 		                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
-		                    $15::uuid AS det_id, $16::text AS instance)
+		                    $15::uuid AS det_id)
 		INSERT INTO aveloxis_data.contributors
 			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -2440,17 +2650,14 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// UUIDs going forward. Per CLAUDE.md v0.20.2 precedent
 	// (rejection of the 16-table FK rewrite), aveloxis does NOT
 	// migrate existing random cntrb_id values.
+	//
+	// Every numbered forge user derives an id (forgeUser.contributorID: the
+	// server's platform_id and the number; summary/77). Until chunk 2's
+	// storage step a user of another instance derived none and was skipped
+	// here, counted as forge_instance_without_an_id_layout.
 	var desiredCntrbID any
 	if id := desiredCntrbIDFor(idents); id != "" {
 		desiredCntrbID = id
-	} else if obs.identified() {
-		// A numbered forge user no id derives for (another instance of its
-		// forge; none can be observed today). It is not written as a login
-		// alone, which would hand it to whoever holds the login: it is not
-		// written, and reported.
-		// Counted apart from failures (observedTally.reportSkips).
-		tally.skippedNoIDLayout++
-		return nil
 	}
 
 	// v0.22.13 (Fix for production WARN flood on 2026-05-18):
@@ -2628,7 +2835,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 		err = tx.QueryRow(ctx, `
 		WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
 		                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
-		                    $16::uuid AS det_id, $17::text AS instance)
+		                    $16::uuid AS det_id)
 		INSERT INTO aveloxis_data.contributors
 			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -2645,7 +2852,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			tool_version = EXCLUDED.tool_version,
 			data_collection_date = NOW()
 		WHERE $11::bigint IS NULL
-		   OR (contributors.cntrb_id = $18::uuid
+		   OR (contributors.cntrb_id = $17::uuid
 		       AND (contributors.cntrb_id = $1::uuid OR COALESCE(contributors.cntrb_deleted, 0) = 0))
 		RETURNING cntrb_id, (xmax = 0),`+observedAddressReportSQL+`,`+replacedLoginsReportSQL, append(insertArgs, homeID)...).
 			Scan(append([]any{&cntrb_id, &madeNow}, append(rep.addressDest(), rep.loginDest()...)...)...)
@@ -2662,7 +2869,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			err = tx.QueryRow(ctx, `
 			WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
 			                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
-			                    $16::uuid AS det_id, $17::text AS instance)
+			                    $16::uuid AS det_id)
 			INSERT INTO aveloxis_data.contributors
 				(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 				 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -3065,13 +3272,23 @@ func fillProvenMirror(ctx context.Context, tx pgx.Tx, cntrbID string, ident mode
 		_, err = tx.Exec(ctx, gitLabProvenMirrorFillSQL,
 			cntrbID, ident.UserID, ident.Login, ident.AvatarURL,
 			ident.URL, ident.Name, ident.State)
+	} else if ident.Platform.IsGitLab() && ident.UserID > 0 {
+		// A GitLab server other than 2 has no number mirror (gl_id is
+		// platform 2's), so the lean guard, which is about that number,
+		// says nothing about it: the rule-carrying statement fills its
+		// gl_* columns. No collector on this release observes such a
+		// server (summary/77), so the lean path's saving is not needed.
+		return backfillDenormalizedIdentity(ctx, tx, cntrbID, ident)
 	}
 	return err
 }
 
 // The two statements of fillProvenMirror: the SET lists of
 // gitHubMirrorFillSQL and gitLabMirrorFillSQL, and the lean guard in place
-// of the two rules.
+// of the two rules. gitLabProvenMirrorFillSQL is sent for server 2 alone
+// (fillProvenMirror routes every other GitLab server to the rule-carrying
+// statement), so it needs no gitLabMirrorOpenToObservedServerSQL: for
+// server 2 that rule is TRUE.
 const (
 	gitHubProvenMirrorFillSQL = `
 			UPDATE aveloxis_data.contributors SET
@@ -3134,14 +3351,31 @@ func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string
 			ident.GistsURL, ident.StarredURL, ident.SubscriptionsURL,
 			ident.OrganizationsURL, ident.ReposURL, ident.EventsURL,
 			ident.ReceivedEventsURL}, user.obsArgs()...)...)
-	} else if ident.Platform == model.PlatformGitLab && ident.UserID > 0 {
+	} else if ident.Platform.IsGitLab() && ident.UserID > 0 {
 		// gl_state added in v0.20.3: Phase F closable gap.
 		// GitLab's user state ("active", "blocked", "banned",
 		// "deactivated") was previously parsed from JSON in
 		// glUser.State / glMember.State but never plumbed
 		// through to contributors.gl_state.
+		//
+		// 0.30.0's mirror rule (summary/77, the operator's choice of
+		// 2026-12-02): every GitLab server fills gl_username, gl_web_url,
+		// gl_avatar_url, gl_full_name and gl_state, but gl_id only server
+		// 2: a numeric user id identifies nobody without its server, and
+		// the column has no server beside it. A server other than 2 fills
+		// them only on a row whose gl_id holds no number
+		// (gitLabMirrorOpenToObservedServerSQL, in the statement's WHERE):
+		// a server-2 account's mirror is kept, and a row with no server-2
+		// account shows the most recently observed GitLab username (by the
+		// relabel; this fill fills an empty column, or sets the username
+		// while gl_id is NULL). contributor_identities keeps the
+		// (platform_id, platform_user_id) pair for every server.
+		var glID any
+		if ident.Platform == model.PlatformGitLab {
+			glID = ident.UserID
+		}
 		_, backfillErr = tx.Exec(ctx, gitLabMirrorFillSQL, append([]any{
-			cntrbID, ident.UserID, ident.Login, ident.AvatarURL,
+			cntrbID, glID, ident.Login, ident.AvatarURL,
 			ident.URL, ident.Name, ident.State}, user.obsArgs()...)...)
 	}
 	return backfillErr
@@ -3157,8 +3391,8 @@ func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string
 // would stand beside the number of an account that may never have had it.
 const (
 	gitHubMirrorFillSQL = `
-			WITH obs AS (SELECT $19::smallint AS platform_id, $20::bigint AS user_id, $21::text AS instance,
-			                    $22::smallint AS github, $23::smallint AS gitlab, $24::uuid AS det_id)
+			WITH obs AS (SELECT $19::smallint AS platform_id, $20::bigint AS user_id,
+			                    $21::smallint AS github, $22::smallint AS gitlab, $23::uuid AS det_id)
 			UPDATE aveloxis_data.contributors SET
 				gh_user_id = COALESCE(gh_user_id, $2),
 				gh_login = CASE WHEN gh_user_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gh_login,''), $3) END,
@@ -3182,8 +3416,8 @@ const (
 			  AND ` + ownsObservedForgeUserSQL + `
 			  AND ` + mirrorIsOfObservedForgeUserSQL
 	gitLabMirrorFillSQL = `
-			WITH obs AS (SELECT $8::smallint AS platform_id, $9::bigint AS user_id, $10::text AS instance,
-			                    $11::smallint AS github, $12::smallint AS gitlab, $13::uuid AS det_id)
+			WITH obs AS (SELECT $8::smallint AS platform_id, $9::bigint AS user_id,
+			                    $10::smallint AS github, $11::smallint AS gitlab, $12::uuid AS det_id)
 			UPDATE aveloxis_data.contributors SET
 				gl_id = COALESCE(gl_id, $2),
 				gl_username = CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END,
@@ -3193,6 +3427,7 @@ const (
 				gl_state = COALESCE(NULLIF(gl_state,''), $7)
 			WHERE cntrb_id = $1::uuid
 			  AND ` + ownsObservedForgeUserSQL + `
+			  AND ` + gitLabMirrorOpenToObservedServerSQL + `
 			  AND ` + mirrorIsOfObservedForgeUserSQL
 )
 

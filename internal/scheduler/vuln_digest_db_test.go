@@ -120,6 +120,15 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 	if _, now, _, err := store.DigestWindow(ctx, day); err != nil || firstStamp.IsZero() || now.Sub(firstStamp) > time.Minute || firstStamp.After(now.Add(time.Second)) {
 		t.Errorf("after a sent digest the stamp file holds %v (database now %v, err %v); want this run's time", firstStamp, now, err)
 	}
+	// Beside it, the owner file names this database (review round 2,
+	// R2-1): a start reads the stamp as its own only under its own name.
+	wantOwner, err := store.DigestStampOwner(ctx)
+	if err != nil || wantOwner == "" {
+		t.Fatalf("premise: this database's stamp owner is %q (%v)", wantOwner, err)
+	}
+	if got, err := os.ReadFile(digestStampOwnerFile(stampFile)); err != nil || string(got) != wantOwner {
+		t.Errorf("after a sent digest the owner file holds %q (%v), want this database's name %q", got, err, wantOwner)
+	}
 	// 2. Inside the interval: nothing.
 	s.runVulnDigest(ctx)
 	if rec.calls != 1 {
@@ -212,6 +221,47 @@ func TestRunVulnDigestEndToEnd(t *testing.T) {
 		t.Error("a shutdown moved the window")
 	}
 	s.logger = logger
+
+	// 7. A finding flagged only by a catalogue whose first load no run has
+	// seen over (euvd: kev alone is marked) is recorded, not mailed, and
+	// the run says so once, with the count, at INFO (review round 3, R3-6,
+	// and round 4, R4-6: after the commit). The next run, which records
+	// nothing new, does not say it again.
+	finding("DIGEST-EUVD-ONLY", "UNKNOWN")
+	if _, err := pool.Exec(ctx, `UPDATE aveloxis_data.advisories SET exploited = TRUE, exploited_sources = '{euvd}' WHERE vuln_id = 'DIGEST-EUVD-ONLY'`); err != nil {
+		t.Fatal(err)
+	}
+	const heldLine = "findings flagged only by a catalogue with no completed load were newly recorded and are not mailed"
+	for run, want := range []int{1, 0} {
+		rewind()
+		logs.Reset()
+		s.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		rec = &recordingDigestMailer{}
+		s.digestMailer = rec
+		s.runVulnDigest(ctx)
+		s.logger = logger
+		for _, id := range mine(rec.top) {
+			if id == "DIGEST-EUVD-ONLY" {
+				t.Errorf("run %d mailed a finding only a catalogue in its first load lists", run+1)
+			}
+		}
+		var lines []string
+		for _, l := range strings.Split(logs.String(), "\n") {
+			if strings.Contains(l, heldLine) {
+				lines = append(lines, l)
+			}
+		}
+		switch {
+		case want == 0 && len(lines) != 0:
+			t.Errorf("run %d recorded nothing new and still said it held findings back:\n%s", run+1, strings.Join(lines, "\n"))
+		case want > 0 && (len(lines) != 1 || !strings.Contains(lines[0], "level=INFO") || !strings.Contains(lines[0], "recorded="+strconv.Itoa(want))):
+			t.Errorf("run %d: the held-back line %q; want one INFO line with recorded=%d:\n%s", run+1, lines, want, logs.String())
+		}
+	}
+	var recorded int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM aveloxis_ops.vuln_digest_sent WHERE vuln_id = 'DIGEST-EUVD-ONLY'`).Scan(&recorded); err != nil || recorded != 1 {
+		t.Errorf("the held-back finding is recorded %d times (%v), want once", recorded, err)
+	}
 }
 
 // The last-sent time of releases before 0.29.248 was a file per host user.

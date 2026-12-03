@@ -107,6 +107,9 @@ func advisorySourcesStore(cfgPath string, timeout time.Duration) (*db.PostgresSt
 		cancel()
 		return nil, nil, collector.EnrichOptions{}, nil, fmt.Errorf("connecting to database: %w", err)
 	}
+	// The helper hands the store to its callers, so it tells it the GitLab
+	// instance itself (review round 2 of 0.29.296, R2A-2).
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL)
 	share, min := cfg.Collection.SourceClearGuard()
 	opts := collector.EnrichOptions{Guard: db.ClearGuard{Share: share, Min: min},
 		Catalogues: append([]string{}, cfg.Collection.ExploitedCatalogueList()...),

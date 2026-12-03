@@ -52,6 +52,19 @@ jobs:
       - name: Run cost tests (no race detector)
         run: go test -count=1 -run 'CostIsLinear|LookupsAreLogarithmic|^TestCheck(SeparatesLinear|PassesAllocating)|^TestLinearReportsAFailure$' ./internal/db/ ./internal/spdx/ ./internal/costtest/
 
+      # The collector's tests that do less under the race detector
+      # (manifestRaceEnabled: smaller inputs, a looser bound, or a skip),
+      # run here in full without it (summary/70 5.11 group D; review round
+      # 17). scripts/cost_tests_scheduled_test.go requires every Test of the
+      # package that reads manifestRaceEnabled, or calls a helper of the
+      # package that does, to be selected by a non-race step. One that needs
+      # the database (AVELOXIS_TEST_DB) runs from integration.yml's migrate
+      # job instead: this job has no database, and it would only skip here
+      # (review round 1 of 0.29.297, C1). About 30 s locally; the package
+      # default timeout (10 minutes) is far above that.
+      - name: Run the collector's race-reduced tests (no race detector)
+        run: go test -count=1 -run '^(TestTheLockfileSpoolLeavesNothingBehind|TestLockfileParsersScaleLinearly|TestNoRepeatedUnitOfALockfileIsReadInSuperLinearTime|TestALockfileIsNotRefusedForTheLockfileReadBeforeIt|TestWhatStartingTheChildCosts|TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits|TestAnHonestLockfileIsHeldInAKnownMultipleOfItsSize|TestALockfileOfAMillionPackagesCrosses|TestManyLockfilesAreReadUnderALimitSmallerThanTheirSumAndKeptOnDisk)$' ./internal/collector/
+
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4

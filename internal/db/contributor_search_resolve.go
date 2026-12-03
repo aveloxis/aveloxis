@@ -333,7 +333,8 @@ func (s *PostgresStore) LinkContributorToGitHubUser(ctx context.Context, cntrbID
 				return fmt.Errorf("link contributor: %w", err)
 			}
 
-			// Identity row.
+			// Identity row. Platform 1, a literal: the address search is a
+			// github.com API, so its accounts are github.com's (summary/77).
 			identTag, err := tx.Exec(ctx, `
 			INSERT INTO aveloxis_data.contributor_identities
 				(cntrb_id, platform_id, platform_user_id, login, name, email,
@@ -449,7 +450,7 @@ func (s *PostgresStore) RenameContributorGhLogin(ctx context.Context, cntrbID, n
 		if err := tx.QueryRow(ctx, `
 			WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS address,
 			                    $5::text AS login, $6::smallint AS github, $7::smallint AS gitlab,
-			                    $8::uuid AS det_id, $9::text AS instance)
+			                    $8::uuid AS det_id)
 			SELECT COALESCE(gh_login, ''), `+mirrorIsOfObservedForgeUserSQL+`,`+replacedLoginsReportSQL+`
 			FROM aveloxis_data.contributors
 			WHERE cntrb_id = $1::uuid`, append([]any{cntrbID}, obs.obsArgs()...)...,
@@ -789,8 +790,8 @@ func readMergeCandidates(ctx context.Context, tx pgx.Tx, cntrbID, login string, 
 // plan the lookup for a value it does not know, so it kept no plan for this
 // statement and planned it, rules and all, at every execution.
 const mergeCandidatesSQL = `
-		WITH obs AS (SELECT $4::smallint AS platform_id, $5::bigint AS user_id, $6::text AS instance,
-		                    $7::smallint AS github, $8::smallint AS gitlab, $9::uuid AS det_id,
+		WITH obs AS (SELECT $4::smallint AS platform_id, $5::bigint AS user_id,
+		                    $6::smallint AS github, $7::smallint AS gitlab, $8::uuid AS det_id,
 		                    COALESCE((SELECT CASE WHEN ` + isAMailboxSQL + ` THEN BTRIM(mb.email) ELSE '' END
 		                              FROM (SELECT linked.cntrb_email AS email
 		                                    FROM aveloxis_data.contributors linked
@@ -800,7 +801,7 @@ const mergeCandidatesSQL = `
 		       COALESCE(cntrb_deleted, 0) = 0,
 		       ` + carriesAnotherUserOfTheForgeSQL + `,
 		       COALESCE(contributors.cntrb_id = (SELECT owner.cntrb_id FROM aveloxis_data.contributor_identities owner
-		                                         WHERE owner.platform_id = $7 AND owner.platform_user_id = $2 AND owner.platform_user_id > 0), false),
+		                                         WHERE owner.platform_id = $6 AND owner.platform_user_id = $2 AND owner.platform_user_id > 0), false),
 		       (SELECT ` + isAnotherAccountsRowSQL + ` FROM obs)
 		FROM aveloxis_data.contributors
 		WHERE cntrb_id = $1::uuid
@@ -808,7 +809,7 @@ const mergeCandidatesSQL = `
 		       AND ((gh_user_id = $2 AND gh_user_id <> 0)
 		            OR (cntrb_login = $3 AND cntrb_login <> '' AND ` + adoptableByLoginSQL + `)
 		            OR cntrb_id = (SELECT owner.cntrb_id FROM aveloxis_data.contributor_identities owner
-		                           WHERE owner.platform_id = $7 AND owner.platform_user_id = $2 AND owner.platform_user_id > 0)))`
+		                           WHERE owner.platform_id = $6 AND owner.platform_user_id = $2 AND owner.platform_user_id > 0)))`
 
 // mergeWinner is THE rule for which of one account's rows survives a
 // merge, for every path that merges them (review 22, F1: the address

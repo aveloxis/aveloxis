@@ -76,7 +76,7 @@ func TestARowAtADerivedIDCarriesThatForgesNumber(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	const maxUint32 = int64(1)<<32 - 1
-	probe := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, ''::text AS instance,
+	probe := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
 		                    $4::smallint AS github, $5::smallint AS gitlab, $6::uuid AS det_id, ''::text AS address)
 		SELECT ` + carriesAnotherUserOfTheForgeSQL + `::text FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`
 	carries := func(t *testing.T, rowID string, p model.Platform, uid int64) string {

@@ -81,8 +81,8 @@ const recordOwnLoginObservationSQL = `
 
 // recordLoginObservationSQL is recordLoginObservation's statement.
 const recordLoginObservationSQL = `
-		WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id, $7::text AS instance,
-		                    $8::smallint AS github, $9::smallint AS gitlab, $10::uuid AS det_id,
+		WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id,
+		                    $7::smallint AS github, $8::smallint AS gitlab, $9::uuid AS det_id,
 		                    ''::text AS address)
 		INSERT INTO aveloxis_data.contributor_login_history
 			(cntrb_id, platform_id, login, source, tool_version)

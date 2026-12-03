@@ -20,30 +20,39 @@ type CntrbIDMigrationCounts struct {
 }
 
 // candidateSetSQL is the load-bearing CTE shared by the count, the
-// dry-run sample, and the live UPDATE. PlatformUUID layout per
-// internal/db/github_uuid.go for userID <= uint32 max:
+// dry-run sample, and the live UPDATE. The target id is PlatformUUID of the
+// identity row, built by identityDerivedIDSQL (github_uuid.go, the layout's
+// one SQL twin); a row is left out when it already sits at a GitHub-derived
+// id of either layout (contributorRowIDIsDerivedSQL, contributorRowIDForgeSQL;
+// the literal 1 is github.com's platform_id), as since v0.22.2.
 //
-//	byte 0: platform_id
-//	bytes 1-4: big-endian uint32 of userID
-//	bytes 5-15: zero
+// Numbers of layout A only (<= 2^32-1), as before the twin: no number above
+// it exists on either database (summary/77 §8, Q21b). The twin derives B'
+// for such a number all the same.
 //
-// SQL construction: hex-pack as 32-char string, cast to uuid.
+// The set is the same as before the twin for every id a release has
+// written, not for every id. The row test it replaced
+// (LIKE '01%' AND LIKE '%000000000000': bytes 10..15 zero) and the derived
+// tail test (bytes 9..15 zero, or 9..14 zero and the B' marker 0x01 in byte
+// 15) agree on every id of layouts A and B. They differ only for an id no
+// earlier release derived: a random id with bytes 10..15 zero and byte 9
+// non-zero (the old test left it out, this one takes it; odds of 2^-48),
+// and a B' id or a random id with that tail (this one leaves it out; no
+// stored row has one, summary/77 §8, Q21a).
 const candidateSetSQL = `
 WITH candidates AS (
-  SELECT c.cntrb_id AS old_id,
-         c.cntrb_login,
+  SELECT contributors.cntrb_id AS old_id,
+         contributors.cntrb_login,
          ci.platform_id,
          ci.platform_user_id,
-         (lpad(to_hex(ci.platform_id::int), 2, '0') ||
-          lpad(to_hex(ci.platform_user_id::bigint), 8, '0') ||
-          '0000000000000000000000')::uuid AS new_id
-  FROM aveloxis_data.contributors c
-  JOIN aveloxis_data.contributor_identities ci ON c.cntrb_id = ci.cntrb_id
-  WHERE c.cntrb_login != ''
-    AND NOT (c.cntrb_id::text LIKE '01%' AND c.cntrb_id::text LIKE '%000000000000')
+         ` + identityDerivedIDSQL + ` AS new_id
+  FROM aveloxis_data.contributors
+  JOIN aveloxis_data.contributor_identities ci ON contributors.cntrb_id = ci.cntrb_id
+  WHERE contributors.cntrb_login != ''
+    AND NOT (` + contributorRowIDIsDerivedSQL + ` AND ` + contributorRowIDForgeSQL + ` = 1)
     AND ci.platform_user_id > 0
     AND ci.platform_user_id <= 4294967295
-    AND COALESCE(c.cntrb_deleted, 0) = 0
+    AND COALESCE(contributors.cntrb_deleted, 0) = 0
 )`
 
 // CountCntrbIDMigrationCandidates returns the count breakdown for

@@ -225,7 +225,7 @@ docker compose logs migrate        # Check migration output
 # Stop (data is preserved in volumes)
 docker compose down
 
-# Stop AND delete all data (database + clones — destructive!)
+# Stop AND delete all data (database + clones), which is destructive
 docker compose down -v
 
 # Restart with different worker count
@@ -335,7 +335,7 @@ aveloxis add-repo https://github.com/chaoss/augur https://gitlab.com/fdroid/fdro
 # 5. Start the three processes (logs under ~/.aveloxis/)
 aveloxis start all
 
-# Open http://localhost:8082 (the web GUI; the first account to sign in is the admin)
+# Open http://localhost:8082 (the web GUI, where the first account to sign in is the admin)
 # and http://127.0.0.1:5555 (the monitor of the scheduler) to watch collection progress.
 # A public host: docs/getting-started/deployment.md
 ```
@@ -501,7 +501,7 @@ Platform is auto-detected from the URL. GitLab nested subgroups are supported:
 https://gitlab.com/group/subgroup/project  ->  owner="group/subgroup", repo="project"
 ```
 
-Self-hosted GitLab instances are recognized if the hostname contains "gitlab" or the repository URL lies under the configured instance's web URL (`gitlab.base_url`).
+A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until 0.30.0's `gitlab.instances`.
 
 ### `aveloxis add-key` — Store API keys
 

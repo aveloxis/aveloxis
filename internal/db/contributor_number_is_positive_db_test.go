@@ -43,7 +43,7 @@ func holderWithMirror(t *testing.T, store *PostgresStore, what string, p model.P
 // read as none by every question the write paths ask of a row.
 func TestAMirrorValueThatIsNotPositiveIsNoNumberInTheFragments(t *testing.T) {
 	store := openTestStore(t)
-	ask := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, ''::text AS instance,
+	ask := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
 		                    $4::smallint AS github, $5::smallint AS gitlab, $6::uuid AS det_id, ''::text AS address)
 		SELECT concat_ws(' ', 'another=' || ` + carriesAnotherUserOfTheForgeSQL + `::text,
 		                      'of_forge=' || (SELECT nums.same OR nums.differing FROM obs, LATERAL ` + forgeNumbersOfRowSQL + ` nums)::text,

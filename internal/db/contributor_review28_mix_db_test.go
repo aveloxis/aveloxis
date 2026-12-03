@@ -32,12 +32,22 @@ const review28MixRounds = 200
 // canonical address. After each round every rule class of review 25's mix
 // is 0, no alias is on a dead row, and each process answers a live row at
 // its next batch boundary.
+//
+// Since review round 1 of 0.29.296 (A1) a row also holds a server-2 account
+// and a server-198 account (one person on two GitLab servers), and three
+// writers race on it each round: server 198's user renamed, server 2's user
+// renamed and server 2's user under the row's own login. The row's gl_* mirror
+// stays server 2's: gl_id its number and gl_username one of its logins, never
+// the other server's (class "server-2-mirror-took-another-servers-username").
 func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 	rounds := review28MixRounds
 	store := openTestStore(t)
 	ctx := context.Background()
 	w := racedWriters()
-	const writers = 19
+	// 19 writers, two for the second GitLab server (summary/77) and three
+	// for the row with an account on each GitLab server (A1).
+	const writers = 24
+	ensureTestPlatform(t, store, secondGitLabServer)
 	sessions := make([]*PostgresStore, writers)
 	bufs := make([]*bytes.Buffer, writers)
 	for i := range sessions {
@@ -102,7 +112,12 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 		d1, d2, d3, d4 := detID(1, n1), detID(1, n2), detID(1, n3), detID(1, n4)
 		seedRow(t, store, d3, tag+"-old3", tag+"-c@example.com", 0, n3, nil, tag+"-old3", "")
 		seedIdentity(t, store, d3, model.PlatformGitHub, n3, tag+"-old3", "")
-		removeContributors(t, store, d1, d2, d4, detID(2, g), detID(2, g2))
+		// s2 is the second GitLab server's user of the number g2: ANOTHER
+		// person than server 2's g2, under the same login with another
+		// address (rule 2 keeps them apart). Two rows, ids that differ in
+		// byte 0.
+		s2 := detID(int16(secondGitLabServer), g2)
+		removeContributors(t, store, d1, d2, d4, detID(2, g), detID(2, g2), s2)
 		y2, y4 := uuid.New().String(), uuid.New().String()
 		seedRow(t, store, y2, tag+"-y", tag+"-y@example.org", 0, nil, nil, "", "")
 		seedIdentity(t, store, y2, model.PlatformGitHub, n2, tag, "")
@@ -110,9 +125,19 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 		seedRow(t, store, y4, tag+"-y4", tag+"-y4@example.org", 0, nil, nil, "", "")
 		seedIdentity(t, store, y4, model.PlatformGitHub, n4, tag+"-y4", "")
 		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, gh_user_id, gh_login) VALUES ($1::uuid, '', $2, $3)`, d4, n4, tag+"-y4")
-		rows := []string{x, z1, z2, z4, d1, d2, d3, d4, y2, y4, detID(2, g), detID(2, g2)}
+		// m: one person's row with server 2's g3 (its mirror) and server
+		// 198's h3 (an identity row only), under one login and one address.
+		g3 := mixGitLabNumber(t, store, 1_700_000, 100_000)
+		h3 := mixGitLabNumber(t, store, 1_800_000, 100_000)
+		m, mh := detID(2, g3), detID(int16(secondGitLabServer), h3)
+		removeContributors(t, store, mh)
+		seedRow(t, store, m, tag+"-m", tag+"-m@example.org", 0, nil, g3, "", tag+"-m")
+		seedIdentity(t, store, m, model.PlatformGitLab, g3, tag+"-m", tag+"-m@example.org")
+		seedIdentity(t, store, m, secondGitLabServer, h3, tag+"-m", tag+"-m@example.org")
+		rows := []string{x, z1, z2, z4, d1, d2, d3, d4, y2, y4, detID(2, g), detID(2, g2), s2, m, mh}
 		losers := map[string]bool{y2: true, y4: true}
-		accts := []acct{{1, n1}, {1, n2}, {1, n3}, {1, n4}, {2, g}, {2, g2}}
+		accts := []acct{{1, n1}, {1, n2}, {1, n3}, {1, n4}, {2, g}, {2, g2}, {int16(secondGitLabServer), g2},
+			{2, g3}, {int16(secondGitLabServer), h3}}
 		allAccts = append(allAccts, accts...)
 		type ask struct {
 			p     model.Platform
@@ -209,6 +234,17 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 			func() error { return answer(w["batch"](sessions[16], 2, g2, tag+"-g2", tag+"-g2@example.org")) },
 			func() error { return answer(w["resolve"](sessions[17], 2, g2, tag+"-g2", tag+"-g2@example.org")) },
 			func() error {
+				return answer(w["batch"](sessions[19], secondGitLabServer, g2, tag+"-g2", tag+"-g2s@example.net"))
+			},
+			func() error {
+				return answer(w["resolve"](sessions[20], secondGitLabServer, g2, tag+"-g2", tag+"-g2s@example.net"))
+			},
+			func() error {
+				return answer(w["batch"](sessions[21], secondGitLabServer, h3, tag+"-m-s198", tag+"-m@example.org"))
+			},
+			func() error { return answer(w["batch"](sessions[22], 2, g3, tag+"-m-renamed", tag+"-m@example.org")) },
+			func() error { return answer(w["batch"](sessions[23], 2, g3, tag+"-m", tag+"-m@example.org")) },
+			func() error {
 				for b := 0; b < 3; b++ {
 					time.Sleep(time.Duration(rand.IntN(3)*b) * time.Millisecond)
 					pairs, err := SampleCntrbIDCollisions(ctx, sessions[18], 100000)
@@ -267,6 +303,23 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 				bump("row-with-two-gitlab-accounts", 1)
 				why = append(why, fmt.Sprintf("row %s carries %d GitLab accounts", id, k))
 			}
+			if k := forgeAccountsOn(t, store, id, int16(secondGitLabServer)); k > 1 {
+				bump("row-with-two-second-server-accounts", 1)
+				why = append(why, fmt.Sprintf("row %s carries %d accounts of server %d", id, k, secondGitLabServer))
+			}
+		}
+		if a, b := ownerOf(t, store, model.PlatformGitLab, g3), ownerOf(t, store, secondGitLabServer, h3); a != m || b != m {
+			bump("two-servers-accounts-left-their-row", 1)
+			why = append(why, fmt.Sprintf("server 2's %d on %q and server %d's %d on %q, want both on %s", g3, a, secondGitLabServer, h3, b, m))
+		}
+		if v := pathsText(t, store, `SELECT COALESCE(gl_id::text, 'null') || '|' || COALESCE(gl_username, '')
+			FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, m); v != fmt.Sprint(g3)+"|"+tag+"-m" && v != fmt.Sprint(g3)+"|"+tag+"-m-renamed" {
+			bump("server-2-mirror-took-another-servers-username", 1)
+			why = append(why, fmt.Sprintf("row %s's gl_id|gl_username = %q, want server 2's %d with one of its logins", m, v, g3))
+		}
+		if a, b := ownerOf(t, store, model.PlatformGitLab, g2), ownerOf(t, store, secondGitLabServer, g2); a == "" || a == b {
+			bump("two-servers-user-on-one-row", 1)
+			why = append(why, fmt.Sprintf("user %d of server 2 on %q and of server %d on %q", g2, a, secondGitLabServer, b))
 		}
 		// Process aliases of this round left on a dead row at the round's end.
 		if k := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors_aliases a JOIN aveloxis_data.contributors c ON c.cntrb_id = a.cntrb_id

@@ -4,6 +4,7 @@
 package db
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"log/slog"
@@ -329,4 +330,53 @@ func supplyChainViewsPresent(ctx context.Context, pg *PostgresStore) (int, error
 		return 0, err
 	}
 	return len(present), nil
+}
+
+// cancelAfterLastViewHandler logs to a buffer and cancels a context when
+// the last view of the set is reported created: what a shutdown between
+// the view builds and their lookup indexes does.
+type cancelAfterLastViewHandler struct {
+	slog.Handler
+	cancel func()
+}
+
+func (h cancelAfterLastViewHandler) Handle(ctx context.Context, r slog.Record) error {
+	err := h.Handler.Handle(ctx, r)
+	if strings.HasPrefix(r.Message, "supply-chain view created") {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "view" && a.Value.String() == supplyChainViewNames[len(supplyChainViewNames)-1] {
+				h.cancel()
+			}
+			return true
+		})
+	}
+	return err
+}
+
+// A shutdown after the views are built and before their lookup indexes is
+// not a failed index (review round 3, R3-8, on R2-6's fix): neither build
+// path logs the index warning on a cancelled context.
+func TestALookupIndexStoppedByAShutdownIsNotWarned(t *testing.T) {
+	store := openTestStore(t)
+	const warning = "a supply-chain lookup index could not be built"
+	for _, path := range []string{"migrate", "serve start"} {
+		dropSupplyChainViews(t, store)
+		var logs bytes.Buffer
+		ctx, cancel := context.WithCancel(context.Background())
+		logger := slog.New(cancelAfterLastViewHandler{Handler: slog.NewTextHandler(&logs, nil), cancel: cancel})
+		var err error
+		if path == "migrate" {
+			err = CreateSupplyChainViews(ctx, store, logger)
+		} else {
+			_, err = CreateSupplyChainViewsIfMissing(ctx, store, logger)
+		}
+		if ctx.Err() == nil {
+			cancel()
+			t.Fatalf("%s: premise: the last view was never reported created (err %v):\n%s", path, err, logs.String())
+		}
+		cancel()
+		if strings.Contains(logs.String(), warning) {
+			t.Errorf("%s: a shutdown before the lookup indexes was logged as a failed index:\n%s", path, logs.String())
+		}
+	}
 }

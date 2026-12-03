@@ -594,7 +594,10 @@ reason; the per-route notes below carry the detail.
   repository URL on it is collected as a GitLab repository, whatever its
   host name says. A GitLab group on another instance (or on any instance
   while `gitlab.base_url` is empty) is refused at the add (`400`) and at the
-  decision (`409`), as a GitHub organization off `github.base_url` is.
+  decision (`409`), as a GitHub organization off `github.base_url` is. A
+  GitLab repository URL on another instance is accepted and stored as a
+  generic git repository (collected git-only): its users are another
+  server's.
 - **A forge ID is a positive decimal integer**: `POST /api/v1/admin/forge-id-changes/{repoID}/adopt`
   refuses anything else with `400` instead of recording it.
 - **A collection copy's `group_name` is bounded** like any group name (at

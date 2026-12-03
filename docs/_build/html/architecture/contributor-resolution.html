@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Contributor Resolution &mdash; Aveloxis 0.29.295 documentation</title>
+  <title>Contributor Resolution &mdash; Aveloxis 0.29.300 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=b0bc22cc"></script>
+      <script src="../_static/documentation_options.js?v=6d33a8cd"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -487,6 +487,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -1982,7 +1983,7 @@
 <h3>R1: Identity-key determinism<a class="headerlink" href="#r1-identity-key-determinism" title="Link to this heading"></a></h3>
 <p>When <code class="docutils literal notranslate"><span class="pre">(platform,</span> <span class="pre">platform_user_id)</span></code> is known with <code class="docutils literal notranslate"><span class="pre">platform_user_id</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>, <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> MUST equal <code class="docutils literal notranslate"><span class="pre">PlatformUUID(platform,</span> <span class="pre">platform_user_id)</span></code>. This produces an Augur-byte-compatible UUID encoding the platform byte and the user ID. Two independent collections of the same GitHub or GitLab user produce the same UUID — cross-database joins on <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> work without content drift.</p>
 <p>When <code class="docutils literal notranslate"><span class="pre">platform_user_id</span> <span class="pre">==</span> <span class="pre">0</span></code> (commit author with no resolved platform user), <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> is a random <code class="docutils literal notranslate"><span class="pre">gen_random_uuid()</span></code>. This is the only legal source of nondeterminism, typically affecting &lt;1% of contributors.</p>
-<p>A row that existed before the numbered observation keeps its id (R2): a row made from a login alone, or an email-only row the address search linked, that a numbered observation is attached to under the rules of <a class="reference internal" href="#login-is-not-identity">Login is not identity</a>. The id is derived in one place, <code class="docutils literal notranslate"><span class="pre">forgeUser.contributorID</span></code> in <code class="docutils literal notranslate"><span class="pre">internal/db/forge_user.go</span></code>, which is <code class="docutils literal notranslate"><span class="pre">PlatformUUID(platform,</span> <span class="pre">platform_user_id)</span></code> for the one instance of a forge a database holds and refuses any other instance.</p>
+<p>A row that existed before the numbered observation keeps its id (R2): a row made from a login alone, or an email-only row the address search linked, that a numbered observation is attached to under the rules of <a class="reference internal" href="#login-is-not-identity">Login is not identity</a>. The id is derived in one place, <code class="docutils literal notranslate"><span class="pre">forgeUser.contributorID</span></code> in <code class="docutils literal notranslate"><span class="pre">internal/db/forge_user.go</span></code>, which is <code class="docutils literal notranslate"><span class="pre">PlatformUUID(platform,</span> <span class="pre">platform_user_id)</span></code> where <code class="docutils literal notranslate"><span class="pre">platform</span></code> is the server’s own <code class="docutils literal notranslate"><span class="pre">platform_id</span></code>: github.com is 1, the database’s GitLab server 2, and every other GitLab server an id of 100–199 (the range 0.30.0 registers servers in). A user of one server and the user of the same number on another are two people with two ids, which differ in byte 0.</p>
 </section>
 <section id="r2-identity-key-immutability">
 <h3>R2: Identity-key immutability<a class="headerlink" href="#r2-identity-key-immutability" title="Link to this heading"></a></h3>
@@ -2215,7 +2216,8 @@
 <li><p><strong>The GitHub profile enrichment leaves a row whose login changed hands unfilled.</strong> Its login answers for another account, so nothing is written, and it is asked again after each cooldown (one request every 30 days) for as long as it stays thin. Asking GitHub by the row’s number instead would fill it; that is not built.</p></li>
 <li><p><strong>A row with an empty <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code></strong> is not offered to the GitHub profile enrichment and is not a candidate of <code class="docutils literal notranslate"><span class="pre">migrate-cntrb-ids</span></code>.</p></li>
 <li><p><strong>A login alone still decides when there is no number.</strong> A reference with no user number goes to the row that holds its login, a soft-deleted one included.</p></li>
-<li><p><strong>One GitLab instance.</strong> A user number is an identity only on the server that issued it. A database holds github.com and at most one GitLab instance, <code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code> is unique on the platform and the number, and the derived id has no room for an instance. The key of a forge user carries an instance all the same (empty for the one instance a database holds), no contributor id is derived for a non-empty one, and the rules treat it as another forge. Nothing passes an instance in yet.</p></li>
+<li><p><strong>One GitLab server is collected.</strong> A user number is an identity only on the server that issued it, and each server is its own <code class="docutils literal notranslate"><span class="pre">platform_id</span></code> (summary/77, the operator’s decision): <code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code> (unique on <code class="docutils literal notranslate"><span class="pre">platform_id</span></code> and the number), the login history and the derived id’s byte 0 all carry it, and the rules read a user of another server as another forge (rule 2), never as “same number, same person”. No code on this release observes a server other than github.com and the configured GitLab instance: registering servers and collecting from a second one are 0.30.0’s. Until then a GitLab repository on any other host is stored as generic git at its add and collected git-only (the host guard, <a class="reference internal" href="../guide/collection-pipeline.html"><span class="std std-doc">collection pipeline</span></a>), so no other server’s users are written.</p></li>
+<li><p><strong>The per-forge mirror columns describe one account each.</strong> <code class="docutils literal notranslate"><span class="pre">gh_*</span></code> mirror the row’s github.com account. <code class="docutils literal notranslate"><span class="pre">gl_username</span></code>, <code class="docutils literal notranslate"><span class="pre">gl_web_url</span></code>, <code class="docutils literal notranslate"><span class="pre">gl_avatar_url</span></code>, <code class="docutils literal notranslate"><span class="pre">gl_full_name</span></code> and <code class="docutils literal notranslate"><span class="pre">gl_state</span></code> mirror the row’s account on any GitLab server, and <code class="docutils literal notranslate"><span class="pre">gl_id</span></code> the account on server 2 only (0.30.0’s rule, the operator’s choice of 2026-12-02). A server-2 account’s username is kept: a server other than 2 writes the <code class="docutils literal notranslate"><span class="pre">gl_*</span></code> mirror only on a row whose <code class="docutils literal notranslate"><span class="pre">gl_id</span></code> holds no number. A row with no server-2 account shows the most recently observed GitLab username. The identity rows keep each account apart. Each mirror column has a registered write policy.</p></li>
 </ul>
 </section>
 </section>
@@ -2339,33 +2341,32 @@ After all commits resolved:
 <p>The deterministic UUID encoding is byte-compatible with Augur:</p>
 <table class="docutils align-default">
 <thead>
-<tr class="row-odd"><th class="head"><p>Byte(s)</p></th>
-<th class="head"><p>Content</p></th>
+<tr class="row-odd"><th class="head"><p>Layout</p></th>
+<th class="head"><p>When</p></th>
+<th class="head"><p>Bytes</p></th>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>0</p></td>
-<td><p>Platform ID (1 = GitHub, 2 = GitLab)</p></td>
+<tr class="row-even"><td><p>A</p></td>
+<td><p>user ID 0 … 2³²−1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[0]</span></code> platform ID, <code class="docutils literal notranslate"><span class="pre">[1:5]</span></code> user ID (big-endian uint32), <code class="docutils literal notranslate"><span class="pre">[5:16]</span></code> zero. Augur’s layout</p></td>
 </tr>
-<tr class="row-odd"><td><p>1–4</p></td>
-<td><p>Platform user ID (big-endian uint32, when <code class="docutils literal notranslate"><span class="pre">userID</span> <span class="pre">≤</span> <span class="pre">MaxUint32</span></code>)</p></td>
-</tr>
-<tr class="row-even"><td><p>1–8</p></td>
-<td><p>Platform user ID (big-endian uint64, when <code class="docutils literal notranslate"><span class="pre">userID</span> <span class="pre">&gt;</span> <span class="pre">MaxUint32</span></code>)</p></td>
-</tr>
-<tr class="row-odd"><td><p>Remaining</p></td>
-<td><p>Zero-filled</p></td>
+<tr class="row-odd"><td><p>B′</p></td>
+<td><p>user ID above 2³²−1 (or negative)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">[0]</span></code> platform ID, <code class="docutils literal notranslate"><span class="pre">[1:9]</span></code> user ID (big-endian uint64), <code class="docutils literal notranslate"><span class="pre">[9:15]</span></code> zero, <code class="docutils literal notranslate"><span class="pre">[15]</span></code> = <code class="docutils literal notranslate"><span class="pre">0x01</span></code></p></td>
 </tr>
 </tbody>
 </table>
+<p>The platform ID in byte 0 is the server’s <code class="docutils literal notranslate"><span class="pre">platform_id</span></code>: 1 for github.com, 2 for the database’s GitLab server, 100–199 for other GitLab servers.</p>
 <p>Example: GitHub user <code class="docutils literal notranslate"><span class="pre">12345</span></code> (platform=1):</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">Byte</span> <span class="mi">0</span><span class="p">:</span>  <span class="mh">0x01</span>
 <span class="n">Bytes</span> <span class="mi">1</span><span class="o">-</span><span class="mi">4</span><span class="p">:</span> <span class="mh">0x00003039</span>  <span class="p">(</span><span class="mi">12345</span> <span class="n">big</span><span class="o">-</span><span class="n">endian</span><span class="p">)</span>
-<span class="n">Remaining</span><span class="p">:</span> <span class="mh">0x00000000000000000000</span>
-<span class="n">UUID</span><span class="p">:</span>    <span class="mi">01003039</span><span class="o">-</span><span class="mi">0000</span><span class="o">-</span><span class="mi">0000</span><span class="o">-</span><span class="mi">0000</span><span class="o">-</span><span class="mi">000000000000</span>
+<span class="n">Remaining</span><span class="p">:</span> <span class="mh">0x0000000000000000000000</span>
+<span class="n">UUID</span><span class="p">:</span>    <span class="mi">01000030</span><span class="o">-</span><span class="mi">3900</span><span class="o">-</span><span class="mi">0000</span><span class="o">-</span><span class="mi">0000</span><span class="o">-</span><span class="mi">000000000000</span>
 </pre></div>
 </div>
-<p>The 8-byte fallback for IDs above 2³² is non-Augur-compatible by necessity (Augur predates GitHub’s overflow concern). Existing rows in either layout are never re-encoded. The function is in <code class="docutils literal notranslate"><span class="pre">internal/db/github_uuid.go</span></code>.</p>
+<p>Layout B′ is not Augur-compatible by necessity (Augur has no representation for a user ID above 2³²−1). Its marker byte keeps it apart from layout A: without it, user k and user k×2³² had one id (the eight-byte layout’s high 32 bits land in bytes 1–4 and its low 32 bits, bytes 5–8, are zero). Layout A is byte for byte what every release has written; no stored id changes, as no row of either production database was in the earlier eight-byte layout.</p>
+<p>The function is <code class="docutils literal notranslate"><span class="pre">platformUUIDInternal</span></code> in <code class="docutils literal notranslate"><span class="pre">internal/db/github_uuid.go</span></code>. Beside it are its SQL twins, the one spelling of the layout in SQL: <code class="docutils literal notranslate"><span class="pre">identityDerivedIDSQL</span></code> derives the id of an identity row (the id migration and the collision merge build ids set-wise with it), and <code class="docutils literal notranslate"><span class="pre">contributorRowIDIsDerivedSQL</span></code> and <code class="docutils literal notranslate"><span class="pre">contributorRowIDForgeSQL</span></code> read a row’s id (its derived tail, and byte 0). A test runs them in the database against the Go function over both layouts.</p>
 </section>
 <hr class="docutils" />
 <section id="rename-handling-which-columns-track-renames-which-don-t">

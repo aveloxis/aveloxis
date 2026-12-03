@@ -46,6 +46,7 @@ func registerMailingListCmd(cfgPath *string) *cobra.Command {
 				return fmt.Errorf("connecting to database: %w", err)
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): FindRepoByURL answers by the configured instance (review round 3 of 0.29.296, R3A-2)
 
 			// Refused before the lookup: the error texts below quote the URL
 			// (round 7).

@@ -180,7 +180,7 @@ func (s *PostgresStore) FindContributorByEmail(ctx context.Context, email string
 const upsertFullAdoptSQL = `
 		WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id, $7::text AS address,
 		                    $8::text AS login, $9::smallint AS github, $10::smallint AS gitlab,
-		                    $11::uuid AS det_id, $12::text AS instance)
+		                    $11::uuid AS det_id)
 		UPDATE aveloxis_data.contributors
 		SET gh_user_id = COALESCE(gh_user_id, $2),
 		    gh_login = $3,
@@ -566,7 +566,7 @@ func (s *PostgresStore) UpsertContributorFull(ctx context.Context, cntrbID, logi
 			_, err = s.pool.Exec(ctx, `
 			WITH obs AS (SELECT $5::smallint AS platform_id, $6::bigint AS user_id, $7::text AS address,
 			                    $8::text AS login, $9::smallint AS github, $10::smallint AS gitlab,
-			                    $11::uuid AS det_id, $12::text AS instance)
+			                    $11::uuid AS det_id)
 			UPDATE aveloxis_data.contributors
 			SET gh_login = CASE WHEN (SELECT obs.user_id IS NULL FROM obs) OR `+mirrorIsOfObservedForgeUserSQL+` THEN $2 ELSE gh_login END,
 			    gh_user_id = COALESCE(gh_user_id, CASE WHEN `+mirrorIsOfObservedForgeUserSQL+` THEN $3::bigint END),
@@ -650,7 +650,8 @@ func (s *PostgresStore) UpsertContributorFull(ctx context.Context, cntrbID, logi
 // row's mirror got another account's avatar, node id, type and profile url,
 // which one depending on the physical order of the rows. A row whose mirror
 // holds no number gets nothing from here (the batch upsert fills it under
-// the mirror rule).
+// the mirror rule). Platform 1, a literal: the gh_* mirror is github.com's
+// account and no other server's (0.30.0's mirror rule, summary/77).
 func (s *PostgresStore) backfillGHColumns(ctx context.Context, cntrbID string) {
 	// v0.25.36: error captured + logged. This ran as a bare Exec for
 	// years — a failed backfill UPDATE (constraint, connection blip)

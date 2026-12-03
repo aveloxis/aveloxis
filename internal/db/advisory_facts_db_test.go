@@ -903,3 +903,73 @@ func TestAnInterruptedBandResetIsFinishedByTheNextCall(t *testing.T) {
 		t.Errorf("a completed change of band is recorded as unfinished (%d, %v)", open, err)
 	}
 }
+
+// A change of band begins its walk at the first advisory, whatever place
+// an earlier, COMPLETED walk left in the marker (review round 7, R7-8: the
+// statement that stores the band clears cursor_text, and nothing held
+// that). The change is stopped before its first window commits (another
+// transaction holds every advisory), then the same band is asked for
+// again: the walk resumes from the marker's place, which must be the
+// beginning, so the first advisory is reset.
+func TestABandChangeStoppedBeforeItsFirstWindowStartsAgainAtTheBeginning(t *testing.T) {
+	store := openTestStore(t)
+	factCleanup(t, store)
+	ctx := context.Background()
+	delMarker := func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_ops.program_markers WHERE marker = 'likely-band-reset'`)
+	}
+	delMarker()
+	t.Cleanup(delMarker)
+	factBand(t, store, 0.5, 0.3)
+	advUpsert(t, store, nil,
+		factAdvisory("AVF-81", "2026-01-01T00:00:00Z", "CVE-2098-0081"),
+		factAdvisory("AVF-82", "2026-01-01T00:00:00Z", "CVE-2098-0082"))
+	factScores(t, store, model.ExploitScore{SourceID: "CVE-2098-0081", Score: 0.6}, model.ExploitScore{SourceID: "CVE-2098-0082", Score: 0.6})
+	factScores(t, store, model.ExploitScore{SourceID: "CVE-2098-0081", Score: 0.4}, model.ExploitScore{SourceID: "CVE-2098-0082", Score: 0.4})
+	if !factRead(t, store, "AVF-81").likely || !factRead(t, store, "AVF-82").likely {
+		t.Fatal("fixture: the facts did not stay set inside the band")
+	}
+	// A completed walk whose place is the last advisory it did.
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_ops.program_markers (marker, cursor_text, completed_at) VALUES ('likely-band-reset', 'AVF-82', NOW())
+		ON CONFLICT (marker) DO UPDATE SET cursor_text = EXCLUDED.cursor_text, completed_at = EXCLUDED.completed_at`)
+
+	// Another transaction holds every advisory: the change stores its band
+	// and records its walk, and its first window waits until the deadline.
+	hold, err := store.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = hold.Rollback(context.Background()) })
+	if _, err := hold.Exec(ctx, `SELECT vuln_id FROM aveloxis_data.advisories FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	stopped, cancel := context.WithTimeout(ctx, 2*time.Second)
+	_, err = store.SetLikelyBand(stopped, 0.45, 0.1)
+	cancel()
+	if err == nil {
+		t.Fatal("premise: the change of band was not stopped before its first window")
+	}
+	if err := hold.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var upper float64
+	var place string
+	var completed *time.Time
+	if err := store.pool.QueryRow(ctx, `SELECT s.likely_upper, m.cursor_text, m.completed_at FROM aveloxis_ops.advisory_settings s, aveloxis_ops.program_markers m
+		WHERE s.singleton AND m.marker = 'likely-band-reset'`).Scan(&upper, &place, &completed); err != nil {
+		t.Fatal(err)
+	}
+	if upper != 0.45 || completed != nil {
+		t.Fatalf("premise: after the stop the band is %v and the walk completed at %v; want 0.45 stored and the walk open", upper, completed)
+	}
+	if place != "" {
+		t.Errorf("the new walk's recorded place is %q, an earlier walk's; want the beginning", place)
+	}
+	changed, err := store.SetLikelyBand(ctx, 0.45, 0.1)
+	if err != nil || !changed {
+		t.Fatalf("the same band after the stop: changed = %v, err = %v; want the walk finished", changed, err)
+	}
+	if factRead(t, store, "AVF-81").likely || factRead(t, store, "AVF-82").likely {
+		t.Error("after the walk was finished, an advisory at 0.40 under an upper value of 0.45 is still likely: it resumed at an earlier walk's place")
+	}
+}

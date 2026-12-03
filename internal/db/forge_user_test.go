@@ -19,19 +19,19 @@ import (
 	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
-// The key refuses what it cannot derive an id for: a user of a forge
-// INSTANCE other than the one a database holds (no id layout has room for
-// an instance, and the forge and the number alone would make the user of
-// one server the user of another), and a key that names no user.
-func TestTheForgeUserKeyRefusesAnInstanceAndAnUnnumberedUser(t *testing.T) {
-	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab} {
-		const uid = 42
-		u := forgeUser{platform: int16(p), instance: "gitlab.example.org", userID: uid}
-		if id, err := u.contributorID(); !errors.Is(err, ErrForgeInstanceHasNoIDLayout) || id != "" {
-			t.Errorf("platform %d, a non-empty instance: contributorID = (%q, %v), want no id and ErrForgeInstanceHasNoIDLayout", p, id, err)
+// The key's forge is the SERVER (its platform_id, summary/77 option P): a
+// user of a second GitLab server derives PlatformUUID of that server, an id
+// that differs from server 2's user of the same number in byte 0 alone. A
+// key that names no user derives none.
+func TestTheForgeUserKeyIsPerServerAndRefusesAnUnnumberedUser(t *testing.T) {
+	const uid = 42
+	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab, model.GitLabInstanceIDMin, 198, model.GitLabInstanceIDMax} {
+		got, err := forgeUser{platform: int16(p), userID: uid}.contributorID()
+		if want := PlatformUUID(int(p), uid).String(); err != nil || got != want {
+			t.Errorf("platform %d: contributorID = (%q, %v), want %s", p, got, err, want)
 		}
-		if o := (observation{platform: int16(p), instance: "gitlab.example.org", userID: uid}); o.deterministicID() != nil {
-			t.Errorf("platform %d: an observation of another instance has the derived id %v, want none", p, o.deterministicID())
+		if o := (observation{platform: int16(p), userID: uid}); o.deterministicID() != got {
+			t.Errorf("platform %d: an observation derives %v, its key %s", p, o.deterministicID(), got)
 		}
 		for _, bad := range []int64{0, -1} {
 			if id, err := (forgeUser{platform: int16(p), userID: bad}).contributorID(); !errors.Is(err, ErrForgeUserNotIdentified) || id != "" {
@@ -39,18 +39,22 @@ func TestTheForgeUserKeyRefusesAnInstanceAndAnUnnumberedUser(t *testing.T) {
 			}
 		}
 	}
+	two, _ := forgeUser{platform: int16(model.PlatformGitLab), userID: uid}.contributorID()
+	other, _ := forgeUser{platform: 198, userID: uid}.contributorID()
+	if two == other || two[2:] != other[2:] {
+		t.Errorf("server 2's user %d is %s and server 198's %s: want two ids that differ in byte 0 alone", uid, two, other)
+	}
 	if id, err := (forgeUser{userID: 1}).contributorID(); !errors.Is(err, ErrForgeUserNotIdentified) || id != "" {
 		t.Errorf("no forge: contributorID = (%q, %v), want ErrForgeUserNotIdentified", id, err)
 	}
 }
 
-// For the one instance a database holds (the empty instance) the derived id
-// is exactly PlatformUUID, in both of its byte layouts, on both forges: no
-// existing id changes.
-func TestTheForgeUserKeyDerivesPlatformUUIDForTheEmptyInstance(t *testing.T) {
+// For every server the derived id is exactly PlatformUUID, in both of its
+// byte layouts: no existing id changes.
+func TestTheForgeUserKeyDerivesPlatformUUIDForEveryServer(t *testing.T) {
 	const maxUint32 = int64(1)<<32 - 1
 	compared := 0
-	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab} {
+	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab, 198} {
 		for _, uid := range []int64{1, 5, 255, 65_536, 250_000_000, maxUint32 - 1, maxUint32, maxUint32 + 1, 5_000_000_123, 5 << 32, 1<<63 - 1} {
 			got, err := forgeUser{platform: int16(p), userID: uid}.contributorID()
 			if want := PlatformUUID(int(p), uid).String(); err != nil || got != want {
@@ -59,7 +63,7 @@ func TestTheForgeUserKeyDerivesPlatformUUIDForTheEmptyInstance(t *testing.T) {
 			compared++
 		}
 	}
-	srctest.MinCount(t, "(platform, user id) pairs compared", compared, 20)
+	srctest.MinCount(t, "(platform, user id) pairs compared", compared, 30)
 	if got, _ := gitHubUser(7).contributorID(); got != GithubUUID(7).String() {
 		t.Errorf("gitHubUser(7) derives %s, GithubUUID gives %s", got, GithubUUID(7))
 	}
@@ -79,10 +83,13 @@ func TestTheForgeUserKeyDerivesPlatformUUIDForTheEmptyInstance(t *testing.T) {
 //     layout itself) outside the owner and the file that declares the
 //     layout;
 //   - a derived id spelled in SQL: the id built from a number's hex digits,
-//     or told by its zero tail or its first byte. Two operator commands do
-//     this and predate the owner (the id migration and the collision merge,
-//     which rewrite ids set-wise in SQL): they are listed below with the
-//     count each has, and a third site, or one more in either, fails;
+//     or told by its tail (layout A's zeros, layout B's marker) or its first
+//     byte. The SQL twins of the layout are declared ONCE, in the file that
+//     declares the layout (identityDerivedIDSQL, contributorRowIDIsDerivedSQL,
+//     contributorRowIDForgeSQL), with the count of markers they have; a
+//     marker anywhere else fails, the owner and the two operator commands
+//     that rewrite ids set-wise (the id migration and the collision merge)
+//     included: they take the twins (summary/77 §1, item 4);
 //   - a stored user number compared for INEQUALITY with another value: the
 //     number on the left (<>, !=, IS DISTINCT FROM), on the right (the
 //     operands reversed), or as NOT (number = value) either way round. A
@@ -135,16 +142,16 @@ func TestForgeUserIdentityHasOneOwner(t *testing.T) {
 	// The number on the right; group 1 is what it is compared with.
 	differsRight := regexp.MustCompile(`(?i)(\S+)\s*` + unequal + `\s*` + number)
 	notEqual := regexp.MustCompile(`(?i)\bNOT\s*\(\s*(?:` + number + `(?:::\w+)?\s*=|[^\s()]+\s*=\s*` + number + `)`)
-	sqlDerived := regexp.MustCompile(`(?i)to_hex\(\s*(?:\w+\.)?(?:platform_user_id|gh_user_id|gl_id|platform_id)\b|'00-000000000000'|cntrb_id::text,\s*2\)\)::bit\(8\)`)
+	sqlDerived := regexp.MustCompile(`(?i)to_hex\(\s*(?:\w+\.)?(?:platform_user_id|gh_user_id|gl_id|platform_id)\b|'00-00000000000[0-9a-f]'|'%?0{12}'|cntrb_id::text,\s*2\)\)::bit\(8\)`)
 	ownerDiffer := regexp.MustCompile(`\bn\.user_id\s*<>\s*obs\.user_id\b`)
-	// The reviewed second spellings of a derived id in SQL: the two
-	// package-level statements that hold them (found by their names,
-	// wherever they are declared), with the number of markers each has.
+	// The SQL twins of the layout: the constants of the layout's file that
+	// hold the markers (found by their names), with the number each has.
 	// Each must still be there (a list that excuses what is gone pins
 	// nothing), and a marker outside them fails.
-	knownSQLDerivations := map[string]int{
-		"candidateSetSQL": 2, // `aveloxis migrate-cntrb-ids`: moves rows to their derived id, set-wise
-		"collisionsSQL":   2, // `aveloxis merge-cntrb-collisions`: finds the rows that collide on one
+	layoutSQLTwins := map[string]int{
+		"identityDerivedIDSQL":         3, // the derivation: the platform's and the number's hex digits (twice: A and B')
+		"contributorRowIDIsDerivedSQL": 2, // the reading: the tails of A and of B'
+		"contributorRowIDForgeSQL":     1, // the reading: byte 0
 	}
 	unequalToANumber := func(code string) int {
 		n := 0
@@ -184,6 +191,22 @@ func TestForgeUserIdentityHasOneOwner(t *testing.T) {
 			examined++
 			code := srctest.StripGoComments(string(src))
 			derivations, comparisons := callsOfTheDerivation(file, src), unequalToANumber(code)
+			isLayout := strings.Contains(code, layoutDeclares)
+			if n := len(sqlDerived.FindAllString(code, -1)); n > 0 {
+				reviewed := 0
+				if isLayout {
+					for name, value := range srctest.PackageValues(t, code) {
+						if _, known := layoutSQLTwins[name]; known {
+							in := len(sqlDerived.FindAllString(value, -1))
+							sqlDerivations[name] += in
+							reviewed += in
+						}
+					}
+				}
+				if n != reviewed {
+					t.Errorf("%s spells a derived contributor id in SQL (%d markers, %d of them in the layout's SQL twins): take identityDerivedIDSQL, contributorRowIDIsDerivedSQL and contributorRowIDForgeSQL (github_uuid.go)", file, n, reviewed)
+				}
+			}
 			if strings.Contains(code, ownerDeclares) {
 				owners++
 				// The owner compares the numbers it has read off the row (n)
@@ -193,19 +216,6 @@ func TestForgeUserIdentityHasOneOwner(t *testing.T) {
 					t.Errorf("%s compares a stored number column directly (%d places) beside its one reading of the row's numbers", file, comparisons)
 				}
 				return nil
-			}
-			if n := len(sqlDerived.FindAllString(code, -1)); n > 0 {
-				reviewed := 0
-				for name, value := range srctest.PackageValues(t, code) {
-					if _, known := knownSQLDerivations[name]; known {
-						in := len(sqlDerived.FindAllString(value, -1))
-						sqlDerivations[name] += in
-						reviewed += in
-					}
-				}
-				if n != reviewed {
-					t.Errorf("%s spells a derived contributor id in SQL (%d markers, %d of them in the reviewed statements): the id of a forge user is derived in forge_user.go", file, n, reviewed)
-				}
 			}
 			if !strings.Contains(code, layoutDeclares) && derivations > 0 {
 				t.Errorf("%s derives a contributor id itself (%d calls of PlatformUUID/GithubUUID): take it from forgeUser.contributorID (forge_user.go; db.GitHubUserContributorID outside the store)", file, derivations)
@@ -223,9 +233,9 @@ func TestForgeUserIdentityHasOneOwner(t *testing.T) {
 	if n := callsOfTheDerivation("example.go", []byte("package x\nfunc f() { _ = db.GithubUUID(1); _ = PlatformUUID(1, 2); _ = \"PlatformUUID(x)\" }\n")); n != 2 {
 		t.Errorf("the call reader counts %d derivations in an example with two calls and one mention, want 2", n)
 	}
-	for name, n := range knownSQLDerivations {
+	for name, n := range layoutSQLTwins {
 		if sqlDerivations[name] != n {
-			t.Errorf("the statement %s is listed with %d SQL spellings of a derived id and has %d: correct the list", name, n, sqlDerivations[name])
+			t.Errorf("the layout's SQL twin %s is listed with %d markers and has %d: correct the list", name, n, sqlDerivations[name])
 		}
 	}
 	if owners != 1 {
@@ -266,6 +276,9 @@ func TestForgeUserIdentityHasOneOwner(t *testing.T) {
 	}{
 		{"lpad(to_hex(ci.platform_user_id::bigint), 8, '0')", true},
 		{"WHERE right(cntrb_id::text, 15) = '00-000000000000'", true},
+		{"WHERE right(cntrb_id::text, 15) = '00-000000000001'", true},
+		{"AND c.cntrb_id::text LIKE '%000000000000'", true},
+		{"'0000000000000000000000')::uuid", false},
 		{"('x' || left(c.cntrb_id::text, 2))::bit(8)::int", true},
 		{"encode(sha256(convert_to(token, 'UTF8')), 'hex')", false},
 	} {

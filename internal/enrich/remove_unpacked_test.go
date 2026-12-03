@@ -4,6 +4,8 @@
 package enrich
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -132,5 +134,51 @@ func TestCVEStatesFromArchiveStopsWhenItsContextEnds(t *testing.T) {
 	}
 	if left := unpackedLeft(); len(left) != 0 {
 		t.Errorf("a read begun after the stop left %v in the work directory", left)
+	}
+}
+
+// unpackTo holds its bound on what it WRITES, not on what the entry's
+// header states (review round 6, R6-15: only the caller's header check was
+// tested). The entry is handed to it directly, past that check.
+//
+// The refused case needs a header that lies (review round 1 of 0.29.297,
+// C3): with an honest 1,000-byte entry, unpackTo without its io.LimitReader
+// still copied the 1,000 bytes and refused them by the count, so the test
+// passed on that mutant. Here the header claims 1 MiB over 2,000 bytes of
+// content: the bound stops the copy at max+1 bytes and refuses it
+// (ErrTooLarge); without the bound the copy reads to the end, where the
+// archive reader's size check fails (a format error, not ErrTooLarge).
+// Nothing is left in the directory. An honest 1,000-byte entry is written
+// whole under a bound of exactly 1,000.
+func TestUnpackToBoundsWhatItWrites(t *testing.T) {
+	entryOf := func(body string) *zip.File {
+		t.Helper()
+		packed := zipOf(t, map[string]string{"cves.zip": body})
+		r, err := zip.NewReader(bytes.NewReader(packed), int64(len(packed)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.File[0]
+	}
+	lying := entryOf(strings.Repeat("y", 2000))
+	lying.UncompressedSize64 = 1 << 20 // the header claims 1 MiB
+	for _, max := range []int64{999, 100} {
+		dir := t.TempDir()
+		if got, err := unpackTo(context.Background(), lying, dir, max); !errors.Is(err, ErrTooLarge) {
+			t.Errorf("2,000 bytes under a header of 1 MiB and a bound of %d: %q, %v; want ErrTooLarge", max, got, err)
+		}
+		if left, _ := filepath.Glob(filepath.Join(dir, "*")); len(left) != 0 {
+			t.Errorf("a refused unpack under a bound of %d left %v", max, left)
+		}
+	}
+	body := strings.Repeat("x", 1000)
+	entry := entryOf(body)
+	dir := t.TempDir()
+	got, err := unpackTo(context.Background(), entry, dir, 1000)
+	if err != nil {
+		t.Fatalf("1,000 bytes under a bound of exactly 1,000: %v, want it written", err)
+	}
+	if b, err := os.ReadFile(got); err != nil || string(b) != body {
+		t.Errorf("the unpacked file holds %d bytes (%v), want the entry's 1,000", len(b), err)
 	}
 }

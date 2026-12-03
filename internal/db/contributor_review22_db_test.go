@@ -465,7 +465,9 @@ func extendedMix(t *testing.T, withMerge bool) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	w := racedWriters()
-	const writers = 13
+	// 13 writers, and two for the second GitLab server (summary/77).
+	const writers = 15
+	ensureTestPlatform(t, store, secondGitLabServer)
 	sessions := make([]*PostgresStore, writers)
 	bufs := make([]*bytes.Buffer, writers)
 	for i := range sessions {
@@ -480,7 +482,7 @@ func extendedMix(t *testing.T, withMerge bool) {
 		}
 		return err
 	}
-	notOneRow, twoOnARow, deadGH, deadGL, failed, mergeFailed := 0, 0, 0, 0, 0, 0
+	notOneRow, twoOnARow, deadGH, deadGL, failed, mergeFailed, twoServers := 0, 0, 0, 0, 0, 0, 0
 	var firstErr, firstMergeErr error
 	var firstBad []string
 	var durations []time.Duration
@@ -497,8 +499,13 @@ func extendedMix(t *testing.T, withMerge bool) {
 		d1, d2, d3 := detID(1, n1), detID(1, n2), detID(1, n3)
 		seedRow(t, store, d3, tag+"-old3", tag+"-c@example.com", 0, n3, nil, tag+"-old3", "")
 		seedIdentity(t, store, d3, model.PlatformGitHub, n3, tag+"-old3", "")
-		removeContributors(t, store, d1, d2)
-		rows := []string{x, z1, z2, d1, d2, d3}
+		// s2 is the second GitLab server's user of X's number g, under X's
+		// login with another address: ANOTHER person (rule 2: X carries
+		// server 2's g and an address that differs), its own row at its
+		// derived id, never X.
+		s2 := detID(int16(secondGitLabServer), g)
+		removeContributors(t, store, d1, d2, s2)
+		rows := []string{x, z1, z2, d1, d2, d3, s2}
 		var pair CntrbIDCollision
 		if withMerge {
 			y := uuid.New().String()
@@ -527,6 +534,12 @@ func extendedMix(t *testing.T, withMerge bool) {
 			func() error { return w["batch"](sessions[9], model.PlatformGitHub, n3, tag, tag+"-c@example.com") },
 			func() error { return w["resolve"](sessions[10], model.PlatformGitHub, n3, tag, tag+"-c@example.com") },
 			func() error { return answer(sessions[11].RenameContributorGhLogin(ctx, d3, tag, n3)) },
+			func() error {
+				return answer(w["batch"](sessions[13], secondGitLabServer, g, tag, tag+"-gs@example.net"))
+			},
+			func() error {
+				return answer(w["resolve"](sessions[14], secondGitLabServer, g, tag, tag+"-gs@example.net"))
+			},
 		}
 		if withMerge {
 			fns = append(fns, func() error {
@@ -573,6 +586,14 @@ func extendedMix(t *testing.T, withMerge bool) {
 			deadGL++
 			why = append(why, "X's GitLab identity on a dead row")
 		}
+		if l := liveRowsOfForge(t, store, int16(secondGitLabServer), g); l != 1 || deadIdentities(t, store, int16(secondGitLabServer), g) > 0 {
+			notOneRow++
+			why = append(why, fmt.Sprintf("server %d's user %d on %d live rows", secondGitLabServer, g, l))
+		}
+		if own := ownerOf(t, store, secondGitLabServer, g); own != s2 || ownerOf(t, store, model.PlatformGitLab, g) != x {
+			twoServers++
+			why = append(why, fmt.Sprintf("server %d's user %d on %q (want %s), server 2's on %q (want X %s)", secondGitLabServer, g, own, s2, ownerOf(t, store, model.PlatformGitLab, g), x))
+		}
 		for _, id := range rows {
 			if k := gitHubNumbersOn(t, store, id); k > 1 {
 				twoOnARow++
@@ -585,9 +606,9 @@ func extendedMix(t *testing.T, withMerge bool) {
 	}
 	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
 	q := func(f float64) time.Duration { return durations[int(f*float64(len(durations)-1))] }
-	t.Logf("RESULT merge=%v rounds=%d not-one-live-row=%d row-with-two-github-accounts=%d github-identity-on-dead-row=%d gitlab-identity-on-dead-row=%d writers-failed=%d operator-merge-failed=%d deadlock-retries=%d max-retries-in-a-round=%d round p50=%s p90=%s max=%s",
-		withMerge, extendedMixRounds, notOneRow, twoOnARow, deadGH, deadGL, failed, mergeFailed, retriesIn(bufs), maxRetries, q(0.5), q(0.9), q(1))
-	if notOneRow+twoOnARow+deadGH+deadGL+failed+mergeFailed != 0 {
+	t.Logf("RESULT merge=%v rounds=%d not-one-live-row=%d row-with-two-github-accounts=%d github-identity-on-dead-row=%d gitlab-identity-on-dead-row=%d second-server-user-not-its-own=%d writers-failed=%d operator-merge-failed=%d deadlock-retries=%d max-retries-in-a-round=%d round p50=%s p90=%s max=%s",
+		withMerge, extendedMixRounds, notOneRow, twoOnARow, deadGH, deadGL, twoServers, failed, mergeFailed, retriesIn(bufs), maxRetries, q(0.5), q(0.9), q(1))
+	if notOneRow+twoOnARow+deadGH+deadGL+twoServers+failed+mergeFailed != 0 {
 		t.Errorf("want 0 of every class; first writer error %v, first merge error %v; %s", firstErr, firstMergeErr, strings.Join(firstBad, " | "))
 	}
 }

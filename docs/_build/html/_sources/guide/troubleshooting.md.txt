@@ -886,11 +886,11 @@ Pick whichever matches your trigger:
 #    List-only mode: needrestart reports what *would* restart but never does it,
 #    so a library update no longer bounces postgresql under a live fleet.
 sudo sed -i "s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = 'l';/" /etc/needrestart/needrestart.conf
-#    (or, to keep auto-restart for everything EXCEPT postgresql, add a blacklist
-#     entry instead:  $nrconf{override_rc} = { qr(^postgresql) => 0 };  )
+#    Or, to keep auto-restart for everything EXCEPT postgresql, add the
+#    blacklist entry shown after this block to the same file instead.
 
-# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC;
-#    09:00 below stands for whatever is genuinely low-traffic for your fleet):
+# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,
+#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):
 sudo systemctl edit apt-daily-upgrade.timer
 #    [Timer]
 #    OnCalendar=
@@ -903,6 +903,12 @@ sudo dpkg-reconfigure -plow unattended-upgrades   # disable, and patch on your o
 # Verify nothing restarts postgresql automatically afterward:
 sudo needrestart -r l        # 'l' = list only; should NOT show postgresql being restarted
 systemctl list-timers --all  # confirm the apt-daily-upgrade window moved
+```
+
+The blacklist entry for option A, a line of Perl in `/etc/needrestart/needrestart.conf` (not a shell command):
+
+```perl
+$nrconf{override_rc} = { qr(^postgresql) => 0 };
 ```
 
 A custom backup cron doing `systemctl restart postgresql` (found via `crontab -l` / `/etc/cron.*`) should either use online backup (`pg_basebackup` / WAL archiving — no restart needed) or run in a maintenance window you've coordinated with collection.
@@ -1681,7 +1687,7 @@ msg="case-variant duplicate repos present; skipping unique index uq_repos_repo_g
 aveloxis deploy-checklist --pending # first: the deploy steps not done yet, if any
                                     # (the migrate creates the LOWER(repo_git)
                                     # lookup index and WARNs + skips the unique
-                                    # index while dups remain; with no checklist,
+                                    # index while dups remain. With no checklist:
                                     # stop all, migrate --skip-views, start all)
 aveloxis stop serve                 # optional — dedup-repos skips mid-flight
                                     # pairs, but a quiet window drains all in one run
@@ -1699,7 +1705,15 @@ existing row, and the Phase 0 self-heal corrects any stored casing that
 differs from the forge's canonical spelling. The unique index is the
 final DB-level guarantee once the fleet is clean. Generic-git repos
 (platform 3) deliberately stay byte-exact — unknown hosts may be
-case-sensitive.
+case-sensitive. The one exception is a GitLab URL on a host that is not
+the configured GitLab instance: it is stored as generic git, but an add
+that parsed it as GitLab (and `FindRepoByURL`) resolves its case variants
+to the stored row, since GitLab paths are case-insensitive on any server.
+The unique index and `dedup-repos` do not cover such rows; two adds of
+such a URL at once wait for each other on an advisory lock instead
+(0.29.300). Duplicates of such a URL can come only from 0.29.296–0.29.299;
+remove the extra row by hand (the 0.29.300 entry of the upgrade guide has
+the query that finds them).
 
 ---
 

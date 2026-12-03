@@ -6,6 +6,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync/atomic"
 	"time"
 
@@ -60,7 +61,7 @@ func (s *Scheduler) runSupplyChainRefresh(ctx context.Context) {
 // views were refreshed.
 func (s *Scheduler) refreshSupplyChainViews(ctx context.Context) bool {
 	start := time.Now()
-	err := db.RefreshSupplyChainViews(ctx, s.store, s.logger)
+	err := s.supplyChainRefresher()(ctx, s.store, s.logger)
 	if errors.Is(err, context.Canceled) {
 		s.logger.Info("supply-chain view refresh interrupted by shutdown")
 		return false
@@ -78,6 +79,15 @@ func (s *Scheduler) refreshSupplyChainViews(ctx context.Context) bool {
 	s.supplyChainRefreshFailures.Store(0)
 	s.supplyChainRetryAt.Store(0)
 	return true
+}
+
+// supplyChainRefresher is the refresh the two paths run: the seam when a
+// test set one, db.RefreshSupplyChainViews otherwise.
+func (s *Scheduler) supplyChainRefresher() func(ctx context.Context, pg *db.PostgresStore, logger *slog.Logger) error {
+	if s.refreshSupplyChain != nil {
+		return s.refreshSupplyChain
+	}
+	return db.RefreshSupplyChainViews
 }
 
 // requestSupplyChainRefresh asks for a refresh of the supply-chain views

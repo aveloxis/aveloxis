@@ -176,6 +176,13 @@ func TestAdvisoryFeedPass(t *testing.T) {
 	if n != 4 || failed != 1 {
 		t.Errorf("fetched %d, failed %d; want 4 and 1", n, failed)
 	}
+	// The store is told which records were READ (review round 7, R7-11:
+	// recorded and never asserted): the four fetched, not the stub made for
+	// the failure, which names nothing.
+	sort.Strings(store.named)
+	if want := []string{"ADV-HELD-OLDER", "ADV-NEWEST", "ADV-OLD-DECODER", "ADV-OLDEST"}; !reflect.DeepEqual(store.named, want) {
+		t.Errorf("named %v to the store, want the records read, %v", store.named, want)
+	}
 	// The failure has a row to be counted on, and is counted; the
 	// not-found is recorded for the row the store holds.
 	if !reflect.DeepEqual(store.stubs, []string{"ADV-FAILS"}) || !reflect.DeepEqual(store.failures, []string{"ADV-FAILS"}) {

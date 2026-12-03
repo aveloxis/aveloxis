@@ -48,16 +48,28 @@ WITH candidates AS (
   FROM aveloxis_data.contributors
   JOIN aveloxis_data.contributor_identities ci ON contributors.cntrb_id = ci.cntrb_id
   -- The pair's account, as the loser rule reads it (forge_user.go's obs):
-  -- the GitHub and GitLab platform ids are model.PlatformGitHub (1) and
-  -- model.PlatformGitLab (2); one GitLab instance, so no instance.
-  CROSS JOIN LATERAL (SELECT ci.platform_id, ci.platform_user_id AS user_id, ''::text AS instance,
+  -- its own platform_id (the server) and number, and the derived id
+  -- (identityDerivedIDSQL, the SQL twin of the layout). github and gitlab
+  -- stay the literals 1 and 2 (model.PlatformGitHub, model.PlatformGitLab)
+  -- on purpose: they name the servers whose numbers the mirror columns hold
+  -- (gh_user_id platform 1's, gl_id platform 2's), not the families.
+  CROSS JOIN LATERAL (SELECT ci.platform_id, ci.platform_user_id AS user_id,
                              1::smallint AS github, 2::smallint AS gitlab,
-                             (lpad(to_hex(ci.platform_id::int), 2, '0') ||
-                              lpad(to_hex(ci.platform_user_id::bigint), 8, '0') ||
-                              '0000000000000000000000')::uuid AS det_id) obs
+                             ` + identityDerivedIDSQL + ` AS det_id) obs
   WHERE contributors.cntrb_login != ''
-    AND NOT (contributors.cntrb_id::text LIKE '01%' AND contributors.cntrb_id::text LIKE '%000000000000')
+    -- Not a row at a GitHub-derived id (either layout; the literal 1 is
+    -- github.com's platform_id): the candidates the command has taken
+    -- since v0.22.2, GitLab-derived rows among them.
+    AND NOT (` + contributorRowIDIsDerivedSQL + ` AND ` + contributorRowIDForgeSQL + ` = 1)
     AND ci.platform_user_id > 0
+    -- Numbers of layout A only: no number above 2^32-1 exists on either
+    -- database (summary/77 §8, Q21b). The twin derives B' all the same.
+    -- The set is the same as before the twin for every id a release has
+    -- written: the old row test (a GitHub byte 0 and bytes 10..15 zero) and
+    -- the derived tail test above agree on layouts A and B,
+    -- and differ only for a random id with bytes 10..15 zero and byte 9
+    -- non-zero (2^-48) or a tail of B' (no stored row, Q21a); see
+    -- candidateSetSQL (cntrb_id_migrate.go).
     AND ci.platform_user_id <= 4294967295
     AND COALESCE(contributors.cntrb_deleted, 0) = 0
 ),
@@ -198,12 +210,12 @@ var ErrCollisionPairChanged = errors.New("the collision pair changed since it wa
 // each, whether it is live, its data_collection_date, and whether the
 // pair's identity row is on it.
 // The last column says whether the row is (also) another account's
-// (isAnotherAccountsRowSQL); $2..$7 are the pair's account as forge_user.go's
-// obs: platform, number, instance, the GitHub and GitLab platform ids, the
-// derived id.
+// (isAnotherAccountsRowSQL); $2..$6 are the pair's account as forge_user.go's
+// obs: platform, number, the platform ids of the GitHub and GitLab mirror
+// numbers, the derived id.
 const mergePairStateSQL = `
-	WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS instance,
-	                    $5::smallint AS github, $6::smallint AS gitlab, $7::uuid AS det_id)
+	WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
+	                    $4::smallint AS github, $5::smallint AS gitlab, $6::uuid AS det_id)
 	SELECT contributors.cntrb_id::text, COALESCE(contributors.cntrb_deleted, 0) = 0,
 	       COALESCE(contributors.data_collection_date, NOW()),
 	       EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i

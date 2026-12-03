@@ -59,7 +59,7 @@ const answersForAnotherAccountSQL = `
 		FROM unnest($1::uuid[], $2::smallint[], $3::bigint[], $4::uuid[])
 		     WITH ORDINALITY AS a(cntrb_id, platform_id, user_id, det_id, ord)
 		CROSS JOIN LATERAL (
-			WITH obs AS (SELECT a.platform_id AS platform_id, a.user_id AS user_id, ''::text AS instance,
+			WITH obs AS (SELECT a.platform_id AS platform_id, a.user_id AS user_id,
 			                    $5::smallint AS github, $6::smallint AS gitlab, a.det_id AS det_id)
 			SELECT ` + carriesAnotherUserOfTheForgeSQL + ` AS another
 			FROM aveloxis_data.contributors
@@ -105,9 +105,10 @@ func (s *PostgresStore) RecordEnrichmentAnswers(ctx context.Context, answers []E
 		return report, nil
 	}
 
-	// Which answers are another account's. An answer with no number, or of
-	// an instance no id derives for, is not asked about here: the batch
-	// writes the first as a login alone and skips the second itself.
+	// Which answers are another account's. An answer with no positive
+	// number derives no id (forgeUser.contributorID; every numbered user of
+	// any server derives one, by its platform_id) and is not asked about
+	// here: the batch writes it as a login alone.
 	var rows, dets []string
 	var platforms []int16
 	var numbers []int64

@@ -472,32 +472,45 @@ func TestRule2ReadsMailboxesAndAliases(t *testing.T) {
 	}
 }
 
-// F6. An observation of another INSTANCE of a forge, as the store sends it
-// (obsArgs): the number goes WITH the instance, so the rules read it as an
-// account of another forge (rule 2), never as a login alone, which is the
-// weakest rule. Nothing is written to a row for it.
-func TestAnObservationOfAnotherInstanceIsNeverALoginAlone(t *testing.T) {
+// F6. An observation of another SERVER of a forge, as the store sends it
+// (obsArgs): the number goes with the server's own platform_id and its own
+// derived id, so the rules read it as an account of another forge (rule
+// 2), never as a login alone, which is the weakest rule, and never as the
+// account of the same number on the database's historical server. Nothing
+// is written to that row for it. (Before chunk 2's storage step a second
+// server was an instance string and derived no id; it is the server's
+// platform_id now, summary/77.)
+func TestAnObservationOfAnotherServerIsNeverALoginAlone(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
-	h := newLoginHolder(t, store, "instance-obs", model.PlatformGitHub, holderMirrorAndIdentity, "row@example.org")
-	o := observation{platform: int16(model.PlatformGitHub), instance: "github.example.org", userID: h.uid, login: h.login, address: "other@example.net"}
+	ensureTestPlatform(t, store, secondGitLabServer)
+	h := newLoginHolder(t, store, "server-obs", model.PlatformGitLab, holderMirrorAndIdentity, "row@example.org")
+	o := observation{platform: int16(secondGitLabServer), userID: h.uid, login: h.login, address: "other@example.net"}
 	args := o.obsArgs()
 	if args[1] == nil {
-		t.Fatalf("obsArgs sends no user number for an observation of another instance: the rules would read it as a login alone")
+		t.Fatalf("obsArgs sends no user number for an observation of another server: the rules would read it as a login alone")
 	}
-	if args[6] != nil {
-		t.Errorf("obsArgs sends the derived id %v for another instance, want none", args[6])
+	if want := PlatformUUID(int(secondGitLabServer), h.uid).String(); args[6] != want {
+		t.Errorf("obsArgs sends the derived id %v for server %d, want %s", args[6], secondGitLabServer, want)
 	}
+	if args[6] == h.id {
+		t.Fatalf("server %d's user %d derives the id of server 2's user %d (%s)", secondGitLabServer, h.uid, h.uid, h.id)
+	}
+	// takes and adoptable are false: the row carries another forge's number
+	// (server 2's, in gl_id and its identity row) and another address. The
+	// mirror fragment answers for gl_id alone, which is server 2's, so a row
+	// that carries no other number of server 198 reads true; no statement
+	// writes a mirror without first owning the identity or taking the row.
 	got := pathsText(t, store, `
 		WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, $4::text AS address,
 		                    $5::text AS login, $6::smallint AS github, $7::smallint AS gitlab,
-		                    $8::uuid AS det_id, $9::text AS instance)
+		                    $8::uuid AS det_id)
 		SELECT `+takesObservationSQL+`::text || '|' || `+adoptableByLoginSQL+`::text || '|' || `+mirrorIsOfObservedForgeUserSQL+`::text
 		FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, append([]any{h.id}, args...)...)
-	if got != "false|false|false" {
-		t.Errorf("an observation of another instance, with another address, against a numbered row reads takes|adoptable|mirror = %s, want false|false|false", got)
+	if got != "false|false|true" {
+		t.Errorf("an observation of another server, with another address, against a numbered row reads takes|adoptable|mirror = %s, want false|false|true", got)
 	}
-	// The same number on another instance is not the row's account: no
+	// The same number on another server is not the row's account: no
 	// login history for it.
 	before := historyOf(t, store, h.id)
 	tx, err := store.pool.Begin(ctx)
@@ -512,7 +525,7 @@ func TestAnObservationOfAnotherInstanceIsNeverALoginAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := historyOf(t, store, h.id); got != before {
-		t.Errorf("login history %q after an observation of another instance, was %q", got, before)
+		t.Errorf("login history %q after an observation of another server, was %q", got, before)
 	}
 }
 
@@ -599,7 +612,7 @@ func TestTheBatchFillsTheLoginWithTheNumber(t *testing.T) {
 // first byte is not a forge with user numbers carries no number.
 func TestAnIDThatIsNoForgesDerivedIDCarriesNoNumber(t *testing.T) {
 	store := openTestStore(t)
-	probe := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, ''::text AS instance,
+	probe := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
 		                    $4::smallint AS github, $5::smallint AS gitlab, NULL::uuid AS det_id, ''::text AS address)
 		SELECT (SELECT nums.differing::text || '|' || nums.other::text || '|' || (nums.same OR nums.differing)::text FROM obs, LATERAL ` + forgeNumbersOfRowSQL + ` nums)
 		FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`

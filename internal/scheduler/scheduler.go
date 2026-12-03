@@ -209,6 +209,11 @@ type Scheduler struct {
 	// which a request is left waiting.
 	supplyChainRefreshFailures atomic.Int32
 	supplyChainRetryAt         atomic.Int64
+	// refreshSupplyChain is the refresh itself; nil is
+	// db.RefreshSupplyChainViews, which is what serve runs (a test seam:
+	// review round 1, B9, the failure path of a requested refresh). Read
+	// through supplyChainRefresher.
+	refreshSupplyChain func(ctx context.Context, pg *db.PostgresStore, logger *slog.Logger) error
 	// v0.27.52: guards the orgRefreshTicker's unscoped full pass.
 	// v0.27.83: the poll-tick demand scan (maybeScanNewOrgs) runs
 	// under its OWN flag below — sharing this one meant an org
@@ -799,7 +804,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 			// on it, exactly as in a scan. A retry would ask the same
 			// and get the same; the scan's own WARN lines name both.
 			return res.VulnsWritten > 0 || res.VulnsResolved > 0, nil
-		}, s.logger, tickerOn, settleEvery, s.requestSupplyChainRefresh)
+		}, s.logger, tickerOn, keyFillRows == 0, settleEvery, s.requestSupplyChainRefresh)
 	})
 
 	// 0.29.246: the ticker's feed. It reads OSV's modified lists and
@@ -1623,8 +1628,27 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		return
 	}
 
+	// The host guard (summary/77 §1 item 1; 0.30.0's decision of
+	// 2026-09-14): a GitLab repository whose host is not the configured
+	// GitLab instance is another server's, and its users' numbers must not
+	// be read as the configured server's (SR-6). Its git-only phases run;
+	// prelim (whose 404 marks a repository gone) and the API phases do
+	// not, so it never reaches the GitLab API client. The job is recorded
+	// not successful with the refusal as last_error, and force_full_collect
+	// is set (buildOutcome), so the API history is collected in full once
+	// the server is configured. The stored row is not rewritten (SR-7).
+	hostErr := s.gitLabHostCheck(repo)
+	if hostErr != nil {
+		s.logger.Error("GitLab repository is not on the configured GitLab instance — prelim and the API phases are skipped, the git-only phases run, and the job is recorded not successful with force_full_collect set",
+			"repo_id", job.RepoID, "repo_git", platform.RedactURLUserinfo(repo.GitURL), "platform_id", repo.Platform, "error", hostErr)
+		hostErr = jobHostRefusal(hostErr, "prelim and the API phases were skipped")
+	}
+
 	// Prelim phase: check for redirects and duplicates.
-	prelim, err := collector.RunPrelim(ctx, s.store, repo, s.logger)
+	var prelim *collector.PrelimResult
+	if hostErr == nil {
+		prelim, err = collector.RunPrelim(ctx, s.store, repo, s.logger)
+	}
 	if errors.Is(err, context.Canceled) {
 		return // shutdown, not a failure
 	}
@@ -1642,6 +1666,23 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		}
 		s.skipJob(ctx, job.RepoID, prelim.SkipReason)
 		return
+	}
+
+	// A redirect in this same job (review round 1 of 0.29.296, B1): prelim
+	// follows a rename and rewrites repo_git and this job's repo with the
+	// platform kept, so a redirect to another host would hand the
+	// configured server's client another server's owner and name. The guard
+	// is asked again of the URL prelim left (a pure check; nil when nothing
+	// moved), and its refusal is the one above: no API phase, the git-only
+	// phases, not successful, force_full_collect, never gone (prelim has
+	// run; a 404 would have skipped the job before here). 0.30.0 chooses its
+	// client after prelim (clientForRepo) for the same reason.
+	if hostErr == nil {
+		if hostErr = s.gitLabHostCheck(repo); hostErr != nil {
+			s.logger.Error("GitLab repository is not on the configured GitLab instance after prelim followed a redirect — the API phases are skipped, the git-only phases run, and the job is recorded not successful with force_full_collect set",
+				"repo_id", job.RepoID, "repo_git", platform.RedactURLUserinfo(repo.GitURL), "platform_id", repo.Platform, "error", hostErr)
+			hostErr = jobHostRefusal(hostErr, "prelim followed a redirect to that host, and the API phases were skipped")
+		}
 	}
 
 	// Generic git repos skip API collection — they only get facade, analysis,
@@ -1666,7 +1707,9 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// zero-data gate stands down for a facade error only then (PR #226
 	// Copilot review 5458877691; L10 round 1 on 0.29.80).
 	incremental := false
-	if !repo.Platform.IsGitOnly() {
+	if hostErr != nil {
+		err = hostErr
+	} else if !repo.Platform.IsGitOnly() {
 		client, clientErr := s.selectClient(repo.Platform)
 		if clientErr != nil {
 			s.logger.Error("unknown platform", "repo_id", job.RepoID, "platform", repo.Platform)
@@ -1843,12 +1886,18 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	if !outcome.success && outcome.forceFull {
 		err = s.store.SetForceFullCollect(ctx, job.RepoID, true)
 		if errors.Is(err, context.Canceled) {
-			return // shutdown: armed again only if a later job fails with a PR-batch error (errors.Is on that error)
+			return // shutdown: armed again by the next job that fails with the same class (errors.Is on that error)
+		}
+		// The class that armed it, said as it is (L9): a GraphQL PR batch
+		// error, or the host guard's refusal (summary/77).
+		why := "GraphQL PR batch error class"
+		if hostErr != nil {
+			why = "the repository is on a GitLab host that is not the configured instance"
 		}
 		if err != nil {
-			s.logger.Warn("failed to set force_full_collect flag", "repo_id", job.RepoID, "error", err)
+			s.logger.Warn("failed to set force_full_collect flag", "repo_id", job.RepoID, "reason", why, "error", err)
 		} else {
-			s.logger.Warn("force_full_recollect set — GraphQL PR batch error class, next cycle will re-collect from since=zero",
+			s.logger.Warn("force_full_recollect set — "+why+", next API collection will re-collect from since=zero",
 				"repo_id", job.RepoID,
 				"owner", repo.Owner, "repo", repo.Name,
 				"error", outcome.errMsg)
@@ -2008,6 +2057,26 @@ func (s *Scheduler) skipJob(ctx context.Context, repoID int64, reason string) {
 	if err != nil {
 		s.logger.Warn("failed to record job skip", "repo_id", repoID, "error", err)
 	}
+}
+
+// gitLabHostCheck is the host guard for a stored repository: nil, or the
+// refusal (platform.ErrGitLabHostNotConfigured, with its host and the fix)
+// for a GitLab repository whose host is not this deployment's GitLab
+// instance (gitlabAPIBase, the scheduler's one reading of gitlab.base_url),
+// compared by the one rule (platform.RepoPlatformOnDeployment).
+func (s *Scheduler) gitLabHostCheck(repo *model.Repo) error {
+	return platform.GitLabRepoHostCheck(repo.Platform, repo.GitURL, platform.GitLabHints(s.gitlabAPIBase()))
+}
+
+// jobHostRefusal is the host guard's refusal as a job records it in
+// last_error: the shared text (its host, the configured instance, the fix),
+// which begins with the sentinel's text the docs quote, and then what THIS
+// job did (review round 1 of 0.29.296, B5: the shared text said what a job
+// does, which was wrong where the collect command or a backfill returns it).
+// errors.Is still finds platform.ErrGitLabHostNotConfigured, which arms
+// force_full_collect (buildOutcome).
+func jobHostRefusal(refusal error, what string) error {
+	return fmt.Errorf("%w. This collection: %s; the git-only phases ran; the job is recorded not successful and force_full_collect is set", refusal, what)
 }
 
 // selectClient returns the platform client for the given platform, or an error
@@ -2407,7 +2476,11 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 	if collectionErr != nil {
 		out.success = false
 		out.errMsg = collectionErr.Error()
-		out.forceFull = errors.Is(collectionErr, platform.ErrPRBatch)
+		// The host guard's refusal (summary/77) arms it too: the git-only
+		// cycles advance nothing (the job is not successful), and the first
+		// API collection once the server is configured must walk its whole
+		// history.
+		out.forceFull = errors.Is(collectionErr, platform.ErrPRBatch) || errors.Is(collectionErr, platform.ErrGitLabHostNotConfigured)
 	} else if result != nil && len(result.Errors) > 0 {
 		out.success = false
 		out.errMsg = result.Errors[0].Error()

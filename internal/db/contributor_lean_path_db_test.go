@@ -83,7 +83,7 @@ var (
 // the conflict arm is guarded by the home the probe found.
 const (
 	leanInsertValues = "VALUES (COALESCE($1::uuid, gen_random_uuid()), $2,$3,$4,$5,$6,$7,$8,'aveloxis',$9,'GitHub API') ON CONFLICT (cntrb_login) WHERE cntrb_login != '' DO UPDATE SET"
-	leanInsertGuard  = "WHERE $11::bigint IS NULL OR (contributors.cntrb_id = $18::uuid AND (contributors.cntrb_id = $1::uuid OR COALESCE(contributors.cntrb_deleted, 0) = 0)) RETURNING cntrb_id, (xmax = 0),"
+	leanInsertGuard  = "WHERE $11::bigint IS NULL OR (contributors.cntrb_id = $17::uuid AND (contributors.cntrb_id = $1::uuid OR COALESCE(contributors.cntrb_deleted, 0) = 0)) RETURNING cntrb_id, (xmax = 0),"
 	leanLoginLookup  = "SELECT cntrb_id::text, COALESCE(cntrb_deleted, 0) = 0 FROM aveloxis_data.contributors WHERE cntrb_login = $1 AND cntrb_login <> ''"
 )
 
@@ -577,7 +577,7 @@ func TestTheCommitResolversOwnRowWriteByTheMirrorNumber(t *testing.T) {
 func TestTheSetwiseGitHubUserTestAgreesWithTheFragment(t *testing.T) {
 	store := openTestStore(t)
 	gh, gl := model.PlatformGitHub, model.PlatformGitLab
-	both := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id, ''::text AS instance,
+	both := `WITH obs AS (SELECT $2::smallint AS platform_id, $3::bigint AS user_id,
 		                    $2::smallint AS github, $4::smallint AS gitlab, NULL::uuid AS det_id, ''::text AS address)
 		SELECT ` + carriesNoGitHubUserSetwiseSQL + `::text || '|' ||
 		       (SELECT NOT (nums.same OR nums.differing) FROM obs, LATERAL ` + forgeNumbersOfRowSQL + ` nums)::text

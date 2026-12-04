@@ -207,6 +207,7 @@ func runLoadFoundationOrgs(cfgPath string, opts foundationOrgsOpts) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 	// The loaders write groups and organisation registrations as the
 	// operator acting for the dashboard user (stage 1 of summary/59: only
 	// the admin service writes them; no hooks — the CLI has no caches).

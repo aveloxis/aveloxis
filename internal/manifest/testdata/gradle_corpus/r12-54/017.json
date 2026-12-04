@@ -1,0 +1,24 @@
+{
+ "source": "r12-54",
+ "index": 17,
+ "name": "N N18 the root build.gradle -> sub/build.gradle, sub is project :sub",
+ "files": {
+  "gradle.properties": "v=1.5\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'sub'\n",
+  "sub/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "sub/gradle.properties": "v=2.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "sub/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "build.gradle": "sub/build.gradle"
+ }
+}

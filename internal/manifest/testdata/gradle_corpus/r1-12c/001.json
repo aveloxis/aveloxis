@@ -1,0 +1,22 @@
+{
+ "source": "r1-12c",
+ "index": 1,
+ "name": "G10 two scripts in subprojects set one name",
+ "files": {
+  "a.gradle": "ext.libVersion = '2.0'\n",
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "b.gradle": "ext.libVersion = '5.0'\n",
+  "build.gradle": "subprojects {\n    apply from: \"$rootDir/a.gradle\"\n    apply from: \"$rootDir/b.gradle\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "5.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

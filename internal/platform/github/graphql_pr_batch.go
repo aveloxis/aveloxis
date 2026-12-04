@@ -402,6 +402,7 @@ const prNodeFragment = `
           requestedReviewer {
             __typename
             ... on User { id databaseId login avatarUrl url name email }
+            ... on Bot { id databaseId login avatarUrl url }
           }
         }
         pageInfo { hasNextPage endCursor }
@@ -409,7 +410,7 @@ const prNodeFragment = `
       reviews(first: 50) {
         nodes {
           databaseId id state body submittedAt authorAssociation url
-          author { __typename login ... on User { id databaseId avatarUrl url } ... on Bot { id databaseId avatarUrl url } }
+          author { __typename login ... on User { id databaseId avatarUrl url } ... on Bot { id databaseId avatarUrl url } ... on Organization { id databaseId avatarUrl url } }
           commit { oid }
         }
         pageInfo { hasNextPage endCursor }
@@ -417,7 +418,7 @@ const prNodeFragment = `
       comments(first: 50) {
         nodes {
           databaseId id body createdAt updatedAt url authorAssociation
-          author { __typename login ... on User { id databaseId avatarUrl url name email } ... on Bot { id databaseId avatarUrl url } }
+          author { __typename login ... on User { id databaseId avatarUrl url name email } ... on Bot { id databaseId avatarUrl url } ... on Organization { id databaseId avatarUrl url } }
         }
         pageInfo { hasNextPage endCursor }
       }
@@ -802,7 +803,7 @@ func mapPRNodeToStagedPR(n *prBatchPRNode, number int) StagedPR {
 		if n.HeadRepository != nil && n.HeadRefName != "" {
 			if owner := ownerFromNameWithOwner(n.HeadRepository.NameWithOwner); owner != "" {
 				staged.MetaHead.Label = owner + ":" + n.HeadRefName
-				staged.MetaHead.AuthorRef = model.UserRef{Login: owner}
+				staged.MetaHead.AuthorRef = metaOwnerRefFromGraphQL(n.HeadRepository, owner)
 			}
 		}
 	}
@@ -816,7 +817,7 @@ func mapPRNodeToStagedPR(n *prBatchPRNode, number int) StagedPR {
 		if n.BaseRepository != nil && n.BaseRefName != "" {
 			if owner := ownerFromNameWithOwner(n.BaseRepository.NameWithOwner); owner != "" {
 				staged.MetaBase.Label = owner + ":" + n.BaseRefName
-				staged.MetaBase.AuthorRef = model.UserRef{Login: owner}
+				staged.MetaBase.AuthorRef = metaOwnerRefFromGraphQL(n.BaseRepository, owner)
 			}
 		}
 	}
@@ -873,6 +874,15 @@ func mapPRState(state string, mergedAt *time.Time) string {
 // The __typename distinguishes User / Bot / Organization so contributor
 // resolution can dedupe bot accounts the same way REST does (via the
 // "type" field on /users/{login}).
+//
+// The actor selections fetch databaseId for every account type whose number
+// is a GitHub user number: User, Bot and Organization (review 17, R17-7).
+// Two actor types stay login-only on purpose, and their references carry no
+// number: EnterpriseUserAccount has no databaseId in the schema, and a
+// Mannequin (a placeholder for imported history) has one whose number space
+// was not verified against the user numbers the derived contributor ids are
+// made from. A login-only reference is resolved by its login, only to a row
+// the login rules let it reach.
 func userRefFromGraphQL(u *prBatchUser) model.UserRef {
 	if u == nil {
 		return model.UserRef{}
@@ -931,19 +941,48 @@ func repoFromGraphQL(r *prBatchRepo, headOrBase string, origin model.DataOrigin)
 	}
 	// v0.27.104: the query has selected owner{login databaseId __typename}
 	// since v0.18.1 — mapping it enables pr_cntrb_id resolution.
-	if r.Owner != nil {
-		ownerType := r.Owner.Typename
-		if ownerType == "" {
-			ownerType = "User"
-		}
-		out.OwnerRef = model.UserRef{
-			PlatformID: r.Owner.DatabaseID,
-			Login:      r.Owner.Login,
-			NodeID:     r.Owner.ID, // v0.27.106 (PR #184) — close the owner-sourced node_id gap
-			Type:       ownerType,
-		}
+	if ref, ok := ownerRefFromGraphQL(r); ok {
+		out.OwnerRef = ref
 	}
 	return out
+}
+
+// ownerRefFromGraphQL is the reference to a repository's owner as the
+// query fetched it: the login WITH the owner's databaseId, node id and
+// type. ONE spelling, for the two rows of a pull request that name the
+// owner (the repo row and the meta row), so that both resolve to one
+// contributor. False when the node has no owner object.
+func ownerRefFromGraphQL(r *prBatchRepo) (model.UserRef, bool) {
+	if r == nil || r.Owner == nil {
+		return model.UserRef{}, false
+	}
+	ownerType := r.Owner.Typename
+	if ownerType == "" {
+		ownerType = "User"
+	}
+	return model.UserRef{
+		PlatformID: r.Owner.DatabaseID,
+		Login:      r.Owner.Login,
+		NodeID:     r.Owner.ID, // v0.27.106 (PR #184) — close the owner-sourced node_id gap
+		Type:       ownerType,
+	}, true
+}
+
+// metaOwnerRefFromGraphQL is the owner reference of a head or base meta
+// row, for the owner name the row's label was built from. A login is not an
+// identity (docs/architecture/contributor-resolution.md, "Login is not
+// identity"): the reference was the name alone, although the same query
+// had fetched the owner's number, so the resolver gave the meta row to
+// whichever contributor held that login while the repo row of the same
+// pull request went by the number. It is the repo row's reference now
+// (ownerRefFromGraphQL). The name alone remains only when the node carries
+// no owner object, or one under another login than the label names: no
+// number is given to a name it was not fetched for.
+func metaOwnerRefFromGraphQL(r *prBatchRepo, owner string) model.UserRef {
+	if ref, ok := ownerRefFromGraphQL(r); ok && ref.Login == owner {
+		return ref
+	}
+	return model.UserRef{Login: owner}
 }
 
 // paginateOversizedChildren is invoked for every PR after the main batch
@@ -1113,7 +1152,7 @@ func (c *Client) paginatePRReviews(ctx context.Context, owner, repo string, numb
       reviews(first: 100, after: $after) {
         nodes {
           databaseId id state body submittedAt authorAssociation url
-          author { __typename login ... on User { id databaseId avatarUrl url } ... on Bot { id databaseId avatarUrl url } }
+          author { __typename login ... on User { id databaseId avatarUrl url } ... on Bot { id databaseId avatarUrl url } ... on Organization { id databaseId avatarUrl url } }
           commit { oid }
         }
         pageInfo { hasNextPage endCursor }
@@ -1249,7 +1288,7 @@ func (c *Client) paginatePRReviewers(ctx context.Context, owner, repo string, nu
   repository(owner: $owner, name: $repo) {
     pullRequest(number: $number) {
       reviewRequests(first: 100, after: $after) {
-        nodes { requestedReviewer { __typename ... on User { id databaseId login avatarUrl url } } }
+        nodes { requestedReviewer { __typename ... on User { id databaseId login avatarUrl url } ... on Bot { id databaseId login avatarUrl url } } }
         pageInfo { hasNextPage endCursor }
       }
     }
@@ -1301,7 +1340,7 @@ func (c *Client) paginatePRComments(ctx context.Context, owner, repo string, num
       comments(first: 100, after: $after) {
         nodes {
           databaseId id body createdAt updatedAt url authorAssociation
-          author { __typename login ... on User { id databaseId avatarUrl url name email } ... on Bot { id databaseId avatarUrl url } }
+          author { __typename login ... on User { id databaseId avatarUrl url name email } ... on Bot { id databaseId avatarUrl url } ... on Organization { id databaseId avatarUrl url } }
         }
         pageInfo { hasNextPage endCursor }
       }

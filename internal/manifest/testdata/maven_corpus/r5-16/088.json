@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 88,
+ "name": "m01 -B",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-B\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

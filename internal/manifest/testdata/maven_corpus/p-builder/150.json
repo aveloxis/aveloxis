@@ -1,0 +1,20 @@
+{
+ "source": "p-builder",
+ "index": 150,
+ "name": "S11c -s and its value on one line",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies><profiles><profile><id>p</id><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n",
+  ".mvn/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><activeProfiles><activeProfile>p</activeProfile></activeProfiles></settings>\n",
+  ".mvn/maven.config": "-s .mvn/settings.xml\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] Error executing Maven. | [ERROR] The specified user settings file does not exist: /private/tmp/claude-501/-Users-sean-github-aveloxis-aveloxis/3e2c35f7-a961-47e3-9880-251c09df2b5e/scratchpad/par/mvn1-probes/trees/S11c_-s_and_its_value_on_one_line/ .mvn/se"
+}

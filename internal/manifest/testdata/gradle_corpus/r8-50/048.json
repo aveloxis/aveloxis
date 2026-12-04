@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 48,
+ "name": "Y Y05 release version by replace",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.springVersion = '6.1.0-SNAPSHOT'\next.springRelease = springVersion.replace('-SNAPSHOT', '')\ndependencies {\n    implementation \"org.springframework:spring-core:$springVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.springframework:spring-core",
+   "mode": "declared",
+   "tool": "6.1.0-SNAPSHOT"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -704,12 +704,25 @@ func (s *PostgresStore) HealMisdrainedMailingListRows(ctx context.Context, logge
 		   AND em.email_message_id > $1 AND em.email_message_id <= $2`)
 }
 
+// automationPhantomsSQL is the contributor rows the heal below takes for
+// phantoms: an automation address, no login on any of the three login
+// columns, and NO FORGE USER NUMBER: none on the row (gh_user_id, gl_id) and
+// no identity row that carries one. The number rule is the later half: a
+// machine account's address is an automation address too (it carries
+// "[bot]" or "noreply"), and a numbered forge user can be stored with all
+// three login columns empty, so "no login" alone took a real account for a
+// phantom, soft-deleted it and took its attributions away. A user id of 0
+// is no number (releases before 0.29.278 wrote identity rows with it).
 const automationPhantomsSQL = `
-		SELECT cntrb_id FROM aveloxis_data.contributors
-		WHERE aveloxis_data.is_automation_email(cntrb_email)
-		  AND COALESCE(cntrb_login, '') = ''
-		  AND COALESCE(gh_login, '') = ''
-		  AND COALESCE(gl_username, '') = ''`
+		SELECT p.cntrb_id FROM aveloxis_data.contributors p
+		WHERE aveloxis_data.is_automation_email(p.cntrb_email)
+		  AND COALESCE(p.cntrb_login, '') = ''
+		  AND COALESCE(p.gh_login, '') = ''
+		  AND COALESCE(p.gl_username, '') = ''
+		  AND COALESCE(p.gh_user_id, 0) <= 0
+		  AND COALESCE(p.gl_id, 0) <= 0
+		  AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities pi
+		                   WHERE pi.cntrb_id = p.cntrb_id AND pi.platform_user_id > 0)`
 
 // healAutomationPhantomSteps are the statements that re-point rows from automation phantom contributors, in order.
 var healAutomationPhantomSteps = []struct{ label, sql string }{
@@ -733,8 +746,10 @@ func healAutomationPhantomStepSQL(i int) string { return healAutomationPhantomSt
 // addresses (jira@apache.org, gitbox@, list addresses) by the
 // pre-guard sender-resolve ticker. Phantoms are identified as rows
 // whose email classifies as automation AND that carry no platform
-// identity (empty cntrb_login/gh_login/gl_username — a real person who
-// merely also matches an automation pattern cannot look like this).
+// identity: no login on cntrb_login, gh_login or gl_username, and no forge
+// user number on the row or on an identity row (automationPhantomsSQL). A
+// real person or a real machine account that merely also matches an
+// automation pattern cannot look like this.
 // Repair: NULL every messages.cntrb_id and issues.reporter_id they
 // hold, drop their relay alias rows, and SOFT-delete the rows
 // (cntrb_deleted = 1 — R10: FK targets are never physically deleted).

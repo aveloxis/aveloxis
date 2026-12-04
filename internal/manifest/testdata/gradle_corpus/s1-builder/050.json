@@ -1,0 +1,29 @@
+{
+ "source": "s1-builder",
+ "index": 50,
+ "name": "an allprojects block assigns with a name a script set on the subprojects alone",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\nsubprojects {\n    apply from: \"$rootDir/versions.gradle\"\n}\nallprojects {\n    ext.libVersion = \"${base}.1\"\n}\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "base=3\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.base = '9'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.1"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

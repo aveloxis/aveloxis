@@ -19,6 +19,9 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -28,8 +31,11 @@ import (
 	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/pidfile"
+	"github.com/aveloxis/aveloxis/internal/pkgid"
 	"github.com/aveloxis/aveloxis/internal/platform"
 	"github.com/aveloxis/aveloxis/internal/platform/github"
+	"github.com/aveloxis/aveloxis/internal/platform/gitlab"
 	"github.com/aveloxis/aveloxis/internal/safego"
 )
 
@@ -101,7 +107,10 @@ type Config struct {
 // the SendVulnerabilityDigest adapter in cmd/aveloxis/main.go. Exported so
 // that wiring can be tested there (TestProcessMailWiring).
 type DigestMailer interface {
-	SendVulnerabilityDigest(to string, since time.Time, items []db.VulnDigestItem) error
+	SendVulnerabilityDigest(to string, since time.Time, top, items []db.VulnDigestItem, topWaiting int) error
+	// ItemLimit is how many findings one digest names (0: no limit). The
+	// top section is planned to it (planTopSection).
+	ItemLimit() int
 	// Deliverable reports whether a digest to `to` could reach SMTP at all
 	// (mailer.Mailer.Deliverable), checked once before the ticker starts.
 	Deliverable(to string) error
@@ -164,7 +173,15 @@ type Scheduler struct {
 
 	// v0.27.40 single-flight guards for the ticker-fired background
 	// tasks (see singleFlight).
-	enrichmentActive    atomic.Bool
+	enrichmentActive atomic.Bool
+	// gitLabEnrichmentRefused: the WARN that the GitLab half is off (the
+	// configured instance is not the recorded one) has been written. Once
+	// per process: the tick comes round every half hour.
+	gitLabEnrichmentRefused atomic.Bool
+	// gitLabEnrichRests: the GitLab lookups that got no answer, each
+	// resting before it is asked again. Touched only by the enrichment
+	// tick, which is single-flight.
+	gitLabEnrichRests   *collector.LookupRests
 	activityClassActive atomic.Bool
 	activityHistActive  atomic.Bool
 	searchActive        atomic.Bool
@@ -182,6 +199,21 @@ type Scheduler struct {
 	// v0.29.61: the supply-chain view refresh (its own cadence, apart from
 	// the weekly 8Knot rebuild).
 	supplyChainRefreshActive atomic.Bool
+	// supplyChainRequested: a refresh was asked for outside the schedule
+	// (requestSupplyChainRefresh).
+	supplyChainRequested atomic.Bool
+	// A REQUESTED refresh that failed is asked for again, after a rest
+	// that grows with the failures in a row (review round 2: it was taken
+	// up again at every settle interval, five minutes, for as long as the
+	// fault lasted). supplyChainRetryAt is the Unix nanosecond before
+	// which a request is left waiting.
+	supplyChainRefreshFailures atomic.Int32
+	supplyChainRetryAt         atomic.Int64
+	// refreshSupplyChain is the refresh itself; nil is
+	// db.RefreshSupplyChainViews, which is what serve runs (a test seam:
+	// review round 1, B9, the failure path of a requested refresh). Read
+	// through supplyChainRefresher.
+	refreshSupplyChain func(ctx context.Context, pg *db.PostgresStore, logger *slog.Logger) error
 	// v0.27.52: guards the orgRefreshTicker's unscoped full pass.
 	// v0.27.83: the poll-tick demand scan (maybeScanNewOrgs) runs
 	// under its OWN flag below — sharing this one meant an org
@@ -639,7 +671,19 @@ func (s *Scheduler) Run(ctx context.Context) {
 	if supplyChainStartupRefresh(supplyChainC != nil, s.store.SupplyChainViewsBuiltThisRun()) {
 		s.singleFlight(&s.supplyChainRefreshActive, "supply-chain-refresh", func() { s.runSupplyChainRefresh(ctx) })
 	} else if supplyChainC != nil {
-		s.logger.Info("the whole supply-chain pair was built by this start (with data) — startup refresh skipped; the next one is on the cadence")
+		s.logger.Info("every supply-chain view was built by this start (with data) — startup refresh skipped; the next one is on the cadence")
+	}
+
+	// 0.29.246: refreshes asked for by the settler and the re-linker are
+	// looked at no more often than the settler's interval, and not at all
+	// when the scheduled refresh is off (collection.supply_chain_refresh_hours
+	// = 0 turns both off: repository pages and package views then disagree
+	// until a manual refresh).
+	var supplyChainRequestC <-chan time.Time
+	if supplyChainC != nil {
+		requestTicker := time.NewTicker(s.cfg.Collection.AdvisorySettleInterval())
+		defer requestTicker.Stop()
+		supplyChainRequestC = requestTicker.C
 	}
 
 	// v0.19.2: search-resolve background task. Takes contributors
@@ -700,7 +744,130 @@ func (s *Scheduler) Run(ctx context.Context) {
 	keyFillRows := s.cfg.Collection.PackageKeyFillRowsOrDefault()
 	s.logger.Info("package-key fill", "rows_per_step", keyFillRows, "pause", packageKeyFillPause)
 	safego.Go(s.logger, "package-key-fill", func() {
-		runPackageKeyFill(ctx, s.store, s.logger, keyFillRows, packageKeyFillPause)
+		runPackageKeyFill(ctx, s.store, s.logger, keyFillRows, packageKeyFillPause, func() {
+			// 0.29.253: the fleet's package views can be matched to the
+			// declarations only when they were built or refreshed after
+			// the fills completed. If they were not, ask for a refresh
+			// (with the scheduled refresh off, the next manual one does it).
+			keyed, err := s.store.SupplyChainViewsKeyed(ctx)
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				s.logger.Warn("package-key fill: whether the supply-chain views are keyed could not be read; a refresh is requested", "error", err)
+			}
+			if err != nil || !keyed {
+				s.requestSupplyChainRefresh()
+			}
+		})
+	})
+
+	// 0.29.238: the advisory drain (summary/70, 5.1). It fetches a record
+	// for every stored advisory that has none, one request at a time, in
+	// passes, and rests between them. It claims no collection job. The
+	// effective values are logged here, where they are used.
+	drainOn := s.cfg.Collection.AdvisoryDrainValue()
+	s.logger.Info("advisory drain", "on", drainOn, "advisories_per_batch", advisoryDrainBatch, "rest_between_passes", advisoryDrainIdle)
+	safego.Go(s.logger, "advisory-drain", func() {
+		runAdvisoryDrain(ctx, s.store, collector.FetchAdvisoryForStore, s.logger, drainOn, advisoryDrainIdle)
+	})
+
+	// 0.29.239: the advisory settler (summary/70, 5.3). It replaces the
+	// cached pages of the repositories holding an advisory whose displayed
+	// values changed. Always on: a cached page has no time limit. The
+	// effective values are logged here, where they are used.
+	settleEvery, holdBound := s.cfg.Collection.AdvisorySettleInterval(), s.cfg.Collection.AdvisoryFirstFillHold()
+	s.logger.Info("advisory settler", "every", settleEvery, "first_fill_hold_bound", holdBound,
+		"owed_rows_per_pass", advisorySettleTake, "repositories_per_transaction", advisorySettleRepoBatch)
+	relinkAge := s.cfg.Collection.RelinkAgeOut()
+	safego.Go(s.logger, "advisory-settler", func() {
+		runAdvisorySettler(ctx, s.store, s.logger, settleEvery, holdBound, relinkAge, s.requestSupplyChainRefresh)
+	})
+
+	// 0.29.245: the re-link consumer (summary/70, 5.5). It carries a new
+	// or changed advisory to the repositories that hold its package. It
+	// claims no collection job and asks OSV one repository at a time. The
+	// effective values are logged here, where they are used.
+	tickerOn, relinkTransitive := s.cfg.Collection.AdvisoryTickerValue(), s.cfg.Collection.VulnScanTransitiveValue()
+	s.logger.Info("advisory re-linker", "on", tickerOn, "every", settleEvery, "unconsumed_work_deleted_after", relinkAge,
+		"transitive", relinkTransitive, "repositories_per_page", advisorySettleRepoBatch)
+	safego.Go(s.logger, "advisory-relinker", func() {
+		runAdvisoryRelinker(ctx, s.store, func(ctx context.Context, repoID int64, scope map[string]bool) (bool, error) {
+			res, err := collector.RelinkRepository(ctx, s.store, repoID, s.logger, s.osvCache, relinkTransitive, scope)
+			if err != nil {
+				return false, err
+			}
+			// A re-link whose answers OSV refused or cut short is NOT
+			// handed to the retry table (review round 1, B6, declined):
+			// a refused query is refused for that purl every time, and a
+			// truncated answer's findings are written and nothing closes
+			// on it, exactly as in a scan. A retry would ask the same
+			// and get the same; the scan's own WARN lines name both.
+			return res.VulnsWritten > 0 || res.VulnsResolved > 0, nil
+		}, s.logger, tickerOn, keyFillRows == 0, settleEvery, s.requestSupplyChainRefresh)
+	})
+
+	// 0.29.246: the ticker's feed. It reads OSV's modified lists and
+	// fetches what is new or changed, one request at a time. It shares the
+	// re-linker's knob: with the ticker off nothing is read.
+	feedEcosystems := pkgid.OSVEcosystems()
+	s.logger.Info("advisory feed", "on", tickerOn, "every", advisoryFeedEvery, "overlap", advisoryFeedOverlap, "ecosystems", len(feedEcosystems))
+	safego.Go(s.logger, "advisory-feed", func() {
+		runAdvisoryFeed(ctx, s.store, collector.ReadModifiedSince, collector.FetchAdvisoryForStore, s.logger, tickerOn, feedEcosystems, advisoryFeedEvery)
+	})
+
+	// 0.29.248: the digest's state lives in the database; seeded here once.
+	s.seedDigestState(ctx)
+
+	// 0.29.242: the enrichment sources (summary/70, 5.6). The band of the
+	// likely fact is stored first: a start that finds other values in the
+	// configuration resets every fact from the upper value (and owes the
+	// stamps), before any score is loaded under it. The effective values
+	// are logged here, where they are used.
+	likelyUpper, likelyLower := s.cfg.Collection.LikelyBand()
+	s.storeLikelyBand(ctx, likelyUpper, likelyLower)
+	// Each process keeps its bulk downloads in a directory of its own: two
+	// serve processes can share a host.
+	sourceWorkDir := filepath.Join(os.TempDir(), fmt.Sprintf("%s%d", enrichmentWorkDirPrefix, os.Getpid()))
+	// A serve that was killed (or a host that went down) during a bulk
+	// download left its directory: it is removed on a graceful stop, when
+	// the load ends within the stop's bound.
+	// Removed when no process has the id in its name (0.29.277; the
+	// operator's decision of 2026-11-29, which lifts SR-7 for this one
+	// removal: until then they were reported and left, up to about 1.5 GB
+	// each). One whose id a process has is kept: it may be another running
+	// serve's.
+	removed, kept, failed := removeDeadEnrichmentWorkDirs(os.TempDir(), sourceWorkDir, workDirOwnerAlive)
+	if len(removed) > 0 {
+		s.logger.Info("enrichment work directories of serve processes that no longer run were removed", "directories", removed)
+	}
+	if len(failed) > 0 {
+		s.logger.Warn("enrichment work directories of serve processes that no longer run could not be removed; each can hold up to about 1.5 GB and can be deleted by hand", "failures", failed)
+	}
+	if len(kept) > 0 {
+		s.logger.Info("enrichment work directories of other processes were left: a process has the id in each one's name (another serve on this host, or an unrelated process that was given a dead serve's id), or the name carries no process id",
+			"directories", kept)
+	}
+	sourceWorkDir = freshEnrichmentWorkDir(sourceWorkDir, s.logger)
+	sourcePlans, sourceOpts := advisorySourcePlans(s.cfg.Collection, s.store, s.logger, sourceWorkDir)
+	sourceNames := make([]string, 0, len(sourcePlans))
+	for _, p := range sourcePlans {
+		sourceNames = append(sourceNames, p.source+" every "+p.every.String())
+	}
+	s.logger.Info("enrichment sources", "sources", sourceNames, "likely_upper", likelyUpper, "likely_lower", likelyLower,
+		"clear_guard_share", sourceOpts.Guard.Share, "clear_guard_min", sourceOpts.Guard.Min,
+		"first_load_hold_bound", holdBound, "work_dir", sourceWorkDir)
+	// Tracked: a stop waits (within the background bound) for a load to
+	// end and for the removal below. Every load is bound to ctx, the CVE
+	// archive's read included since 0.29.270 (review round 6: untracked,
+	// a graceful stop during that read exited before the removal ran).
+	s.goTracked("advisory-sources", func() {
+		runAdvisorySources(ctx, s.store, s.logger, sourcePlans, holdBound, s.requestSupplyChainRefresh)
+		if sourceWorkDir != "" {
+			if err := os.RemoveAll(sourceWorkDir); err != nil {
+				s.logger.Warn("the enrichment sources' work directory could not be removed at shutdown; what is in it can be deleted by hand", "path", sourceWorkDir, "error", err)
+			}
+		}
 	})
 
 	// v0.29.189: the repository host check (summary/70, 4.5, D14). It looks
@@ -840,6 +1007,9 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 		case <-supplyChainC:
 			s.singleFlight(&s.supplyChainRefreshActive, "supply-chain-refresh", func() { s.runSupplyChainRefresh(ctx) })
+
+		case <-supplyChainRequestC:
+			s.runRequestedSupplyChainRefresh(ctx)
 
 		case <-searchResolveTicker.C:
 			s.singleFlight(&s.searchActive, "search-resolve", func() { s.runSearchResolve(ctx) })
@@ -986,6 +1156,20 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 	unanswered := 0
 	var firstUnanswered error
 	var stamps stampFailures // old problem O2: attempt stamps were discarded
+	// Links the store refused because the row belongs to another numbered
+	// GitHub account than the one the search returned for its address
+	// (db.ErrContributorIsAnotherAccount). The store wrote nothing of the
+	// account and stamped the attempt; counted here, one line after the loop.
+	anotherAccount := 0
+	var firstAnotherAccount string
+	// Links the store answered with nothing written for two more reasons
+	// (review 22): the row was soft-deleted by an earlier link of this
+	// batch (db.ErrContributorRowIsDeleted), or the account's identity row
+	// is on a live row the link may not take
+	// (db.ErrAccountIsOnARowTheLinkCannotTake). Stamped by the store,
+	// counted here, one line each after the loop.
+	rowDeleted, ownerElsewhere := 0, 0
+	var firstRowDeleted, firstOwnerElsewhere string
 	for _, c := range candidates {
 		if ctx.Err() != nil {
 			return
@@ -1020,6 +1204,27 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 		if errors.Is(err, context.Canceled) {
 			return // shutdown, not a failure
 		}
+		if errors.Is(err, db.ErrContributorIsAnotherAccount) {
+			anotherAccount++
+			if firstAnotherAccount == "" {
+				firstAnotherAccount = c.CntrbID
+			}
+			continue
+		}
+		if errors.Is(err, db.ErrContributorRowIsDeleted) {
+			rowDeleted++
+			if firstRowDeleted == "" {
+				firstRowDeleted = c.CntrbID
+			}
+			continue
+		}
+		if errors.Is(err, db.ErrAccountIsOnARowTheLinkCannotTake) {
+			ownerElsewhere++
+			if firstOwnerElsewhere == "" {
+				firstOwnerElsewhere = c.CntrbID
+			}
+			continue
+		}
 		if err != nil {
 			s.logger.Warn("search resolve: failed to link contributor",
 				"cntrb_id", c.CntrbID, "login", login, "error", err)
@@ -1034,6 +1239,18 @@ func (s *Scheduler) runSearchResolve(ctx context.Context) {
 	}
 	if ctx.Err() == nil {
 		stamps.warn(s.logger, "search resolve: contributor", len(candidates))
+	}
+	if anotherAccount > 0 {
+		s.logger.Info("search resolve: the search returned an account for a row that belongs to another numbered GitHub account; nothing was linked and the attempts are stamped",
+			"refused", anotherAccount, "of", len(candidates), "first_cntrb_id", firstAnotherAccount)
+	}
+	if rowDeleted > 0 {
+		s.logger.Info("search resolve: rows merged away earlier in this cycle were not linked; nothing written, the attempts are stamped",
+			"refused", rowDeleted, "of", len(candidates), "first_cntrb_id", firstRowDeleted)
+	}
+	if ownerElsewhere > 0 {
+		s.logger.Info("search resolve: the account the search returned is on a row that carries another account; nothing was linked and the attempts are stamped",
+			"refused", ownerElsewhere, "of", len(candidates), "first_cntrb_id", firstOwnerElsewhere)
 	}
 	if resolved > 0 {
 		s.logger.Info("search resolve cycle complete",
@@ -1053,24 +1270,108 @@ const SearchResolveBatchSize = 100
 // fanned out to ~120 concurrent EnrichThinContributors(14000) calls and
 // burned the GitHub key pool in ~11 minutes.
 //
-// Picks a single platform client per tick: GitHub when configured
-// (matching the production fleet's typical 70+ GitHub keys vs single
-// GitLab key); falls back to GitLab if no GitHub client is wired. A
-// future iteration could split the enrichment queue per platform if a
-// deployment needs symmetric coverage.
+// Two halves, each with its own forge's client and its own contributors
+// (0.29.283): the GitHub half looks up logins that have GitHub evidence
+// (below); the GitLab half looks up GitLab members by their numeric id
+// (runGitLabEnrichment). Neither falls through to the other's client.
 func (s *Scheduler) runEnrichment(ctx context.Context) {
-	// GitHub-only: GetThinContributorLogins picks logins without a platform
-	// filter, so a GitLab client here would look GitHub logins up on GitLab
-	// and, on a same-named GitLab user, merge that person's profile onto the
-	// GitHub contributor (SR-6; review round 1 of items 40/21 — the
-	// fall-through was dead before and is not taken). Platform-aware
-	// enrichment for GitLab contributors is worklist item 62.
-	if !s.githubKeysAvailable() {
+	// The GitHub half: GetThinContributorLogins offers only logins with
+	// GitHub evidence (0.29.283), so a GitLab client here would look GitHub
+	// logins up on GitLab and, on a same-named GitLab user, merge that
+	// person's profile onto the GitHub contributor (SR-6; review round 1
+	// of items 40/21 — the fall-through was dead before and is not taken).
+	// GitLab members have their own half, by numeric id
+	// (runGitLabEnrichment). It runs AFTER this one: the two share the
+	// tick's single flight, and a GitLab instance that does not answer
+	// must not hold the GitHub half back (review round 10).
+	if s.githubKeysAvailable() {
+		client := s.ghClient
+		resolver := db.NewContributorResolver(s.store)
+		collector.EnrichThinContributors(ctx, s.store, resolver, client, s.logger)
+	}
+	s.runGitLabEnrichment(ctx)
+}
+
+// gitLabProfileClient is the GitLab client's profile lookup by numeric
+// user id (gitlab.Client.UserProfileByID).
+type gitLabProfileClient interface {
+	UserProfileByID(ctx context.Context, id int64) (*model.Contributor, error)
+}
+
+// runGitLabEnrichment is the GitLab half of the enrichment tick (0.29.283;
+// worklist item 62): thin contributors with a GitLab user id are looked up
+// on the configured GitLab instance by that id. It runs only with a usable
+// GitLab key and a GitLab client that has the lookup; with neither it does
+// nothing and says nothing (a deployment with no GitLab key is ordinary).
+func (s *Scheduler) runGitLabEnrichment(ctx context.Context) {
+	if !s.gitlabKeysAvailable() {
 		return
 	}
-	client := s.ghClient
-	resolver := db.NewContributorResolver(s.store)
-	collector.EnrichThinContributors(ctx, s.store, resolver, client, s.logger)
+	profiles, ok := s.glClient.(gitLabProfileClient)
+	if !ok || s.store == nil {
+		return
+	}
+	s.gitLabEnrichmentTick(ctx, s.store, profiles, gitLabInstanceKey(s.gitlabWebBase()))
+}
+
+// gitLabEnrichmentTickStore is what one tick of the GitLab half needs of
+// the store: the instance claim, and what the collector's pass reads and
+// writes.
+type gitLabEnrichmentTickStore interface {
+	ClaimGitLabEnrichmentInstance(ctx context.Context, instance string) (string, error)
+	GetThinGitLabContributors(ctx context.Context, limit int) ([]db.ThinGitLabContributor, error)
+	RecordGitLabProfile(ctx context.Context, cntrbID string, gitLabID int64, company, location string) (int64, error)
+}
+
+// gitLabEnrichmentTick is one tick of the GitLab half behind its guard. A
+// gl_id is a number of one GitLab instance, so the half asks only the
+// instance it first asked (db.ClaimGitLabEnrichmentInstance): after
+// gitlab.base_url is pointed elsewhere the stored ids are other people
+// there, and nothing in an answer can show it. With no instance configured
+// nothing is claimed and nothing is asked (review round 11: a blank key was
+// recorded at the first tick, and the lookup was then refused for good).
+func (s *Scheduler) gitLabEnrichmentTick(ctx context.Context, store gitLabEnrichmentTickStore, profiles gitLabProfileClient, configured string) {
+	if configured == "" {
+		return
+	}
+	recorded, err := store.ClaimGitLabEnrichmentInstance(ctx, configured)
+	if errors.Is(err, context.Canceled) {
+		return // shutdown, not a failure
+	}
+	if err != nil {
+		s.logger.Warn("GitLab contributor enrichment not run this tick: the instance it asks could not be read or recorded", "error", err)
+		return
+	}
+	if !gitLabEnrichmentMayAsk(recorded, configured) {
+		if !s.gitLabEnrichmentRefused.Swap(true) {
+			s.logger.Warn("GitLab contributor enrichment is off: gitlab.base_url is not the GitLab instance this database's contributors were first looked up on, and a GitLab user id is another person on another instance. Nothing is asked of the configured instance. Collection is not affected. If the instance only changed its address, docs/architecture/contributor-resolution.md (GitLab parity gaps) has the one statement that records the new one",
+				"configured", configured, "recorded", recorded)
+		}
+		return
+	}
+	if s.gitLabEnrichRests == nil {
+		s.gitLabEnrichRests = collector.NewLookupRests(nil)
+	}
+	collector.EnrichThinGitLabContributors(ctx, store, profiles, s.gitLabEnrichRests, s.logger)
+}
+
+// gitLabInstanceKey is a GitLab instance as it is recorded and compared:
+// its web base without the scheme (model.SchemelessWebBase, the one
+// identity under which http:// and https:// of a host are one instance),
+// lower case, no trailing slash. "" when there is none.
+func gitLabInstanceKey(webBase string) string {
+	return strings.ToLower(strings.TrimRight(model.SchemelessWebBase(strings.TrimSpace(webBase)), "/"))
+}
+
+// The GitLab client has the lookup the GitLab half asserts for; without
+// it the half would do nothing and say nothing.
+var _ gitLabProfileClient = (*gitlab.Client)(nil)
+
+// gitLabEnrichmentMayAsk says whether the GitLab half may ask the
+// configured instance: only when it is the recorded one, and neither is
+// blank.
+func gitLabEnrichmentMayAsk(recorded, configured string) bool {
+	return configured != "" && recorded == configured
 }
 
 // runAffiliationsPopulation runs PopulateAffiliations as a periodic
@@ -1327,8 +1628,27 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		return
 	}
 
+	// The host guard (summary/77 §1 item 1; 0.30.0's decision of
+	// 2026-09-14): a GitLab repository whose host is not the configured
+	// GitLab instance is another server's, and its users' numbers must not
+	// be read as the configured server's (SR-6). Its git-only phases run;
+	// prelim (whose 404 marks a repository gone) and the API phases do
+	// not, so it never reaches the GitLab API client. The job is recorded
+	// not successful with the refusal as last_error, and force_full_collect
+	// is set (buildOutcome), so the API history is collected in full once
+	// the server is configured. The stored row is not rewritten (SR-7).
+	hostErr := s.gitLabHostCheck(repo)
+	if hostErr != nil {
+		s.logger.Error("GitLab repository is not on the configured GitLab instance — prelim and the API phases are skipped, the git-only phases run, and the job is recorded not successful with force_full_collect set",
+			"repo_id", job.RepoID, "repo_git", platform.RedactURLUserinfo(repo.GitURL), "platform_id", repo.Platform, "error", hostErr)
+		hostErr = jobHostRefusal(hostErr, "prelim and the API phases were skipped")
+	}
+
 	// Prelim phase: check for redirects and duplicates.
-	prelim, err := collector.RunPrelim(ctx, s.store, repo, s.logger)
+	var prelim *collector.PrelimResult
+	if hostErr == nil {
+		prelim, err = collector.RunPrelim(ctx, s.store, repo, s.logger)
+	}
 	if errors.Is(err, context.Canceled) {
 		return // shutdown, not a failure
 	}
@@ -1346,6 +1666,23 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		}
 		s.skipJob(ctx, job.RepoID, prelim.SkipReason)
 		return
+	}
+
+	// A redirect in this same job (review round 1 of 0.29.296, B1): prelim
+	// follows a rename and rewrites repo_git and this job's repo with the
+	// platform kept, so a redirect to another host would hand the
+	// configured server's client another server's owner and name. The guard
+	// is asked again of the URL prelim left (a pure check; nil when nothing
+	// moved), and its refusal is the one above: no API phase, the git-only
+	// phases, not successful, force_full_collect, never gone (prelim has
+	// run; a 404 would have skipped the job before here). 0.30.0 chooses its
+	// client after prelim (clientForRepo) for the same reason.
+	if hostErr == nil {
+		if hostErr = s.gitLabHostCheck(repo); hostErr != nil {
+			s.logger.Error("GitLab repository is not on the configured GitLab instance after prelim followed a redirect — the API phases are skipped, the git-only phases run, and the job is recorded not successful with force_full_collect set",
+				"repo_id", job.RepoID, "repo_git", platform.RedactURLUserinfo(repo.GitURL), "platform_id", repo.Platform, "error", hostErr)
+			hostErr = jobHostRefusal(hostErr, "prelim followed a redirect to that host, and the API phases were skipped")
+		}
 	}
 
 	// Generic git repos skip API collection — they only get facade, analysis,
@@ -1370,7 +1707,9 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// zero-data gate stands down for a facade error only then (PR #226
 	// Copilot review 5458877691; L10 round 1 on 0.29.80).
 	incremental := false
-	if !repo.Platform.IsGitOnly() {
+	if hostErr != nil {
+		err = hostErr
+	} else if !repo.Platform.IsGitOnly() {
 		client, clientErr := s.selectClient(repo.Platform)
 		if clientErr != nil {
 			s.logger.Error("unknown platform", "repo_id", job.RepoID, "platform", repo.Platform)
@@ -1488,8 +1827,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// Phase 7: Vulnerability scanning via OSV.dev.
 	// Uses purls from libyear data to query for known CVEs.
 	s.slots.setPhase(job.RepoID, "vulnerability scan")
-	vulnResult, vulnErr := collector.ScanVulnerabilities(ctx, s.store, job.RepoID, s.logger,
-		s.osvCache, s.cfg.Collection.VulnScanTransitiveValue())
+	vulnResult, vulnErr := s.analysisPhases().Scan(ctx, job.RepoID)
 	if errors.Is(vulnErr, context.Canceled) {
 		s.jobInterrupted(job.RepoID, "vulnerability scan")
 		return
@@ -1548,12 +1886,18 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	if !outcome.success && outcome.forceFull {
 		err = s.store.SetForceFullCollect(ctx, job.RepoID, true)
 		if errors.Is(err, context.Canceled) {
-			return // shutdown: armed again only if a later job fails with a PR-batch error (errors.Is on that error)
+			return // shutdown: armed again by the next job that fails with the same class (errors.Is on that error)
+		}
+		// The class that armed it, said as it is (L9): a GraphQL PR batch
+		// error, or the host guard's refusal (summary/77).
+		why := "GraphQL PR batch error class"
+		if hostErr != nil {
+			why = "the repository is on a GitLab host that is not the configured instance"
 		}
 		if err != nil {
-			s.logger.Warn("failed to set force_full_collect flag", "repo_id", job.RepoID, "error", err)
+			s.logger.Warn("failed to set force_full_collect flag", "repo_id", job.RepoID, "reason", why, "error", err)
 		} else {
-			s.logger.Warn("force_full_recollect set — GraphQL PR batch error class, next cycle will re-collect from since=zero",
+			s.logger.Warn("force_full_recollect set — "+why+", next API collection will re-collect from since=zero",
 				"repo_id", job.RepoID,
 				"owner", repo.Owner, "repo", repo.Name,
 				"error", outcome.errMsg)
@@ -1715,6 +2059,26 @@ func (s *Scheduler) skipJob(ctx context.Context, repoID int64, reason string) {
 	}
 }
 
+// gitLabHostCheck is the host guard for a stored repository: nil, or the
+// refusal (platform.ErrGitLabHostNotConfigured, with its host and the fix)
+// for a GitLab repository whose host is not this deployment's GitLab
+// instance (gitlabAPIBase, the scheduler's one reading of gitlab.base_url),
+// compared by the one rule (platform.RepoPlatformOnDeployment).
+func (s *Scheduler) gitLabHostCheck(repo *model.Repo) error {
+	return platform.GitLabRepoHostCheck(repo.Platform, repo.GitURL, platform.GitLabHints(s.gitlabAPIBase()))
+}
+
+// jobHostRefusal is the host guard's refusal as a job records it in
+// last_error: the shared text (its host, the configured instance, the fix),
+// which begins with the sentinel's text the docs quote, and then what THIS
+// job did (review round 1 of 0.29.296, B5: the shared text said what a job
+// does, which was wrong where the collect command or a backfill returns it).
+// errors.Is still finds platform.ErrGitLabHostNotConfigured, which arms
+// force_full_collect (buildOutcome).
+func jobHostRefusal(refusal error, what string) error {
+	return fmt.Errorf("%w. This collection: %s; the git-only phases ran; the job is recorded not successful and force_full_collect is set", refusal, what)
+}
+
 // selectClient returns the platform client for the given platform, or an error
 // if the platform is unknown.
 func (s *Scheduler) selectClient(p model.Platform) (platform.Client, error) {
@@ -1870,21 +2234,11 @@ func (s *Scheduler) runFacadeAndAnalysis(ctx context.Context, repoID int64, repo
 		}
 	}
 
-	// Phase 4: Analysis — needs the bare clone from facade.
-	// RetainClone keeps the temp clone alive for scorecard local execution.
-	ac := collector.NewAnalysisCollector(s.store, s.logger, s.cfg.Collection.RepoCloneDir)
-	ac.RetainClone = true
-	// v0.27.21 C1: store the full lockfile closure when transitive
-	// scanning is on (read at point of use — the v0.25.37 rule).
-	ac.TransitiveLockfiles = s.cfg.Collection.VulnScanTransitiveValue()
-	ac.DevBuildDeps = s.cfg.Collection.DevBuildDeps
-	ac.GitHubActionsDeps = s.cfg.Collection.GitHubActionsDeps
-	if s.analysisGitHubAPI != nil {
-		// Guarded: a nil *HTTPClient in the interface field would read as
-		// a client and panic on the first lookup.
-		ac.GitHubAPI = s.analysisGitHubAPI
-	}
-	aResult, aErr := ac.AnalyzeRepo(ctx, repoID)
+	// Phase 4: Analysis — needs the bare clone from facade. Its settings
+	// (the lockfile closure, the dev/build and Actions inventories, the
+	// keyed GitHub client, the retained clone) are the analysis phases'
+	// (s.analysisPhases): the one owner `collect --analysis` shares.
+	aResult, aErr := s.analysisPhases().Analyze(ctx, repoID)
 	if errors.Is(aErr, context.Canceled) {
 		return
 	}
@@ -1910,6 +2264,20 @@ func (s *Scheduler) runFacadeAndAnalysis(ctx context.Context, repoID int64, repo
 	s.runScorecardPhase(ctx, repoID, repo, localPath)
 
 	return
+}
+
+// analysisPhases is the job's analysis-side phases (dependency analysis,
+// SBOMs, vulnerability scan), built by the constructor `aveloxis collect
+// --analysis` uses, so the two cannot configure a phase differently. Built at
+// each use: the config is read at the point of use (the v0.25.37 rule) and
+// the OSV cache is the one Run installed.
+//
+// RetainClone is the job's own need: its scorecard phase runs against the
+// analysis's temporary full clone and removes it (runScorecardPhase).
+func (s *Scheduler) analysisPhases() *collector.AnalysisPhases {
+	phases := collector.NewAnalysisPhases(s.store, s.logger, s.cfg.Collection, s.analysisGitHubAPI, s.osvCache)
+	phases.RetainClone = true
+	return phases
 }
 
 // scorecardSkipReason names a scorecard outcome that is a deliberate skip
@@ -2108,7 +2476,11 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 	if collectionErr != nil {
 		out.success = false
 		out.errMsg = collectionErr.Error()
-		out.forceFull = errors.Is(collectionErr, platform.ErrPRBatch)
+		// The host guard's refusal (summary/77) arms it too: the git-only
+		// cycles advance nothing (the job is not successful), and the first
+		// API collection once the server is configured must walk its whole
+		// history.
+		out.forceFull = errors.Is(collectionErr, platform.ErrPRBatch) || errors.Is(collectionErr, platform.ErrGitLabHostNotConfigured)
 	} else if result != nil && len(result.Errors) > 0 {
 		out.success = false
 		out.errMsg = result.Errors[0].Error()
@@ -2229,7 +2601,7 @@ func scorecardRepoURL(repo *model.Repo) string {
 // generateSBOMs produces CycloneDX and SPDX SBOMs after collection completes.
 // Non-fatal — if SBOM generation fails, collection still succeeds.
 func (s *Scheduler) generateSBOMs(ctx context.Context, repoID int64) {
-	collector.GenerateAndStoreSBOMs(ctx, s.store, repoID, s.logger)
+	s.analysisPhases().SBOMs(ctx, repoID)
 }
 
 // identifyLeftoverDrainSet returns the set of repo_ids with unprocessed
@@ -3024,4 +3396,105 @@ func (s *Scheduler) recoverStale(ctx context.Context) {
 	if recovered > 0 {
 		s.logger.Warn("recovered stale locks", "count", recovered)
 	}
+}
+
+// storeLikelyBand stores the band of the likely fact at start. A failure
+// leaves the band stored before in force and is tried again at the next
+// start; the loaders run under whichever band the store holds.
+func (s *Scheduler) storeLikelyBand(ctx context.Context, upper, lower float64) {
+	changed, err := s.store.SetLikelyBand(ctx, upper, lower)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return // shutdown, not a failure
+		}
+		// The error says which step. When it is the reset walk, the new
+		// band is stored and part of the facts are set from it; the walk
+		// is recorded and the next start finishes it.
+		s.logger.Error("the band of the likely fact could not be stored, or the facts could not all be set again from it; the next start of serve tries again from where this stopped",
+			"upper", upper, "lower", lower, "error", err)
+		return
+	}
+	if changed {
+		s.logger.Info("the facts of the likely band were set again from the upper value (the band changed, or a reset an earlier start had begun was finished)", "upper", upper, "lower", lower)
+	}
+}
+
+// enrichmentWorkDirPrefix is the name of a serve's enrichment work
+// directory up to its process id.
+const enrichmentWorkDirPrefix = "aveloxis-enrich-"
+
+// workDirOwnerAlive says whether a process has this id: the pid file's
+// rule (a process this user may not signal counts as running).
+func workDirOwnerAlive(pid int) bool { return pidfile.IsRunning(pid) }
+
+// removeDeadEnrichmentWorkDirs removes the enrichment work directories
+// under dir, other than own, whose name carries a process id no process
+// has. It returns what it removed, what it left (a live id, or a name with
+// no process id in it) and what it could not remove, each sorted.
+//
+// What it cannot see: a serve in another process-id namespace that shares
+// this temporary directory (two containers on one mounted /tmp) reads as
+// dead here. Its directory is removed and its running load fails and is
+// tried again at its next interval; give each container its own TMPDIR.
+func removeDeadEnrichmentWorkDirs(dir, own string, alive func(pid int) bool) (removed, kept, failed []string) {
+	for _, p := range otherEnrichmentWorkDirs(dir, own) {
+		suffix := strings.TrimPrefix(filepath.Base(p), enrichmentWorkDirPrefix)
+		pid, err := strconv.Atoi(suffix)
+		// Digits only: Atoi also reads a sign, and a negative number names
+		// a process GROUP to kill(2).
+		if err != nil || pid <= 0 || strings.Trim(suffix, "0123456789") != "" || alive(pid) {
+			kept = append(kept, p)
+			continue
+		}
+		if err := os.RemoveAll(p); err != nil {
+			failed = append(failed, err.Error())
+			continue
+		}
+		removed = append(removed, p)
+	}
+	return removed, kept, failed
+}
+
+// freshEnrichmentWorkDir makes this process's work directory anew and
+// returns its path, or "" when it could not: the loads then use the
+// system's temporary files, whose names cannot be predicted.
+//
+// A directory of this name may exist: a dead serve had this process id, or
+// (on a temporary directory other users share) someone made it first. It
+// is removed and then made with Mkdir, which fails on anything that is
+// there, so the directory used is one THIS process created with mode 0700.
+// Until 0.29.283 a removal that failed was only logged and MkdirAll then
+// accepted whatever was there, another user's directory or a link to one,
+// and the downloads went into it (review of 0.29.277).
+func freshEnrichmentWorkDir(dir string, logger *slog.Logger) string {
+	if err := os.RemoveAll(dir); err != nil {
+		logger.Warn("an enrichment work directory of this process's name exists and could not be removed; the system's temporary files are used for the downloads", "dir", dir, "error", err)
+		return ""
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		logger.Warn("could not create the enrichment sources' working directory; the system's temporary files are used for the downloads", "dir", dir, "error", err)
+		return ""
+	}
+	return dir
+}
+
+// otherEnrichmentWorkDirs lists the enrichment work directories under dir
+// other than own, sorted.
+func otherEnrichmentWorkDirs(dir, own string) []string {
+	found, err := filepath.Glob(filepath.Join(dir, enrichmentWorkDirPrefix+"*"))
+	if err != nil {
+		return nil // the pattern is fixed; Glob fails only on a bad pattern
+	}
+	var out []string
+	for _, p := range found {
+		// Directories only: a download made with no work directory is a
+		// FILE of the same prefix, and it is another process's while it
+		// runs. Lstat, so that a link of this name is not followed: it is
+		// not a serve's directory, and it is neither listed nor removed.
+		if info, err := os.Lstat(p); p != own && err == nil && info.IsDir() {
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

@@ -1,0 +1,32 @@
+{
+ "source": "r9-39",
+ "index": 45,
+ "name": "b25 -Dx=${y} (y only in pom 9.9); settings v=${x}",
+ "files": {
+  "c/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>c</artifactId><version>1</version><packaging>pom</packaging><properties><v>1.0</v><y>9.9</y></properties></project>\n",
+  "t1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r1</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m1</module><module>../z</module></modules></project>\n",
+  "t2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r2</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m2</module><module>../z</module></modules></project>\n",
+  "m1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d1</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "m2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d2</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "z/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>z</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>dz</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "t1/.mvn/maven.config": "-s\n../shared/s.xml\n-Dx=${y}\n",
+  "t2/.mvn/maven.config": "-s\n../shared/s.xml\n-Dx=2.5\n",
+  "shared/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>${x}</v></properties></profile></profiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "m1/pom.xml",
+   "module": "m1",
+   "dep": "g:d1",
+   "tool": "9.9"
+  },
+  {
+   "manifest": "m2/pom.xml",
+   "module": "m2",
+   "dep": "g:d2",
+   "tool": "2.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

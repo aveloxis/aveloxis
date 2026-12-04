@@ -1,0 +1,27 @@
+{
+ "source": "r5-47",
+ "index": 82,
+ "name": "Z Z1 chain of links to gradle.properties",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "b/build.gradle": "",
+  "build.gradle": "",
+  "conf/real.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle.properties": "l1",
+  "l1": "l2",
+  "l2": "conf/real.properties"
+ }
+}

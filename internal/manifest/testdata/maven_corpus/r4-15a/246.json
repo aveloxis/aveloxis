@@ -1,0 +1,19 @@
+{
+ "source": "r4-15a",
+ "index": 246,
+ "name": "c45 dependency type through a property = jar",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><properties><t>jar</t></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><type>${t}</type></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

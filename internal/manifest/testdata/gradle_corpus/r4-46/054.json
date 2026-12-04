@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 54,
+ "name": "L29 plugins.withId runs when applied",
+ "files": {
+  "build.gradle": "ext.v = '1.0'\nplugins.withId('java') {\n    dependencies {\n        implementation \"g:m:$v\"\n    }\n}\next.v = '2.0'\napply plugin: 'java'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

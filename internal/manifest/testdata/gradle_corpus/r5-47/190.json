@@ -1,0 +1,23 @@
+{
+ "source": "r5-47",
+ "index": 190,
+ "name": "D D2 buildSrc convention plugin sets ext (control)",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my.conv'\n}\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "",
+  "buildSrc/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "buildSrc/src/main/groovy/my.conv.gradle": "ext.v = '2.0'\n",
+  "gradle.properties": "v=1.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 27,
+ "name": "U U12 extensions.extraProperties['v']",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\nextensions.extraProperties['v'] = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'u'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

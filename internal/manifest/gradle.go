@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -151,6 +152,18 @@ type gradleDecl struct {
 	// bomProps, of a mavenBom: the properties its closure sets
 	// (bomProperty, bomProperties).
 	bomProps map[string]string
+	// evSite: where the evaluator read the declaration (file, statement,
+	// coordinate), so one declaration run on several projects is one row.
+	evSite string
+	// evTarget: the project the evaluator read it for (a root file's
+	// subprojects { } block declares for each project below).
+	evTarget string
+	// evTargets: every project the declaration ran on (one row, several
+	// projects: stage H answers on each), one bit per project in Gradle's
+	// order (gProject.idx). A list of paths searched for each project was
+	// the square of a subprojects block's projects, and a set of paths a
+	// map entry per project and declaration (review 47, I1).
+	evTargets []uint64
 	// Set when a platform supplied the version (gradle_tree.go).
 	source  string
 	hosts   []string
@@ -163,21 +176,11 @@ type gradleBuild struct {
 	decls []gradleDecl
 	// enforcing: the arguments being read are those of enforcedPlatform(...).
 	enforcing bool
-	// outer are the variables known from elsewhere when the file is read
-	// (gradleVars: shared, never copied). A name is looked up in own
-	// first, then there.
-	outer *gradleVars
-	// own are the variables this file assigns, to tell a second, different
-	// assignment (one per branch of a condition) from the file overriding a
-	// value known from elsewhere. conflicted are the names with two values:
-	// they are not known, here or from outer.
+	// own are the names a file read as syntax (buildSrc constants)
+	// assigns; conflicted the ones it gives two values, which are not
+	// known. The evaluator keeps its values on the projects (gEval).
 	own        map[string]string
 	conflicted map[string]bool
-	// reads are the names this file looked up in outer, each with what it
-	// was given. Everything the file's reading took from outside is here,
-	// so a second reading with an outer that answers the same for these
-	// names gives the same result (gradleTree's memo of applied scripts).
-	reads map[string]gradleRead
 	// applies are the files this one applies ("apply from: ..."), as
 	// written.
 	applies []string
@@ -203,16 +206,6 @@ type gradleBuild struct {
 	// read (gradleValueTokens, gradleMapTokens): a version written with one
 	// is not read, and says so (model.VersionReasonValueNotRead).
 	unread map[string]bool
-	// mapEntry are the names that are an entry of a map this file assigns
-	// (ext.slf4j = [version: '1']  gives slf4j.version): a way of writing a
-	// variable's part, and no property of the project (projectProperty).
-	mapEntry map[string]bool
-	// direct are the names with a "." or "-" that this file ALSO assigns
-	// directly (ext['x.version'] = ..., set("x.version", ...)), with what
-	// those assignments alone say: projectProperty asks it for a name that
-	// is a map's entry too, where own and its marks hold the map's value
-	// mixed in.
-	direct map[string]gradleDirect
 	// quoted is set while an assignment that NAMES its property by a quoted
 	// key is read (ext['x.version'] = ..., set("x.version", ...),
 	// extra["x.version"] = ...): the only forms direct counts. A dotted
@@ -221,19 +214,6 @@ type gradleBuild struct {
 	// and a map with a dotted write of its own entry was stored as an
 	// override of a BOM's value).
 	quoted bool
-	// seq counts the statements the assignments pass has looked at; setAt is
-	// where each variable was last assigned, for the names the file assigns
-	// ONLY as a property of the project at its top (assigning: this
-	// assignment is one; otherwise: the names assigned some other way).
-	// firstApply is where the file's first "apply from:" stands (0: none),
-	// applyNested whether one of them is inside a block: applyOrder.
-	seq         int
-	setAt       map[string]int
-	otherwise   map[string]bool
-	assigning   bool
-	atTop       bool
-	firstApply  int
-	applyNested bool
 	// plugins are the plugins block's ids and versions ("" when none is
 	// written).
 	plugins map[string]string
@@ -244,6 +224,12 @@ type gradleBuild struct {
 	// inShared is set while the walk is inside an allprojects or
 	// subprojects block.
 	inShared bool
+	// lost is set by a lookup of a name that IS assigned and whose value is
+	// not known: assigned twice with different values, in this file or in
+	// one above (gradleVars.gone). The reader of a version clears it before
+	// and asks after, to say why a version it could not read has none
+	// (model.VersionReasonValueNotRead).
+	lost bool
 	// repos are the entries of the file's repositories blocks; repoSeen
 	// the kind and address of each, so an entry is looked for in one step.
 	repos    []gradleRepo
@@ -252,6 +238,15 @@ type gradleBuild struct {
 	// applyFrom has read through it (fromParts).
 	idx       *gradleIndex
 	fromsRead gradleFromsRead
+	// ev: the file is read by the evaluator in Gradle's order
+	// (gradle_eval.go); nil for the two-pass reader.
+	ev *gEvalCtx
+	// consts: outside the evaluator, the constants a name may be (buildSrc).
+	consts map[string]string
+	// evFinal: for the rows the evaluator gave, a project property as the
+	// project's evaluation left it (what Spring's plugin reads when it
+	// resolves): projectProperty.
+	evFinal func(string) (gVal, bool)
 }
 
 // gradleIndex is what is worked out ONCE about a file's tokens so that
@@ -633,114 +628,9 @@ func (above gradleLevel) enter(name string) gradleLevel {
 // one for the walk; both are gone. The bound on a walk's time is the limit
 // on the CPU time of the process the collector reads manifests in.
 
-// gradleRead is what one name looked up outside the file was given.
-type gradleRead struct {
-	value string
-	ok    bool
-}
-
-// gradleVars is what is known from outside a file when it is read: the
-// variables assigned by gradle.properties, the settings file, the build
-// files above, the scripts applied before it, buildSrc and the catalogues.
-//
-// It is a chain of layers, each the assignments of ONE source, the nearest
-// first, and a layer is never copied (0.29.210). It was one map per
-// directory, copied from the directory above: two thousand project
-// directories under a gradle.properties of two thousand lines, 105 KB in
-// all, kept 313 MB. A lookup walks the chain; each layer visited is a unit
-// of the reading file's work.
-type gradleVars struct {
-	// own are the layer's assignments; gone the names its source left with
-	// two different values, which are not known below it, whatever a layer
-	// above says. Both are shared with whoever built them and never
-	// written after.
-	own    map[string]string
-	gone   map[string]bool
-	parent *gradleVars
-	// sure are the names of own that the source assigns only as a property
-	// of the project, at the top of the file, under no condition
-	// (gradleBuild.applyOrder); nil for a source that is not a script.
-	sure map[string]int
-	// seg, when set, stands for a run of layers in this place: a chain of
-	// its own, ending in nil, built once and shared by every scope it is
-	// part of (what one applied script and the scripts it applies leave
-	// behind: gradleBundle). The link holds no assignments itself.
-	seg *gradleVars
-}
-
-// push is s with one more layer in front. Empty maps add nothing.
-func (s *gradleVars) push(own map[string]string, gone map[string]bool) *gradleVars {
-	if len(own) == 0 && len(gone) == 0 {
-		return s
-	}
-	return &gradleVars{own: own, gone: gone, parent: s}
-}
-
-// pushSeg is s with a shared run of layers in front: one link, however
-// many layers the run has.
-func (s *gradleVars) pushSeg(seg *gradleVars) *gradleVars {
-	if seg == nil {
-		return s
-	}
-	return &gradleVars{seg: seg, parent: s}
-}
-
-// get is the value of name, and how many layers were looked at.
-func (s *gradleVars) get(name string) (value string, ok bool, layers int) {
-	value, ok, _, layers = s.find(name)
-	return value, ok, layers
-}
-
-// find is get, and whether a layer settled the name (has it, or lost it):
-// a shared run that does not is passed through to what is behind it.
-func (s *gradleVars) find(name string) (value string, ok, settled bool, layers int) {
-	for ; s != nil; s = s.parent {
-		if s.seg != nil {
-			v, has, done, n := s.seg.find(name)
-			layers += n
-			if done {
-				return v, has, true, layers
-			}
-			continue
-		}
-		layers++
-		if s.gone[name] {
-			return "", false, true, layers
-		}
-		if v, has := s.own[name]; has {
-			return v, true, true, layers
-		}
-	}
-	return "", false, false, layers
-}
-
-// sure are the names the file assigns only as a property of the project at
-// its top (setAt), for the layer a script leaves (gradleVars.sure).
-func (b *gradleBuild) sure() map[string]int {
-	if len(b.setAt) == 0 {
-		return nil
-	}
-	return b.setAt
-}
-
-// result is what the file leaves known below it, as a layer's two maps:
-// what it assigns, less the names it assigned twice differently, and those
-// names.
-func (b *gradleBuild) result() (own map[string]string, gone map[string]bool) {
-	if len(b.own) == 0 && len(b.conflicted) == 0 {
-		return nil, nil
-	}
-	if len(b.conflicted) == 0 {
-		return b.own, nil
-	}
-	own = make(map[string]string, len(b.own))
-	for k, v := range b.own {
-		if !b.conflicted[k] {
-			own[k] = v
-		}
-	}
-	return own, b.conflicted
-}
+// The scopes a name can be asked of a chain in, beside the plain one: the
+// name is written behind the scope's mark. No variable's name holds a NUL.
+const ()
 
 // gradleLibs are the catalogues' library accessors known at a directory: a
 // chain of layers, one per catalogue, as gradleVars is for variables.
@@ -809,107 +699,23 @@ var gradleNotConfigurations = map[string]bool{
 	"return": true, "assert": true,
 }
 
-// readGradleBuild reads a build file. outer are variables known from
-// elsewhere (the next release's tree reader supplies them); the file's own
-// assignments are added to a copy.
-func readGradleBuild(content string, outer *gradleVars) *gradleBuild {
-	return readGradleBuildWith(content, outer, nil)
-}
-
-// readGradleBuildWith is readGradleBuild with the catalogues' accessors.
-func readGradleBuildWith(content string, outer *gradleVars, libs *gradleLibs) *gradleBuild {
-	return readGradleTokens(gradleTokens(content), outer, libs)
-}
-
-// readGradleTokens reads a build file from its tokens.
-func readGradleTokens(toks []gradleTok, outer *gradleVars, libs *gradleLibs) *gradleBuild {
-	return readGradleIndexed(newGradleIndex(toks), outer, libs)
-}
-
-// readGradleIndexed reads a build file from its tokens and their index. A
-// nil index's fields are never read: every reader of a statement then reads
-// it token by token, as all did before the index
-// (TestAGradleFileIsReadTheSameWithAndWithoutItsIndex reads files both ways).
-func readGradleIndexed(idx *gradleIndex, outer *gradleVars, libs *gradleLibs) *gradleBuild {
-	return readGradleWith(idx.toks, idx, outer, libs)
-}
-
-func readGradleWith(toks []gradleTok, idx *gradleIndex, outer *gradleVars, libs *gradleLibs) *gradleBuild {
-	return readGradleAfter(toks, idx, outer, nil, false, libs)
-}
-
-// readGradleAfter reads a file whose applied scripts have been read: outer
-// holds what they assign in front of applied (the scope the file started
-// from). ordered is false for a reading that does not know which of outer's
-// layers are the applied scripts' (applied is then not looked at).
-func readGradleAfter(toks []gradleTok, idx *gradleIndex, outer, applied *gradleVars, ordered bool, libs *gradleLibs) *gradleBuild {
-	b := &gradleBuild{outer: outer, own: map[string]string{}, conflicted: map[string]bool{}, libs: libs,
-		reads: map[string]gradleRead{}, idx: idx, setAt: map[string]int{}}
-	// Two passes: the assignments first, so a variable assigned below its
-	// use (or in a later ext block) is known when the declarations are read.
-	b.walk(toks, false)
-	if ordered {
-		b.applyOrder(applied)
+// readGradleBuild reads one build file on its own: a build of one project
+// with nothing around it, evaluated as the stages evaluate a project (the
+// file's own statements, in one pass). For the build-file names and for
+// tests of the notations.
+func readGradleBuild(content string) *gradleBuild {
+	e := newGEval(&gradleTree{root: string(filepath.Separator) + "\x00none"}, "")
+	e.staticVars = map[string]string{}
+	const path = "\x00build.gradle"
+	p := &gProject{path: ":", name: "project", bean: map[string]gVal{}, ext: map[string]gVal{}}
+	e.projects[":"] = p
+	e.order = []*gProject{p}
+	e.runScript(path, content, p, path, nil, true)
+	b := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}}
+	if m := e.manifests[path]; m != nil {
+		b.decls, b.repos, b.boms, b.managed, b.plugins = m.decls, m.repos, m.boms, m.managed, m.plugins
 	}
-	b.walk(toks, true)
-	b.springBootBOM()
 	return b
-}
-
-// applyOrder puts what an applied script assigns over what the file
-// assigned before applying it, in the ONE case where that is sure. Gradle
-// runs a build file from the top, so a script applied after an assignment
-// assigns over it (round 8: `ext.v = '1.0.0'` and then `apply from:` a
-// script that sets it to 2.0.0 read as 1.0.0). But that holds only when
-// both are run where they stand and set the same thing:
-//
-//   - the file's assignment is a property of the project (ext.v = ..,
-//     ext { v = .. }, ext['v'] = .., extra["v"] = ..), at the top of the
-//     file, and the file assigns the name in no other way (setAt);
-//   - the script's is the same, at the top of the script (gradleVars.sure);
-//   - every "apply from:" of the file is at its top, and the assignment
-//     stands in front of the first of them.
-//
-// Then the script's value stands. In every other case the file's own does,
-// as until 0.29.214: an assignment under a condition, a local "def" beside
-// a property, an "apply from:" inside a block, an assignment between two
-// applied scripts (which of them assigns is not tracked: the scripts'
-// assignments are one scope here). Which of those Gradle would read
-// otherwise is a known difference; round 9 took out 0.29.215's rule, which
-// read the script's value for all of them.
-func (b *gradleBuild) applyOrder(stop *gradleVars) {
-	if b.firstApply == 0 || b.applyNested {
-		return
-	}
-	for name, at := range b.setAt {
-		if at > b.firstApply || b.conflicted[name] {
-			continue
-		}
-		if v, ok, _, sure := b.outer.findUntil(stop, name); ok && sure {
-			b.own[name] = v
-		}
-	}
-}
-
-// findUntil is find over the layers in front of stop: what was pushed onto
-// stop to make s. sure: the layer that answers marks the name so.
-func (s *gradleVars) findUntil(stop *gradleVars, name string) (value string, ok, settled, sure bool) {
-	for ; s != nil && s != stop; s = s.parent {
-		if s.seg != nil {
-			if v, has, done, sure := s.seg.findUntil(nil, name); done {
-				return v, has, true, sure
-			}
-			continue
-		}
-		if s.gone[name] {
-			return "", false, true, false
-		}
-		if v, has := s.own[name]; has {
-			_, sure := s.sure[name]
-			return v, true, true, sure
-		}
-	}
-	return "", false, false, false
 }
 
 // managedEntry reads one statement of a dependencyManagement block's
@@ -1112,7 +918,6 @@ func (b *gradleBuild) walk(toks []gradleTok, decls bool) {
 				qual = quals[len(quals)-1]
 			}
 			if qual != gradleNoQualifier {
-				b.atTop = len(stack) == 0 || len(stack) == 1 && (stack[0] == "ext" || stack[0] == "extra")
 				b.assignment(toks, i, top(), qual)
 			}
 		}
@@ -1358,12 +1163,17 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 	if args[0].kind == 'i' && len(args) >= 2 && args[1].kind == 'p' && (args[1].text == ":" || args[1].text == "=") {
 		fields := map[string]string{}
 		written := map[string]string{}
+		versionLost := false
 		for _, part := range gradleSplit(args) {
 			if len(part) < 3 || part[0].kind != 'i' {
 				continue
 			}
-			v, w, _ := b.value(part[2:])
+			b.lost = false
+			v, w, known := b.value(part[2:])
 			fields[part[0].text], written[part[0].text] = v, w
+			if part[0].text == "version" {
+				versionLost = !known && (b.lost || b.ev != nil)
+			}
 		}
 		if written["name"] == "" {
 			return
@@ -1372,7 +1182,13 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 		if written["version"] != "" {
 			w += ":" + written["version"]
 		}
+		before := len(b.decls)
 		b.add(config, fields["group"], fields["name"], fields["version"], w, platform)
+		if versionLost && len(b.decls) > before {
+			// The version is a variable the build assigns twice with
+			// different values: it has none, and that is said.
+			b.decls[len(b.decls)-1].reason = model.VersionReasonValueNotRead
+		}
 		return
 	}
 	// Coordinates, one or several.
@@ -1389,12 +1205,20 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 
 // accessor reads a name that stands where a coordinate would: a version
 // catalogue's accessor (libs.guava, libs.bundles.testing) or a constant that
-// holds a coordinate (Deps.guava). One that is neither declares nothing.
+// holds a coordinate (Deps.guava). One that is neither declares nothing. A
+// local or a project property named as the catalogue answers first, as in
+// Gradle (evHeadHeld; whole-chunk review round 1, G-F1): which properties
+// do is catalogueScope's (round 2, G2-1, G2-2).
 func (b *gradleBuild) accessor(config, name string, platform bool) {
-	if decls, ok := b.libs.get(strings.TrimSuffix(name, ".get")); ok {
+	head, _, _ := strings.Cut(name, ".")
+	if decls, ok := b.libs.get(strings.TrimSuffix(name, ".get")); ok && !b.evHeadHeld(head) {
 		for _, d := range decls {
 			d.config, d.platform, d.forSubprojects, d.subOnly = config, platform, b.inShared, b.inSubOnly
-			d.versionWritten = strings.Count(d.written, ":") >= 2
+			d.evSite = b.evSiteOf(d.group, d.artifact, config, platform)
+			if b.ev != nil && b.ev.deferred > 0 {
+				d.version, d.reason = "", model.VersionReasonValueNotRead
+			}
+			d.versionWritten = d.versionWritten || strings.Count(d.written, ":") >= 2
 			b.decls = append(b.decls, d)
 		}
 		return
@@ -1443,6 +1267,12 @@ func (b *gradleBuild) value(toks []gradleTok) (v, written string, known bool) {
 			known = known && ok
 		case 'p':
 			if t.text != "+" {
+				if b.ev != nil {
+					// An expression the one-pass reader evaluates
+					// (evExpr: ?:, a ? b : c, ==, findProperty...).
+					ev := b.evExpr(toks)
+					return ev.s, gradleWritten(toks), ev.known
+				}
 				return "", wb.String(), false
 			}
 		}
@@ -1493,9 +1323,16 @@ func (b *gradleBuild) coordinate(config string, toks []gradleTok, platform bool)
 		if at := strings.LastIndexByte(parts[len(parts)-1], '@'); at >= 0 && len(parts) == 3 {
 			raw = raw[:strings.LastIndexByte(raw, '@')]
 		}
+		b.lost = false
 		if v, ok := b.interpolate(raw); ok {
 			version = v
-		} else if b.writtenWithUnread(raw) {
+		} else if b.writtenWithUnread(raw) || b.lost || b.ev != nil {
+			// (The evaluator: a version written with a name that has no
+			// value here, read or not, has no version and says so: review
+			// 46, L1.)
+			// Written with a variable whose value was not read, or that the
+			// build assigns twice with different values (0.29.277: the
+			// second had no reason).
 			before := len(b.decls)
 			b.add(config, group, artifact, "", strings.ReplaceAll(written, "\x00", "$"), platform)
 			if len(b.decls) > before {
@@ -1511,7 +1348,10 @@ func (b *gradleBuild) coordinate(config string, toks []gradleTok, platform bool)
 
 // add records a declaration, if it names a package.
 func (b *gradleBuild) add(config, group, artifact, version, written string, platform bool) {
-	group, artifact, version = strings.TrimSpace(group), strings.TrimSpace(artifact), strings.TrimSpace(version)
+	group, artifact = strings.TrimSpace(group), strings.TrimSpace(artifact)
+	if b.ev == nil {
+		version = strings.TrimSpace(version)
+	}
 	// A coordinate with no group (':tests:1.0', or name: 'tests') is a
 	// declaration: a file from a flatDir, which no registry holds. It is
 	// kept under the name ":tests", and the inventory records why it has no
@@ -1520,11 +1360,24 @@ func (b *gradleBuild) add(config, group, artifact, version, written string, plat
 		return
 	}
 	versionWritten := strings.Count(written, ":") >= 2
-	if !gradleIsVersion(version) {
+	if b.ev != nil {
+		// Gradle keeps what the string holds: trailing blanks from a
+		// gradle.properties value stay part of the version (plan D9).
+		if !gradleIsVersion(strings.TrimRight(version, " \t\f")) {
+			version = ""
+		}
+	} else if !gradleIsVersion(version) {
 		version = ""
 	}
-	b.decls = append(b.decls, gradleDecl{config: config, group: group, artifact: artifact, version: version, written: written,
-		platform: platform, enforced: platform && b.enforcing, versionWritten: versionWritten, forSubprojects: b.inShared, subOnly: b.inSubOnly})
+	d := gradleDecl{config: config, group: group, artifact: artifact, version: version, written: written,
+		platform: platform, enforced: platform && b.enforcing, versionWritten: versionWritten, forSubprojects: b.inShared, subOnly: b.inSubOnly,
+		evSite: b.evSiteOf(group, artifact, config, platform)}
+	if b.ev != nil && b.ev.deferred > 0 {
+		// Declared in a closure that runs later or never: its values are
+		// not the ones at this point (review 46).
+		d.version, d.reason = "", model.VersionReasonValueNotRead
+	}
+	b.decls = append(b.decls, d)
 }
 
 // gradleIsVersion reports whether s is one version: not empty, and not a
@@ -1543,10 +1396,23 @@ func (b *gradleBuild) interpolate(s string) (out string, ok bool) {
 		return s, false // not a coordinate or a version, whatever it holds
 	}
 	ok = true
+	kotlin := b.ev != nil && strings.HasSuffix(b.ev.file, ".kts")
 	var sb strings.Builder
 	for i := 0; i < len(s); i++ {
 		if sb.Len() > gradleInterpolatedLimit {
 			return s, false
+		}
+		if s[i] == '\\' && i+1 < len(s) {
+			// An escape: \$ is a dollar, not a template (Groovy and Kotlin;
+			// review 47, O3); \\, \" and \' their character.
+			switch c := s[i+1]; c {
+			case '$', '\\', '"', '\'':
+				sb.WriteByte(c)
+				i++
+				continue
+			}
+			sb.WriteByte(s[i])
+			continue
 		}
 		if s[i] != '$' || i+1 >= len(s) {
 			sb.WriteByte(s[i])
@@ -1568,24 +1434,35 @@ func (b *gradleBuild) interpolate(s string) (out string, ok bool) {
 			continue
 		}
 		j := i + 1
-		for j < len(s) && (gradleIdentPart(s[j]) || (s[j] == '.' && j+1 < len(s) && gradleIdentStart(s[j+1]))) {
+		for j < len(s) && (gradleIdentPart(s[j]) || (!kotlin && s[j] == '.' && j+1 < len(s) && gradleIdentStart(s[j+1]))) {
 			j++
 		}
-		// The longest dotted path that names a variable; what follows it is text.
 		path := s[i+1 : j]
 		found := false
-		for {
+		if b.ev != nil {
+			// Groovy: "$a.b.c" is the property path a.b.c, whole (a part
+			// that is not there fails the build: "$v.Final" of a string);
+			// Kotlin: "$a.b" is a, then the text ".b" (review 47, O4).
 			if v, has := b.lookup(path); has {
 				sb.WriteString(v)
-				sb.WriteString(s[i+1+len(path) : j])
 				found = true
-				break
 			}
-			cut := strings.LastIndexByte(path, '.')
-			if cut < 0 {
-				break
+		} else {
+			// Read as syntax (buildSrc constants): the longest dotted path
+			// that names a variable; what follows it is text.
+			for {
+				if v, has := b.lookup(path); has {
+					sb.WriteString(v)
+					sb.WriteString(s[i+1+len(path) : j])
+					found = true
+					break
+				}
+				cut := strings.LastIndexByte(path, '.')
+				if cut < 0 {
+					break
+				}
+				path = path[:cut]
 			}
-			path = path[:cut]
 		}
 		ok = ok && found
 		i = j - 1
@@ -1594,6 +1471,22 @@ func (b *gradleBuild) interpolate(s string) (out string, ok bool) {
 		return s, false
 	}
 	return sb.String(), ok
+}
+
+// gradleWritesCopy: a written name that goes through the properties map
+// of a project or of its extra properties (properties.v, ext.properties,
+// project.getProperties().v): the map is a copy.
+func gradleWritesCopy(name string) bool {
+	parts := strings.Split(name, ".")
+	for k, part := range parts {
+		if part == "properties" || part == "getProperties" {
+			return k < len(parts)-1 || k > 0 // properties.x, ext.properties[..]; not a name "properties" alone
+		}
+		if part != "project" && part != "rootProject" && part != "ext" && part != "extra" && part != "this" {
+			return false
+		}
+	}
+	return false
 }
 
 // gradleVarNameBrackets rewrites the bracket and call forms of a variable's
@@ -1620,36 +1513,36 @@ func gradleVarName(expr string) string {
 	return e
 }
 
+// lookup is the value of the variable an expression names. Read by the
+// evaluator (evLookup) in Gradle's order; outside it (the constants of
+// buildSrc, read as syntax) a name is the file's own assignment, else one of
+// the constants known.
 func (b *gradleBuild) lookup(expr string) (string, bool) {
+	if b.ev != nil {
+		return b.evLookup(expr)
+	}
 	name := gradleVarName(expr)
 	if b.conflicted[name] {
+		b.lost = true
 		return "", false
 	}
 	if v, ok := b.own[name]; ok {
 		return v, true
 	}
-	v, ok, _ := b.outer.get(name)
-	if _, seen := b.reads[name]; !seen {
-		b.reads[name] = gradleRead{value: v, ok: ok}
-	}
+	v, ok := b.consts[name]
 	return v, ok
 }
 
-// set gives a variable its value. A second, different value in the same
-// file makes it unknown: the two are usually the branches of a condition,
-// and choosing one would be a guess.
+// set gives a variable its value: on the project the evaluator reads for
+// (evSet); outside it (constants read as syntax) in the file's own
+// assignments, where a second, different value makes the name unknown.
 func (b *gradleBuild) set(name, value string) {
-	if b.conflicted[name] {
+	if b.ev != nil {
+		b.evSet(name, gVal{s: value, known: true})
 		return
 	}
-	if b.assigning && !b.otherwise[name] {
-		b.setAt[name] = b.seq
-	} else {
-		if b.otherwise == nil {
-			b.otherwise = map[string]bool{}
-		}
-		b.otherwise[name] = true
-		delete(b.setAt, name)
+	if b.conflicted[name] {
+		return
 	}
 	if earlier, assigned := b.own[name]; assigned && earlier != value {
 		b.conflicted[name] = true
@@ -1679,36 +1572,51 @@ func (b *gradleBuild) assignment(toks []gradleTok, i int, block, qual string) {
 		return
 	}
 	head := stmt[0].text
-	b.seq++
 	if head == "apply" {
-		before := len(b.applies)
 		b.applyFrom(b.unparen(stmt[1:]))
-		if len(b.applies) > before {
-			if b.firstApply == 0 {
-				b.firstApply = b.seq
-			}
-			b.applyNested = b.applyNested || !b.atTop || block != ""
-		}
 		return
 	}
 	// set("name", "value") on ext or extra, or inside their block.
+	if b.ev != nil && (head == "setProperty" || strings.HasSuffix(head, ".setProperty")) {
+		// Project.setProperty / ext.setProperty(name, value): the named
+		// property is set (review 46).
+		head = strings.TrimSuffix(head, "Property")
+	}
 	if base, isSet := strings.CutSuffix(head, ".set"); head == "set" || isSet {
 		if head == "set" || gradleVarName(base+".") == "" {
 			// Two parts and no more: a third is looked for, and no further.
 			parts, more := b.parts(b.unparen(stmt[1:]), 2)
 			if !more && len(parts) == 2 && len(parts[0]) == 1 && parts[0][0].kind == 's' {
-				b.assigning, b.quoted = b.atTop, true
+				b.evBegin(head, false)
+				b.quoted = true
 				b.assign(parts[0][0].text, parts[1])
-				b.assigning, b.quoted = false, false
+				b.quoted = false
+				b.evEnd()
+			} else if b.ev != nil && len(parts) >= 1 {
+				// A name worked out by code: any name (plan section 2).
+				b.evWild(head)
 			}
+		}
+		return
+	}
+	// ext.properties.v = .., project.properties['v'] = ..: a write into the
+	// map properties returns, which is a copy (DefaultExtraPropertiesExtension
+	// .getProperties, DefaultProject.getProperties): nothing is set (review
+	// 47, I3). The name a READ resolves through properties is the property
+	// (gradleVarName); a write's is not.
+	if gradleWritesCopy(head) && len(stmt) >= 2 && (stmt[1].text == "=" || stmt[1].text == "[" || stmt[1].text == ".") {
+		if b.ev != nil {
+			b.ev.sets++
 		}
 		return
 	}
 	// ext["name"] = "value"; extra["name"] = "value".
 	if len(stmt) >= 6 && stmt[1].kind == 'p' && stmt[1].text == "[" && stmt[2].kind == 's' && stmt[3].text == "]" && stmt[4].text == "=" && gradleVarName(head+".") == "" {
-		b.assigning, b.quoted = b.atTop, true
+		b.evBegin(head, false)
+		b.quoted = true
 		b.assign(stmt[2].text, stmt[5:])
-		b.assigning, b.quoted = false, false
+		b.quoted = false
+		b.evEnd()
 		return
 	}
 	// [modifiers] name [: Type] = value   |   val name by extra("value")
@@ -1722,6 +1630,12 @@ func (b *gradleBuild) assignment(toks []gradleTok, i int, block, qual string) {
 		return
 	}
 	name := stmt[j].text
+	if b.ev != nil {
+		// it.ext.x, p.ext.x inside a block run on a project: the target's.
+		if r, onTarget := b.evReceiver(name); onTarget {
+			name = r
+		}
+	}
 	j++
 	if j+1 < len(stmt) && stmt[j].kind == 'p' && stmt[j].text == ":" && stmt[j+1].kind == 'i' {
 		j += 2 // a Kotlin type
@@ -1733,9 +1647,21 @@ func (b *gradleBuild) assignment(toks []gradleTok, i int, block, qual string) {
 	case stmt[j].kind == 'i' && stmt[j].text == "by" && declared:
 		rest := stmt[j+1:]
 		if len(rest) >= 2 && rest[0].kind == 'i' && (rest[0].text == "extra" || strings.HasSuffix(rest[0].text, ".extra")) {
-			b.assigning = b.atTop
+			b.evBegin("extra", false)
 			b.assign(name, b.unparen(rest[1:]))
-			b.assigning = false
+			b.evEnd()
+		} else if b.ev != nil && len(rest) >= 1 && rest[0].kind == 'i' && (rest[0].text == "project" || rest[0].text == "rootProject") {
+			// val x: String by project: the project property x, read here.
+			b.evByProject(name, rest[0].text)
+		} else if b.ev != nil && len(rest) == 1 && rest[0].kind == 'i' && (rest[0].text == "extra" || rest[0].text == "project.extra" || rest[0].text == "rootProject.extra") {
+			// val x: String by rootProject.extra: the extra property x of
+			// that project, read here (Kotlin's delegate reads it).
+			v, ok := b.evName(strings.TrimSuffix(rest[0].text, "extra") + "ext." + name)
+			if !ok {
+				v = gVal{}
+			}
+			b.ev.declare(name, v)
+			b.ev.sets++
 		}
 	case stmt[j].kind == 'p' && stmt[j].text == "=":
 		// A plain "name = value" sets a property of the project where it is
@@ -1744,21 +1670,25 @@ func (b *gradleBuild) assignment(toks []gradleTok, i int, block, qual string) {
 		// ext block. Inside any other block it configures that block
 		// (android { ndkVersion = "25" }) and is no variable.
 		normal := gradleVarName(name)
-		if !declared && normal == name && !gradlePropertyBlocks[block] {
+		other := !declared && normal == name && !gradlePropertyBlocks[block] && !gradleControlFlow[block]
+		if other && b.ev == nil {
 			return
 		}
 		if declared {
 			normal = qual + normal // a constant of an object: Versions.kotlin
 		}
-		// A property of the project: written on ext or extra, or inside
-		// their block.
-		onExt := false
-		for _, prefix := range []string{"ext.", "extra.", "project.ext.", "project.extra."} {
-			onExt = onExt || strings.HasPrefix(name, prefix)
+		b.evBegin(name, declared)
+		if b.ev != nil {
+			// A plain assignment in a closure of another object (java { },
+			// dependencies { }, configurations { }): the evaluator decides
+			// whose name it is (evSet).
+			b.ev.objBlock = other && !b.ev.local && b.ev.inExt == 0 && b.ev.rootExt == 0
+			if b.ev.aliasName != "" {
+				normal = b.ev.aliasName
+			}
 		}
-		b.assigning = b.atTop && !declared && (onExt || (block == "ext" || block == "extra") && normal == name)
 		b.assign(normal, stmt[j+1:])
-		b.assigning = false
+		b.evEnd()
 	}
 }
 
@@ -1803,13 +1733,26 @@ func (b *gradleBuild) assign(name string, toks []gradleTok) {
 			inner, isMap = toks[2:len(toks)-1], true
 		}
 	}
+	if isMap && b.ev != nil {
+		b.evSet(name, gVal{known: true, isMap: true})
+	}
+	if b.ev != nil && !isMap && len(toks) == 1 && toks[0].kind == 'i' {
+		// def p = project, def e = ext: an alias (evResolve follows it).
+		alias := map[string]string{"project": "project", "rootProject": "root", "project.rootProject": "root", "gradle.rootProject": "root",
+			"ext": "ext", "project.ext": "ext", "extensions.extraProperties": "ext", "project.extensions.extraProperties": "ext",
+			"rootProject.ext": "rootext"}[toks[0].text]
+		if alias != "" {
+			b.evSet(name, gVal{alias: alias})
+			return
+		}
+	}
 	if !isMap {
 		v, _, ok := b.value(toks)
-		if b.quoted && strings.ContainsAny(name, ".-") {
-			b.assignedDirectly(name, v, ok)
-		}
 		if ok {
 			b.set(name, v)
+		} else if b.ev != nil {
+			// Set to what the reader cannot work out: unknown from here.
+			b.evSet(name, gVal{})
 		} else if len(toks) > gradleValueTokens || strings.ContainsAny(name, ".-") {
 			// Too long to be read; or a name only a property of the project
 			// can have (projectProperty), given something that is not a
@@ -1829,12 +1772,10 @@ func (b *gradleBuild) assign(name string, toks []gradleTok) {
 		if !(sep.kind == 'p' && sep.text == ":") && !(sep.kind == 'i' && sep.text == "to") {
 			continue
 		}
-		if v, _, ok := b.value(entry[2:]); ok {
+		if v, _, ok := b.value(entry[2:]); b.ev != nil {
+			b.evSet(gEntryKey(name, entry[0].text), gVal{s: v, known: ok, entry: true})
+		} else if ok {
 			b.set(name+"."+entry[0].text, v)
-			if b.mapEntry == nil {
-				b.mapEntry = map[string]bool{}
-			}
-			b.mapEntry[name+"."+entry[0].text] = true
 		}
 	}
 }
@@ -1879,32 +1820,11 @@ func (b *gradleBuild) encloses(toks []gradleTok, open int) bool {
 	return false
 }
 
-// gradleDirect is what the direct assignments of one name say, by the rule
-// set and notRead keep for every name: sure while each of them is a
-// property of the project assigned at the top of the file to a value that
-// is read, and all to the same value.
-type gradleDirect struct {
-	value string
-	sure  bool
-}
-
-// assignedDirectly notes one direct assignment of name: to value when read.
-func (b *gradleBuild) assignedDirectly(name, value string, read bool) {
-	d, seen := b.direct[name]
-	switch {
-	case !seen:
-		d = gradleDirect{value: value, sure: read && b.assigning}
-	default:
-		d.sure = d.sure && read && b.assigning && d.value == value
-	}
-	if b.direct == nil {
-		b.direct = map[string]gradleDirect{}
-	}
-	b.direct[name] = d
-}
-
 // notRead records a variable whose value is longer than is read.
 func (b *gradleBuild) notRead(name string) {
+	if b.ev != nil {
+		b.evSet(name, gVal{})
+	}
 	if b.unread == nil {
 		b.unread = map[string]bool{}
 	}
@@ -2054,29 +1974,17 @@ const gradleUnreadProperty = "\x00value-not-read"
 //   - not assigned by the file: what the files above it, the scripts they
 //     apply and gradle.properties give it.
 func (b *gradleBuild) projectProperty(name string) (value string, known bool) {
-	if !strings.ContainsAny(name, ".-") {
+	if !strings.ContainsAny(name, ".-") || b.evFinal == nil {
 		return "", false
 	}
-	if b.mapEntry[name] {
-		d, direct := b.direct[name]
-		switch {
-		case !direct:
-			return "", false
-		case d.sure:
-			return d.value, true
-		}
+	v, found := b.evFinal(name)
+	switch {
+	case !found:
+		return "", false
+	case !v.known:
 		return gradleUnreadProperty, true
 	}
-	if _, sure := b.setAt[name]; sure && !b.conflicted[name] && !b.unread[name] {
-		if v, ok := b.own[name]; ok {
-			return v, true
-		}
-	}
-	if _, assigned := b.own[name]; assigned || b.conflicted[name] || b.unread[name] || b.otherwise[name] {
-		return gradleUnreadProperty, true
-	}
-	v, ok, _ := b.outer.get(name)
-	return v, ok
+	return v.s, true
 }
 
 // plugin reads one line of a plugins block: id 'x' [version 'y'].
@@ -2163,7 +2071,7 @@ func (b *gradleBuild) platformDecls() []gradleDecl {
 // build.gradle.kts.
 func parseBuildGradle(content string) []string {
 	var names []string
-	for _, d := range readGradleBuild(content, nil).decls {
+	for _, d := range readGradleBuild(content).decls {
 		names = append(names, d.group+":"+d.artifact)
 	}
 	return names

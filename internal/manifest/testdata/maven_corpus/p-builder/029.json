@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 29,
+ "name": "P2d no value anywhere",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'dependencies.dependency.version' for g:m:jar must be a valid version but is '${lib.version}'. @ line 1, column 220 | [ERROR] The build could not read 1 project -> [Help 1] | [ERROR] | [ERROR]   The pr"
+}

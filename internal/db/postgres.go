@@ -41,12 +41,33 @@ type PostgresStore struct {
 	// refused by LookupWebSession. Zero = no inactivity rule (a store
 	// nobody configured: tests); every process sets it from the config.
 	sessionIdle time.Duration
+	// gitlabHints is the configured GitLab instance's web base as the URL
+	// classifiers take it (platform.GitLabHints of gitlab.base_url), and
+	// gitlabSet whether the process set it (SetGitLabBaseURL). UpsertRepo's
+	// host guard reads it (gitLabHints).
+	gitlabHints []string
+	gitlabSet   bool
 
 	// v0.29.89 (summary/53): this process's aveloxis.json capacity words,
 	// and the once-a-day notifier for shadow allocation decisions.
 	capacity     capacityConfig
 	capacityOnce sync.Once
 	capacityNote *capacity.Notifier
+	// linkSlots bounds how many repository link locks this process holds
+	// at once (link_lock.go): one per LinkLockSlotDivisor connections of
+	// the pool, at least one.
+	linkSlotsOnce sync.Once
+	linkSlots     chan struct{}
+	// digestTrackingWarned: DigestWindow has said, at WARN, that this
+	// session's transaction start is not in pg_stat_activity, and has not
+	// seen it since (noteDigestTracking, R7W-4).
+	digestTrackingWarned atomic.Bool
+	// idleOffRefusalSaid: keepLockSessionAlive has said, at WARN, that the
+	// server refused the SET that turns a lock session's
+	// idle_session_timeout off. A server that refuses it refuses it for
+	// every lock, so it is said once per store (N4, the narrow check over
+	// 0.29.304); later refusals are said at DEBUG.
+	idleOffRefusalSaid atomic.Bool
 	// signupEscrow seals each new account's address (v0.29.89; set by the
 	// web at start, SetSignupEscrowRecipient); nil seals nothing.
 	signupEscrow age.Recipient
@@ -69,6 +90,11 @@ type PostgresStore struct {
 	// it to park a transaction after a named quota row is written, so two
 	// saves can be interleaved on purpose (L10 round 3 F1: lock order).
 	capacityQuotaWritten func(name string)
+	// caseVariantRead is a test seam: nil in production; a test sets it to
+	// fail UpsertRepo's and FindRepoByURL's case-variant lookup among the
+	// rows it names (review round 3 of 0.29.296, R3A-1: a failed lookup is
+	// not "no variant", SR-5).
+	caseVariantRead func(among caseVariantRows) error
 
 	// backendPIDs are the server-side PIDs of THIS process's pool
 	// connections (v0.28.18), maintained by the pool's AfterConnect /
@@ -343,6 +369,43 @@ func (s *PostgresStore) SetAllowSecondServe(allowed bool) {
 // (WebConfig.SessionIdle); zero disables the rule.
 func (s *PostgresStore) SetSessionIdle(d time.Duration) { s.sessionIdle = d }
 
+// SetGitLabBaseURL tells the store this deployment's GitLab instance:
+// gitlab.base_url, as the config holds it ("" for none). UpsertRepo's host
+// guard keeps platform 2 only for a repository on that instance
+// (platform.RepoPlatformOnDeployment; summary/77). Set once at start by
+// every process that opens a store and adds or collects repositories
+// (TestEveryProcessThatAddsRepositoriesTellsTheStoreItsGitLab holds the
+// list, every opener of cmd/aveloxis being either one or a reviewed
+// exception). A store nobody set takes the default of gitlab.base_url,
+// platform.PublicGitLabAPIBase (gitlab.com), derived by the one rule.
+//
+// It logs ONE INFO line naming the instance the guard compares against,
+// after the transform (review round 1 of 0.29.296, M2: the effective value,
+// not gitlab.base_url as written).
+func (s *PostgresStore) SetGitLabBaseURL(apiBase string) {
+	s.gitlabHints, s.gitlabSet = platform.GitLabHints(apiBase), true
+	if s.logger != nil {
+		instance := "none (gitlab.base_url is empty): every GitLab URL is stored as generic git"
+		if len(s.gitlabHints) > 0 {
+			shown := make([]string, len(s.gitlabHints))
+			for i, h := range s.gitlabHints {
+				shown[i] = platform.RedactURLUserinfo(h)
+			}
+			instance = strings.Join(shown, ", ")
+		}
+		s.logger.Info("GitLab host guard: a GitLab repository is GitLab (platform 2) only on this instance; one on any other host is stored as generic git and collected git-only",
+			"gitlab_instance", instance, "gitlab_base_url", platform.RedactURLUserinfo(apiBase))
+	}
+}
+
+// gitLabHints is the configured GitLab instance's hint list (SetGitLabBaseURL).
+func (s *PostgresStore) gitLabHints() []string {
+	if !s.gitlabSet {
+		return platform.GitLabHints(platform.PublicGitLabAPIBase)
+	}
+	return s.gitlabHints
+}
+
 // SessionIdle is the bound SetSessionIdle set.
 func (s *PostgresStore) SessionIdle() time.Duration { return s.sessionIdle }
 
@@ -528,12 +591,58 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 	// owner/repo paths case-insensitively, so a URL differing from a
 	// stored row only by case is the SAME repository. Substitute the
 	// stored spelling so the ON CONFLICT below updates that row instead
-	// of inserting a duplicate. Lookup errors are deliberately ignored —
-	// the INSERT below surfaces any real connectivity problem.
+	// of inserting a duplicate. For GitHub and the configured GitLab, lookup
+	// errors are deliberately ignored — the INSERT below surfaces any real
+	// connectivity problem, and uq_repos_repo_git_ci is the backstop.
+	//
+	// lockDemoted: a forge URL the guard below demotes (review round 2 of
+	// 0.29.296, R2A-1) with no platform-1/2 row of its spelling. Its earlier
+	// spelling was stored as generic git, which the lookup here never reads,
+	// so the case variant is resolved among platform-3 rows too, in the
+	// INSERT's transaction under an advisory lock on the lower-cased URL
+	// (round 3, R3A-1): uq_repos_repo_git_ci is partial to platforms 1 and 2,
+	// so nothing else stopped two concurrent adders that both missed the
+	// lookup from inserting two rows. Before 0.29.296 both spellings were
+	// platform 2 and one row. A URL its caller added AS generic git never
+	// reaches here and stays byte-exact (v0.25.32).
+	lockDemoted := false
 	if r.Platform == model.PlatformGitHub || r.Platform == model.PlatformGitLab {
-		if stored, rerr := s.resolveCaseVariantURL(ctx, r.GitURL); rerr == nil && stored != "" {
+		demoted := s.demotedOnDeployment(r.Platform, r.GitURL)
+		_, stored, rerr := s.resolveCaseVariantURL(ctx, s.pool, r.GitURL, forgeRows)
+		switch {
+		case rerr != nil && demoted:
+			// No backstop index for the row this add will write: a failed
+			// lookup is not "no variant" (SR-5).
+			return 0, fmt.Errorf("repo %s/%s: case-variant lookup: %w", r.Owner, r.Name, rerr)
+		case rerr == nil && stored != "":
 			r.GitURL = stored
+		default:
+			lockDemoted = rerr == nil && demoted
 		}
+	}
+
+	// The host guard (summary/77 §1 item 1; 0.30.0's classifyRepoPlatform,
+	// with gitlab.base_url as its registry): a GitLab repository off the
+	// configured instance is generic git, whatever its caller parsed. Its
+	// users are numbered by another server, and a platform-2 row would have
+	// them read as the configured server's (SR-6). Enforced here, the one
+	// door every add goes through (SR-18), so no add path can store it
+	// otherwise; the job's guard (the scheduler) covers rows an earlier
+	// release stored.
+	//
+	// AFTER the case-variant resolution above, which reads the platform the
+	// caller parsed (review round 1 of 0.29.296, B3): demoted first, a case
+	// variant of a platform-2 row an earlier release stored off the
+	// instance skipped that resolution (platforms 1 and 2 only) and became
+	// a second row of the same repository. The demotion reaches a NEW row
+	// alone: an existing row keeps its platform, since ON CONFLICT
+	// (repo_git) below never writes platform_id, and its job's guard
+	// collects it git-only.
+	if p := platform.RepoPlatformOnDeployment(r.Platform, r.GitURL, s.gitLabHints()); p != r.Platform {
+		s.logger.Warn("repository is on a GitLab host that is not the configured GitLab instance — a new row is stored as generic git (platform 3); a row already stored keeps its platform, and its collection runs the git-only phases",
+			"repo_git", platform.RedactURLUserinfo(r.GitURL), "requested_platform_id", r.Platform, "platform_id", p,
+			"error", platform.GitLabRepoHostCheck(r.Platform, r.GitURL, s.gitLabHints()))
+		r.Platform = p
 	}
 
 	// Rename/transfer dedup (v0.27.102): when the caller supplies the
@@ -627,8 +736,8 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 			updatedAt = r.UpdatedAt
 		}
 
-		insert := func() error {
-			return s.pool.QueryRow(ctx, `
+		insert := func(q lockQuerier) error {
+			return q.QueryRow(ctx, `
 			INSERT INTO aveloxis_data.repos
 				(repo_group_id, platform_id, repo_git, repo_name, repo_owner,
 				 repo_description, primary_language, forked_from, repo_archived,
@@ -679,7 +788,10 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 			).Scan(&id)
 		}
 
-		err := insert()
+		if lockDemoted {
+			return s.insertDemotedRepo(ctx, r, insert)
+		}
+		err := insert(s.pool)
 		// Unique-index race (v0.25.32): the pre-insert case resolution and
 		// the INSERT are not atomic. When uq_repos_repo_git_ci exists and a
 		// concurrent writer lands the other case variant between our resolve
@@ -689,14 +801,54 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 		var pgErr *pgconn.PgError
 		if err != nil && errors.As(err, &pgErr) &&
 			pgErr.Code == "23505" && pgErr.ConstraintName == "uq_repos_repo_git_ci" {
-			if stored, rerr := s.resolveCaseVariantURL(ctx, r.GitURL); rerr == nil && stored != "" {
+			if _, stored, rerr := s.resolveCaseVariantURL(ctx, s.pool, r.GitURL, forgeRows); rerr == nil && stored != "" {
 				r.GitURL = stored
-				err = insert()
+				err = insert(s.pool)
 			}
 		}
 		return err
 	})
 	return id, err
+}
+
+// demotedRepoAddLockClass is the first key of the two-key advisory lock a
+// demoted add takes (insertDemotedRepo); the second is hashtext of the
+// lower-cased URL. The (int,int) lock space is distinct from the
+// single-bigint one (migrate, Jira registration, the dm_ aggregates), and
+// the class is not one of the other two-key classes ("avx", "avy", "avz",
+// "AVLE", 0x5C0). A hash collision only serialises two unrelated adds.
+const demotedRepoAddLockClass = 0x617677 // "avw"
+
+// insertDemotedRepo writes a repository the host guard demoted to generic
+// git (review round 3 of 0.29.296, R3A-1). It takes the advisory lock on the
+// lower-cased URL, resolves the case variant among platform-3 rows, and
+// inserts, in one READ COMMITTED transaction: a concurrent add of another
+// spelling waits for the lock, and its lookup (a new snapshot, after the
+// first add committed) reads the first row, so its INSERT updates that row.
+// The lock key is computed by the server's lower(), the same function the
+// lookup compares with. Only the pool connection the transaction holds is
+// used inside it (a pool read there can starve the pool under load).
+func (s *PostgresStore) insertDemotedRepo(ctx context.Context, r *model.Repo, insert func(lockQuerier) error) error {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return fmt.Errorf("repo %s/%s: beginning the demoted add: %w", r.Owner, r.Name, err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1, hashtext(lower($2)))`,
+		int32(demotedRepoAddLockClass), r.GitURL); err != nil {
+		return fmt.Errorf("repo %s/%s: demoted add lock: %w", r.Owner, r.Name, err)
+	}
+	_, stored, err := s.resolveCaseVariantURL(ctx, tx, r.GitURL, demotedRows)
+	if err != nil {
+		return fmt.Errorf("repo %s/%s: case-variant lookup: %w", r.Owner, r.Name, err)
+	}
+	if stored != "" {
+		r.GitURL = stored
+	}
+	if err := insert(tx); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // ErrRepoNotFound is GetRepoByID's answer for an id no repository has: the
@@ -865,32 +1017,104 @@ func (s *PostgresStore) FindRepoByURL(ctx context.Context, gitURL string) (int64
 		return 0, err
 	}
 	if found != nil {
-		id = *found
+		return *found, nil
+	}
+	// The demoted forge URL's case variant, as UpsertRepo resolves it
+	// (review round 2 of 0.29.296, R2A-1): a URL the parser reads as GitLab
+	// but off the configured instance is stored as generic git, and its
+	// other spellings are that row. Without this, the web's and the API's
+	// lookup missed it and took the "new repository" branch, which
+	// UpsertRepo then resolved to the stored row anyway.
+	if p, perr := platform.ParseRepoURLWithHints(gitURL, s.gitLabHints()); perr == nil && s.demotedOnDeployment(p.Platform, gitURL) {
+		did, _, derr := s.resolveCaseVariantURL(ctx, s.pool, gitURL, demotedRows)
+		if derr != nil {
+			return 0, derr
+		}
+		id = did
 	}
 	return id, nil
 }
 
-// resolveCaseVariantURL returns the stored repo_git spelling of an
-// existing GitHub/GitLab row whose URL matches gitURL case-insensitively,
-// or "" when no such row exists. UpsertRepo substitutes the stored
-// spelling before its INSERT so ON CONFLICT (repo_git) targets the
-// existing row instead of creating a case-variant duplicate. The
-// platform_id IN (1, 2) gate keeps generic-git hosts byte-exact.
-func (s *PostgresStore) resolveCaseVariantURL(ctx context.Context, gitURL string) (string, error) {
-	var stored string
-	err := s.pool.QueryRow(ctx, `
-		SELECT repo_git FROM aveloxis_data.repos
+// demotedOnDeployment reports whether a repository its caller parsed as
+// platform p is stored on this deployment as generic git by the host guard
+// (platform.RepoPlatformOnDeployment; a GitLab URL off the configured
+// instance).
+func (s *PostgresStore) demotedOnDeployment(p model.Platform, gitURL string) bool {
+	return (p == model.PlatformGitHub || p == model.PlatformGitLab) &&
+		platform.RepoPlatformOnDeployment(p, gitURL, s.gitLabHints()) != p
+}
+
+// caseVariantRows names the rows a case-variant lookup reads.
+type caseVariantRows int
+
+const (
+	// forgeRows are GitHub and GitLab rows (platforms 1 and 2): their
+	// owner/repo paths are case-insensitive (v0.25.32).
+	forgeRows caseVariantRows = iota + 1
+	// demotedRows are generic-git rows (platform 3), read only for a forge
+	// URL the host guard demotes (demotedOnDeployment): GitLab paths are
+	// case-insensitive on any server, so its spellings are one repository
+	// (review round 2 of 0.29.296, R2A-1). A URL added AS generic git is
+	// never looked up and stays byte-exact (v0.25.32).
+	demotedRows
+)
+
+// caseVariantForgeSQL and caseVariantDemotedSQL are resolveCaseVariantURL's
+// statements: the row of $1's letters among platforms 1 and 2, or among
+// platform 3, exact spelling first, then the lowest repo_id.
+const (
+	caseVariantForgeSQL = `
+		SELECT repo_id, repo_git FROM aveloxis_data.repos
 		WHERE LOWER(repo_git) = LOWER($1) AND platform_id IN (1, 2)
 		ORDER BY (repo_git = $1) DESC, repo_id
-		LIMIT 1`, gitURL,
-	).Scan(&stored)
+		LIMIT 1`
+	caseVariantDemotedSQL = `
+		SELECT repo_id, repo_git FROM aveloxis_data.repos
+		WHERE LOWER(repo_git) = LOWER($1) AND platform_id = 3
+		ORDER BY (repo_git = $1) DESC, repo_id
+		LIMIT 1`
+)
+
+// resolveCaseVariantURL returns the stored row among `among` whose repo_git
+// matches gitURL case-insensitively (exact spelling first, then the lowest
+// repo_id), or (0, "", nil) when there is none. UpsertRepo substitutes the
+// stored spelling before its INSERT so ON CONFLICT (repo_git) targets the
+// existing row instead of creating a case-variant duplicate; FindRepoByURL
+// returns the demoted row's id. q is the pool, or the transaction a demoted
+// add holds its lock in.
+//
+// The one lookup for both row sets (review round 3 of 0.29.296, R3A-5: there
+// were two near-identical functions). The sets differ only in the platform
+// gate; the ordering is the same for both, so it is not a parameter. Each set
+// has its constant statement (caseVariantForgeSQL, caseVariantDemotedSQL),
+// not a bound array, so the platform-1/2 statement keeps the literal
+// predicate it has had since v0.25.32, and the SQL-argument reading
+// (TestNoProtectedWriteGoesUnread) reads both as constants.
+func (s *PostgresStore) resolveCaseVariantURL(ctx context.Context, q lockQuerier, gitURL string, among caseVariantRows) (int64, string, error) {
+	if s.caseVariantRead != nil {
+		if err := s.caseVariantRead(among); err != nil {
+			return 0, "", err
+		}
+	}
+	var row pgx.Row
+	switch among {
+	case forgeRows:
+		row = q.QueryRow(ctx, caseVariantForgeSQL, gitURL)
+	case demotedRows:
+		row = q.QueryRow(ctx, caseVariantDemotedSQL, gitURL)
+	default:
+		return 0, "", fmt.Errorf("case-variant lookup: unknown row set %d", among)
+	}
+	var id int64
+	var stored string
+	err := row.Scan(&id, &stored)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return "", nil
+			return 0, "", nil
 		}
-		return "", err
+		return 0, "", err
 	}
-	return stored, nil
+	return id, stored, nil
 }
 
 // refuseRenameTarget is the rename writers' one check of a new repo_git
@@ -1848,25 +2072,61 @@ func (s *PostgresStore) UpsertContributor(ctx context.Context, contrib *model.Co
 // Duplicates within the batch are merged in memory (richest data wins) before
 // touching the database, eliminating contention on the contributors table.
 func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []model.Contributor) error {
-	if len(contribs) == 0 {
-		return nil
-	}
+	_, err := s.upsertContributorBatch(ctx, contribs, false)
+	return err
+}
 
-	// In-memory dedup: merge contributors with the same login.
-	// Keep the richest data (longest non-empty fields win).
-	merged := make(map[string]*model.Contributor)
-	var identMap = make(map[string][]model.ContributorIdentity)
+// upsertContributorBatch is UpsertContributorBatch, with the one thing a
+// caller may ask of it. existingRowsOnly is for a batch whose entries were
+// NOT observed acting (the profile enrichment's answers, which GitHub gave
+// for a login: RecordEnrichmentAnswers): such a batch fills the rows its
+// accounts already have and MAKES none. An entry whose write would make a
+// contributors row is taken back to its savepoint and counted, and the
+// count of the attempt that committed is returned (always 0 without the
+// flag). Every statement is the batch's own, in its own order: the flag
+// adds none on the paths that write, and decides on what the INSERT itself
+// returned, so no probe can go stale under it.
+func (s *PostgresStore) upsertContributorBatch(ctx context.Context, contribs []model.Contributor, existingRowsOnly bool) (int, error) {
+	if len(contribs) == 0 {
+		return 0, nil
+	}
+	// notObserved: the entries the attempt that committed took back.
+	var notObserved int
+
+	// In-memory dedup. An entry is keyed by the forge user it names
+	// (its server's platform_id and its number) when it names one, and by
+	// its login only when it has no number (forge_user.go): two entries with
+	// different numbers are two contributors even under ONE login (a
+	// recycled login, the same username on two forges, or the same number on
+	// two servers), and were one before, the second
+	// account's identity appended to the first one's entry. Entries of one
+	// key are merged, the richest data winning (longest non-empty fields).
+	//
+	// An entry with no number is NOT merged into a numbered entry of its
+	// login: it is a login alone, and it goes to whichever row holds that
+	// login once the numbered entries are written (the order below), as a
+	// login alone always did. Merged in memory, its address and name went
+	// to the numbered entry's contributor whoever that was.
+	entries := make(map[batchKey]*batchEntry)
+	order := make([]*batchEntry, 0, len(contribs))
 
 	for i := range contribs {
 		c := &contribs[i]
 		if c.Login == "" {
 			continue
 		}
-		existing, ok := merged[c.Login]
+		o := observationOf(c, c.Identities)
+		key := batchKey{login: c.Login}
+		if o.identified() {
+			key = batchKey{user: o.user()}
+		}
+		entry, ok := entries[key]
 		if !ok {
-			merged[c.Login] = c
-			identMap[c.Login] = c.Identities
+			entry = &batchEntry{contrib: c, idents: c.Identities, obs: observationOf(nil, c.Identities)}
+			entries[key] = entry
+			order = append(order, entry)
 		} else {
+			existing := entry.contrib
 			// Merge: prefer non-empty fields.
 			if c.Email != "" && (existing.Email == "" || len(c.Email) > len(existing.Email)) {
 				existing.Email = c.Email
@@ -1885,224 +2145,400 @@ func (s *PostgresStore) UpsertContributorBatch(ctx context.Context, contribs []m
 			}
 			// Merge identities (dedup by platform+user_id).
 			seen := make(map[string]bool)
-			for _, id := range identMap[c.Login] {
+			for _, id := range entry.idents {
 				key := fmt.Sprintf("%d:%d", id.Platform, id.UserID)
 				seen[key] = true
 			}
 			for _, id := range c.Identities {
 				key := fmt.Sprintf("%d:%d", id.Platform, id.UserID)
 				if !seen[key] {
-					identMap[c.Login] = append(identMap[c.Login], id)
+					entry.idents = append(entry.idents, id)
 				}
 			}
 		}
+		// The address the alias step may keep is the one the key's FIRST
+		// entry with a usable address carried: every entry of a numbered key
+		// is that forge user's, and an entry with no number keeps none (R5).
+		if entry.obs.address == "" && o.usableAddress() != "" {
+			entry.obs.address = o.address
+		}
 	}
 
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		tx, err := s.pool.Begin(ctx)
-		if err != nil {
-			return err
+	// The batch is written again, from its probe, when an identity row of
+	// one of its accounts turned out to belong to ANOTHER row than the one
+	// the batch had just made for that account (errIdentityOwnerAppeared:
+	// another session, the address search's link for one, attached the
+	// account while this batch was writing). The transaction is rolled back,
+	// so the row just made is gone, and the next attempt's probe finds the
+	// account's row. Each such attempt needs another account of the batch to
+	// have been attached elsewhere meanwhile, so there are at most as many
+	// as the batch has numbered accounts.
+	attempts := 1
+	for _, e := range order {
+		if e.obs.identified() {
+			attempts++
 		}
-		defer tx.Rollback(ctx)
-
-		// v0.20.11 (Fix G): capture the first underlying SQL error
-		// across the per-contributor INSERT and per-identity INSERT/
-		// UPDATE inside this tx. Pre-v0.20.11 these were swallowed
-		// (Debug-level log, then `continue` for the contributor row;
-		// `_, _ = tx.Exec(...)` for the identity rows), so when
-		// tx.Commit eventually returned "commit unexpectedly resulted
-		// in rollback" we had no way to see WHICH statement poisoned
-		// the transaction. 70 such rollback events appeared in the
-		// May 9–12 production log; the diagnostic capture below
-		// surfaces the SQLSTATE and offending login so the next run
-		// gives us data to plan a real fix.
-		var firstFailedLogin string
-		var firstFailedSQLState string
-		var firstFailedKind string
-
-		captureErr := func(kind, login string, e error) {
-			if firstFailedLogin != "" {
-				return
-			}
-			firstFailedLogin = login
-			firstFailedKind = kind
-			var pgErr *pgconn.PgError
-			if errors.As(e, &pgErr) {
-				firstFailedSQLState = pgErr.Code
-				s.logger.Warn("contributor batch sub-statement failed",
-					"kind", kind, "login", login,
-					"sqlstate", pgErr.Code, "constraint", pgErr.ConstraintName,
-					"detail", pgErr.Detail, "message", pgErr.Message)
-			} else {
-				s.logger.Warn("contributor batch sub-statement failed",
-					"kind", kind, "login", login, "error", e)
-			}
-		}
-
-		// v0.22.13: monotonic counter for SAVEPOINT names. SQL
-		// identifiers can't contain quotes or arbitrary user input
-		// (login strings might contain '[', ']', '-', etc. as in
-		// "openshift-merge-bot[bot]"), so we never embed login text
-		// in the savepoint name.
-		var spCounter int
-
-		// Acquire contributor locks in a DETERMINISTIC order (sorted by login)
-		// across every concurrent worker. Without this, the map iteration order
-		// is random, so two workers whose batches both touch popular shared
-		// contributors (e.g. regro-cf-autotick-bot, conda-forge-admin — bots
-		// that appear in thousands of repos) lock those rows in different orders
-		// and deadlock (SQLSTATE 40P01). Consistent ordering makes a lock cycle
-		// impossible. (2026-06-09: fixes the contributor-deadlock storm on
-		// the larger production database; same class as Augur's old contributor deadlocks.)
-		logins := make([]string, 0, len(merged))
-		for login := range merged {
-			logins = append(logins, login)
-		}
-		sort.Strings(logins)
-
-		// Known-rename pre-probe (2026-09-11, F5). ONE bulk lookup per
-		// batch, not one per contributor: cost is a single indexed
-		// `cntrb_id = ANY(...)` scan regardless of batch size, so the
-		// busiest write path in the system pays a fixed ~1 round trip
-		// rather than a per-row one.
-		//
-		// What it buys: a contributor whose deterministic cntrb_id
-		// already exists under a DIFFERENT login is a rename, and its
-		// INSERT is guaranteed to violate contributors_pkey — the
-		// ON CONFLICT arbiter is (cntrb_login), which by R2 still holds
-		// the FIRST-observed login and therefore can never match. That
-		// made the failure permanent per contributor per cycle: 884
-		// such violations in a five-day production window, all
-		// recovered, all recurring forever.
-		renamedTo := s.knownRenames(ctx, tx, merged, logins)
-
-		for _, login := range logins {
-			if err := s.upsertOneContributor(ctx, tx, login, merged[login], identMap[login], renamedTo, captureErr, &spCounter); err != nil {
+	}
+	// once is one attempt of the batch: one transaction over the merged,
+	// ordered entries.
+	once := func() error {
+		return s.withRetry(ctx, func(ctx context.Context) error {
+			tx, err := s.pool.Begin(ctx)
+			if err != nil {
 				return err
 			}
-		}
+			defer tx.Rollback(ctx)
 
-		if commitErr := tx.Commit(ctx); commitErr != nil {
-			// v0.20.11 (Fix G): annotate the rollback error with the
-			// first-failed context captured above. Pre-fix the
-			// upstream caller saw only "commit unexpectedly resulted
-			// in rollback" with no clue which contributor or which
-			// statement poisoned the tx. With this annotation the
-			// next run's logs will include the SQLSTATE and the
-			// offending login alongside the bare commit error.
-			if firstFailedLogin != "" {
-				s.logger.Warn("contributor batch commit failed — root cause was earlier sub-statement",
-					"kind", firstFailedKind,
-					"first_failed_login", firstFailedLogin,
-					"first_failed_sqlstate", firstFailedSQLState,
-					"commit_error", commitErr)
-				return fmt.Errorf("contributor batch commit failed (first sub-statement failure was %s on login %q, SQLSTATE %s): %w",
-					firstFailedKind, firstFailedLogin, firstFailedSQLState, commitErr)
+			// v0.20.11 (Fix G): capture the first underlying SQL error
+			// across the per-contributor INSERT and per-identity INSERT/
+			// UPDATE inside this tx. Pre-v0.20.11 these were swallowed
+			// (Debug-level log, then `continue` for the contributor row;
+			// `_, _ = tx.Exec(...)` for the identity rows), so when
+			// tx.Commit eventually returned "commit unexpectedly resulted
+			// in rollback" we had no way to see WHICH statement poisoned
+			// the transaction. 70 such rollback events appeared in the
+			// May 9–12 production log; the diagnostic capture below
+			// surfaces the SQLSTATE and offending login so the next run
+			// gives us data to plan a real fix.
+			var firstFailedLogin string
+			var firstFailedSQLState string
+			var firstFailedKind string
+
+			captureErr := func(kind, login string, e error) {
+				if firstFailedLogin != "" {
+					return
+				}
+				firstFailedLogin = login
+				firstFailedKind = kind
+				var pgErr *pgconn.PgError
+				if errors.As(e, &pgErr) {
+					firstFailedSQLState = pgErr.Code
+					s.logger.Warn("contributor batch sub-statement failed",
+						"kind", kind, "login", login,
+						"sqlstate", pgErr.Code, "constraint", pgErr.ConstraintName,
+						"detail", pgErr.Detail, "message", pgErr.Message)
+				} else {
+					s.logger.Warn("contributor batch sub-statement failed",
+						"kind", kind, "login", login, "error", e)
+				}
 			}
-			return commitErr
+
+			// v0.22.13: monotonic counter for SAVEPOINT names. SQL
+			// identifiers can't contain quotes or arbitrary user input
+			// (login strings might contain '[', ']', '-', etc. as in
+			// "openshift-merge-bot[bot]"), so we never embed login text
+			// in the savepoint name.
+			var spCounter int
+
+			// What the alias and replaced-login steps of this attempt did,
+			// reported once after the commit (contributor_observed.go).
+			tally := observedTally{existingRowsOnly: existingRowsOnly}
+
+			// Acquire contributor locks in a DETERMINISTIC order across every
+			// concurrent worker: by login, and under one login the numbered
+			// entries by forge and number before the entry with no number.
+			// Without an order, two workers whose batches both touch popular
+			// shared contributors (e.g. regro-cf-autotick-bot, conda-forge-admin:
+			// bots that appear in thousands of repos) lock those rows in
+			// different orders and deadlock (SQLSTATE 40P01). (2026-06-09: fixes
+			// the contributor-deadlock storm on the larger production database;
+			// same class as Augur's old contributor deadlocks.)
+			//
+			// Numbered before unnumbered under one login, so that a login nobody
+			// holds yet goes to a numbered account's row at its derived id and
+			// not to a row of no account that the numbered entry would then be
+			// attached to; and the lower number first, so that which of two
+			// accounts under one login holds it does not depend on the order
+			// the forge listed them in.
+			sort.SliceStable(order, func(i, j int) bool { return order[i].before(order[j]) })
+
+			// The home probe (2026-09-11, F5; widened with the login rules). ONE
+			// bulk lookup per batch, not one per contributor: a fixed round trip
+			// whatever the batch size, on the busiest write path in the system.
+			//
+			// It finds, for every numbered entry, the row that forge user's
+			// observation belongs to when one exists: the live contributor of its
+			// identity row, else the row at its derived id. An entry whose home
+			// holds ANOTHER cntrb_login than the entry's login (a rename, or a
+			// row whose cntrb_login is empty because its login was taken) is
+			// written to that row directly: its INSERT could never reach it, the
+			// arbiter being (cntrb_login), which by R2 holds the first-observed
+			// login. Before the probe existed that was a guaranteed
+			// contributors_pkey violation per renamed contributor per cycle (884
+			// in a five-day production window).
+			homes, err := s.knownHomes(ctx, tx, order)
+			if err != nil {
+				return err
+			}
+
+			for _, entry := range order {
+				if err := s.upsertOneContributor(ctx, tx, entry.contrib.Login, entry.contrib, entry.idents, homes, captureErr, &spCounter, entry.obs, &tally); err != nil {
+					return err
+				}
+			}
+
+			if commitErr := tx.Commit(ctx); commitErr != nil {
+				// v0.20.11 (Fix G): annotate the rollback error with the
+				// first-failed context captured above. Pre-fix the
+				// upstream caller saw only "commit unexpectedly resulted
+				// in rollback" with no clue which contributor or which
+				// statement poisoned the tx. With this annotation the
+				// next run's logs will include the SQLSTATE and the
+				// offending login alongside the bare commit error.
+				if firstFailedLogin != "" {
+					s.logger.Warn("contributor batch commit failed — root cause was earlier sub-statement",
+						"kind", firstFailedKind,
+						"first_failed_login", firstFailedLogin,
+						"first_failed_sqlstate", firstFailedSQLState,
+						"commit_error", commitErr)
+					return fmt.Errorf("contributor batch commit failed (first sub-statement failure was %s on login %q, SQLSTATE %s): %w",
+						firstFailedKind, firstFailedLogin, firstFailedSQLState, commitErr)
+				}
+				return commitErr
+			}
+			tally.report(s.logger, "contributor batch")
+			tally.reportSkips(s.logger)
+			notObserved = tally.skippedNotObserved
+			return nil
+		})
+	}
+	var err error
+	for ; attempts > 0; attempts-- {
+		if err = once(); !errors.Is(err, errIdentityOwnerAppeared) {
+			break
 		}
-		return nil
-	})
+	}
+	return notObserved, err
+}
+
+// errIdentityOwnerAppeared: a writer made a contributors row for a forge
+// user and then found, from its identity INSERT, that the forge user's
+// identity row belongs to another row (another session attached it
+// meanwhile). The transaction that made the row is rolled back.
+var errIdentityOwnerAppeared = errors.New("the forge user's identity row belongs to another contributor than the row just made for it")
+
+// batchKey is what makes two entries of a batch ONE contributor: the forge
+// user they name, or, for an entry that names none, its login.
+type batchKey struct {
+	user  forgeUser
+	login string
+}
+
+// batchEntry is one contributor of a batch after the in-memory merge.
+type batchEntry struct {
+	contrib *model.Contributor
+	idents  []model.ContributorIdentity
+	// obs is the forge user the entry names (its first identity with a
+	// number) and the address that came with it; zero for a login alone.
+	obs observation
+}
+
+// before is the batch's write order (and lock order): by login; under one
+// login the numbered entries first, by forge and number.
+func (e *batchEntry) before(o *batchEntry) bool {
+	switch {
+	case e.contrib.Login != o.contrib.Login:
+		return e.contrib.Login < o.contrib.Login
+	case e.obs.identified() != o.obs.identified():
+		return e.obs.identified()
+	case e.obs.platform != o.obs.platform:
+		return e.obs.platform < o.obs.platform
+	}
+	return e.obs.userID < o.obs.userID
 }
 
 // desiredCntrbIDFor derives the deterministic cntrb_id a contributor
-// will be inserted under: PlatformUUID over the first identity carrying
+// will be inserted under: the derived id of the first identity carrying
 // a non-zero platform user ID. Returns "" for an email-only contributor
 // (no platform identity), which falls back to gen_random_uuid() at
 // insert time and therefore can never collide on the primary key.
 //
-// ONE spelling (SR-17): upsertOneContributor's own derivation and the
-// batch pre-probe MUST agree, or the probe looks up ids that are never
-// inserted and the short-circuit silently stops working.
+// ONE spelling (SR-17): the derivation is forgeUser.contributorID
+// (forge_user.go), reached through the same observation the batch's
+// statements take their obs from.
 func desiredCntrbIDFor(idents []model.ContributorIdentity) string {
-	for _, ident := range idents {
-		if ident.UserID > 0 {
-			return PlatformUUID(int(ident.Platform), ident.UserID).String()
-		}
+	id, err := observationOf(nil, idents).user().contributorID()
+	if err != nil {
+		return ""
 	}
-	return ""
+	return id
 }
 
-// knownRenames returns, for the contributors in this batch, the
-// deterministic cntrb_ids that ALREADY exist under a different login —
-// i.e. the renames whose INSERT is guaranteed to fail on
-// contributors_pkey. Keyed by cntrb_id, valued with the stored
-// (first-observed) login.
+// contributorHome is what the batch's probe found for one forge user: the
+// stored row its observation belongs to, when there is one, and what the
+// rules of forge_user.go say of that row for this forge user. The per-row
+// statements of the common path are sent on these answers and carry none of
+// the rules themselves ("The lean guards", forge_user.go).
+type contributorHome struct {
+	id    string // the home row, "" when the forge user has none stored
+	login string // its cntrb_login, "" when it has none
+	// mirrorOK: the home's mirror columns of the forge are this forge
+	// user's to write (mirrorIsOfObservedForgeUserSQL).
+	mirrorOK bool
+	// identityElsewhere: the forge user has an identity row and it is not
+	// on the home. That row is then a soft-deleted one (a live one would be
+	// the home), and the home, when there is one, is the row at the derived
+	// id.
+	identityElsewhere bool
+	// loginHeldByAnother: there is no home, and a row holds the entry's
+	// login as its cntrb_login. Whether this forge user may be written to
+	// that row is for the rules. (Not read for an entry with a home.)
+	loginHeldByAnother bool
+}
+
+// known: the probe found a stored home.
+func (h contributorHome) known() bool { return h.id != "" }
+
+// knownHomesSQL finds, for each (derived id, forge, number) of the arrays,
+// the row that forge user's observation belongs to when one exists: the
+// live contributor of its identity row (liveOwnerOfObservedForgeUserSQL),
+// else the row at its derived id. One row comes back per entry, with NULLs
+// for an entry that has no home. Beside the home it answers, ONCE for the
+// batch, what the per-row statements of the common path would otherwise
+// each ask: whether the home's mirror is this forge user's to write, and,
+// for an entry with no live identity owner, which row its identity row is
+// on, and, for an entry with no home, which row holds its login. The two
+// last are read only where they are used (a CASE runs the subquery of the
+// arm it takes). The login probe names the index's own condition (a
+// cntrb_login that is not empty): idx_contributors_login is partial, and
+// the planner uses it for a login it does not know only when the query
+// says so itself.
 //
-// Best-effort by design: a failed probe returns nil and every
-// contributor takes the ordinary optimistic path, which is exactly the
-// pre-2026-09-11 behaviour. The probe is an OPTIMIZATION over a
-// correct-but-noisy path, never a correctness dependency — the 23505
-// recovery in upsertOneContributor remains the backstop, which is also
-// what covers the snapshot going stale against a concurrent worker
-// between this lookup and the INSERT.
-func (s *PostgresStore) knownRenames(ctx context.Context, tx pgx.Tx, merged map[string]*model.Contributor, logins []string) map[string]string {
-	ids := make([]string, 0, len(logins))
-	idToLogin := make(map[string]string, len(logins))
-	for _, login := range logins {
-		c := merged[login]
-		if c == nil {
-			continue
+// Its shape is for the planner. Each entry is answered inside a LATERAL
+// subquery that cannot be flattened (OFFSET 0), so the plan is a nested
+// loop of index probes whatever the batch size: for a known contributor
+// one of the identity table by (platform_id, platform_user_id) and two of
+// contributors by its primary key.
+// Written as a join of the unnested arrays to contributors ON a COALESCE
+// over the identity lookup, the planner could not see the key of the join
+// and read ALL of contributors for every batch (hash join over a
+// sequential scan: 33 to 39 ms and 27,761 buffers for 1,000 entries on a
+// table of 200,000, against 3 ms here).
+const knownHomesSQL = `
+		SELECT e.det_id::text, p.home_id::text, p.home_login, p.mirror_ok, p.dead_owner::text, p.login_holder::text
+		FROM unnest($1::uuid[], $2::smallint[], $3::bigint[], $4::text[]) AS e(det_id, platform_id, user_id, login)
+		CROSS JOIN LATERAL (
+			WITH obs AS (SELECT e.platform_id AS platform_id, e.user_id AS user_id,
+			                    $5::smallint AS github, $6::smallint AS gitlab, e.det_id AS det_id)
+			SELECT contributors.cntrb_id AS home_id, contributors.cntrb_login AS home_login,
+			       CASE WHEN contributors.cntrb_id IS NOT NULL THEN ` + mirrorIsOfObservedForgeUserSQL + ` END AS mirror_ok,
+			       CASE WHEN live.cntrb_id IS NULL THEN ` + ownerOfObservedForgeUserSQL + ` END AS dead_owner,
+			       CASE WHEN contributors.cntrb_id IS NULL
+			            THEN (SELECT lh.cntrb_id FROM aveloxis_data.contributors lh
+			                  WHERE lh.cntrb_login = e.login AND lh.cntrb_login <> '') END AS login_holder
+			FROM obs
+			LEFT JOIN LATERAL ` + liveOwnerOfObservedForgeUserSQL + ` live ON TRUE
+			LEFT JOIN aveloxis_data.contributors ON contributors.cntrb_id = COALESCE(live.cntrb_id, obs.det_id)
+			OFFSET 0
+		) p`
+
+// knownHomes returns, for the numbered contributors of this batch, what the
+// probe found for each, keyed by the forge user's derived id. Every numbered
+// entry that has a derived id is in the map; one with no stored home has a
+// contributorHome that is not known().
+//
+// A failed probe fails the batch. It was "best-effort" before, returning
+// nil for the optimistic path: but a statement that fails inside the
+// batch's transaction aborts the transaction, so every statement after it
+// failed too, and the first-failure report then named a contributor that
+// had nothing to do with it.
+//
+// The probe is a snapshot under READ COMMITTED and can go stale against a
+// concurrent session. What is sent on its answers is built for that: each
+// lean statement carries a guard on the row it writes and writes nothing
+// when the guard refuses, a row a batch makes is at the account's own
+// derived id, the identity INSERT says whose the account is under the
+// batch's own lock before the history and the mirror are written, and a
+// statement that got no row is followed by the rule-carrying one
+// (takesObservationSQL, the newcomer insert, the primary-key backstop).
+func (s *PostgresStore) knownHomes(ctx context.Context, tx pgx.Tx, ordered []*batchEntry) (map[string]contributorHome, error) {
+	var ids, logins []string
+	var platforms []int16
+	var userIDs []int64
+	for _, e := range ordered {
+		u := e.obs.user()
+		id, err := u.contributorID()
+		if err != nil {
+			continue // a login alone: it names no forge user by number, so no id derives
 		}
-		if id := desiredCntrbIDFor(c.Identities); id != "" {
-			ids = append(ids, id)
-			idToLogin[id] = login
-		}
+		ids, platforms, userIDs, logins = append(ids, id), append(platforms, u.platform), append(userIDs, u.userID), append(logins, e.contrib.Login)
 	}
 	if len(ids) == 0 {
-		return nil
+		return nil, nil
 	}
-
-	rows, err := tx.Query(ctx, `
-		SELECT cntrb_id::text, cntrb_login
-		FROM aveloxis_data.contributors
-		WHERE cntrb_id = ANY($1::uuid[])`, ids)
+	rows, err := tx.Query(ctx, knownHomesSQL, ids, platforms, userIDs, logins,
+		int16(model.PlatformGitHub), int16(model.PlatformGitLab))
 	if err != nil {
-		// Not fatal, and deliberately not captureErr'd: nothing has
-		// been attempted yet, so there is no per-contributor failure to
-		// attribute. The batch proceeds exactly as it did before this
-		// probe existed.
-		s.logger.Debug("contributor rename pre-probe failed — falling back to optimistic inserts",
-			"batch_size", len(ids), "error", err)
-		return nil
+		return nil, fmt.Errorf("contributor home probe: %w", err)
 	}
 	defer rows.Close()
-
-	out := make(map[string]string)
+	out := make(map[string]contributorHome, len(ids))
 	for rows.Next() {
-		var id, storedLogin string
-		if scanErr := rows.Scan(&id, &storedLogin); scanErr != nil {
-			s.logger.Debug("contributor rename pre-probe scan failed", "error", scanErr)
-			return nil
+		var det string
+		// deadOwner: the contributor of the identity row when it is not a
+		// live one. loginHolder: who holds the login, read for an entry
+		// with no home.
+		var homeID, homeLogin, deadOwner, loginHolder *string
+		var mirrorOK *bool
+		if err := rows.Scan(&det, &homeID, &homeLogin, &mirrorOK, &deadOwner, &loginHolder); err != nil {
+			return nil, fmt.Errorf("contributor home probe: %w", err)
 		}
-		// Same login: the ordinary ON CONFLICT (cntrb_login) path
-		// handles it cleanly. Only a DIFFERENT stored login is a rename.
-		if incoming, ok := idToLogin[id]; ok && storedLogin != "" && storedLogin != incoming {
-			out[id] = storedLogin
+		var h contributorHome
+		if homeID != nil {
+			h.id = *homeID
 		}
+		if homeLogin != nil {
+			h.login = *homeLogin
+		}
+		h.mirrorOK = mirrorOK != nil && *mirrorOK
+		h.identityElsewhere = deadOwner != nil && *deadOwner != h.id
+		h.loginHeldByAnother = loginHolder != nil
+		out[det] = h
 	}
-	if rows.Err() != nil {
-		s.logger.Debug("contributor rename pre-probe iteration failed", "error", rows.Err())
-		return nil
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("contributor home probe: %w", err)
 	}
-	return out
+	return out, nil
 }
 
-// renameRecoveryUpdateSQL relabels an EXISTING contributor row that the
-// deterministic cntrb_id proves is the same person under a new login.
+// renameRecoveryUpdateSQL relabels an EXISTING contributor row that is the
+// observed forge user's under another login than the one observed: the row
+// its identity row belongs to, or the row at its derived id.
 // ONE spelling (SR-17) shared by the two paths that reach it: the
-// pre-probe path, which knows the rename before inserting, and the
+// home probe, which knows the row before inserting, and the
 // 23505 backstop, which learns it from a failed INSERT.
 //
-// cntrb_login is deliberately absent from the SET list — R2
+// cntrb_login is deliberately absent from the SET list: R2
 // (docs/architecture/contributor-resolution.md): it is the durable
-// audit trail of the first observation, and gh_login is the
+// audit trail of the first observation, and the forge's login column is the
 // current-display-name mirror. Same shape as v0.22.12's
 // RenameContributorGhLogin, expressed here so it runs inside the batch
 // transaction.
+//
+// The login goes into the login column of the OBSERVED forge: gh_login for
+// a GitHub user, gl_username for a GitLab one. (Before the login rules it went
+// into gh_login whatever the forge, so a GitLab rename left gl_username
+// stale and put a GitLab username where the GitHub sweeps read a GitHub
+// login.) And only when the row's mirror is that forge user's to write
+// (mirrorIsOfObservedForgeUserSQL): a row that carries a second account's
+// identity row keeps the login of the account it belongs to. gl_username
+// also takes the one rule for which GitLab server writes the gl_* mirror
+// (gitLabMirrorOpenToObservedServerSQL): a server other than 2 relabels it
+// only on a row whose gl_id holds no number, so a server-2 account's
+// username is kept.
+//
+// It RETURNS what the alias and replaced-login steps decide by
+// (contributor_observed.go): the row's address after this write, whether
+// the row is soft-deleted, who holds the observed address as an alias, and
+// the stored logins not yet in the history. Those reads are under this
+// statement's snapshot, so the login it replaces is among them.
 const renameRecoveryUpdateSQL = `
+	WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
+	                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
+	                    $15::uuid AS det_id)
 	UPDATE aveloxis_data.contributors
-	SET gh_login        = $2,
+	SET gh_login        = CASE WHEN ` + observedOnGitHubSQL + ` AND ` + mirrorIsOfObservedForgeUserSQL + ` THEN $2 ELSE gh_login END,
+	    gl_username     = CASE WHEN ` + observedOnGitLabSQL + ` AND ` + gitLabMirrorOpenToObservedServerSQL + ` AND ` + mirrorIsOfObservedForgeUserSQL + ` THEN $2 ELSE gl_username END,
 	    cntrb_email     = COALESCE(NULLIF(cntrb_email, ''),     $3),
 	    cntrb_full_name = COALESCE(NULLIF(cntrb_full_name, ''), $4),
 	    cntrb_company   = COALESCE(NULLIF(cntrb_company, ''),   $5),
@@ -2110,7 +2546,26 @@ const renameRecoveryUpdateSQL = `
 	    cntrb_canonical = COALESCE(NULLIF(cntrb_canonical, ''), $7),
 	    tool_version    = $8,
 	    data_collection_date = NOW()
-	WHERE cntrb_id = $1::uuid`
+	WHERE cntrb_id = $1::uuid
+	RETURNING` + observedAddressReportSQL + `,` + replacedLoginsReportSQL
+
+// relabelRenamed sends renameRecoveryUpdateSQL for the stored row id and
+// reads its report. A row that is no longer there changes nothing and is
+// not a failure, as when the statement returned no rows before it
+// reported: the report is then unknown and the steps do nothing.
+func relabelRenamed(ctx context.Context, tx pgx.Tx, id string, contrib *model.Contributor, obs observation, rep *observedReport) error {
+	args := append([]any{id, contrib.Login, contrib.Email,
+		contrib.FullName, contrib.Company, contrib.Location,
+		contrib.Canonical, ToolVersion}, obs.obsArgs()...)
+	*rep = observedReport{}
+	err := tx.QueryRow(ctx, renameRecoveryUpdateSQL, args...).Scan(append(rep.addressDest(), rep.loginDest()...)...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		*rep = observedReport{}
+		return nil
+	}
+	rep.known = err == nil
+	return err
+}
 
 // The savepoint statements of the contributor batch: one savepoint per
 // contributor (cntrb_sp_N) and one per identity row (ident_sp_N), N the
@@ -2126,6 +2581,45 @@ func identSavepointRollbackSQL(n uint) string {
 }
 func identSavepointReleaseSQL(n uint) string { return fmt.Sprintf("RELEASE SAVEPOINT ident_sp_%d", n) }
 
+// newcomerContributorInsertSQL is the row of a numbered account whose
+// login another account's row holds: at the account's derived id, with an
+// EMPTY cntrb_login (idx_contributors_login is on the non-empty ones, so
+// any number of rows may have none); its login goes into the forge's own
+// login column with its identity row. Its arguments are
+// the batch INSERT's without the login.
+//
+// It is the ONE statement the login rules add, and it is sent only in an
+// actual collision. The row may be there already (a concurrent session
+// made it, or the probe went stale): then it is filled, never relabelled,
+// by the rules of the relabel (stored first). It writes nothing, and
+// returns no row, when the forge user's identity row belongs to another
+// live contributor (that one is the forge user's), or to any other row,
+// live or soft-deleted, while no row is at the derived id
+// (accountHasNoRowElsewhereSQL): the account has a row already.
+const newcomerContributorInsertSQL = `
+		WITH obs AS (SELECT $9::smallint AS platform_id, $10::bigint AS user_id, $11::text AS address,
+		                    $12::text AS login, $13::smallint AS github, $14::smallint AS gitlab,
+		                    $15::uuid AS det_id)
+		INSERT INTO aveloxis_data.contributors
+			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
+			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
+			 tool_source, tool_version, data_source)
+		SELECT $1::uuid, '', $2,$3,$4,$5,$6,$7,'aveloxis',$8,'GitHub API'
+		FROM obs
+		WHERE $1::uuid IS NOT NULL
+		  AND ` + accountHasNoRowElsewhereSQL + `
+		  AND COALESCE(` + liveOwnerOfObservedForgeUserSQL + `, $1::uuid) = $1::uuid
+		ON CONFLICT (cntrb_id) DO UPDATE SET
+			cntrb_email = COALESCE(NULLIF(contributors.cntrb_email, ''), EXCLUDED.cntrb_email),
+			cntrb_full_name = COALESCE(NULLIF(contributors.cntrb_full_name, ''), EXCLUDED.cntrb_full_name),
+			cntrb_company = COALESCE(NULLIF(contributors.cntrb_company, ''), EXCLUDED.cntrb_company),
+			cntrb_location = COALESCE(NULLIF(contributors.cntrb_location, ''), EXCLUDED.cntrb_location),
+			cntrb_canonical = COALESCE(NULLIF(contributors.cntrb_canonical, ''), EXCLUDED.cntrb_canonical),
+			cntrb_created_at = COALESCE(contributors.cntrb_created_at, EXCLUDED.cntrb_created_at),
+			tool_version = EXCLUDED.tool_version,
+			data_collection_date = NOW()
+		RETURNING cntrb_id, (xmax = 0),` + observedAddressReportSQL + `,` + replacedLoginsReportSQL
+
 // ============================================================
 // upsertOneContributor performs the full per-contributor unit of the
 // batch upsert — savepoint-bracketed row INSERT with the v0.22.13
@@ -2136,8 +2630,14 @@ func identSavepointReleaseSQL(n uint) string { return fmt.Sprintf("RELEASE SAVEP
 // means "done or skipped" (skips are already captured via captureErr);
 // a non-nil return aborts the whole batch (savepoint machinery itself
 // failed, so the transaction is unusable).
-func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, login string, contrib *model.Contributor, idents []model.ContributorIdentity, renamedTo map[string]string, captureErr func(kind, login string, e error), spCounter *int) error {
+//
+// obs is the forge user and the address this contributor was observed
+// with, and tally takes what the alias and replaced-login steps did with
+// it once the row and its identities are written (keepObservedInTx).
+func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, login string, contrib *model.Contributor, idents []model.ContributorIdentity, homes map[string]contributorHome, captureErr func(kind, login string, e error), spCounter *int, obs observation, tally *observedTally) error {
 	var cntrb_id string
+	// What the statement that writes the row reports for the two steps.
+	var rep observedReport
 	// v0.23.0: track whether this contributor's row was
 	// rename-recovered so the contributor_login_history rows
 	// for its identities get the correct source tag.
@@ -2165,6 +2665,11 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// UUIDs going forward. Per CLAUDE.md v0.20.2 precedent
 	// (rejection of the 16-table FK rewrite), aveloxis does NOT
 	// migrate existing random cntrb_id values.
+	//
+	// Every numbered forge user derives an id (forgeUser.contributorID: the
+	// server's platform_id and the number; summary/77). Until chunk 2's
+	// storage step a user of another instance derived none and was skipped
+	// here, counted as forge_instance_without_an_id_layout.
 	var desiredCntrbID any
 	if id := desiredCntrbIDFor(idents); id != "" {
 		desiredCntrbID = id
@@ -2186,19 +2691,25 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 		return spErr
 	}
 
-	// Known rename (2026-09-11, F5): the batch's bulk pre-probe already
-	// established that this deterministic cntrb_id exists under a
-	// different login, so the INSERT below cannot succeed — its
-	// ON CONFLICT arbiter is (cntrb_login), and by R2 the stored login
-	// is still the first-observed one. Go straight to the relabel the
-	// 23505 backstop would have performed anyway, skipping a guaranteed
-	// unique violation and its savepoint rollback.
+	// Known home (2026-09-11, F5; widened with the login rules): the batch's
+	// probe found the stored row this forge user's observation belongs to
+	// (its identity row's live contributor, else the row at its derived id),
+	// and that row holds ANOTHER cntrb_login than the observed login: a
+	// rename, or a row whose cntrb_login is empty because the login was
+	// taken when it was made. The INSERT below cannot reach it (its arbiter
+	// is cntrb_login), so the row is relabelled directly, as the 23505
+	// backstop would have done for a row at the derived id, without the
+	// guaranteed unique violation and its savepoint rollback. For a row that
+	// is NOT at the derived id (an identity row on a row with a random id)
+	// the INSERT would have made a SECOND row for the same forge user, at
+	// the derived id, with the identity row left on the first: it did so
+	// before the login rules.
 	//
 	// INSIDE the savepoint, deliberately. An earlier draft of this block
 	// sat ABOVE the SAVEPOINT above, which made its own fall-through
 	// comment false: an unprotected failed UPDATE aborts the
 	// transaction, so the SAVEPOINT that follows fails too, this
-	// function returns non-nil, and the WHOLE BATCH dies — precisely the
+	// function returns non-nil, and the WHOLE BATCH dies: precisely the
 	// "count=420 batches drop ~419 innocent contributors" failure
 	// v0.22.13 introduced savepoints to end. Under the savepoint, a
 	// failed relabel rolls back to a clean state and the ordinary INSERT
@@ -2207,18 +2718,30 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// The 23505 backstop is NOT removed: this probe is a snapshot and
 	// can go stale against a concurrent worker, in which case the INSERT
 	// below runs and fails exactly as it did before.
-	if id, ok := desiredCntrbID.(string); ok && renamedTo != nil {
-		if storedLogin, isRename := renamedTo[id]; isRename {
-			if _, updErr := tx.Exec(ctx, renameRecoveryUpdateSQL,
-				id, contrib.Login, contrib.Email,
-				contrib.FullName, contrib.Company, contrib.Location,
-				contrib.Canonical, ToolVersion,
-			); updErr != nil {
+	// home is what the batch's probe found for this forge user; the zero
+	// value (no home) for an entry with no number.
+	var home contributorHome
+	if id, ok := desiredCntrbID.(string); ok {
+		home = homes[id]
+		if home.known() && home.login != contrib.Login {
+			if updErr := relabelRenamed(ctx, tx, home.id, contrib, obs, &rep); updErr != nil {
 				// Roll back to the savepoint so the tx is usable. A deadlock
 				// or serialization failure returns (the batch retries);
-				// anything else falls through to the ordinary path: the
-				// INSERT will trip contributors_pkey and the 23505
-				// backstop reports it with full context.
+				// anything else falls through to the ordinary path, which
+				// goes as the home is placed (0.29.310, review round 2,
+				// P2-I4: this said the pkey backstop always reports it).
+				// A home AT the derived id: the lean INSERT trips
+				// contributors_pkey, and the 23505 backstop tries the
+				// relabel again and, when that fails too, captures it and
+				// skips the contributor. A home ELSEWHERE (the live owner
+				// of the identity row, at another id): with no row at the
+				// derived id the INSERT makes one there, its identity
+				// INSERT finds the identity row on the home
+				// (errIdentityOwnerAppeared), and the batch is rolled back
+				// and written again; a relabel that keeps failing ends the
+				// batch with that error once its attempts are spent. (A
+				// row holding the new login sends the entry to the
+				// rule-carrying statement instead.)
 				if _, rbErr := tx.Exec(ctx, cntrbSavepointRollbackSQL(cntrbSP)); rbErr != nil {
 					return rbErr
 				}
@@ -2230,12 +2753,22 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 				if _, relErr := tx.Exec(ctx, cntrbSavepointReleaseSQL(cntrbSP)); relErr != nil {
 					return relErr
 				}
-				s.logger.Info("contributor rename recovered in batch upsert",
-					"cntrb_id", id,
-					"stored_cntrb_login", storedLogin,
-					"new_gh_login", contrib.Login,
-					"cause", "known rename — insert skipped (deterministic cntrb_id already present under the first-observed login)")
-				return s.upsertContributorIdentities(ctx, tx, id, login, contrib, idents, true, captureErr, spCounter)
+				// A row with no cntrb_login was not renamed: it never held
+				// one. Nothing is logged for it (it is every observation of
+				// such a row), and its login history says "observation".
+				renamed := home.login != ""
+				if renamed {
+					s.logger.Info("contributor rename recovered in batch upsert",
+						"cntrb_id", home.id,
+						"stored_cntrb_login", home.login,
+						"new_login", contrib.Login,
+						"platform_id", obs.platform,
+						"cause", "known rename — insert skipped (the forge user's row is already stored under its first-observed login)")
+				}
+				if err := s.upsertContributorIdentities(ctx, tx, home.id, login, contrib, idents, renamed, captureErr, spCounter, obs.user(), false, home.mirrorOK, tally); err != nil {
+					return err
+				}
+				return keepObservedInTx(ctx, tx, home.id, obs, &rep, tally)
 			}
 		}
 	}
@@ -2244,11 +2777,15 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// fill-only): the address on the row is the first one observed, and a
 	// later one never replaces it (it preferred the incoming one before).
 	// An incoming address that is not the stored one is not kept on the
-	// contributors row, and no alias row is written for it (0.29.217: the
-	// step 0.29.216 added for that was taken out again and is chunk 2 work;
-	// R5 in docs/architecture/contributor-resolution.md). When the
-	// observation carries a platform user id, the identity row's email
-	// takes it in the same call (upsertContributorIdentities).
+	// contributors row. When the observation carries a platform user id,
+	// the identity row's email takes it in the same call
+	// (upsertContributorIdentities), and it is kept as an alias of the
+	// contributor when the identity row of that user id was already this
+	// contributor's AND this row is the one at that user's deterministic
+	// id (keepObservedInTx; R5 in
+	// docs/architecture/contributor-resolution.md): a row this INSERT
+	// reached by its login keeps none. An address that comes with a name
+	// alone is kept nowhere.
 	//
 	// A stored cntrb_email of blanks only counts as present and so stays
 	// (review round 11, C11-5; before 0.29.216 any incoming address
@@ -2267,7 +2804,65 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 	// An empty incoming value never clears a stored one. The operator's
 	// rule was about cntrb_email; this statement is the column's one
 	// recorded exception to fill-only (writejudge's registry).
-	err := tx.QueryRow(ctx, `
+	//
+	// The RETURNING list also reports what the alias and replaced-login
+	// steps decide by (contributor_observed.go), so that an address that
+	// is the stored one or already this contributor's alias, and a login
+	// that did not change, cost no statement beyond this one.
+	//
+	// A row an INSERT below reaches by its LOGIN is written only when the
+	// observation may be that row's: a login alone, the home the probe
+	// found for the forge user (the lean INSERT), or a row the two login
+	// rules let a numbered observation adopt (takesObservationSQL,
+	// forge_user.go, in the rule-carrying INSERT). Otherwise the conflict
+	// arm writes NOTHING, no row comes back, and the observed account gets
+	// its own row (newcomerContributorInsertSQL) in the same savepoint.
+	// Both INSERTs have the one SET list and the one RETURNING list.
+	rep = observedReport{}
+	// madeNow: the statement INSERTED the row it returns (xmax is 0 on a
+	// row version no transaction has updated or locked).
+	var madeNow bool
+	insertArgs := append([]any{desiredCntrbID,
+		contrib.Login, contrib.Email, contrib.FullName,
+		contrib.Company, contrib.Location, contrib.Canonical, createdAt,
+		ToolVersion}, obs.obsArgs()...)
+	// THE LEAN INSERT ("The lean guards", forge_user.go): the statement of
+	// the release before the login rules, with one guard in its conflict
+	// arm. It is the whole write of the common paths:
+	//
+	//   - an entry with no number: the login decides, as it always did (the
+	//     guard is open for it);
+	//   - a known contributor observed again under the login its home
+	//     holds: the conflict arm writes the row the login finds only when
+	//     that row IS the home the probe found for this forge user (and,
+	//     for a home that is not at the derived id, only while it is live);
+	//   - a forge user with no stored home whose login nobody holds: the
+	//     row is made, at the forge user's own derived id.
+	//
+	// It carries none of the rules. When the login finds any other row
+	// than the home (a holder the probe did not approve, or a home that
+	// changed since the probe), the guard refuses, NOTHING is written, no
+	// row comes back, and the rule-carrying statement below decides. So a
+	// stale probe cannot make it write a row of another account: the one
+	// existing row it can write is the one the probe read as this forge
+	// user's, and a row it makes is at this forge user's id.
+	//
+	// It is not sent for a forge user with no home whose identity row is
+	// on another row: the rules make no row for that one
+	// (accountHasNoRowElsewhereSQL), and this statement would. Nor for one
+	// with no home whose login the probe found held: the statement would
+	// write nothing, and the rules are asked at once.
+	var err error
+	lean := desiredCntrbID == nil || home.known() || !(home.identityElsewhere || home.loginHeldByAnother)
+	if lean {
+		var homeID any
+		if home.known() {
+			homeID = home.id
+		}
+		err = tx.QueryRow(ctx, `
+		WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
+		                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
+		                    $16::uuid AS det_id)
 		INSERT INTO aveloxis_data.contributors
 			(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
 			 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
@@ -2283,12 +2878,95 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			cntrb_created_at = COALESCE(contributors.cntrb_created_at, EXCLUDED.cntrb_created_at),
 			tool_version = EXCLUDED.tool_version,
 			data_collection_date = NOW()
-		RETURNING cntrb_id`,
-		desiredCntrbID,
-		contrib.Login, contrib.Email, contrib.FullName,
-		contrib.Company, contrib.Location, contrib.Canonical, createdAt,
-		ToolVersion,
-	).Scan(&cntrb_id)
+		WHERE $11::bigint IS NULL
+		   OR (contributors.cntrb_id = $17::uuid
+		       AND (contributors.cntrb_id = $1::uuid OR COALESCE(contributors.cntrb_deleted, 0) = 0))
+		RETURNING cntrb_id, (xmax = 0),`+observedAddressReportSQL+`,`+replacedLoginsReportSQL, append(insertArgs, homeID)...).
+			Scan(append([]any{&cntrb_id, &madeNow}, append(rep.addressDest(), rep.loginDest()...)...)...)
+	}
+	// THE RULES. For a numbered observation the lean statement was not sent
+	// for, or wrote nothing for: the login is held by a row that is not the
+	// home the probe found. (Its look for the holder names the condition of
+	// the partial index on cntrb_login: without it the server kept no plan
+	// for this statement and planned it at every execution.)
+	if !lean || (errors.Is(err, pgx.ErrNoRows) && desiredCntrbID != nil) {
+		// holderLocked: the row the login finds is locked by this transaction
+		// and the INSERT is being sent a second time (see below).
+		for holderLocked := false; ; holderLocked = true {
+			err = tx.QueryRow(ctx, `
+			WITH obs AS (SELECT $10::smallint AS platform_id, $11::bigint AS user_id, $12::text AS address,
+			                    $13::text AS login, $14::smallint AS github, $15::smallint AS gitlab,
+			                    $16::uuid AS det_id)
+			INSERT INTO aveloxis_data.contributors
+				(cntrb_id, cntrb_login, cntrb_email, cntrb_full_name,
+				 cntrb_company, cntrb_location, cntrb_canonical, cntrb_created_at,
+				 tool_source, tool_version, data_source)
+			SELECT COALESCE($1::uuid, gen_random_uuid()),
+			       $2,$3,$4,$5,$6,$7,$8,'aveloxis',$9,'GitHub API'
+			WHERE `+accountHasNoRowElsewhereSQL+`
+			   OR EXISTS (SELECT 1 FROM aveloxis_data.contributors holds
+			              WHERE holds.cntrb_login = $2 AND holds.cntrb_login <> '')
+			ON CONFLICT (cntrb_login) WHERE cntrb_login != '' DO UPDATE SET
+				cntrb_email = COALESCE(NULLIF(contributors.cntrb_email, ''), EXCLUDED.cntrb_email),
+				cntrb_full_name = COALESCE(NULLIF(EXCLUDED.cntrb_full_name, ''), contributors.cntrb_full_name),
+				cntrb_company = COALESCE(NULLIF(EXCLUDED.cntrb_company, ''), contributors.cntrb_company),
+				cntrb_location = COALESCE(NULLIF(EXCLUDED.cntrb_location, ''), contributors.cntrb_location),
+				cntrb_canonical = COALESCE(NULLIF(EXCLUDED.cntrb_canonical, ''), contributors.cntrb_canonical),
+				cntrb_created_at = COALESCE(contributors.cntrb_created_at, EXCLUDED.cntrb_created_at),
+				tool_version = EXCLUDED.tool_version,
+				data_collection_date = NOW()
+			WHERE `+takesObservationSQL+`
+			RETURNING cntrb_id, (xmax = 0),`+observedAddressReportSQL+`,`+replacedLoginsReportSQL, insertArgs...).
+				Scan(append([]any{&cntrb_id, &madeNow}, append(rep.addressDest(), rep.loginDest()...)...)...)
+			if err != nil || holderLocked || madeNow || desiredCntrbID == nil ||
+				cntrb_id == desiredCntrbID.(string) || home.id == cntrb_id {
+				break
+			}
+			// The INSERT wrote a row it found by the LOGIN, for a numbered
+			// observation whose home the probe did not know: an ADOPTION. Its
+			// conflict arm decided under a snapshot taken BEFORE it waited for
+			// the row's lock, so an account that another session attached to
+			// the row while this statement waited is not in what it read (a
+			// review of 2026-11-30 raced the batch against the resolver: both
+			// accounts on the row in 23 runs of 30). The write is taken back,
+			// the row is LOCKED, and the INSERT is sent again: its snapshot is
+			// then taken with the lock held and its answer stands. Deciding
+			// again after the write would read the write itself (the address
+			// it filled) as the row's own.
+			if _, rbErr := tx.Exec(ctx, cntrbSavepointRollbackSQL(cntrbSP)); rbErr != nil {
+				return rbErr
+			}
+			if _, lockErr := tx.Exec(ctx, lockContributorRowSQL, cntrb_id); lockErr != nil {
+				err = lockErr
+				break
+			}
+		}
+	}
+	if errors.Is(err, pgx.ErrNoRows) && desiredCntrbID != nil {
+		// The login is another account's. The observed account's own row,
+		// at its derived id, with no cntrb_login.
+		newcomerArgs := append([]any{desiredCntrbID, contrib.Email, contrib.FullName,
+			contrib.Company, contrib.Location, contrib.Canonical, createdAt,
+			ToolVersion}, obs.obsArgs()...)
+		err = tx.QueryRow(ctx, newcomerContributorInsertSQL, newcomerArgs...).
+			Scan(append([]any{&cntrb_id, &madeNow}, append(rep.addressDest(), rep.loginDest()...)...)...)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The account already has a row and it is not one this batch
+			// writes: its identity row is on another row (a soft-deleted
+			// merge loser, or a row another session attached it to since
+			// the probe). No row is made for it. Not a failure: counted,
+			// and reported once a batch (observedTally.reportSkips).
+			tally.skippedRowElsewhere++
+			if tally.firstRowElsewhere == "" {
+				tally.firstRowElsewhere = login
+			}
+			if _, relErr := tx.Exec(ctx, cntrbSavepointReleaseSQL(cntrbSP)); relErr != nil {
+				return relErr
+			}
+			return nil
+		}
+	}
+	rep.known = err == nil
 	if err != nil {
 		// v0.22.13: classify the failure to decide between
 		// rename-recovery (recoverable, this person already
@@ -2323,11 +3001,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			// RenameContributorGhLogin, inlined here so it
 			// runs inside the batch tx.
 			existingID := desiredCntrbID.(string)
-			if _, updErr := tx.Exec(ctx, renameRecoveryUpdateSQL,
-				existingID, contrib.Login, contrib.Email,
-				contrib.FullName, contrib.Company, contrib.Location,
-				contrib.Canonical, ToolVersion,
-			); updErr != nil {
+			if updErr := relabelRenamed(ctx, tx, existingID, contrib, obs, &rep); updErr != nil {
 				// Recovery UPDATE itself failed (rare —
 				// would require some other constraint
 				// violation on this row). Roll back and capture;
@@ -2353,10 +3027,7 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 				"cause", "contributors_pkey collision on deterministic UUID — same gh_user_id, different login")
 			// Fall through to identity-row inserts below.
 		} else {
-			// Non-rename failure (e.g. 23505 on
-			// idx_contributors_login with cntrb_login='',
-			// which ON CONFLICT WHERE cntrb_login!='' would
-			// not catch; or any other SQLSTATE). Capture the
+			// Non-rename failure (any other SQLSTATE). Capture the
 			// diagnostic and skip this contributor. Tx is
 			// alive — savepoint rollback restored a clean
 			// state, so the next contributor in the for loop
@@ -2372,6 +3043,24 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 		}
 	}
 
+	if tally.existingRowsOnly && madeNow && !wasRenameRecovery {
+		// A batch that makes no rows (upsertContributorBatch) has just made
+		// one: the account of this entry has no row, and it was not
+		// observed acting. The row is taken back, nothing is written for
+		// the entry, and it is counted (observedTally.reportSkips). Decided
+		// here, on what the INSERT returned, and not on the probe: whatever
+		// the stored rows were when the statement ran, a row that did not
+		// exist before this entry does not exist after it.
+		if _, rbErr := tx.Exec(ctx, cntrbSavepointRollbackSQL(cntrbSP)); rbErr != nil {
+			return rbErr
+		}
+		if _, relErr := tx.Exec(ctx, cntrbSavepointReleaseSQL(cntrbSP)); relErr != nil {
+			return relErr
+		}
+		tally.skippedNotObserved++
+		return nil
+	}
+
 	// Contributor row is now either freshly inserted,
 	// upserted via ON CONFLICT (cntrb_login match), or
 	// rename-recovered via UPDATE. Release the outer
@@ -2380,7 +3069,16 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 		return relErr
 	}
 
-	return s.upsertContributorIdentities(ctx, tx, cntrb_id, login, contrib, idents, wasRenameRecovery, captureErr, spCounter)
+	// mirrorProven: the written row's mirror is this forge user's to write,
+	// by what is already known: the batch made the row now (it is at the
+	// forge user's derived id and its mirror is empty), or it is the home
+	// the probe answered for. Not for a row the 23505 backstop relabelled
+	// or one adopted by its login: the rules are asked for those.
+	mirrorProven := !wasRenameRecovery && (madeNow || (home.known() && home.id == cntrb_id && home.mirrorOK))
+	if err := s.upsertContributorIdentities(ctx, tx, cntrb_id, login, contrib, idents, wasRenameRecovery, captureErr, spCounter, obs.user(), madeNow && !wasRenameRecovery, mirrorProven, tally); err != nil {
+		return err
+	}
+	return keepObservedInTx(ctx, tx, cntrb_id, obs, &rep, tally)
 }
 
 // upsertContributorIdentities is the per-identity half of a
@@ -2393,7 +3091,19 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 // identity work — one spelling, so the two paths cannot drift into
 // doing different amounts of it. wasRenameRecovery only tags the
 // login-history source.
-func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.Tx, cntrb_id, login string, contrib *model.Contributor, idents []model.ContributorIdentity, wasRenameRecovery bool, captureErr func(kind, login string, e error), spCounter *int) error {
+//
+// key is the forge user the entry is keyed by, and its identity is the one
+// numbered identity this attaches: a second numbered account inside one
+// entry would be attached to the first one's row with no rule asked, so it
+// is left out and counted (no collector sends one). rowMadeNow says the
+// batch INSERTED the contributor row in this transaction: when the key's
+// identity row then turns out to belong to another row, the batch is
+// rolled back and written again (errIdentityOwnerAppeared). mirrorProven
+// says the mirror of the written row is already known to be this forge
+// user's to write (the batch made the row, or the probe answered for it):
+// the mirror is then filled by the lean statement, and by the
+// rule-carrying one otherwise.
+func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.Tx, cntrb_id, login string, contrib *model.Contributor, idents []model.ContributorIdentity, wasRenameRecovery bool, captureErr func(kind, login string, e error), spCounter *int, key forgeUser, rowMadeNow, mirrorProven bool, tally *observedTally) error {
 	// Upsert platform identities and backfill gh_*/gl_* columns.
 	// v0.22.13: each identity is bracketed in its own SAVEPOINT so a
 	// stale identity row (rare — would require a (platform_id,
@@ -2404,13 +3114,43 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 	// to be skipped for ALL subsequent identities of this
 	// contributor AND every later contributor in the batch.
 	for _, ident := range idents {
+		// Attached: the key's own identity, compared on the FULL platform
+		// value (0.29.310, review round 2, P2-1: compared as int16, 65537
+		// was github.com's). A numbered identity of a platform that is not
+		// a forge is never the key (observationOf; an entry with no forge
+		// identity has the zero key, user 0), so it is left out here and
+		// counted, as another account's is: no identity row is written for
+		// it. A platform past the int16 range is left out even with no
+		// number: its login history would be written under the narrowed
+		// platform_id, another server's.
+		if ident.UserID > 0 && (ident.Platform != model.Platform(key.platform) || ident.UserID != key.userID) ||
+			model.Platform(int16(ident.Platform)) != ident.Platform {
+			tally.identitiesNotAttached++
+			continue
+		}
 		*spCounter++
 		identSP := uint(*spCounter)
 		if _, spErr := tx.Exec(ctx, identSavepointSQL(identSP)); spErr != nil {
 			return spErr
 		}
 
-		_, identErr := tx.Exec(ctx, `
+		// 0.29.278 (the operator's decision of 2026-11-29): an identity
+		// with no forge user id writes no identity row. The row is keyed
+		// by (platform, user id): with id 0 every such identity of a
+		// platform lands on ONE row, each overwriting its login while its
+		// contributor stays the first one's. v0.27.108 fixed Resolve and
+		// deleted those rows once; this path went on writing them. The
+		// login observation below is still recorded, and the mirror
+		// columns already ask for an id (backfillDenormalizedIdentity).
+		//
+		// The statement returns the contributor the identity row belongs
+		// to: this one for a row it makes, and whoever had it for a row
+		// that was there (the conflict arm never moves an identity row).
+		var identErr error
+		user := forgeUser{platform: int16(ident.Platform), userID: ident.UserID}
+		owner := cntrb_id
+		if ident.UserID > 0 {
+			identErr = tx.QueryRow(ctx, `
 			INSERT INTO aveloxis_data.contributor_identities
 				(cntrb_id, platform_id, platform_user_id, login, name, email,
 				 avatar_url, profile_url, node_id, user_type, is_admin)
@@ -2420,10 +3160,12 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 				name = EXCLUDED.name,
 				email = COALESCE(NULLIF(EXCLUDED.email,''), contributor_identities.email),
 				avatar_url = EXCLUDED.avatar_url,
-				profile_url = EXCLUDED.profile_url`,
-			cntrb_id, int16(ident.Platform), ident.UserID, ident.Login, ident.Name,
-			ident.Email, ident.AvatarURL, ident.URL, ident.NodeID, ident.Type, ident.IsAdmin,
-		)
+				profile_url = EXCLUDED.profile_url
+			RETURNING cntrb_id::text`,
+				cntrb_id, int16(ident.Platform), ident.UserID, ident.Login, ident.Name,
+				ident.Email, ident.AvatarURL, ident.URL, ident.NodeID, ident.Type, ident.IsAdmin,
+			).Scan(&owner)
+		}
 		if identErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {
 				return rbErr
@@ -2450,7 +3192,40 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 		if wasRenameRecovery {
 			historySource = LoginSourceRenameRecovery
 		}
-		if histErr := recordLoginObservation(ctx, tx, cntrb_id, int16(ident.Platform), ident.Login, historySource); histErr != nil {
+		//
+		// Only on the row the identity row belongs to. When that is
+		// another contributor than the one this batch wrote (the identity
+		// row of this forge user is on a soft-deleted merge loser, which
+		// the batch does not write to, or another session attached it
+		// elsewhere meanwhile), the login is not this contributor's to
+		// record and the forge user's number is not its mirror's: neither
+		// statement is sent.
+		//
+		// THIS CHECK IS THE RULE for the two statements below, which are
+		// the lean ones on the common path and ask nothing themselves
+		// (ownsObservedForgeUserSQL is not in them). It cannot go stale:
+		// owner was returned by the identity INSERT above, which made the
+		// identity row or updated it, so this transaction holds that row's
+		// lock until it ends and no other session can move the identity
+		// row to another contributor meanwhile (a merge updates it, and
+		// waits).
+		if owner != cntrb_id && rowMadeNow {
+			// The row this batch just made is not the account's: another
+			// session attached the account elsewhere while the batch was
+			// writing. Left in place it would be a second live row for one
+			// account. The batch is rolled back and written again.
+			return errIdentityOwnerAppeared
+		}
+		if owner != cntrb_id {
+			s.logger.Debug("contributor batch: the forge user's identity row belongs to another contributor; login history and mirror columns not written",
+				"written_cntrb_id", cntrb_id, "identity_cntrb_id", owner,
+				"platform_id", int16(ident.Platform), "platform_user_id", ident.UserID)
+			if _, relErr := tx.Exec(ctx, identSavepointReleaseSQL(identSP)); relErr != nil {
+				return relErr
+			}
+			continue
+		}
+		if histErr := recordOwnLoginObservation(ctx, tx, cntrb_id, user, ident.Login, historySource); histErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {
 				return rbErr
 			}
@@ -2473,7 +3248,18 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 		// for backward-compatible queries.
 		// Mirror the identity onto the legacy denormalized columns;
 		// errors are contained in this identity's savepoint below.
-		backfillErr := backfillDenormalizedIdentity(ctx, tx, cntrb_id, ident)
+		//
+		// Only for the account the row's mirror describes
+		// (mirrorIsOfObservedForgeUserSQL): a second account whose
+		// identity row an earlier release put on this row fills nothing.
+		// With that already known for the row (mirrorProven) the lean
+		// statement fills it, under its guard on the mirror number; the
+		// rule-carrying one asks otherwise.
+		fill := backfillDenormalizedIdentity
+		if mirrorProven {
+			fill = fillProvenMirror
+		}
+		backfillErr := fill(ctx, tx, cntrb_id, ident)
 		if backfillErr != nil {
 			if _, rbErr := tx.Exec(ctx, identSavepointRollbackSQL(identSP)); rbErr != nil {
 				return rbErr
@@ -2499,20 +3285,52 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 	return nil
 }
 
-// backfillDenormalizedIdentity mirrors an identity's gh_*/gl_* fields
-// onto the contributors row (the legacy Augur compatibility columns) —
-// extracted from upsertOneContributor (v0.27.42, summary/18 Phase 4).
-// Prefer-existing COALESCE semantics throughout. v0.27.36 history: the
-// pre-fix Execs here were `_, _ =` discards (the v0.20.11 regression);
-// the caller contains any returned error in the identity's savepoint
-// scope.
-func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string, ident model.ContributorIdentity) error {
-	var backfillErr error
+// fillProvenMirror is backfillDenormalizedIdentity for a row whose mirror is
+// already known to be the identity's forge user's to write: the batch's
+// caller has the identity INSERT's answer that the identity row belongs to
+// the row, and either made the row now or has the probe's answer for it
+// (contributorHome.mirrorOK). The statements are the ones of the release
+// before the login rules plus one guard on the row ("The lean guards",
+// forge_user.go): the mirror number is empty or is this very number. So a
+// probe gone stale cannot put this forge user's number or login beside
+// another number: a mirror that holds another number is not written.
+func fillProvenMirror(ctx context.Context, tx pgx.Tx, cntrbID string, ident model.ContributorIdentity) error {
+	var err error
 	if ident.Platform == model.PlatformGitHub && ident.UserID > 0 {
-		_, backfillErr = tx.Exec(ctx, `
+		_, err = tx.Exec(ctx, gitHubProvenMirrorFillSQL,
+			cntrbID, ident.UserID, ident.Login, ident.NodeID,
+			ident.AvatarURL, ident.URL,
+			ident.Type, strconv.FormatBool(ident.IsAdmin),
+			ident.GravatarID, ident.FollowersURL, ident.FollowingURL,
+			ident.GistsURL, ident.StarredURL, ident.SubscriptionsURL,
+			ident.OrganizationsURL, ident.ReposURL, ident.EventsURL,
+			ident.ReceivedEventsURL)
+	} else if ident.Platform == model.PlatformGitLab && ident.UserID > 0 {
+		_, err = tx.Exec(ctx, gitLabProvenMirrorFillSQL,
+			cntrbID, ident.UserID, ident.Login, ident.AvatarURL,
+			ident.URL, ident.Name, ident.State)
+	} else if ident.Platform.IsGitLab() && ident.UserID > 0 {
+		// A GitLab server other than 2 has no number mirror (gl_id is
+		// platform 2's), so the lean guard, which is about that number,
+		// says nothing about it: the rule-carrying statement fills its
+		// gl_* columns. No collector on this release observes such a
+		// server (summary/77), so the lean path's saving is not needed.
+		return backfillDenormalizedIdentity(ctx, tx, cntrbID, ident)
+	}
+	return err
+}
+
+// The two statements of fillProvenMirror: the SET lists of
+// gitHubMirrorFillSQL and gitLabMirrorFillSQL, and the lean guard in place
+// of the two rules. gitLabProvenMirrorFillSQL is sent for server 2 alone
+// (fillProvenMirror routes every other GitLab server to the rule-carrying
+// statement), so it needs no gitLabMirrorOpenToObservedServerSQL: for
+// server 2 that rule is TRUE.
+const (
+	gitHubProvenMirrorFillSQL = `
 			UPDATE aveloxis_data.contributors SET
 				gh_user_id = COALESCE(gh_user_id, $2),
-				gh_login = COALESCE(NULLIF(gh_login,''), $3),
+				gh_login = CASE WHEN gh_user_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gh_login,''), $3) END,
 				gh_node_id = COALESCE(NULLIF(gh_node_id,''), $4),
 				gh_avatar_url = COALESCE(NULLIF(gh_avatar_url,''), $5),
 				gh_url = COALESCE(NULLIF(gh_url,''), $6),
@@ -2529,36 +3347,126 @@ func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string
 				gh_repos_url = COALESCE(NULLIF(gh_repos_url,''), $16),
 				gh_events_url = COALESCE(NULLIF(gh_events_url,''), $17),
 				gh_received_events_url = COALESCE(NULLIF(gh_received_events_url,''), $18)
-			WHERE cntrb_id = $1::uuid`,
+			WHERE cntrb_id = $1::uuid
+			  AND ` + gitHubMirrorEmptyOrOfArg2SQL
+	gitLabProvenMirrorFillSQL = `
+			UPDATE aveloxis_data.contributors SET
+				gl_id = COALESCE(gl_id, $2),
+				gl_username = CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END,
+				gl_avatar_url = COALESCE(NULLIF(gl_avatar_url,''), $4),
+				gl_web_url = COALESCE(NULLIF(gl_web_url,''), $5),
+				gl_full_name = COALESCE(NULLIF(gl_full_name,''), $6),
+				gl_state = COALESCE(NULLIF(gl_state,''), $7)
+			WHERE cntrb_id = $1::uuid
+			  AND ` + gitLabMirrorEmptyOrOfArg2SQL
+)
+
+// backfillDenormalizedIdentity mirrors an identity's gh_*/gl_* fields
+// onto the contributors row (the legacy Augur compatibility columns):
+// extracted from upsertOneContributor (v0.27.42, summary/18 Phase 4).
+// Prefer-existing COALESCE semantics throughout. v0.27.36 history: the
+// pre-fix Execs here were `_, _ =` discards (the v0.20.11 regression);
+// the caller contains any returned error in the identity's savepoint
+// scope.
+//
+// The mirror describes the account the row BELONGS to. A row may carry
+// several identity rows and has one mirror, so both statements write only
+// when the identity row of this forge user belongs to the row
+// (ownsObservedForgeUserSQL) AND the mirror is this forge user's to write
+// (mirrorIsOfObservedForgeUserSQL, forge_user.go). Before the login rules they
+// filled an empty gh_user_id or gl_id of whatever row the batch had
+// reached, with the number of whichever account was observed.
+func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string, ident model.ContributorIdentity) error {
+	var backfillErr error
+	user := forgeUser{platform: int16(ident.Platform), userID: ident.UserID}
+	if ident.Platform == model.PlatformGitHub && ident.UserID > 0 {
+		_, backfillErr = tx.Exec(ctx, gitHubMirrorFillSQL, append([]any{
 			cntrbID, ident.UserID, ident.Login, ident.NodeID,
 			ident.AvatarURL, ident.URL,
 			ident.Type, strconv.FormatBool(ident.IsAdmin),
 			ident.GravatarID, ident.FollowersURL, ident.FollowingURL,
 			ident.GistsURL, ident.StarredURL, ident.SubscriptionsURL,
 			ident.OrganizationsURL, ident.ReposURL, ident.EventsURL,
-			ident.ReceivedEventsURL,
-		)
-	} else if ident.Platform == model.PlatformGitLab && ident.UserID > 0 {
-		// gl_state added in v0.20.3 — Phase F closable gap.
+			ident.ReceivedEventsURL}, user.obsArgs()...)...)
+	} else if ident.Platform.IsGitLab() && ident.UserID > 0 {
+		// gl_state added in v0.20.3: Phase F closable gap.
 		// GitLab's user state ("active", "blocked", "banned",
 		// "deactivated") was previously parsed from JSON in
 		// glUser.State / glMember.State but never plumbed
 		// through to contributors.gl_state.
-		_, backfillErr = tx.Exec(ctx, `
+		//
+		// 0.30.0's mirror rule (summary/77, the operator's choice of
+		// 2026-12-02): every GitLab server fills gl_username, gl_web_url,
+		// gl_avatar_url, gl_full_name and gl_state, but gl_id only server
+		// 2: a numeric user id identifies nobody without its server, and
+		// the column has no server beside it. A server other than 2 fills
+		// them only on a row whose gl_id holds no number
+		// (gitLabMirrorOpenToObservedServerSQL, in the statement's WHERE):
+		// a server-2 account's mirror is kept, and a row with no server-2
+		// account shows the most recently observed GitLab username (by the
+		// relabel; this fill fills an empty column, or sets the username
+		// while gl_id is NULL). contributor_identities keeps the
+		// (platform_id, platform_user_id) pair for every server.
+		var glID any
+		if ident.Platform == model.PlatformGitLab {
+			glID = ident.UserID
+		}
+		_, backfillErr = tx.Exec(ctx, gitLabMirrorFillSQL, append([]any{
+			cntrbID, glID, ident.Login, ident.AvatarURL,
+			ident.URL, ident.Name, ident.State}, user.obsArgs()...)...)
+	}
+	return backfillErr
+}
+
+// The two statements of backfillDenormalizedIdentity. Their obs is the
+// forge user the identity is of.
+//
+// The number and the login travel together: a login is filled when it is
+// empty, and SET when the number beside it is being filled from empty in
+// this same statement. A stored login with no number beside it is a login
+// nothing vouched for (a link by login alone wrote it), and left there it
+// would stand beside the number of an account that may never have had it.
+const (
+	gitHubMirrorFillSQL = `
+			WITH obs AS (SELECT $19::smallint AS platform_id, $20::bigint AS user_id,
+			                    $21::smallint AS github, $22::smallint AS gitlab, $23::uuid AS det_id)
+			UPDATE aveloxis_data.contributors SET
+				gh_user_id = COALESCE(gh_user_id, $2),
+				gh_login = CASE WHEN gh_user_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gh_login,''), $3) END,
+				gh_node_id = COALESCE(NULLIF(gh_node_id,''), $4),
+				gh_avatar_url = COALESCE(NULLIF(gh_avatar_url,''), $5),
+				gh_url = COALESCE(NULLIF(gh_url,''), $6),
+				gh_html_url = COALESCE(NULLIF(gh_html_url,''), $6),
+				gh_type = COALESCE(NULLIF(gh_type,''), $7),
+				gh_site_admin = COALESCE(NULLIF(gh_site_admin,''), $8),
+				gh_gravatar_id = COALESCE(NULLIF(gh_gravatar_id,''), $9),
+				gh_followers_url = COALESCE(NULLIF(gh_followers_url,''), $10),
+				gh_following_url = COALESCE(NULLIF(gh_following_url,''), $11),
+				gh_gists_url = COALESCE(NULLIF(gh_gists_url,''), $12),
+				gh_starred_url = COALESCE(NULLIF(gh_starred_url,''), $13),
+				gh_subscriptions_url = COALESCE(NULLIF(gh_subscriptions_url,''), $14),
+				gh_organizations_url = COALESCE(NULLIF(gh_organizations_url,''), $15),
+				gh_repos_url = COALESCE(NULLIF(gh_repos_url,''), $16),
+				gh_events_url = COALESCE(NULLIF(gh_events_url,''), $17),
+				gh_received_events_url = COALESCE(NULLIF(gh_received_events_url,''), $18)
+			WHERE cntrb_id = $1::uuid
+			  AND ` + ownsObservedForgeUserSQL + `
+			  AND ` + mirrorIsOfObservedForgeUserSQL
+	gitLabMirrorFillSQL = `
+			WITH obs AS (SELECT $8::smallint AS platform_id, $9::bigint AS user_id,
+			                    $10::smallint AS github, $11::smallint AS gitlab, $12::uuid AS det_id)
 			UPDATE aveloxis_data.contributors SET
 				gl_id = COALESCE(gl_id, $2),
-				gl_username = COALESCE(NULLIF(gl_username,''), $3),
+				gl_username = CASE WHEN gl_id IS NULL THEN $3 ELSE COALESCE(NULLIF(gl_username,''), $3) END,
 				gl_avatar_url = COALESCE(NULLIF(gl_avatar_url,''), $4),
 				gl_web_url = COALESCE(NULLIF(gl_web_url,''), $5),
 				gl_full_name = COALESCE(NULLIF(gl_full_name,''), $6),
 				gl_state = COALESCE(NULLIF(gl_state,''), $7)
-			WHERE cntrb_id = $1::uuid`,
-			cntrbID, ident.UserID, ident.Login, ident.AvatarURL,
-			ident.URL, ident.Name, ident.State,
-		)
-	}
-	return backfillErr
-}
+			WHERE cntrb_id = $1::uuid
+			  AND ` + ownsObservedForgeUserSQL + `
+			  AND ` + gitLabMirrorOpenToObservedServerSQL + `
+			  AND ` + mirrorIsOfObservedForgeUserSQL
+)
 
 // ============================================================
 // Commits (facade/git)

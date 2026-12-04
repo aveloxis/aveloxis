@@ -1,0 +1,20 @@
+{
+ "source": "p-builder",
+ "index": 90,
+ "name": "F1h fetched parent, profile on a file MISSING (relative path), absent from the child's directory",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>r</groupId><artifactId>rparent</artifactId><version>1</version><relativePath/></parent><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file:///private/tmp/claude-501/-Users-sean-github-aveloxis-aveloxis/3e2c35f7-a961-47e3-9880-251c09df2b5e/scratchpad/par/mvn1-probes/trees/F1h_fetched_parent__profile_on_a_file_MISSING__relative_path___absent_from_the_child_s_directory/repo</url></repository></repositories><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "repo/r/rparent/1/rparent-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>r</groupId><artifactId>rparent</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><profiles><profile><id>p</id><activation><file><missing>nothing.txt</missing></file></activation><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

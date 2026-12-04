@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 53,
+ "name": "B B2 toBoolean of false",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = flag.toBoolean() ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "flag=false\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

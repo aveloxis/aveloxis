@@ -40,6 +40,8 @@ package collector
 import (
 	"sync"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/advisory"
 )
 
 const (
@@ -67,7 +69,7 @@ type osvQueryEntry struct {
 }
 
 type osvDetailEntry struct {
-	vuln     *osvVuln
+	vuln     *advisory.Record
 	storedAt time.Time
 }
 
@@ -160,7 +162,7 @@ func (c *OSVCache) putAnswer(purl string, ids []string, askedAt time.Time) {
 // The returned pointer is SHARED with the cache and every concurrent
 // scan — READ-ONLY by contract (v0.27.40): an in-place normalization
 // here becomes a data race plus cross-scan cache poisoning.
-func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
+func (c *OSVCache) GetDetail(id string) (*advisory.Record, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -177,10 +179,36 @@ func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
 	return e.vuln, true
 }
 
+// queryStoredSince reports whether the cache holds an answer to this
+// question that was stored at or after since. A zero since is never
+// satisfied. It is how a re-link pass asks each question once (review
+// round 1, B2): an entry an earlier repository of the same pass just
+// fetched is at least as new as the change the pass is there for.
+func (c *OSVCache) queryStoredSince(key string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.queries[key]
+	return hit && !e.storedAt.Before(since)
+}
+
+// detailStoredSince is queryStoredSince for an advisory's detail.
+func (c *OSVCache) detailStoredSince(id string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.details[id]
+	return hit && !e.storedAt.Before(since)
+}
+
 // PutDetail stores a successfully fetched vuln detail. Callers must
 // NOT put failed fetches (there is nothing to put — the contract is
-// enforced by the *osvVuln parameter being the fetched value).
-func (c *OSVCache) PutDetail(id string, v *osvVuln) {
+// enforced by the *advisory.Record parameter being the fetched value).
+func (c *OSVCache) PutDetail(id string, v *advisory.Record) {
 	if c == nil || v == nil {
 		return
 	}

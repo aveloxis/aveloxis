@@ -81,6 +81,13 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      # zsh for the scripts package's live comparison of the docs' shell-fence
+      # rule with a real zsh (TestZshRefusalRuleMatchesZsh), which skips where
+      # zsh is absent; the runner image has none (operator, 2026-12-02).
+      # TestCIInstallsZshBeforeItsGoTests holds this step before the tests.
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+
       # Run only the integration-tier tests. Filtering by name keeps
       # this job focused — the unit tests already ran in test.yml.
       # If a future integration test is added with a different
@@ -90,6 +97,16 @@ jobs:
           go test ./internal/db/ \
             -run "TestRunMigrationsOnFreshDB|TestRunMigrationsIsIdempotent|TestRealign" \
             -count=1 -v
+
+      # The collector's race-reduced tests that need the database
+      # (manifestRaceEnabled shrinks their input under -race, and the full
+      # suite below runs -race): run here in full without the race detector,
+      # where AVELOXIS_TEST_DB is set (review round 1 of 0.29.297, C1: from
+      # test.yml's no-race step, which has no database, it only skipped).
+      # scripts/cost_tests_scheduled_test.go requires every such test to be
+      # selected by a non-race step of a job that sets AVELOXIS_TEST_DB.
+      - name: Run the collector's race-reduced database tests (no race detector)
+        run: go test -count=1 -run '^(TestUnreadLockfilesAreRecordedCautionedAndDoNotLockWhatIsGone)$' ./internal/collector/
 
       # Final sanity check: run the entire test suite with the env
       # var still set. Any other AVELOXIS_TEST_DB-gated tests that

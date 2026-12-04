@@ -553,9 +553,12 @@ func ensureScancodeCurrent(ctx context.Context, alreadyInstalled bool) error {
 // 1.6.0 starts on both, so the cause is pluggy's version, not Python's.
 // scancode's own requirement has no upper bound, so a new venv gets 1.7.0;
 // the weekly tools job had failed on it since 2026-10-19. Remove the bound
-// when a scancode release starts with the newest pluggy (run
-// TestLiveScancodeOutputShape against an unpinned install to find out;
-// TestScancodePluggyPinIsTheSameEverywhere holds the README and the docs
+// when a scancode release starts with the newest pluggy: the network canary
+// workflow's allowed-to-fail scancode-unpinned job runs
+// TestLiveScancodeOutputShape against an install without this bound, and
+// its first green run says so (green also needs the installed scancode
+// version in the canary's scancodeValidatedVersions, or the canary fails on
+// that list instead); TestScancodePluggyPinIsTheSameEverywhere holds the README and the docs
 // to this value; the weekly tools job installs through the binary, so it
 // runs the constant itself).
 const scancodePluggyPin = "pluggy<1.7"

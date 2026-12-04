@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 159,
+ "name": "r09 escaped backslash-${x}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><x>1</x></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>\\${x}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

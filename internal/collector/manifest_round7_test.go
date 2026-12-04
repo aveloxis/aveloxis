@@ -20,6 +20,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/manifest"
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // Review round 7 of the child that reads a clone (0.29.214).
@@ -178,9 +179,14 @@ func TestAFileLargerThanTheMemoryLeftIsOneFailedReadAndTheRestIsRead(t *testing.
 		t.Errorf("the manifest beside it was not read: %+v", run.decl.Deps)
 	}
 	locks := heldLockfiles(*run.locks)
-	if len(locks) != 1 || locks[0].Path != "web/yarn.lock" || len(run.locks.Failed) != 1 ||
-		run.locks.Failed[0] != (model.ManifestFailure{Path: "big/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: true}) {
-		t.Errorf("the lockfiles: %d read, failed %+v; want web/yarn.lock read and the 4 GiB one failed", len(locks), run.locks.Failed)
+	// The 4 GiB lockfile with its length and the largest yarn.lock the
+	// 64 MiB child had room for (0.29.306), across the process boundary.
+	if len(locks) != 1 || locks[0].Path != "web/yarn.lock" || len(run.locks.Failed) != 1 {
+		t.Errorf("the lockfiles: %d read, failed %s; want web/yarn.lock read and the 4 GiB one failed", len(locks), failuresString(run.locks.Failed))
+	} else if f := run.locks.Failed[0]; f.Path != "big/yarn.lock" || f.Kind != "yarn.lock" || f.Reason != model.ManifestFailedRead ||
+		f.TooLarge == nil || f.TooLarge.SizeBytes == nil || *f.TooLarge.SizeBytes != 4<<30 ||
+		f.TooLarge.LimitBytes <= 0 || f.TooLarge.LimitBytes > limit/readCostFactor("yarn.lock") {
+		t.Errorf("the 4 GiB lockfile failed as %s; want it read-failed, too large, its size 4 GiB and a limit no more than %d", failuresString(run.locks.Failed), limit/readCostFactor("yarn.lock"))
 	}
 	if !run.present["big/yarn.lock"] || !run.present["web/yarn.lock"] || len(run.present) != 2 || !run.presentKnown {
 		t.Errorf("the lockfiles listed: %v (known %v)", run.present, run.presentKnown)
@@ -195,7 +201,7 @@ func TestAFileLargerThanTheMemoryLeftIsOneFailedReadAndTheRestIsRead(t *testing.
 	if run.maxRSS > 4*limit {
 		t.Errorf("the child had %d MiB resident under a %d MiB limit beside three 4 GiB files", run.maxRSS>>20, limit>>20)
 	}
-	for _, want := range []string{"manifest is larger than the memory left to read it in", "lockfile is larger than the memory left to read it in", "big/requirements.txt", "big/yarn.lock"} {
+	for _, want := range []string{"manifest is larger than the memory left to read it in", "lockfile is larger than the memory left to read it in", "big/requirements.txt", "big/yarn.lock", "limit_bytes="} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log does not say %q:\n%s", want, logged.String())
 		}
@@ -232,6 +238,44 @@ func TestWhatIsTooLargeToRead(t *testing.T) {
 	}
 	if !cloneFileTooLarge("requirements.txt", 1<<40) {
 		t.Error("a tebibyte was not refused with 32 MiB left")
+	}
+	// 0.29.306: a refusal says the largest file of the format the room
+	// then left was enough for: less than the file, and no more than the
+	// 32 MiB left (plus what a collection freed) buys at its cost factor.
+	for _, c := range []struct {
+		path string
+		size int64
+	}{{"requirements.txt", 1 << 20}, {"requirements.txt", 1 << 40}, {"yarn.lock", 1 << 40}} {
+		limit, refused := cloneFileRefusal(c.path, c.size)
+		if !refused || limit < 0 || limit >= c.size || limit > (cloneReadHeapLimit.Load()-processHeapBytes()+(64<<20))/readCostFactor(c.path) {
+			t.Errorf("%s of %d bytes: refused %v with the limit %d", c.path, c.size, refused, limit)
+		}
+	}
+	if limit, refused := cloneFileRefusal("yarn.lock", 1<<10); refused || limit != 0 {
+		t.Errorf("a KiB of yarn.lock: refused %v with the limit %d", refused, limit)
+	}
+}
+
+// The largest file of a format a room is enough for is the room divided by
+// the format's cost factor, rounded down (the inverse of readCost), and
+// none when no room is left. The refusal's limit and the read bound are
+// the one rule.
+func TestTheLargestReadableFileIsTheRoomOverTheCostFactor(t *testing.T) {
+	f := readCostFactor("yarn.lock")
+	for _, c := range []struct{ room, want int64 }{
+		{f*1000 + f - 1, 1000}, {f * 1000, 1000}, {f*1000 - 1, 999}, {f - 1, 0}, {0, 0}, {-5, 0},
+	} {
+		if got := readableLength("yarn.lock", c.room); got != c.want {
+			t.Errorf("room %d: %d bytes of yarn.lock; want %d", c.room, got, c.want)
+		}
+		if c.room > 0 && readCost("yarn.lock", readableLength("yarn.lock", c.room)) > c.room {
+			t.Errorf("room %d: the length given costs more than the room", c.room)
+		}
+	}
+	// The read bound is the same rule over the same room.
+	body := strings.Join(strings.Fields(srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func cloneReadRoom("))), " ")
+	if !strings.Contains(body, "return readableLength(path, room)") {
+		t.Error("cloneReadRoom does not give the read bound by readableLength")
 	}
 }
 

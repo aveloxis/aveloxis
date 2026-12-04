@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 180,
+ "name": "X X2 groovy braceless if-else chain",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\nif (false) v = '3.0'\nelse if (true) v = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

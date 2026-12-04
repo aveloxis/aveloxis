@@ -1,0 +1,21 @@
+{
+ "source": "r4-15a",
+ "index": 248,
+ "name": "c47 BOM import version from the child's property override",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>bom</module><module>bom2</module><module>app</module></modules><properties><bom.version>1</bom.version></properties><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>${bom.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bom2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>2</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><properties><bom.version>2</bom.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

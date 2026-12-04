@@ -7,9 +7,13 @@ package collector
 
 import (
 	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"runtime/debug"
+	"strings"
 	"syscall"
+	"testing"
 )
 
 // runManifestChildIfAskedInATest is RunManifestChildIfAsked for this test
@@ -45,15 +49,23 @@ func runManifestChildIfAskedInATest() {
 	if len(os.Args) != 2 || os.Args[1] != ManifestChildArg {
 		return
 	}
+	runChildWithoutTheExitPause(func() int { return ManifestChildMain(os.Stdin, os.Stdout) }, RunManifestChildIfAsked)
+}
+
+// runChildWithoutTheExitPause is the body of runManifestChildIfAskedInATest,
+// for any child main: fallback is the ordinary way, taken when the held file
+// cannot be set up. It never returns. (A function of its own so that the
+// crash hand-over can be driven by a child that panics: crashHandOverArg.)
+func runChildWithoutTheExitPause(main func() int, fallback func()) {
 	held, err := os.CreateTemp("", "aveloxis-child-stderr-")
 	if err != nil {
-		RunManifestChildIfAsked() // no file to watch: the ordinary way, pause and all
+		fallback() // no file to watch: the ordinary way, pause and all
 		return
 	}
 	_ = os.Remove(held.Name())
 	real, err := syscall.Dup(2)
 	if err != nil || syscall.Dup2(int(held.Fd()), 2) != nil {
-		RunManifestChildIfAsked()
+		fallback()
 		return
 	}
 	// Not fatal when it fails: the child then works as it did, and a panic's
@@ -65,7 +77,7 @@ func runManifestChildIfAskedInATest() {
 		_ = debug.SetCrashOutput(to, debug.CrashOptions{})
 		_ = to.Close()
 	}
-	code := ManifestChildMain(os.Stdin, os.Stdout)
+	code := main()
 	said := make([]byte, 0, 4096)
 	buf := make([]byte, 64<<10)
 	for off := int64(0); len(said) < 1<<20; {
@@ -92,4 +104,44 @@ const raceDetectorExitStatus = 66
 // childReportedARace: the detector's report is in what the child wrote.
 func childReportedARace(stderr []byte) bool {
 	return bytes.Contains(stderr, []byte("WARNING: DATA RACE"))
+}
+
+// crashHandOverArg makes this test binary a child that panics inside the
+// shortened exit's hand-over (TestMain, runCrashHandOverChildIfAsked).
+const crashHandOverArg = "manifest-crash-handover"
+
+// runCrashHandOverChildIfAsked is that child: it panics where the manifest
+// child's main would run.
+func runCrashHandOverChildIfAsked() {
+	if len(os.Args) != 2 || os.Args[1] != crashHandOverArg {
+		return
+	}
+	runChildWithoutTheExitPause(func() int { panic("the child fell over") }, func() {
+		panic("the child fell over (without the held file)")
+	})
+	os.Exit(0)
+}
+
+// A child that panics under the detector's shortened exit still shows its
+// crash to the parent (review round 9; summary/70 5.11 group C: the
+// debug.SetCrashOutput hand-over was unpinned): the runtime writes the
+// crash to the held file, which a panic never hands on, and to the crash
+// output, which is the parent's descriptor 2. The parent reads "panic:",
+// the message and the exit status 2.
+func TestAChildThatPanicsHandsItsCrashToTheParent(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	child := exec.Command(exe, crashHandOverArg)
+	child.Stderr = &stderr
+	err = child.Run()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 2 {
+		t.Fatalf("the panicking child ended with %v, want exit status 2", err)
+	}
+	if !strings.Contains(stderr.String(), "panic: the child fell over") || strings.Contains(stderr.String(), "without the held file") {
+		t.Errorf("the parent read %q; want the crash, handed over through the crash output", stderr.String())
+	}
 }

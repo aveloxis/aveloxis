@@ -1,0 +1,37 @@
+{
+ "source": "r10-52",
+ "index": 10,
+ "name": "N N10 root gradle.properties -> c0, a 15-link chain at the root (one call)",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "c0": "c1",
+  "c1": "c2",
+  "c10": "c11",
+  "c11": "c12",
+  "c12": "c13",
+  "c13": "p.properties",
+  "c2": "c3",
+  "c3": "c4",
+  "c4": "c5",
+  "c5": "c6",
+  "c6": "c7",
+  "c7": "c8",
+  "c8": "c9",
+  "c9": "c10",
+  "gradle.properties": "c0"
+ }
+}

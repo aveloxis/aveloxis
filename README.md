@@ -104,7 +104,7 @@ Then run migrations:
 aveloxis migrate
 ```
 
-This creates 173 tables (113 in `aveloxis_data`, 56 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
+This creates 186 tables (120 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
 
 ### OAUTH App Setup
 You will need a github OAUTH application for login to work on the web view. And there's nothing available without login. You can also use GitLab's OAUTH, or configure both. 
@@ -225,7 +225,7 @@ docker compose logs migrate        # Check migration output
 # Stop (data is preserved in volumes)
 docker compose down
 
-# Stop AND delete all data (database + clones — destructive!)
+# Stop AND delete all data (database + clones), which is destructive
 docker compose down -v
 
 # Restart with different worker count
@@ -335,7 +335,7 @@ aveloxis add-repo https://github.com/chaoss/augur https://gitlab.com/fdroid/fdro
 # 5. Start the three processes (logs under ~/.aveloxis/)
 aveloxis start all
 
-# Open http://localhost:8082 (the web GUI; the first account to sign in is the admin)
+# Open http://localhost:8082 (the web GUI, where the first account to sign in is the admin)
 # and http://127.0.0.1:5555 (the monitor of the scheduler) to watch collection progress.
 # A public host: docs/getting-started/deployment.md
 ```
@@ -392,7 +392,7 @@ The settings most operators tune (defaults shown for reference):
 | `collection.listing_mode` | `"graphql"` | Default since v0.26.0; `"rest"` restores the repo-wide REST issue/PR scans. |
 | `collection.threading_mode` | `"single"` | Set to `"sharded"` with `pr_child_mode=graphql` to parallelize large-repo PR batches (v0.18.3+). |
 | `collection.matview_rebuild_day` | `"saturday"` | Or `"disabled"` to turn off the weekly 8Knot view rebuild. |
-| `collection.supply_chain_refresh_hours` | `24` | Cadence of the two supply-chain views' refresh (seconds each); `0` turns the schedule off (`aveloxis refresh-views --set supply-chain` still works). |
+| `collection.supply_chain_refresh_hours` | `24` | Cadence of the three supply-chain views' refresh (seconds each); `0` turns the schedule off (`aveloxis refresh-views --set supply-chain` still works). |
 | `web.dev_mode` | `false` | Set `true` for local HTTP development (see Development Mode below): plain-HTTP cookies, and loopback email confirmation links when `mail.site_url` is unset. Never enable in production. |
 | `log_level` | `"info"` | `debug` / `info` / `warn` / `error`. |
 
@@ -501,7 +501,7 @@ Platform is auto-detected from the URL. GitLab nested subgroups are supported:
 https://gitlab.com/group/subgroup/project  ->  owner="group/subgroup", repo="project"
 ```
 
-Self-hosted GitLab instances are recognized if the hostname contains "gitlab" or the repository URL lies under the configured instance's web URL (`gitlab.base_url`).
+A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until 0.30.0's `gitlab.instances`.
 
 ### `aveloxis add-key` — Store API keys
 
@@ -545,13 +545,13 @@ Combine with `aveloxis prioritize <url>` if you want the re-collection to start 
 aveloxis migrate
 ```
 
-Creates 173 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the two supply-chain views the GUI reads:
-- **`aveloxis_data`** (113 tables + 22 materialized views) — all collected data plus analytics views
-- **`aveloxis_ops`** (56 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
+Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
+- **`aveloxis_data`** (120 tables + 23 materialized views) — all collected data plus analytics views
+- **`aveloxis_ops`** (62 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
 - **`aveloxis_scan`** (4 tables) — scancode per-file license/copyright results and history
 - **`aveloxis_augur_data`** (6 views) — Augur compatibility layer for 8Knot. Contains views that alias Aveloxis column names to Augur conventions (e.g., `star_count` → `stars_count`, `pr_number` → `pr_src_number`). Only tables with column name differences have views here; identical tables resolve via search_path fallback to `aveloxis_data`.
 
-Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also creates the 20 8Knot materialized views (when `collection.materialized_views` is enabled, the default) and re-creates the two supply-chain views from their Go definition (always, with or without `--skip-views`; seconds) and runs a data cleanup pass that fixes any garbage timestamps (e.g., year 0001 BC from uninitialized fields) by setting them to NULL.
+Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also creates the 20 8Knot materialized views (when `collection.materialized_views` is enabled, the default) and re-creates the three supply-chain views from their Go definition (always, with or without `--skip-views`; seconds) and runs a data cleanup pass that fixes any garbage timestamps (e.g., year 0001 BC from uninitialized fields) by setting them to NULL.
 
 **8Knot integration:** Set `AUGUR_SCHEMA=aveloxis_augur_data,aveloxis_data` (no space after comma) in 8Knot's `.env`. The two-schema search path resolves Augur-named columns from `aveloxis_augur_data` first, then falls through to `aveloxis_data` for tables with identical schemas. For existing Augur databases, use `AUGUR_SCHEMA=augur_data` as before — the compatibility schema is not needed.
 
@@ -561,7 +561,7 @@ Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also
 aveloxis refresh-views
 ```
 
-Manually refreshes the materialized views: `--set all` (default), `--set 8knot` (the 20 views used by [8Knot](https://github.com/oss-aspen/8Knot) and other analytics tools) or `--set supply-chain` (the two views the GUI's dependencies page reads; seconds). Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist (doesn't block reads). `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, or `"disabled"`) and the supply-chain pair every `collection.supply_chain_refresh_hours` (default 24; `0` turns that schedule off). A refresh keeps each view's definition; a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set, while every migrate re-creates the supply-chain pair. A set the database does not have (no 8Knot views on a deployment with `collection.materialized_views` set to `false`) is said so and skipped.
+Manually refreshes the materialized views: `--set all` (default), `--set 8knot` (the 20 views used by [8Knot](https://github.com/oss-aspen/8Knot) and other analytics tools) or `--set supply-chain` (the three views the GUI's dependencies page reads; seconds). Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist (doesn't block reads). `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, or `"disabled"`) and the supply-chain views every `collection.supply_chain_refresh_hours` (default 24; `0` turns that schedule off). A refresh keeps each view's definition; a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set, while every migrate re-creates the supply-chain views. A set the database does not have (no 8Knot views on a deployment with `collection.materialized_views` set to `false`) is said so and skipped.
 
 ### `aveloxis install-tools` — Install all optional analysis tools
 
@@ -859,7 +859,7 @@ GitHub and GitLab implement the same `platform.Client` interface with 7 sub-inte
 | `EventCollector` | `ListIssueEvents`, `ListPREvents` | GitLab uses resource events API |
 | `MessageCollector` | `ListIssueComments`, `ListPRComments`, `ListReviewComments` | GitLab review comments use `/merge_requests/:iid/discussions` with diff position filtering |
 | `ReleaseCollector` | `ListReleases` | |
-| `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors` |
+| `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors`; a git author of the second has no username and is yielded with an empty login |
 
 All methods use Go 1.23 iterators (`iter.Seq2`) for memory-efficient streaming pagination.
 
@@ -951,7 +951,7 @@ When `collection.materialized_views` is enabled (the default), Aveloxis creates 
 | `explorer_repo_files` | Latest SCC file listing per repo (most recent analysis date) |
 | `issue_reporter_created_at` | Legacy issue reporter view |
 
-Two further materialized views, `explorer_package_exposure` and `explorer_package_advisory`, are **Aveloxis-owned** (v0.29.61): the GUI's dependencies page reads them through the API, nothing in 8Knot does, and they have their own lifecycle — every `aveloxis migrate` re-creates them from their Go definition (seconds), `aveloxis serve` builds them when missing regardless of `collection.materialized_views`, and refreshes them every `collection.supply_chain_refresh_hours` (default 24), never inside the weekly 8Knot rebuild. See [Materialized views → Supply-chain package views](docs/architecture/materialized-views.md).
+Three further materialized views, `explorer_package_exposure`, `explorer_package_advisory` and `explorer_package_usage`, are **Aveloxis-owned** (v0.29.61): the GUI's dependencies page reads them through the API, nothing in 8Knot does, and they have their own lifecycle — every `aveloxis migrate` re-creates them from their Go definition (seconds), `aveloxis serve` builds them when missing regardless of `collection.materialized_views`, and refreshes them every `collection.supply_chain_refresh_hours` (default 24), never inside the weekly 8Knot rebuild. See [Materialized views → Supply-chain package views](docs/architecture/materialized-views.md).
 
 **Optional:** `collection.materialized_views` (default `true`) says whether this deployment has the views at all. With it `false`, neither `aveloxis serve` nor `aveloxis migrate` creates or rebuilds them. Views that already exist are kept, and `aveloxis refresh-views` and the weekly rebuild still refresh whatever exists — they ask the database catalog which views are present, not this setting — so the option prevents creation and rebuild by migration, not refreshes of views already there. Everything that follows assumes they are enabled.
 
@@ -961,8 +961,8 @@ Two further materialized views, `explorer_package_exposure` and `explorer_packag
 
 Four schemas in PostgreSQL: two with full parity to Augur's `augur_data` and `augur_operations`, a dedicated schema for ScanCode results, and one carrying the Augur-compatibility views:
 
-- **`aveloxis_data`** (113 tables + 22 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the two supply-chain views.
-- **`aveloxis_ops`** (56 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
+- **`aveloxis_data`** (120 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
+- **`aveloxis_ops`** (62 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
 - **`aveloxis_scan`** (4 tables) — ScanCode per-file license and copyright detection: `scancode_scans` (scan metadata), `scancode_file_results` (per-file SPDX license, copyrights, holders, packages as JSONB), plus `_history` tables for both.
 - **`aveloxis_augur_data`** (views only, no tables) — Augur-compatibility views for 8Knot: `repo`, `repo_info`, `issues`, `pull_requests`, `releases`, `message`. Only the entities whose column names differ from Augur's need a view; 8Knot reads with `search_path = aveloxis_augur_data,aveloxis_data` so everything else resolves straight through to the real tables.
 
@@ -1061,7 +1061,7 @@ Both platforms collect the same data types. Most fields have full parity; known 
 | PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` + resource events | `pull_request_events` |
 | Releases | `/repos/{o}/{r}/releases` | `/projects/{id}/releases` | `releases` |
 | Repo Info (metadata) | GraphQL API (counts, community profile, license, status) | `/projects/{id}?statistics=true` + `/issues_statistics` + MR counts via `X-Total` | `repo_info` (latest) + `repo_info_history` |
-| Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` | `contributors` + `contributor_identities` |
+| Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` (git authors: a name and an address, no username; stored by the address with an empty `cntrb_login`, none stored without a usable address) | `contributors` + `contributor_identities` |
 | Clone Stats | `/traffic/clones` | `/projects/{id}/statistics` (daily HTTP clone and pull counts for the last 30 days, at least the Reporter role, no unique counts) | `repo_clones` |
 | Traffic: views, top paths and referrers, 14-day and weekly unique visitors and cloners (v0.29.118) | `/traffic/views` (daily and weekly), `/traffic/clones?per=week`, `/traffic/popular/paths`, `/traffic/popular/referrers` | Not available via API | `repo_views` + `repo_traffic_paths` + `repo_traffic_referrers` + `repo_traffic_windows` + `repo_traffic_weeks` |
 | Commits (git) | `git clone --bare` + `git log --numstat` (default branch) | Same | `commits` + `commit_parents` + `commit_messages` |
@@ -1144,7 +1144,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | API key source | Keyman service + Redis | Config file and/or Augur's `worker_oauth` table |
 | API efficiency | No conditional requests | ETag caching (304 = free), HTTP/2 multiplexing, 20 idle connections per host |
 | Commit author resolution | Separate Python scripts, long process with contention. | Built-in post-facade phase: noreply parse, DB lookup, Commits API, Search API |
-| Materialized views | 18 views, manual refresh or Celery task | 20 8Knot materialized views + 2 alias views on a weekly schedule (default Saturday), plus two Aveloxis-owned supply-chain views on their own cadence (default daily, plus once at startup); the 8Knot set is not refreshed on startup |
+| Materialized views | 18 views, manual refresh or Celery task | 20 8Knot materialized views + 2 alias views on a weekly schedule (default Saturday), plus three Aveloxis-owned supply-chain views on their own cadence (default daily, plus once at startup); the 8Knot set is not refreshed on startup |
 | Contributor breadth | Separate Celery worker, manual scheduling | Built-in 15-minute cycles with cooldown + circuit breaker; plus per-day contributor activity history and activity classification |
 | Contributor IDs | Deterministic GithubUUID from gh_user_id | Deterministic GithubUUID from gh_user_id (Augur byte-compatible) |
 | Facade aggregates | Post-processing in Python | SQL-based aggregate refresh per repo after git log |
@@ -1226,20 +1226,27 @@ The suite currently stands at **~2,960 test functions across ~670 test files** (
 
 # Build docs
 
-`docs/requirements.txt` pins the docs toolchain to the versions the tracked `docs/_build` was built with, so install from it, preferably in a virtualenv, with Python 3.12 or later (what CI and Read the Docs use; the pinned Sphinx needs it). The recipe deletes the search index and rebuilds every page (`-E`), so the index is rebuilt from nothing. Sphinx's cache, `docs/_build/html/.doctrees/`, and Python's `__pycache__` are not tracked: the first holds Python pickles, which a build without `-E` loads, the second bytecode, which every build reads when it imports `docs/_ext`; both run code when loaded, so a tracked one could carry code into the next build.
+`docs/requirements.txt` pins the docs toolchain to the versions the tracked `docs/_build` was built with, so install from it, in a virtualenv, with Python 3.12 or later (what CI and Read the Docs use; the pinned Sphinx needs it). `scripts/build-docs.sh` looks for `sphinx-build` in `$AVELOXIS_DOCS_VENV/bin` (by default `~/.cache/aveloxis/docsvenv/bin`), then on `PATH`, and does three things, stopping at the first that fails:
+
+1. It checks the toolchain: the `sphinx-build` version and every package `docs/requirements.txt` pins must be installed at the pinned version, in the Python that runs `sphinx-build`: the one its first line names, after following a link to it, with that line's own flags (`-E`, `-s`, `-I`); for `#!/usr/bin/env python3`, the `python3` env finds on `PATH` (more than one word after env is followed only as `#!/usr/bin/env -S …`, the one form macOS and Linux read alike, and in it env's `-u NAME`, `-i`, `-v`, `--` and `NAME=value` settings, as env follows them; any other such line, env's `-P` (GNU env has none), any other option, a word with quotes, `$`, `\` or a control character, or a cleared `PATH` with no `PATH=` setting, is refused, naming `AVELOXIS_DOCS_VENV`); only for a first line that names no Python (a `#!/bin/sh` launcher), the `python3` beside it. If one is missing or at another version, it refuses, says which, and changes nothing. A first line that names another program (`#!/usr/bin/env bash`) with no `python3` beside it, or a Python older than 3.11, is refused too. `PYTHONPATH`, `PYTHONHOME` and the user site are ignored for the check and the build alike, so both see the toolchain's own packages (a first line with `-E` puts the user site back, for both).
+2. It builds every page (`-E`) into a new directory beside `docs/_build/html`, with its own doctree cache, so nothing of an earlier build (the search index included) survives into the result, under the same warnings-as-errors gate as CI and Read the Docs (`-W --keep-going`).
+3. Only after a clean build, it replaces `docs/_build/html` with the result by two renames. A build that fails or warns leaves the tracked site as it was. If the second rename fails, or the script is stopped between the two, the previous site is put back; if it cannot be, the script says where it is (`docs/_build/.html-build.*/previous`).
+
+One run at a time: a run holds `docs/_build/.build-docs.lock` (a directory, with the run's process id and start time in `owner`) until it ends, and a second run refuses while it is there, naming that process. A run killed with `SIGKILL`, or one on a host that crashed, leaves the lock: when `ps -p <pid>` shows no such process (`kill -0 <pid>` fails then, and also for another user's process), remove it with `rm -rf docs/_build/.build-docs.lock`. A run removes only its own lock: one replaced by hand while it ran is left, and the run says so. If that run was stopped between its two renames, `docs/_build/html` may be missing and the previous site is in `docs/_build/.html-build.*/previous`; the refusal names it, so move it back before you remove the lock.
+
+Sphinx's cache (`.doctrees/`) and Python's `__pycache__` are not tracked: the first holds Python pickles, which a build without `-E` loads, the second bytecode, which every build reads when it imports `docs/_ext`; both run code when loaded, so a tracked one could carry code into the next build. The script builds the cache outside the tracked tree and neither writes nor reads bytecode in the checkout.
 
 ```bash
-cd docs
-pip install -r requirements.txt
-rm -f _build/html/searchindex.js
-sphinx-build -E -W --keep-going -b html . _build/html   # same warnings-as-errors gate as CI / Read the Docs
-open _build/html/index.html
+python3 -m venv ~/.cache/aveloxis/docsvenv
+~/.cache/aveloxis/docsvenv/bin/pip install -r docs/requirements.txt
+bash scripts/build-docs.sh
+open docs/_build/html/index.html
 ```
 
-Or if you prefer a one-liner from the repo root:
+With the toolchain installed, from the repo root:
 
 ```bash
-pip install -r docs/requirements.txt && rm -f docs/_build/html/searchindex.js && sphinx-build -E -W --keep-going -b html docs docs/_build/html && open docs/_build/html/index.html
+bash scripts/build-docs.sh && open docs/_build/html/index.html
 ```
 
 # Turning on Apache Mailing List Collection

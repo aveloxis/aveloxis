@@ -31,8 +31,12 @@ func TestASnapshotRefusedForItsSizeRaisesTheLockfileCaution(t *testing.T) {
 		err  error
 		want []LockfileReading
 	}{
+		// 0.29.306: its own reason. lockfiles_too_large means some
+		// lockfiles would take more memory to read than allowed; a
+		// snapshot refused for its rows is every lockfile, and no setting
+		// raises the limit.
 		{fmt.Errorf("%w: more than %d", db.ErrLockfileSnapshotTooLarge, db.LockfileSnapshotRows),
-			[]LockfileReading{{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true}}},
+			[]LockfileReading{{NotCompleted: model.LockfileUnreadRowsOverLimit, Lockfiles: true}}},
 		{errors.New("the connection went"), nil},
 		{context.Canceled, nil},
 	} {
@@ -104,8 +108,49 @@ func TestALockfileTheReadBoundRefusesIsRecordedAsTooLarge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []model.ManifestFailure{{Path: "big/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: true}}
+	// 0.29.306: with the reader's two numbers, the file's length and the
+	// bound it was refused at.
+	size := int64(len("# yarn lockfile v1\n\nleft-pad@1.0.0:\n  version \"1.0.0\"\n"))
+	want := []model.ManifestFailure{{Path: "big/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+		TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: 10}}}
 	if read != 1 || !reflect.DeepEqual(failed, want) {
-		t.Errorf("%d lockfiles read, failed %+v; want one read and %+v", read, failed, want)
+		t.Errorf("%d lockfiles read, failed %s; want one read and %s", read, failuresString(failed), failuresString(want))
+	}
+}
+
+// failuresString prints failures with what their pointers hold.
+func failuresString(failed []model.ManifestFailure) string {
+	var b strings.Builder
+	for _, f := range failed {
+		fmt.Fprintf(&b, "{%s %s %s carried=%d", f.Path, f.Kind, f.Reason, f.RowsCarried)
+		if f.TooLarge != nil {
+			size := "nil"
+			if f.TooLarge.SizeBytes != nil {
+				size = fmt.Sprint(*f.TooLarge.SizeBytes)
+			}
+			fmt.Fprintf(&b, " too_large{size=%s limit=%d}", size, f.TooLarge.LimitBytes)
+		}
+		b.WriteString("}")
+	}
+	return b.String()
+}
+
+// The read bound's refusal is carried as the reader gave it: the length it
+// knew, or none when it did not know one (the file grew while it was read,
+// or is not a regular file), and the bound it was held to.
+func TestTheReadBoundsRefusalIsCarriedAsTheReaderGaveIt(t *testing.T) {
+	ten := int64(10)
+	for _, c := range []struct {
+		err  *manifest.ManifestTooLargeError
+		want *model.FileTooLarge
+	}{
+		{&manifest.ManifestTooLargeError{Path: "yarn.lock", Size: 10, Max: 9}, &model.FileTooLarge{SizeBytes: &ten, LimitBytes: 9}},
+		{&manifest.ManifestTooLargeError{Path: "yarn.lock", Size: -1, Max: 9}, &model.FileTooLarge{LimitBytes: 9}},
+		{&manifest.ManifestTooLargeError{Path: "yarn.lock", Size: 0, Max: 1}, &model.FileTooLarge{SizeBytes: new(int64), LimitBytes: 1}},
+	} {
+		if got := readBoundRefusal(c.err); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%+v: carried %s; want %s", *c.err,
+				failuresString([]model.ManifestFailure{{TooLarge: got}}), failuresString([]model.ManifestFailure{{TooLarge: c.want}}))
+		}
 	}
 }

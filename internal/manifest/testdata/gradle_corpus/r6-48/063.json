@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 63,
+ "name": "G G05 no version set, unspecified",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply plugin: 'groovy'\ngroup = 'g5'\ndependencies {\n    implementation \"g5:m:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'g5'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g5:m",
+   "mode": "declared",
+   "tool": "unspecified"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,25 @@
+{
+ "source": "p-builder",
+ "index": 74,
+ "name": "M5 jvm.config: two options on one line",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${a}</version></dependency><dependency><groupId>g</groupId><artifactId>o</artifactId><version>${b}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Da=2 -Db=3\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "2"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:o",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,25 @@
+{
+ "source": "r4-15a",
+ "index": 164,
+ "name": "b57 property ${revision} in child version, revision set by the child",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>app</module></modules><properties><revision>1.0</revision></properties></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><properties><revision>2.0</revision></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>${revision}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:n",
+   "tool": "2.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

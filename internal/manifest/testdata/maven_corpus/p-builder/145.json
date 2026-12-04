@@ -1,0 +1,21 @@
+{
+ "source": "p-builder",
+ "index": 145,
+ "name": "S9b settings profile property; the imported BOM sets none",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>bom</module></modules><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  ".mvn/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><properties><lib.version>7</lib.version></properties></profile></profiles><activeProfiles><activeProfile>s</activeProfile></activeProfiles></settings>\n",
+  ".mvn/maven.config": "-s\n.mvn/settings.xml\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'dependencies.dependency.version' for g:m:jar must be a valid version but is '${lib.version}'. @ t:bom:1, /private/tmp/claude-501/-Users-sean-github-aveloxis-aveloxis/3e2c35f7-a961-47e3-9880-251c09df2b"
+}

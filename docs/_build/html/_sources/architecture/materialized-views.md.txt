@@ -3,7 +3,7 @@
 Aveloxis keeps two sets of materialized views under the `aveloxis_data` schema, with different owners, different economics and, since v0.29.61, different lifecycles:
 
 - **The 8Knot set — 20 materialized views + 2 alias views**, defined in `matviews.sql`, built when `collection.materialized_views` is enabled (the default) and absent otherwise (v0.29.57 — they are derived data for [8Knot](https://github.com/oss-aspen/8Knot) and other Augur analytics tools; a deployment that never queries them can skip building them). One statement batch, hours at fleet scale. Their data is refreshed on a weekly cadence (default Saturday — `collection.matview_rebuild_day`) while collection is paused, and on demand via `aveloxis refresh-views --set 8knot`. A refresh keeps each view's definition; a release that changes one applies it with a plain `aveloxis migrate` (without `--skip-views`), which drops and re-creates the whole set. Since v0.29.68 that is enforced in the build: `matviews.sql` is pinned by digest, and a change to it fails the tests until the release that ships it is named and its deploy checklist carries the plain migrate. Alias views read live from their underlying matview and need no refresh. (History: v0.25.5 dropped the duplicate `augur_new_contributors` matview and made `explorer_libyear_all` an alias; v0.25.6 restored `augur_new_contributors` as a plain VIEW alias.)
-- **The supply-chain set — two materialized views**, `explorer_package_exposure` and `explorer_package_advisory`, defined in Go (`internal/db/supply_chain_views.go`) and read by Aveloxis's own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every `aveloxis migrate` re-creates them (with or without `--skip-views`), `aveloxis serve` builds them when missing, and the scheduler refreshes them every `collection.supply_chain_refresh_hours` (default 24) without pausing anything — all of it regardless of `collection.materialized_views`. Documented in full under [Supply-chain package views](#supply-chain-package-views-aveloxis-owned) below.
+- **The supply-chain set — three materialized views**, `explorer_package_exposure`, `explorer_package_advisory` and (0.29.253) `explorer_package_usage`, defined in Go (`internal/db/supply_chain_views.go`) and read by Aveloxis's own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every `aveloxis migrate` re-creates them (with or without `--skip-views`), `aveloxis serve` builds them when missing, and the scheduler refreshes them every `collection.supply_chain_refresh_hours` (default 24) without pausing anything — all of it regardless of `collection.materialized_views`. Documented in full under [Supply-chain package views](#supply-chain-package-views-aveloxis-owned) below.
 
 Nothing else in Aveloxis reads a materialized view: the API's retention, labor, time-series and repository statistics compute live from base tables scoped to the caller.
 
@@ -15,7 +15,7 @@ This page explains, for each view, **what a row means**, **what the complete tab
 
 **8Knot set:** the full set rebuilds weekly. Operators tune the day via `collection.matview_rebuild_day` (default `saturday`, or `disabled`) and can force an out-of-band refresh with `aveloxis refresh-views --set 8knot`. During a rebuild the scheduler pauses collection workers, refreshes each view sequentially (CONCURRENTLY where possible), then resumes collection.
 
-**Supply-chain set:** refreshed every `collection.supply_chain_refresh_hours` (default 24; `0` turns the schedule off) off the scheduler's own ticker, once at startup (unless that start built the whole pair, which is fresh by construction) and then on the cadence, CONCURRENTLY, in seconds; collection never pauses. `aveloxis refresh-views --set supply-chain` refreshes on demand. `serve` logs the effective cadence at startup.
+**Supply-chain set:** refreshed every `collection.supply_chain_refresh_hours` (default 24; `0` turns the schedule off) off the scheduler's own ticker, once at startup (unless that start built all three views, which are fresh by construction) and then on the cadence, CONCURRENTLY, in seconds; collection never pauses. `aveloxis refresh-views --set supply-chain` refreshes on demand. `serve` logs the effective cadence at startup.
 
 If the underlying data has changed only modestly since the last rebuild, the most-recent view contents continue to be query-able with stale-but-consistent data; consumers don't see partial state.
 
@@ -33,7 +33,7 @@ If the underlying data has changed only modestly since the last rebuild, the mos
 | **Issues** | `explorer_issue_assignments` |
 | **Files / code** | `explorer_repo_files`, `explorer_repo_languages` |
 | **Dependencies** | `explorer_libyear_all`, `explorer_libyear_summary`, `explorer_libyear_detail` |
-| **Supply chain** (Aveloxis-owned; its own lifecycle, see below) | `explorer_package_exposure`, `explorer_package_advisory` |
+| **Supply chain** (Aveloxis-owned; its own lifecycle, see below) | `explorer_package_exposure`, `explorer_package_advisory`, `explorer_package_usage` |
 
 ---
 
@@ -103,6 +103,8 @@ This group is the largest and most analytically valuable. All five "contributor 
 ### `explorer_contributor_actions` (the parent view)
 
 **One row per (contributor, repo, action, timestamp) tuple, with a per-(contributor, repo) rank.** Columns: `cntrb_id`, `created_at`, `repo_id`, `action`, `repo_name`, `login`, `rank`.
+
+The `login` column, here and in `explorer_new_contributors` and `explorer_contributor_recent_actions`, is the contributor's **display login**: the first non-empty of `contributors.cntrb_login`, `gh_login` and `gl_username`, the empty string when the contributor has none, and NULL when the action has no contributor row (a commit whose author was never resolved; `explorer_new_contributors` joins contributors with an inner join and never has a NULL). For the `issue_comment` action of `explorer_contributor_actions` and `explorer_contributor_recent_actions` the `login` is the COMMENTER's display login while `cntrb_id` is the issue reporter's; that is how the views have always been defined. It is a label. Join and group on `cntrb_id`, never on `login`: two contributors can show the same login, and a contributor known only by an address shows none. See [Contributor Resolution](contributor-resolution.md) for the rule.
 
 The `action` column takes one of these values:
 - `commit` — author of a git commit (resolved via `cmt_ght_author_id`)
@@ -367,6 +369,12 @@ What changed internally:
 
 The matview's `cntrb_id` column now contains 3-4× more rows of commit activity per (contributor, repo), but the column itself is still a contributor UUID with the same semantic ("the contributor who performed the action") and the same type (UUID). Downstream queries don't need to change.
 
+### Example: the display login in the contributor-action views
+
+`explorer_contributor_actions` (and its alias `augur_new_contributors`), `explorer_new_contributors` and `explorer_contributor_recent_actions` used to fill `login` from `contributors.cntrb_login` alone. They now fill it with the display login (the first non-empty of `cntrb_login`, `gh_login`, `gl_username`). The column keeps its name, its type (`text`) and its position, and an action with no contributor row still has a NULL `login`. What changes is the value for a contributor whose `cntrb_login` is empty and who has a `gh_login` or a `gl_username`: the row shows that login where it showed an empty string.
+
+This is a changed view DEFINITION, so it reaches an existing database only through a plain `aveloxis migrate`, which drops and re-creates the views from their definitions. `aveloxis migrate --skip-views`, `aveloxis refresh-views` and the weekly rebuild keep the definition a view already has. Until the plain migrate has run, the views go on showing `cntrb_login` alone; nothing fails.
+
 ### Example: v0.25.6 `augur_new_contributors` restoration
 
 v0.25.5 dropped the matview outright. v0.25.6 restored it as a plain VIEW alias — same columns, same content (it's now a transparent SELECT from `explorer_contributor_actions`), no refresh cost. Queries against `augur_new_contributors` work the same as before; the only operator-visible difference is that the alias is queryable live (no rebuild window) and adds zero storage.
@@ -399,8 +407,8 @@ The view does not have a unique index. Aveloxis's built-in views all carry one; 
 Some views can take hours at fleet scale (especially `explorer_new_contributors`, `explorer_contributor_recent_actions`, `explorer_cntrb_per_file`, and `explorer_pr_response_times` on a 100K-repo / 474M-commit / 117M-PR-file deployment). When a refresh is taking too long:
 
 - Check `work_mem` and `maintenance_work_mem` against the budget in [PostgreSQL server tuning](../guide/scaling.md#postgresql-server-tuning). Resist raising `work_mem` globally to speed up a refresh: it is a per-**operation** limit multiplied by every connection and parallel worker, so a value chosen for one overnight rebuild is a standing OOM risk for the whole fleet. If a single refresh genuinely needs more, raise it for that session only (`SET work_mem = '1GB';` before the `REFRESH`), which affects nothing else. `maintenance_work_mem` is the one that legitimately helps here, and it multiplies only by `autovacuum_max_workers`.
-- Verify the indexes documented in the 2026-05-26 matview audit (internal design archive) are present.
-- A view's underlying tables (especially `commits` and `messages`) growing dramatically since the last rebuild can extend refresh time super-linearly; consider whether the view's defining query has the anti-patterns documented in that audit.
+- Verify that the source tables' indexes are present: compare `\d <table>` in psql with the indexes `internal/db/schema.sql` and the migrations create.
+- A view's underlying tables (especially `commits` and `messages`) growing dramatically since the last rebuild can extend refresh time super-linearly; consider whether the view's defining query in `matviews.sql` has become the expensive part.
 
 ### Views out of date
 
@@ -417,7 +425,6 @@ Or wait for the next weekly automatic rebuild.
 
 ## Cross-references
 
-- Audit findings, 2026-05-26 (internal design archive) — performance issues + remediation plan for the matviews with scale problems.
 - [Analysis](analysis.md) — how `repo_labor` (drives `explorer_repo_files` / `explorer_repo_languages`) and `repo_deps_libyear` are populated.
 - [Scaling](../guide/scaling.md) — database tuning for the rebuild window.
 - [Overview](overview.md) — system architecture.
@@ -425,16 +432,17 @@ Or wait for the next weekly automatic rebuild.
 
 ## Supply-chain package views (Aveloxis-owned)
 
-These two views (v0.29.60; their own lifecycle since v0.29.61) turn the vulnerability findings around. The raw table, `repo_deps_vulnerabilities`, is repository-centred: one row per repository × package × scanned version × advisory, written by each repository's vulnerability scan (see [Vulnerability scanning](vulnerability-and-sbom.md)). It answers "what is wrong in this repository". The views are package-centred: one row per package across every repository in the fleet, so they answer the question a single Dependabot pull request cannot — *how many projects does this one library reach, how much of that reach is invisible in their manifests, how long has it been open, and are the projects even running the same version?* That is the figure the GUI's dependencies page draws: the pull request's view on the left (one library, one advisory, one bump), the cohort profile on the right.
+These three views (`explorer_package_exposure` and `explorer_package_advisory` since v0.29.60, `explorer_package_usage` since 0.29.253; their own lifecycle since v0.29.61) turn the vulnerability findings and the dependency inventory around. The findings table, `repo_deps_vulnerabilities`, is repository-centred: one row per repository × package × scanned version × advisory, written by each repository's vulnerability scan (see [Vulnerability scanning](vulnerability-and-sbom.md)). It answers "what is wrong in this repository". The views are package-centred: one row per package (or per package and advisory) across every repository in the fleet, so they answer the question a single Dependabot pull request cannot — *how many projects does this one library reach, how much of that reach is invisible in their manifests, how long has it been open, and are the projects even running the same version?* That is the figure the GUI's dependencies page draws: the pull request's view on the left (one library, one advisory, one bump), the cohort profile on the right.
 
 ### What is new here, and what is only regrouped
 
-Every column is derived from `repo_deps_vulnerabilities` alone; nothing is fetched. What the views add is the cross-repository aggregation the raw rows cannot express, and four decisions baked into it:
+The exposure and advisory views read the findings joined to their advisories in the advisory store (`aveloxis_data.advisories`, by the finding's `vuln_id`); the exposure view's exploit-probability columns also read the stored scores (`advisory_scores`, matched by the advisory's id or one of its aliases in `advisory_aliases`). The usage view reads the dependency inventory (`repo_deps_libyear`). Nothing is fetched when they are built or refreshed. What the views add is the cross-repository aggregation the raw rows cannot express, and these decisions baked into it:
 
-- **Currency.** A finding whose `resolved_at` is NULL is *current*; the scan stamps `resolved_at` instead of deleting, so the raw table carries history and the views separate "has ever been exposed" from "is exposed now" (`cohort_repos` vs `repos_unresolved`, `findings` vs `findings_unresolved`).
-- **The scanned version** is not a column of the raw table; it is read out of the finding's purl (`package_purl`), as the text after the last `@` that contains no `/` — a scoped npm purl minted before v0.27.29 (`pkg:npm/@scope/name@1.0.0`) keeps its first `@` as the scope marker, and a versionless purl yields no version rather than a wrong one.
+- **Which findings count.** Only dependency exposure: a finding on the repository's own published package (`dependency_kind = 'self'`) is left out, and so is one on a dependency that declares no version (`version_resolution = 'unpinned'`, except GitHub Actions, whose floating refs were matched against the ref); those undetermined findings reach the exposure view only through its malicious and exploited counts (`malicious_repos_undetermined`, `exploited_repos_undetermined`). A finding whose advisory was withdrawn while the finding was open is in no row. A finding closed for a reason other than a fix (`closed_reason` set) is in no figure except `closed_with_reason`.
+- **Currency.** A finding whose `resolved_at` is NULL is *current*; the scan stamps `resolved_at` instead of deleting, so the findings table carries history and the views separate "has ever been exposed" from "is exposed now" (`cohort_repos` vs `repos_unresolved`, `findings` vs `findings_unresolved`).
+- **The scanned version** is the finding's `scanned_version` column where it is filled (an empty value there means no version). A row the one-time fill has not reached yet is read from the finding's purl (`package_purl`) instead, as the text after the last `@` that contains no `/` — a scoped npm purl minted before v0.27.29 (`pkg:npm/@scope/name@1.0.0`) keeps its first `@` as the scope marker, and a versionless purl yields no version rather than a wrong one.
 - **Direct vs transitive** comes from the finding's `dependency_kind`, which the scan sets from the manifest and lockfile parse: a transitive finding is one a manifest reader cannot see.
-- **One label per advisory.** The raw rows for one advisory can disagree: a failed detail fetch stores a stub (severity `UNKNOWN` or empty, no fixed version). The views prefer the known value — severity is the highest-ranked label across the rows (`CRITICAL` > `HIGH` > `MEDIUM`/`MODERATE` > `LOW`), the fixed version the most common non-empty one — the same preference the scan's own upsert applies.
+- **One label per advisory.** The severity, the CVSS score and the CVE are the advisory's own, read from the advisory store, so every finding of one advisory carries the same ones (before 0.29.249 the views voted on the severity and the CVE across the findings' copies). A package's worst severity ranks the labels `CRITICAL` > `HIGH` > `MEDIUM`/`MODERATE` > `LOW`, and any other label below them. The fixed version is the finding's and can differ between findings of one advisory: the views take the most common non-empty one.
 
 ### `explorer_package_exposure`
 
@@ -450,15 +458,23 @@ Every column is derived from `repo_deps_vulnerabilities` alone; nothing is fetch
 | `pct_transitive` | share of finding rows that are transitive — the exposure a manifest reader cannot see | `dependency_kind = 'transitive'` over all rows |
 | `median_days_open` | median age, in days, of the current findings | `percentile_cont(0.5)` over `now() - first_detected_at`, current rows only; NULL when nothing is open |
 | `max_cvss` | the highest CVSS score among the package's findings | `MAX(cvss_score)` |
-| `worst_severity` | the worst severity label, ranked not alphabetical | `CRITICAL` > `HIGH` > `MEDIUM` > `LOW`; empty when every label is unknown |
+| `worst_severity` | the worst severity label, ranked not alphabetical | `CRITICAL` > `HIGH` > `MEDIUM` > `LOW`; empty when every label is unknown, NULL for a package listed only by its undetermined findings |
 | `n_advisories` | distinct advisories (OSV ids) on the package | `COUNT(DISTINCT vuln_id)` |
-| `distinct_versions_in_use` | distinct scanned versions among the CURRENT findings | from the purl; unknown versions do not count |
+| `distinct_versions_in_use` | distinct scanned versions among the CURRENT findings | the scanned version; unknown versions do not count |
 | `repos_with_known_versions` | current-exposed repositories whose finding carries a version | the denominator of the modal share |
 | `modal_version` | the version the most repositories are on | ties broken by version text |
 | `modal_version_share_pct` | that version's share of `repos_with_known_versions` | NULL when no version is known |
 | `lead_advisory`, `lead_cve`, `lead_severity`, `lead_fixed_version`, `lead_advisory_repos` | the advisory on the most repositories (ties broken by id), its CVE alias, its one label and fixed version, and its repository count | the top row of `explorer_package_advisory` for the package |
 
+The view carries more columns than this table names: `closed_with_reason`; the malicious and exploited counts (`malicious_repos`, `exploited_repos` and their `_undetermined` twins); the highest exploit probability (`top_probability` and its percentile, date and CVE); the evidence grades (`exposed_in_use`, `exposed_lowest_allowed`, `exposed_floating_ref`, `exposed_not_classified`); the most urgent current advisory (`urgent_*`); the lead advisory's dates (`lead_published_at`, `lead_first_detected`); and `package_key`, the join to `explorer_package_usage`. The [API reference](../api/reference.rst) describes them as the package routes send them.
+
 **What the complete table tells you:** which libraries the fleet is exposed through, and the shape of that exposure. Sort by `cohort_repos` for reach, by `pct_transitive` for invisibility, by `median_days_open` for neglect, by `distinct_versions_in_use` and a low `modal_version_share_pct` for fragmentation — a package with high transitive share and low modal share is an upgrade nobody owns. The API's leaderboard sorts are exactly these columns.
+
+### `explorer_package_usage`
+
+One row per package key (0.29.253): `package_key` (the folded ecosystem, `|`, the folded name), `ecosystem` (the inventory's spelling of the package manager, which is the spelling a finding stores) and `repos_declaring`, the number of repositories whose inventory declares the package directly. Unique on `package_key`. It is independent of the other two views and joined to `explorer_package_exposure` when a request is answered, by that view's `package_key` column: no view is defined over another. A declaration whose key could not be computed is not in it. A package reached only through lockfiles has no row, and the package list shows 0 for it.
+
+The package list can match a package to its declarations only when the views were built or refreshed after the package keys of the findings and of the inventory were all filled (the one-time fill a `serve` runs after an upgrade). Until then the list shows "repositories declaring" as not known, never 0, and lists no package that is only declared. `serve` asks for a refresh when the fills complete. With `collection.supply_chain_refresh_hours` at `0` that refresh does not happen by itself: run `aveloxis refresh-views --set supply-chain` once.
 
 ### `explorer_package_advisory`
 
@@ -467,18 +483,19 @@ Every column is derived from `repo_deps_vulnerabilities` alone; nothing is fetch
 | Column | Meaning | Derived how |
 |---|---|---|
 | `vuln_id` | the OSV advisory id (`GHSA-…`, `PYSEC-…`, `GO-…`, …) | group key |
-| `cve_id` | its CVE alias when OSV carries one | `MAX(cve_id)` across the rows |
-| `severity` | the one label for the advisory | highest-ranked across its rows (stubs never outvote known labels) |
+| `cve_id` | its CVE alias, when the advisory has one | the advisory's, from the advisory store |
+| `severity` | the one label for the advisory | the advisory's, from the advisory store |
 | `max_cvss` | the highest score stored for it | `MAX(cvss_score)` |
 | `fixed_version` | the version that closes it | most common non-empty value across its rows |
 | `repos`, `repos_unresolved` | repositories it has ever touched, and touches now | `COUNT(DISTINCT repo_id)`, all and current |
 | `first_seen` | when the fleet first recorded it | `MIN(first_detected_at)` |
+| `published_at` | when the advisory was published (0.29.265) | the advisory's; NULL when its record carries no date |
 
 The profile's lead advisory is this table's top row for the package (most repositories first); the API's package page lists them all with their OSV and CVE links.
 
 ### Live cohorts, and a deployment without the views
 
-The views hold the FLEET. The API serves an admin's fleet request from them and marks the answer `scope.source = "matview"`; a signed-in user's own scope, or a `?group=` request, is aggregated live with the same SQL plus a repository filter (`scope.source = "live"`) — milliseconds for hundreds of repositories, about three seconds for a 62,000-repository group on the production fleet. When a view is missing (a fresh deployment before its first migrate, or a build failure logged as `supply-chain view creation failed`), the fleet request falls back to the live aggregate over the whole table instead of an error. The views' body and the live SQL are one function in `internal/db/package_exposure_store.go`, so they cannot drift.
+The views hold the FLEET. The API serves an admin's fleet request from them and marks the answer `scope.source = "matview"`; a signed-in user's own scope, or a `?group=` request, is aggregated live with the same SQL plus a repository filter (`scope.source = "live"`) — milliseconds for hundreds of repositories, about three seconds for a 62,000-repository group on the production fleet. When a view is missing (a fresh deployment before its first migrate, or a build failure logged as `supply-chain view creation failed`), the fleet request falls back to the live aggregate over the whole table instead of an error. Each view's body and its live SQL are one function (`internal/db/package_exposure_store.go`; the usage view's in `internal/db/package_usage.go`), so they cannot drift.
 
 ### Lifecycle
 
@@ -486,7 +503,7 @@ The views hold the FLEET. The API serves an admin's fleet request from them and 
 |---|---|---|
 | Definition | `internal/db/matviews.sql` (one batch) | `internal/db/supply_chain_views.go` (Go SQL, one statement per view) |
 | Governed by | `collection.materialized_views` | nothing — every deployment has them |
-| `aveloxis migrate` | re-creates the set; `--skip-views` skips it | re-creates both, always (seconds) |
+| `aveloxis migrate` | re-creates the set; `--skip-views` skips it | re-creates all three, always (seconds) |
 | `aveloxis serve` start | builds an empty set, reports a partial one | builds whichever view is missing |
 | Scheduled refresh | weekly on `matview_rebuild_day`, collection paused | every `supply_chain_refresh_hours` (default 24), nothing paused |
 | On demand | `aveloxis refresh-views --set 8knot` | `aveloxis refresh-views --set supply-chain` |

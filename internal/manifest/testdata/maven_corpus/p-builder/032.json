@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 32,
+ "name": "P5 a property NAMED project.version against the model",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>4</version><packaging>pom</packaging><properties><project.version>9</project.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>${project.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:a",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

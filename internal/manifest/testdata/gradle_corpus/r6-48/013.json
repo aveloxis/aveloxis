@@ -1,0 +1,35 @@
+{
+ "source": "r6-48",
+ "index": 13,
+ "name": "W O15 groovy jacoco excludes += and checkstyle, sibling by group",
+ "files": {
+  "build.gradle": "subprojects {\n    apply plugin: 'java'\n    apply plugin: 'jacoco'\n    apply plugin: 'checkstyle'\n    group = 'org.jc'\n    version = '1.1.1'\n    checkstyle { toolVersion = '10.12.5' }\n    jacocoTestReport {\n        afterEvaluate {\n            classDirectories.setFrom(files(classDirectories.files.collect { fileTree(dir: it, exclude: '**/generated/**') }))\n        }\n    }\n    test.finalizedBy jacocoTestReport\n}\n",
+  "common/build.gradle": "dependencies {\n    implementation 'org.apache.commons:commons-lang3:3.14.0'\n}\n",
+  "server/build.gradle": "dependencies {\n    implementation \"$group:common:$version\"\n    implementation 'io.netty:netty-all:4.1.104.Final'\n}\n",
+  "settings.gradle": "rootProject.name = 'jc'\ninclude 'common', 'server'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "server/build.gradle",
+   "module": ":server",
+   "dep": "org.jc:common",
+   "mode": "declared",
+   "tool": "1.1.1"
+  },
+  {
+   "manifest": "server/build.gradle",
+   "module": ":server",
+   "dep": "io.netty:netty-all",
+   "mode": "declared",
+   "tool": "4.1.104.Final"
+  },
+  {
+   "manifest": "common/build.gradle",
+   "module": ":common",
+   "dep": "org.apache.commons:commons-lang3",
+   "mode": "declared",
+   "tool": "3.14.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

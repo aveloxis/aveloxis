@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 61,
+ "name": "G G03 groovy application, pmd, org.gradle id",
+ "files": {
+  "build.gradle": "plugins {\n    id 'application'\n    id 'pmd'\n    id 'org.gradle.java-test-fixtures'\n}\ngroup = 'com.g3'\nversion = '3.3.0'\ndependencies {\n    implementation \"${project.group}:lib:${project.version}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'g3'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "com.g3:lib",
+   "mode": "declared",
+   "tool": "3.3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

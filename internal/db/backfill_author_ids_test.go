@@ -40,6 +40,7 @@ func TestBackfillExcludesEmptyStringsBothSides(t *testing.T) {
 	body := backfillSQL(t)
 	for _, needle := range []string{
 		`c.cmt_author_platform_username != ''`,
+		`u.cmt_author_platform_username != ''`,
 		`cn.gh_login != ''`,
 	} {
 		if !strings.Contains(body, needle) {
@@ -52,8 +53,18 @@ func TestBackfillExcludesEmptyStringsBothSides(t *testing.T) {
 // (v0.20.12): the guards must not have reverted the join to
 // case-sensitive equality, which silently drops case-variant logins.
 func TestBackfillKeepsCaseInsensitiveJoin(t *testing.T) {
-	if !strings.Contains(backfillSQL(t), "LOWER(c.cmt_author_platform_username) = LOWER(cn.gh_login)") {
-		t.Error("BackfillCommitAuthorIDs must keep the case-insensitive LOWER = LOWER join (v0.20.12 Fix H)")
+	// The join goes through the repository's distinct logins, lowered once
+	// (grouped, with their commit rows counted, since review 17): each side
+	// is compared with that value in LOWER.
+	for _, half := range []string{
+		"SELECT LOWER(u.cmt_author_platform_username) AS login, COUNT(*) AS commit_rows",
+		"GROUP BY 1",
+		"LOWER(c.cmt_author_platform_username) = one.login",
+		"LOWER(cn.gh_login) = logins.login",
+	} {
+		if !strings.Contains(backfillSQL(t), half) {
+			t.Errorf("BackfillCommitAuthorIDs must keep the case-insensitive LOWER = LOWER join (v0.20.12 Fix H): missing %s", half)
+		}
 	}
 }
 

@@ -1,0 +1,22 @@
+{
+ "source": "r7-49",
+ "index": 62,
+ "name": "S S04 buildSrc plugin at top, sets nothing",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my-conv'\n}\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "buildSrc/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "buildSrc/src/main/groovy/my-conv.gradle": "println 'hi'\n",
+  "settings.gradle": "rootProject.name = 'r49'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -60,8 +60,8 @@ func TestCommitResolverReturnsTheStoreError(t *testing.T) {
 	r.http = platform.NewHTTPClient(ts.URL, keys, lg, platform.AuthGitHub)
 	search := &transientSearchClient{}
 	r.searchClient = search
-	login, _, err := r.resolveOne(ctx, 1, "o", "r", unresolvedCommit{Hash: "0000000000000000000000000000000000000001", Email: "someone@example.invalid"}, &ResolveResult{})
-	if err == nil || login != "" {
+	author, _, err := r.resolveOne(ctx, 1, "o", "r", unresolvedCommit{Hash: "0000000000000000000000000000000000000001", Email: "someone@example.invalid"}, &ResolveResult{})
+	if login := author.login; err == nil || login != "" {
 		t.Errorf("a failed store lookup = (%q, %v); want the error returned", login, err)
 	}
 	if apiCalls != 0 || search.calls != 0 {

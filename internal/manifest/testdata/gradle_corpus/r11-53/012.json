@@ -1,0 +1,33 @@
+{
+ "source": "r11-53",
+ "index": 12,
+ "name": "C C05 projectDir x/l where l -> ../x/sub (a link back into its own kept parent)",
+ "files": {
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'a', 'b'\nproject(':a').projectDir = file('x')\nproject(':b').projectDir = file('x/l')\n",
+  "x/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x/gradle.properties": "v=1.5\n",
+  "x/sub/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x/sub/gradle.properties": "v=2.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "x/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "x/sub/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "x/l": "../x/sub"
+ }
+}

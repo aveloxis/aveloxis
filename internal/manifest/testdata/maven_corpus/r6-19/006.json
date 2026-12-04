@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 6,
+ "name": "h07 ${packaging}: pom property, packaging not written",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><properties><packaging>7.9</packaging></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${packaging}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-jar"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 171,
+ "name": "H H2 kotlin toBoolean y",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval flag = findProperty(\"flag\") as String\nextra[\"v\"] = \"1.0\"\nif (flag.toBoolean()) { extra[\"v\"] = \"2.0\" }\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "gradle.properties": "flag=y\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

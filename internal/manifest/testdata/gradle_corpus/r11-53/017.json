@@ -1,0 +1,27 @@
+{
+ "source": "r11-53",
+ "index": 17,
+ "name": "H H12 a and b both lnk-reached to two dirs whose build files are one symlinked file",
+ "files": {
+  "build.gradle": "",
+  "ra/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "ra/gradle.properties": "v=1.5\n",
+  "rb/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'a', 'b'\nproject(':a').projectDir = file('la')\nproject(':b').projectDir = file('lb')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "ra/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "la": "ra",
+  "lb": "rb",
+  "rb/build.gradle": "../ra/build.gradle"
+ }
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r8-50",
+ "index": 38,
+ "name": "W W17 sub rootProject.ext.versions.inner.m",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\nrootProject.ext.versions.inner.m = '2.0'\ndependencies {\n    implementation \"g:m:${versions.inner.m}\"\n}\n",
+  "build.gradle": "ext.versions = [inner: [m: '1.0']]\n",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,41 @@
+{
+ "source": "r7-20",
+ "index": 66,
+ "name": "i20 three base imports; profile turns the 3rd's compile twin (4th) into import",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>ba</module><module>bb</module><module>bc</module><module>bd</module><module>app</module></modules></project>\n",
+  "ba/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>20.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bb/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>b</artifactId><version>20.2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bc/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bc</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>c</artifactId><version>20.3</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bd/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bd</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>20.9</version></dependency><dependency><groupId>g</groupId><artifactId>d</artifactId><version>20.4</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>t</groupId><artifactId>bc</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>t</groupId><artifactId>bd</artifactId><version>1</version><type>pom</type></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bd</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId></dependency><dependency><groupId>g</groupId><artifactId>b</artifactId></dependency><dependency><groupId>g</groupId><artifactId>c</artifactId></dependency><dependency><groupId>g</groupId><artifactId>d</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:a",
+   "tool": "20.1"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:b",
+   "tool": "20.2"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:c",
+   "tool": "20.3"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:d",
+   "tool": "20.4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

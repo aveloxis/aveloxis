@@ -6,6 +6,8 @@ package db
 import (
 	"context"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/model"
 )
 
 // The package-key fill (summary/70, 4.2) gives a key to rows written before
@@ -21,6 +23,8 @@ func fillFixture(t *testing.T, store *PostgresStore, ctx context.Context) (repoI
 	repoID = seedLibyearRotationRepo(t, store, ctx, "key-fill")
 	clean := func() {
 		c := context.Background()
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE repo_id = $1`, repoID)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.advisories WHERE vuln_id LIKE 'KFILL-%'`)
 		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.repo_lockfile_packages WHERE repo_id = $1`, repoID)
 		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.repo_deps_libyear WHERE repo_id = $1`, repoID)
 		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.program_markers WHERE marker LIKE 'package-key-fill:%'`)
@@ -35,6 +39,16 @@ func fillFixture(t *testing.T, store *PostgresStore, ctx context.Context) (repoI
 		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_lockfile_packages (repo_id, ecosystem, package_name, resolved_version, lockfile_path)
 			VALUES ($1, $2, $3, '1.0', 'lock')`, repoID, r[0], r[1])
 	}
+	// Findings written before the key was (0.29.244): three, so that a
+	// step of two is not the whole fill.
+	if err := store.InsertVulnerabilityBatch(ctx, repoID, []*model.VulnerabilityRow{
+		{VulnID: "KFILL-1", PackageName: "flask", PackagePurl: "pkg:pypi/flask@2.0.0", Ecosystem: "PyPI", Summary: "s"},
+		{VulnID: "KFILL-2", PackageName: "left-pad", PackagePurl: "pkg:npm/left-pad@1.0.0", Ecosystem: "npm", Summary: "s"},
+		{VulnID: "KFILL-3", PackageName: "rails", PackagePurl: "pkg:gem/rails@7.0.0", Ecosystem: "RubyGems", Summary: "s"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET package_key = NULL WHERE repo_id = $1`, repoID)
 	return repoID
 }
 

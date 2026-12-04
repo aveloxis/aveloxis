@@ -1,0 +1,22 @@
+{
+ "source": "r2-12d",
+ "index": 15,
+ "name": "G06 script sets with ext.set, no file assignment, gradle.properties 1.0",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.set('libVersion', '2.0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

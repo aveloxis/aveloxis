@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 186,
+ "name": "X X8 dependency inside braceless if",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '2.0'\nif (true) dependencies { implementation \"g:m:$v\" }\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

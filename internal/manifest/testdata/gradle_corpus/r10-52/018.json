@@ -1,0 +1,38 @@
+{
+ "source": "r10-52",
+ "index": 18,
+ "name": "N N18 gradle -> 7-link chain, libs.versions.toml -> 7-link chain (16 links)",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.mm\n}\n",
+  "conf/real.toml": "[versions]\nmv = \"2.0\"\n[libraries]\nmm = { module = \"g:m\", version.ref = \"mv\" }\n",
+  "settings.gradle": "rootProject.name = 'r52'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "conf/libs.versions.toml": "t0",
+  "conf/t0": "t1",
+  "conf/t1": "t2",
+  "conf/t2": "t3",
+  "conf/t3": "t4",
+  "conf/t4": "t5",
+  "conf/t5": "t6",
+  "conf/t6": "real.toml",
+  "g0": "g1",
+  "g1": "g2",
+  "g2": "g3",
+  "g3": "g4",
+  "g4": "g5",
+  "g5": "g6",
+  "g6": "conf",
+  "gradle": "g0"
+ }
+}

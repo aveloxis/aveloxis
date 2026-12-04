@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Distribution Worker (v0.24.0+) &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Distribution Worker (v0.24.0+) &mdash; Aveloxis 0.29.309 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,19 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -470,6 +488,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -753,6 +772,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#repeated-duplicate-key-value-violates-unique-constraint-contributors-pkey-in-postgres-logs">Repeated <code class="docutils literal notranslate"><span class="pre">duplicate</span> <span class="pre">key</span> <span class="pre">value</span> <span class="pre">violates</span> <span class="pre">unique</span> <span class="pre">constraint</span> <span class="pre">&quot;contributors_pkey&quot;</span></code> in Postgres logs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#case-variant-duplicate-repositories">Case-variant duplicate repositories</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#orphaned-postgres-backend-after-aveloxis-stop-serve">Orphaned postgres backend after <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">serve</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#advisory-lock-sessions-and-idle-session-timeout">Advisory lock sessions and <code class="docutils literal notranslate"><span class="pre">idle_session_timeout</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#serve-crashed-with-fatal-error-out-of-memory-allocating-heap-arena-metadata">serve crashed with <code class="docutils literal notranslate"><span class="pre">fatal</span> <span class="pre">error:</span> <span class="pre">out</span> <span class="pre">of</span> <span class="pre">memory</span> <span class="pre">allocating</span> <span class="pre">heap</span> <span class="pre">arena</span> <span class="pre">metadata</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
@@ -814,9 +834,9 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -900,6 +920,18 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#login-is-not-identity">Login is not identity</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#where-a-numbered-observation-goes">Where a numbered observation goes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#one-row-several-identity-rows-one-mirror">One row, several identity rows, one mirror</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#the-address-search">The address search</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#which-row-wins-a-merge">Which row wins a merge</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#cached-contributor-ids-and-the-merge-epoch">Cached contributor ids and the merge epoch</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#two-live-rows-with-one-gh-login">Two live rows with one <code class="docutils literal notranslate"><span class="pre">gh_login</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-is-not-closed">What is not closed</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
@@ -922,6 +954,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#data-quality-faq">Data-quality FAQ</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-do-i-see-two-rows-for-the-same-person">Why do I see two rows for the same person?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-do-two-rows-have-the-same-login">Why do two rows have the same login?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-canonical-empty">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> empty?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
@@ -1076,6 +1109,10 @@
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1272,7 @@
 <li class="toctree-l2"><a class="reference internal" href="materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1287,7 @@
 <li class="toctree-l2"><a class="reference internal" href="materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1723,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1805,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -1973,13 +2040,13 @@ A <code class="docutils literal notranslate"><span class="pre">setup.py</span></
 </section>
 <section id="github-packages-get-users-o-packages-fallback-orgs-o-packages">
 <h3>3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)<a class="headerlink" href="#github-packages-get-users-o-packages-fallback-orgs-o-packages" title="Link to this heading"></a></h3>
-<p>GitHub’s own package registry. Best-effort: requires <code class="docutils literal notranslate"><span class="pre">read:packages</span></code> OAuth scope on the token; 403/404 → empty result rather than failure. The endpoint lists the OWNER’s packages and we client-side filter by <code class="docutils literal notranslate"><span class="pre">repository.name</span> <span class="pre">==</span> <span class="pre">repo_name</span></code>; one page of 100 per package type is read (the same bound as releases, §3.3), so an owner with more than 100 packages of one type may hide this repository’s packages past the first page — since v0.29.68 a full page logs a WARN naming the owner and type (review round 6 of items 22–25; the decision, recorded at worklist item 24, is the bound with the warning, not a per-repository walk of a large organisation’s whole registry). The six supported <code class="docutils literal notranslate"><span class="pre">package_type</span></code> values (container, docker, maven, npm, nuget, rubygems) get iterated separately because GitHub doesn’t support a combined query.</p>
+<p>GitHub’s own package registry. Best-effort: requires <code class="docutils literal notranslate"><span class="pre">read:packages</span></code> OAuth scope on the token; 403/404 → empty result rather than failure. The endpoint lists the OWNER’s packages and we client-side filter by <code class="docutils literal notranslate"><span class="pre">repository.name</span> <span class="pre">==</span> <span class="pre">repo_name</span></code>; one page of 100 per package type is read (the same bound as releases, §3.3), so an owner with more than 100 packages of one type may hide this repository’s packages past the first page — since v0.29.68 a full page logs a WARN naming the owner and type (by decision, the bound with the warning, not a per-repository walk of a large organisation’s whole registry). The six supported <code class="docutils literal notranslate"><span class="pre">package_type</span></code> values (container, docker, maven, npm, nuget, rubygems) get iterated separately because GitHub doesn’t support a combined query.</p>
 </section>
 <section id="in-repo-manifest-walk-get-repos-o-r-contents">
 <h3>3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)<a class="headerlink" href="#in-repo-manifest-walk-get-repos-o-r-contents" title="Link to this heading"></a></h3>
 <p>Walks the repo root plus every first-level directory (bounded to 50 dirs for pathological monorepos) looking for well-known manifest files. The Phase D parsers extract the <strong>declared package name</strong> when one is present.</p>
-<p>The Contents API returns at most 1,000 entries for one directory and says nothing when it stopped (live: <code class="docutils literal notranslate"><span class="pre">DefinitelyTyped/types</span></code>), and through v0.29.67 the partial listing was stored as a complete scan. Since v0.29.68 (worklist item 24) a root listing of 1,000 entries is re-read through the Git Trees API (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/git/trees/HEAD</span></code>, non-recursive, which has no such cap); a tree GitHub truncates (100,000 entries) is a non-answer — the scan fails and keeps its snapshot. The first-level directory reads keep the Contents API by decision (the root tree carries each subtree’s SHA, so a capped first-level directory could be re-read the same way; it is not): a first-level directory of 1,000 entries loses at most that directory’s manifests — the class boundary, recorded at the worklist item.</p>
-<p>GitHub’s Git Database and Commits endpoints answer <strong>409</strong> (“Git Repository is empty”) for a repository that is empty or unavailable (an empty repository is observed to answer 404 on the Contents API; that status table lists the status, not the cause). Since v0.29.68 (worklist item 23) a 409 on a read is <code class="docutils literal notranslate"><span class="pre">platform.ErrConflict</span></code>, a definitive answer (ClassSkip) taken in one request, where before it spent about 110 s of retries and then struck toward the sideline as a non-answer. The one reader that must NOT take it as “no files” is the trees fallback above: it runs after a Contents listing proved the repository populated, so every error of the tree read — 404, 409, 410 included — is a non-answer there (the scan fails and keeps its snapshot). (451, the item’s other status, has been definitive-gone since v0.29.58.)</p>
+<p>The Contents API returns at most 1,000 entries for one directory and says nothing when it stopped (live: <code class="docutils literal notranslate"><span class="pre">DefinitelyTyped/types</span></code>), and through v0.29.67 the partial listing was stored as a complete scan. Since v0.29.68 a root listing of 1,000 entries is re-read through the Git Trees API (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/git/trees/HEAD</span></code>, non-recursive, which has no such cap); a tree GitHub truncates (100,000 entries) is a non-answer — the scan fails and keeps its snapshot. The first-level directory reads keep the Contents API by decision (the root tree carries each subtree’s SHA, so a capped first-level directory could be re-read the same way; it is not): a first-level directory of 1,000 entries loses at most that directory’s manifests.</p>
+<p>GitHub’s Git Database and Commits endpoints answer <strong>409</strong> (“Git Repository is empty”) for a repository that is empty or unavailable (an empty repository is observed to answer 404 on the Contents API; that status table lists the status, not the cause). Since v0.29.68 a 409 on a read is <code class="docutils literal notranslate"><span class="pre">platform.ErrConflict</span></code>, a definitive answer (ClassSkip) taken in one request, where before it spent about 110 s of retries and then struck toward the sideline as a non-answer. The one reader that must NOT take it as “no files” is the trees fallback above: it runs after a Contents listing proved the repository populated, so every error of the tree read — 404, 409, 410 included — is a non-answer there (the scan fails and keeps its snapshot). (451, the item’s other status, has been definitive-gone since v0.29.58.)</p>
 <p>Recognized manifest files (v0.25.0 adds Julia, R/CRAN/Bioconductor, conda):</p>
 <table class="docutils align-default">
 <thead>
@@ -2152,7 +2219,7 @@ repo_distribution_manifest_history   — prior manifest snapshots
 </pre></div>
 </div>
 <p>This was added because the pre-v0.25.0 behavior would stamp <code class="docutils literal notranslate"><span class="pre">last_run</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> on a partial scan and then hide that repo behind the 180-day cadence gate. A repo affected by a short ecosyste.ms outage would have stripped-down distribution coverage for half a year. The <code class="docutils literal notranslate"><span class="pre">scan_complete</span></code> column lets the work be re-done as soon as the source recovers.</p>
-<p>The partial-reclaim branch applies only below the strike limit (v0.29.68, worklist item 22). The tenth failure stamps <code class="docutils literal notranslate"><span class="pre">last_run</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> as the sideline’s cadence gate (§6.4), and the branch bypassed that gate: a sidelined repository whose last scan was partial came back every time its 200-minute backoff elapsed, forever, instead of resting for the cadence.</p>
+<p>The partial-reclaim branch applies only below the strike limit (v0.29.68). The tenth failure stamps <code class="docutils literal notranslate"><span class="pre">last_run</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> as the sideline’s cadence gate (§6.4), and the branch bypassed that gate: a sidelined repository whose last scan was partial came back every time its 200-minute backoff elapsed, forever, instead of resting for the cadence.</p>
 </section>
 </section>
 <section id="worker-architecture">
@@ -2195,7 +2262,7 @@ repo_distribution_manifest_history   — prior manifest snapshots
 <li><p><strong>Scanner runs</strong>: the CompositeScanner consults all five sources sequentially. Per-source errors are tracked (v0.25.0 per-source-class accounting); the scanner returns a partial result if any sources succeeded, with one exception (v0.29.55): a GitHub source that failed <strong>without an answer</strong> fails the whole scan.</p></li>
 <li><p><strong>Mark complete or record failure</strong>:</p>
 <ul class="simple">
-<li><p>A GitHub source (release assets, packages, the manifest listing including its first-level directories, or a manifest’s content) failed without an answer → the scan fails, and <code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> records it as below. Nothing is rotated or replaced. “Without an answer” means anything other than an answer about the repository (404, 410, 409 for an empty repository (v0.29.68), a 403 that is not a rate limit, 204, the pagination cap, a rejected request for one manifest’s content): for example retries exhausted, a body that did not decode, an empty key pool, a truncated root tree, an unsolicited 304 (the readers never solicit one, so it says nothing about the repository — v0.29.68 review round 8), or ANY answer to the tree read after a capped listing (§3.5). A rejected request (400/422) on a WHOLE source — the root listing, the releases or the packages — is a non-answer since v0.29.68 (worklist item 25): it is the forge’s answer about the request, not about the repository’s distributions, and as an answer it emptied those GitHub-sourced rows and stamped the scan complete. A rejected listing of ONE first-level directory stays an answer for that directory (it is skipped and the scan completes without it) — the same boundary as item 24’s cap: a first-level directory loses at most its own manifests. Before v0.29.55 these errors were swallowed, so the stored manifest snapshot was replaced by whatever part was seen and the scan stamped complete for the 180-day cadence. Marking such a scan incomplete was rejected, because an incomplete row re-claims immediately with no backoff.</p></li>
+<li><p>A GitHub source (release assets, packages, the manifest listing including its first-level directories, or a manifest’s content) failed without an answer → the scan fails, and <code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> records it as below. Nothing is rotated or replaced. “Without an answer” means anything other than an answer about the repository (404, 410, 409 for an empty repository (v0.29.68), a 403 that is not a rate limit, 204, the pagination cap, a rejected request for one manifest’s content): for example retries exhausted, a body that did not decode, an empty key pool, a truncated root tree, an unsolicited 304 (the readers never solicit one, so it says nothing about the repository; v0.29.68), or ANY answer to the tree read after a capped listing (§3.5). A rejected request (400/422) on a WHOLE source — the root listing, the releases or the packages — is a non-answer since v0.29.68: it is the forge’s answer about the request, not about the repository’s distributions, and as an answer it emptied those GitHub-sourced rows and stamped the scan complete. A rejected listing of ONE first-level directory stays an answer for that directory (it is skipped and the scan completes without it) — the same boundary as item 24’s cap: a first-level directory loses at most its own manifests. Before v0.29.55 these errors were swallowed, so the stored manifest snapshot was replaced by whatever part was seen and the scan stamped complete for the 180-day cadence. Marking such a scan incomplete was rejected, because an incomplete row re-claims immediately with no backoff.</p></li>
 <li><p>All sources succeeded OR at least one returned clean data → <code class="docutils literal notranslate"><span class="pre">MarkDistributionComplete</span></code> rotates rows to history, inserts the fresh observations, stamps <code class="docutils literal notranslate"><span class="pre">scan_complete</span> <span class="pre">=</span> <span class="pre">TRUE</span></code> (or <code class="docutils literal notranslate"><span class="pre">FALSE</span></code> if any source was incomplete), commits.</p></li>
 <li><p>Every enabled source errored AND zero data collected → <code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> increments the failure counter, stamps <code class="docutils literal notranslate"><span class="pre">last_failed_at</span> <span class="pre">=</span> <span class="pre">NOW()</span></code>, commits. On the 10th consecutive failure, also stamps <code class="docutils literal notranslate"><span class="pre">last_run</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> so the cadence gate sidelines the row. Retries back off quadratically in the failure count.</p></li>
 </ul>

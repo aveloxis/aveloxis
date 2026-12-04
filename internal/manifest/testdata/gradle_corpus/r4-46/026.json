@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 26,
+ "name": "P14 intermediate project properties inherited",
+ "files": {
+  "a/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "a/gradle.properties": "w=5.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a:b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/build.gradle",
+   "module": ":a:b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "5.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

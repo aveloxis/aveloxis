@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 55,
+ "name": "C C02 jacoco.toolVersion",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply plugin: 'jacoco'\ndependencies {\n    implementation \"org.jacoco:org.jacoco.agent:${jacoco.toolVersion}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not declared)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

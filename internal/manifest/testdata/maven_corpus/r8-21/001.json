@@ -1,0 +1,19 @@
+{
+ "source": "r8-21",
+ "index": 1,
+ "name": "za09 one root -P !e; d default + jdk",
+ "files": {
+  ".mvn/maven.config": "-P\n!e\n",
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>m</artifactId><version>1</version><properties><v>9.0</v></properties><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault><jdk>[11,)</jdk></activation><properties><v>9.1</v></properties></profile><profile><id>e</id><properties><w>x</w></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "m",
+   "dep": "g:m",
+   "tool": "9.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

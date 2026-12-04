@@ -616,62 +616,164 @@ site operator.`, what, sanitizeBodyValue(groupName))
 	return m.Send(toEmail, subject, body)
 }
 
-// digestBodyMaxItems caps the per-email listing so a fleet-scale burst
-// of new findings can't produce a megabyte email; the subject and the
-// closing line always carry the TOTAL count, so nothing is hidden —
-// just not itemized past the cap. Presentation bound only.
-const digestBodyMaxItems = 50
+// DigestBodyMaxItems caps each SECTION of the per-email listing so a
+// fleet-scale burst of new findings can't produce a megabyte email; the
+// subject and the closing line always carry the TOTAL count, so nothing is
+// hidden — just not itemized past the cap. Presentation bound only. Each
+// of the two sections has this budget to itself since 0.29.277 (one mail
+// names at most twice this); before, the top section took it first and a
+// full top section left the ordinary one no line. Exported
+// (0.29.266) for the digest's planner: a malicious or known-exploited
+// finding is recorded as mailed only when a mail NAMED it, so the planner
+// hands over no more of them than this and keeps the rest for the next
+// digest.
+const DigestBodyMaxItems = 50
 
-// SendVulnerabilityDigest emails the operator a digest of findings
-// first detected since the previous digest window (v0.27.12). Called
-// by the scheduler's digest ticker. On an unconfigured mailer nothing is
-// sent and Send's ErrNotConfigured comes back, which the digest treats as
-// a failed send. items must already be filtered to
-// the operator's severity floor and ordered most-severe-first.
-func (m *Mailer) SendVulnerabilityDigest(to string, since time.Time, items []VulnDigestItem) error {
-	if len(items) == 0 {
+// SendVulnerabilityDigest emails the operator the vulnerability digest
+// (v0.27.12; the top section since 0.29.248). Called by the scheduler's
+// digest ticker. On an unconfigured mailer nothing is sent and Send's
+// ErrNotConfigured comes back, which the digest treats as a failed send.
+//
+// top are the findings whose advisory marks a malicious package or is
+// listed as exploited, mailed once each whatever their severity; items are
+// the ordinary section: findings new since the previous digest, already
+// filtered to the operator's severity floor and ordered most severe first.
+// The top section is written first: a malicious-package record carries no
+// severity and would otherwise come last. Each section names at most
+// DigestBodyMaxItems. An item of the ordinary section whose advisory is
+// flagged says so on a line of its own (0.29.277): the caller puts there,
+// first, the flagged findings that wait for a later digest's top section.
+//
+// topWaiting (0.29.267) is how many more findings of the top section are
+// new and NOT in top: the caller hands over no more than DigestBodyMaxItems
+// and keeps the rest for the next digests. The subject and the body say
+// so; without it a mail of 50 looked like the whole of it (review round 3).
+func (m *Mailer) SendVulnerabilityDigest(to string, since time.Time, top, items []VulnDigestItem, topWaiting int) error {
+	if len(top) == 0 && len(items) == 0 {
 		return nil
 	}
-	critical := 0
+	critical, malicious, exploited := 0, 0, 0
 	for _, it := range items {
 		if strings.EqualFold(it.Severity, "CRITICAL") {
 			critical++
 		}
 	}
-	subject := fmt.Sprintf("Aveloxis: %d new vulnerability finding(s)", len(items))
+	// A finding can be both; the two counts overlap and are never added.
+	for _, it := range top {
+		if it.Malicious {
+			malicious++
+		}
+		if it.Exploited {
+			exploited++
+		}
+	}
+	var subject string
+	if len(top) > 0 {
+		subject = fmt.Sprintf("Aveloxis: %d malicious-package, %d known-exploited finding(s)", malicious, exploited)
+		if len(items) > 0 {
+			subject += fmt.Sprintf("; %d other new", len(items))
+		}
+	} else {
+		subject = fmt.Sprintf("Aveloxis: %d new vulnerability finding(s)", len(items))
+	}
 	if critical > 0 {
 		subject += fmt.Sprintf(" (%d critical)", critical)
 	}
+	if topWaiting > 0 {
+		subject += fmt.Sprintf("; %d more malicious or known-exploited to follow", topWaiting)
+	}
 
 	var b strings.Builder
-	fmt.Fprintf(&b, "New vulnerability findings detected since %s (UTC):\n\n",
-		since.UTC().Format("2006-01-02 15:04"))
-	shown := items
-	if len(shown) > digestBodyMaxItems {
-		shown = shown[:digestBodyMaxItems]
-	}
-	for _, it := range shown {
-		// Every field here is external: the summary comes from the OSV
-		// feed, the rest from collected repo data.
-		// Rune-based for the same reason as scrubUntrusted's cap: an OSV
-		// summary is arbitrary third-party text and often non-ASCII.
-		summary := sanitizeBodyValue(it.Summary)
-		if r := []rune(summary); len(r) > 100 {
-			summary = string(r[:100]) + "…"
+	left := DigestBodyMaxItems
+	if len(top) > 0 {
+		fmt.Fprintf(&b, "Malicious packages and known-exploited advisories (%d malicious, %d known exploited):\n\n", malicious, exploited)
+		shown := top
+		if len(shown) > left {
+			shown = shown[:left]
 		}
-		fmt.Fprintf(&b, "%-8s  %s/%s\n          %s  %s\n          %s\n\n",
-			sanitizeBodyValue(strings.ToUpper(it.Severity)),
-			sanitizeBodyValue(it.RepoOwner), sanitizeBodyValue(it.RepoName),
-			sanitizeBodyValue(it.VulnID), sanitizeBodyValue(it.PackagePurl), summary)
+		for _, it := range shown {
+			fmt.Fprintf(&b, "%s  %s/%s\n          %s  %s\n          %s\n\n",
+				sanitizeBodyValue(digestTopLabel(it)), sanitizeBodyValue(it.RepoOwner), sanitizeBodyValue(it.RepoName),
+				sanitizeBodyValue(it.VulnID), sanitizeBodyValue(it.PackagePurl), sanitizeBodyValue(digestSummary(it.Summary)))
+		}
+		if len(top) > len(shown) {
+			fmt.Fprintf(&b, "…and %d more finding(s) of this section not itemized here.\n\n", len(top)-len(shown))
+		}
+		if topWaiting > 0 {
+			// "not named in it": one that is also new in the window and
+			// passes the ordinary section's filters is listed first below
+			// (0.29.277), so "not named here" was false for it. The mail
+			// does not promise that listing: it holds only for those
+			// filters and that section's own cap (review round 10: the
+			// 0.29.283 sentence promised it for all of them).
+			fmt.Fprintf(&b, "…and %d more of this section are new and are not named in it: one digest names %d here, and the next digests name the rest.\n\n", topWaiting, DigestBodyMaxItems)
+		}
 	}
-	if len(items) > len(shown) {
-		fmt.Fprintf(&b, "…and %d more finding(s) not itemized here.\n\n", len(items)-len(shown))
+	if len(items) > 0 {
+		fmt.Fprintf(&b, "New vulnerability findings detected since %s (UTC):\n\n",
+			since.UTC().Format("2006-01-02 15:04"))
+		shown := items
+		if len(shown) > left {
+			shown = shown[:left]
+		}
+		for _, it := range shown {
+			// Every field here is external: the summary comes from the OSV
+			// feed, the rest from collected repo data.
+			fmt.Fprintf(&b, "%-8s  %s/%s\n",
+				sanitizeBodyValue(strings.ToUpper(it.Severity)),
+				sanitizeBodyValue(it.RepoOwner), sanitizeBodyValue(it.RepoName))
+			if it.Malicious || it.Exploited {
+				fmt.Fprintf(&b, "          %s\n", sanitizeBodyValue(digestTopLabel(it)))
+			}
+			fmt.Fprintf(&b, "          %s  %s\n          %s\n\n",
+				sanitizeBodyValue(it.VulnID), sanitizeBodyValue(it.PackagePurl), sanitizeBodyValue(digestSummary(it.Summary)))
+		}
+		if len(items) > len(shown) {
+			fmt.Fprintf(&b, "…and %d more finding(s) not itemized here.\n\n", len(items)-len(shown))
+		}
 	}
 	if m.SiteURL() != "" {
 		fmt.Fprintf(&b, "Dashboard: %s\n", m.SiteURL())
 	}
 	b.WriteString("\nYou receive this because mail.operator_email is configured in aveloxis.json.\n")
 	return m.Send(to, subject, b.String())
+}
+
+// digestSummary is an advisory's summary for a digest line: scrubbed, and
+// cut by runes (it is arbitrary third-party text, often not ASCII).
+func digestSummary(s string) string {
+	summary := sanitizeBodyValue(s)
+	if r := []rune(summary); len(r) > 100 {
+		summary = string(r[:100]) + "…"
+	}
+	return summary
+}
+
+// digestTopLabel words one item of the top section: what its advisory is,
+// which lists say it is exploited (they are named, since "known exploited"
+// is those lists' statement), and, for a dependency with no declared
+// version, that the version in use is not determined.
+func digestTopLabel(it VulnDigestItem) string {
+	var parts []string
+	if it.Malicious {
+		parts = append(parts, "MALICIOUS PACKAGE")
+	}
+	if it.Exploited {
+		label := "KNOWN EXPLOITED"
+		if len(it.ExploitedSources) > 0 {
+			named := make([]string, len(it.ExploitedSources))
+			for i, s := range it.ExploitedSources {
+				named[i] = sanitizeBodyValue(s)
+			}
+			label += " (" + strings.Join(named, ", ") + ")"
+		}
+		parts = append(parts, label)
+	}
+	label := strings.Join(parts, ", ")
+	if it.Class == "version_not_determined" {
+		label += " [version not determined: the dependency declares no version]"
+	}
+	return label
 }
 
 // VulnDigestItem mirrors db.VulnDigestItem's display fields. Declared
@@ -684,6 +786,13 @@ type VulnDigestItem struct {
 	Severity    string
 	PackagePurl string
 	Summary     string
+	// 0.29.248, for the top section: the finding's class and tier, and its
+	// advisory's facts with the lists behind "exploited".
+	Class            string
+	Tier             string
+	Malicious        bool
+	Exploited        bool
+	ExploitedSources []string
 }
 
 // DurationPhrase renders a positive lifetime for a person to read:

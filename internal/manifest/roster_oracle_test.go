@@ -288,14 +288,16 @@ func oracleTree(t *testing.T) clone {
 	reqs := []byte("flask==2.0.0\nrequests>=2.25\n# a comment\npytest\n")
 	for rel, data := range map[string][]byte{
 		// every fixed name the corpus may lack
-		"all/package.json":             []byte(`{"dependencies":{"a":"^1.0.0"},"devDependencies":{"b":"2.0.0"},"peerDependencies":{"c":"3"}}`),
-		"all/composer.json":            []byte(`{"require":{"monolog/monolog":"^3.0","php":">=8.1"},"require-dev":{"phpunit/phpunit":"^10"}}`),
-		"all/requirements.txt":         reqs,
-		"all/" + goModName:             []byte("module example.com/m\n\ngo 1.22\n\nrequire (\n\tgithub.com/pkg/errors v0.9.1\n)\nrequire golang.org/x/text v0.14.0\n"),
-		"all/Gemfile":                  []byte("source 'https://rubygems.org'\ngem 'rails', '~> 7.1'\ngroup :test do\n  gem 'rspec'\nend\n"),
-		"all/pom.xml":                  []byte("<project><properties><v>1.2</v></properties><dependencies><dependency>\n<groupId>org.slf4j</groupId>\n<artifactId>slf4j-api</artifactId>\n<version>${v}</version>\n</dependency></dependencies></project>\n"),
-		"all/build.gradle":             []byte("dependencies {\n  implementation 'com.google.guava:guava:33.0.0-jre'\n  testImplementation \"junit:junit:4.13.2\"\n}\n"),
-		"all/build.gradle.kts":         []byte("dependencies {\n  implementation(\"com.squareup.okhttp3:okhttp:4.12.0\")\n}\n"),
+		"all/package.json":     []byte(`{"dependencies":{"a":"^1.0.0"},"devDependencies":{"b":"2.0.0"},"peerDependencies":{"c":"3"}}`),
+		"all/composer.json":    []byte(`{"require":{"monolog/monolog":"^3.0","php":">=8.1"},"require-dev":{"phpunit/phpunit":"^10"}}`),
+		"all/requirements.txt": reqs,
+		"all/" + goModName:     []byte("module example.com/m\n\ngo 1.22\n\nrequire (\n\tgithub.com/pkg/errors v0.9.1\n)\nrequire golang.org/x/text v0.14.0\n"),
+		"all/Gemfile":          []byte("source 'https://rubygems.org'\ngem 'rails', '~> 7.1'\ngroup :test do\n  gem 'rspec'\nend\n"),
+		"all/pom.xml":          []byte("<project><properties><v>1.2</v></properties><dependencies><dependency>\n<groupId>org.slf4j</groupId>\n<artifactId>slf4j-api</artifactId>\n<version>${v}</version>\n</dependency></dependencies></project>\n"),
+		"all/build.gradle":     []byte("dependencies {\n  implementation 'com.google.guava:guava:33.0.0-jre'\n  testImplementation \"junit:junit:4.13.2\"\n}\n"),
+		// Beside a build.gradle, Gradle reads the build.gradle and not this
+		// (ScriptingLanguages: .gradle first); in a directory of its own.
+		"kts/build.gradle.kts":         []byte("dependencies {\n  implementation(\"com.squareup.okhttp3:okhttp:4.12.0\")\n}\n"),
 		"all/mix.exs":                  []byte("defp deps do\n  [{:phoenix, \"~> 1.7\"}, {:ecto, \">= 3.0.0\"}]\nend\n"),
 		"all/packages.config":          []byte("<packages>\n  <package Id=\"Newtonsoft.Json\" Version=\"13.0.1\" />\n</packages>\n"),
 		"all/Directory.Packages.props": []byte("<Project><ItemGroup>\n  <PackageVersion Include=\"Serilog\" Version=\"3.1.1\" />\n</ItemGroup></Project>\n"),

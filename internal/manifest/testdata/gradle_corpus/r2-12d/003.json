@@ -1,0 +1,22 @@
+{
+ "source": "r2-12d",
+ "index": 3,
+ "name": "B05 projectDir elsewhere; elsewhere has its own settings",
+ "files": {
+  "build.gradle": "subprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "elsewhere/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "elsewhere/gradle.properties": "libVersion=3.0\n",
+  "elsewhere/settings.gradle": "rootProject.name = 'tool'\n",
+  "settings.gradle": "rootProject.name='h'\ninclude 'tool'\nproject(':tool').projectDir = file('elsewhere')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "elsewhere/build.gradle",
+   "module": ":tool",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

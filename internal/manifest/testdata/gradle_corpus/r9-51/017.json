@@ -1,0 +1,19 @@
+{
+ "source": "r9-51",
+ "index": 17,
+ "name": "F W05 kts local val version map",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval version = mapOf(\"m\" to \"2.0\")\ndependencies {\n    implementation(\"g:m:${version[\"m\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"r51\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

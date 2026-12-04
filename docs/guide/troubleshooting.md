@@ -178,8 +178,8 @@ These only report; nothing acts on them.
   each bucket (`core`, `graphql`), how many responses reported a rate-limit
   reset `earlier` than, `equal` to or `later` than the window the pool was
   tracking, or had no tracked window (`untracked`), plus the endpoints that
-  disagreed. It is the data worklist item 28 needs before the pool's
-  window model changes.
+  disagreed. It is the data needed before the pool's window model
+  changes.
 - **`transaction-ID status`** (INFO, hourly): `frozen_xid_age` (the age
   of the database's `datfrozenxid`), `autovacuum_freeze_max_age`,
   `pct_of_freeze_max_age` and the current transaction ID. A percentage climbing toward
@@ -886,11 +886,11 @@ Pick whichever matches your trigger:
 #    List-only mode: needrestart reports what *would* restart but never does it,
 #    so a library update no longer bounces postgresql under a live fleet.
 sudo sed -i "s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = 'l';/" /etc/needrestart/needrestart.conf
-#    (or, to keep auto-restart for everything EXCEPT postgresql, add a blacklist
-#     entry instead:  $nrconf{override_rc} = { qr(^postgresql) => 0 };  )
+#    Or, to keep auto-restart for everything EXCEPT postgresql, add the
+#    blacklist entry shown after this block to the same file instead.
 
-# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC;
-#    09:00 below stands for whatever is genuinely low-traffic for your fleet):
+# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,
+#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):
 sudo systemctl edit apt-daily-upgrade.timer
 #    [Timer]
 #    OnCalendar=
@@ -903,6 +903,12 @@ sudo dpkg-reconfigure -plow unattended-upgrades   # disable, and patch on your o
 # Verify nothing restarts postgresql automatically afterward:
 sudo needrestart -r l        # 'l' = list only; should NOT show postgresql being restarted
 systemctl list-timers --all  # confirm the apt-daily-upgrade window moved
+```
+
+The blacklist entry for option A, a line of Perl in `/etc/needrestart/needrestart.conf` (not a shell command):
+
+```perl
+$nrconf{override_rc} = { qr(^postgresql) => 0 };
 ```
 
 A custom backup cron doing `systemctl restart postgresql` (found via `crontab -l` / `/etc/cron.*`) should either use online backup (`pg_basebackup` / WAL archiving — no restart needed) or run in a maintenance window you've coordinated with collection.
@@ -1681,7 +1687,7 @@ msg="case-variant duplicate repos present; skipping unique index uq_repos_repo_g
 aveloxis deploy-checklist --pending # first: the deploy steps not done yet, if any
                                     # (the migrate creates the LOWER(repo_git)
                                     # lookup index and WARNs + skips the unique
-                                    # index while dups remain; with no checklist,
+                                    # index while dups remain. With no checklist:
                                     # stop all, migrate --skip-views, start all)
 aveloxis stop serve                 # optional — dedup-repos skips mid-flight
                                     # pairs, but a quiet window drains all in one run
@@ -1699,7 +1705,15 @@ existing row, and the Phase 0 self-heal corrects any stored casing that
 differs from the forge's canonical spelling. The unique index is the
 final DB-level guarantee once the fleet is clean. Generic-git repos
 (platform 3) deliberately stay byte-exact — unknown hosts may be
-case-sensitive.
+case-sensitive. The one exception is a GitLab URL on a host that is not
+the configured GitLab instance: it is stored as generic git, but an add
+that parsed it as GitLab (and `FindRepoByURL`) resolves its case variants
+to the stored row, since GitLab paths are case-insensitive on any server.
+The unique index and `dedup-repos` do not cover such rows; two adds of
+such a URL at once wait for each other on an advisory lock instead
+(0.29.300). Duplicates of such a URL can come only from 0.29.296–0.29.299;
+remove the extra row by hand (the 0.29.300 entry of the upgrade guide has
+the query that finds them).
 
 ---
 
@@ -1824,7 +1838,7 @@ WHERE datname = current_database()
 ORDER BY host NULLS LAST, component, query_start;
 ```
 
-A row whose `host` is NULL was tagged by a pre-round-12 binary, or by a
+A row whose `host` is NULL was tagged by a binary older than v0.29.4, or by a
 host whose kernel would not name itself; those fall back to the
 client-address rule.
 ```
@@ -1841,7 +1855,7 @@ serve on another machine. The `@host` marker is immune — PostgreSQL
 stores the `application_name` the client sent and never rewrites it.
 
 **The residual is the upgrade window.** A backend with no marker (a
-pre-round-12 binary) still falls back to the address rule, and behind a
+binary older than v0.29.4) still falls back to the address rule, and behind a
 pooler that rule places it here. Until every host on the database runs a
 build with the marker, confirm with `ps` on **every** host that runs the
 component before running `pg_terminate_backend` on a "this host" entry
@@ -1917,6 +1931,16 @@ WHERE datname = 'aveloxis'   -- substitute your DB name
 - History: the graceful pool close on stop, the shutdown grace, the post-stop backend verification (`aveloxis stop` reports backends that outlived the process) and the blocked-startup-DDL watcher naming the holder PID all shipped in v0.20.0; v0.27.25 made `SIGTERM` — what `aveloxis stop` and systemd send — reach that path (the callout above). The window this section describes is now the statement in flight when the grace expires.
 
 ---
+
+## Advisory lock sessions and `idle_session_timeout`
+
+A session that holds one of Aveloxis's advisory locks (a repository's link lock, an enrichment source's lock, the `dm_` aggregate rebuild's lock, the API's saved re-warm list) sits idle while its holder works on other connections, for minutes during a catalogue fetch. Since 0.29.304 the session turns `idle_session_timeout` off while it holds the lock and puts the session's own value back before its connection returns to the pool; a reset that fails closes the connection instead, so the setting never reaches a statement that holds no lock.
+
+**`could not turn idle_session_timeout off on a lock's session: the server refused the SET`.** Every role may change this setting, so the server refused it for another reason: it is older than PostgreSQL 14 (which Aveloxis requires) and has no such setting (SQLSTATE 42704), or a proxy between Aveloxis and the server refuses `SET`. The lock is still held, but a server, role or database `idle_session_timeout` shorter than the time it is held idle ends its session and the lock with it. The line is said once for each database connection pool a process opens (since 0.29.305; before, once per lock, so once per repository scan); later locks say it at DEBUG. A proxy that hands one server session to several clients also breaks the locks themselves: see the pgbouncer step under `prepared statement "stmtcache_..." does not exist` above.
+
+**`the repository's link lock was not held when the link ended`, or `the source's lock was not held when its load ended`.** The lock's session ended while the link or load went on: the server terminated it, it timed out, or its connection broke. What was written after that was written without the lock. Only a link's close runs on the lock's own session, so a close is refused once the lock is lost. A load's statements run on other connections: the load confirms the lock before its apply, so a load that lost it before then applies nothing, and confirms it again before it records the file as applied, so a lock lost during the apply leaves the file unrecorded and the next load applies it again whole. The apply itself may still have run without the lock: a second loader of the source could have applied at the same time. A stop of `serve` that cuts off a statement on the lock's own session also ends that session; that case alone is said at DEBUG (since 0.29.304 for a link, 0.29.305 for an enrichment source). Since 0.29.305 a lock lost first and stopped after is still a WARN: DEBUG needs the session to have been closed by the stop itself.
+
+**Sessions of a host that crashed.** Because a lock's session no longer honours a server `idle_session_timeout`, the server does not end the sessions of a host that crashed or lost its network on that timeout, and their locks stay held until the server's TCP keepalive notices the dead peer. To have them reaped sooner, set the server's `tcp_keepalives_idle` (with `tcp_keepalives_interval` and `tcp_keepalives_count`) in `postgresql.conf`; with the setting at 0 the operating system's default applies, which is 2 hours on Linux.
 
 ## serve crashed with `fatal error: out of memory allocating heap arena metadata`
 
@@ -2034,12 +2058,12 @@ SELECT c.repo_id, c.last_attempt_result, c.last_attempt_at, c.lockfiles_unread_r
  ORDER BY c.last_attempt_at DESC NULLS LAST;
 ```
 
-`lockfiles_read_at` alone does not say what the page says: it is empty for rows stored before 0.29.214, and it is kept when the lockfiles it dates are later removed. The page's date is `lockfiles_read_at` when lockfile rows are stored and it is set, else the date the stored rows were written, and there is no date when no row is stored. `lockfiles_unread_reason` is one of the four `manifest_read_*` values, `root_unreadable`, `lockfiles_not_reached` (0.29.215: the reader was stopped while it read the manifests, before it began on the lockfiles) or `lockfiles_too_large` (0.29.216: the case of the first item below).
+`lockfiles_read_at` alone does not say what the page says: it is empty for rows stored before 0.29.214, and it is kept when the lockfiles it dates are later removed. The page's date is `lockfiles_read_at` when lockfile rows are stored and it is set, else the date the stored rows were written, and there is no date when no row is stored. `lockfiles_unread_reason` is one of the four `manifest_read_*` values, `root_unreadable`, `lockfiles_not_reached` (0.29.215: the reader was stopped while it read the manifests, before it began on the lockfiles) or `lockfiles_too_large` (0.29.216: the case of the first item below), or `lockfile_rows_over_limit` (0.29.306: the case of the second item; from 0.29.216 to 0.29.305 that case was recorded as `lockfiles_too_large`).
 
 **What to do.**
 
 - *Memory, and the repository has a very large lockfile.* This is the ordinary case. A lockfile is read only when its size times its format's cost fits in `collection.manifest_read_memory_mb` ([the configuration page](../getting-started/configuration.md) lists the costs and the largest file of each format the default reads; since 0.29.216 `pubspec.lock`, `stack.yaml.lock` and `pnpm-lock.yaml` cost the most among lockfiles, 52, 51 and 46 times their size, so the default, 2048 since 0.29.217, reads one of about 40 MiB). A larger one is not read: the log says "lockfiles too large for the memory left to read them in were not read" with the repository, the other lockfiles are read, the previous rows of the unread one are kept, and the caution stays on the page (reason `lockfiles_too_large` since 0.29.216; 0.29.215 recorded `manifest_read_memory_limit`). Raise the setting and restart `serve`; every largest size rises in proportion.
-- *The log says "the lockfile snapshot has more rows than are kept for one repository".* Since 0.29.216 a repository's lockfiles may store at most 4,000,000 rows in all (lockfiles, packages, edges, the Go module closure): four times the largest repository of the fleets the number was sized on. A reading over it is refused whole. The repository keeps its previous lockfile rows, the reason recorded is `lockfiles_too_large`, and the caution stays on the page. There is no setting for this limit. Please report the repository's URL: the limit is provisional.
+- *The log says "the lockfile snapshot has more rows than are kept for one repository".* Since 0.29.216 a repository's lockfiles may store at most 4,000,000 rows in all (lockfiles, packages, edges, the Go module closure): four times the largest repository of the fleets the number was sized on. A reading over it is refused whole. The repository keeps its previous lockfile rows and `lockfiles_failed`, the reason recorded is `lockfile_rows_over_limit` (since 0.29.306; `lockfiles_too_large` before), and the caution stays on the page, dated as for any other reason: by the last reading that completed (or, when none is recorded, by when the stored rows were written); after a `lockfiles_too_large` reading some stored rows are newer than that date. Lockfiles too large for memory that the refused reading may also have skipped are not listed anywhere. There is no setting for this limit. Please report the repository's URL: the limit is provisional.
 - *A manifest too large for the memory left.* That file alone is not read; the log names it, and it shows as one manifest that could not be read. The rest of the repository is read.
 - *After an upgrade: is the reader working?* At start `serve` logs `manifest reader ok` with the program, its version and build, and the limits. That line is logged at INFO, so with `"log_level": "warn"` or `"error"` it is not written: at those levels the check is that the log does NOT have `manifest reader self-test FAILED`, which is logged at ERROR and says why and what to do. At `info` or `debug`, a log with neither line means the start did not reach the test. The `ok` line says the reader started and answered at this version; it is not proof that the file on disk was replaced by the upgrade (`aveloxis version` is). The self-test has 30 seconds; a reader that does not answer in that time fails it with "the reader did not answer about an empty directory within 30s", and `serve` goes on.
 - *Processor time.* The largest honest builds measured use about a second of the 180, and the largest lockfiles tested about 34 seconds. A repository that reaches the limit has files built to be slow to read, or a shape the readers handle badly: please report it with the repository's URL. Raising `collection.manifest_read_cpu_seconds` is safe (the limit is per analysis) but is rarely the answer.
@@ -2064,7 +2088,7 @@ SELECT COALESCE(NULLIF(version_reason, ''), '(no reason)') AS version_reason,
  GROUP BY 1 ORDER BY 2 DESC;
 ```
 
-**Repositories whose lockfiles could not be read at the last analysis,** by reason, and whether lockfile rows are stored for them (the page then says "Lockfiles last read ...", or "Some lockfiles could not be read ..." for `lockfiles_too_large`) or none is ("Lockfiles could not be read ...", for `lockfiles_too_large` too since 0.29.217). Since 0.29.216 none of these repositories is described as having no vulnerabilities while its reason is set.
+**Repositories whose lockfiles could not be read at the last analysis,** by reason, and whether lockfile rows are stored for them (the page then says "Lockfiles last read ...", or "Some lockfiles could not be read ..." for `lockfiles_too_large`; for `lockfile_rows_over_limit` it says "Lockfiles last read ..."), or none is ("Lockfiles could not be read ...", for `lockfiles_too_large` too since 0.29.217). Since 0.29.306, `repo_dependency_coverage.lockfiles_failed` names each lockfile too large to read with `too_large`: its `size_bytes` and the `limit_bytes` the memory allowed. Since 0.29.216 none of these repositories is described as having no vulnerabilities while its reason is set.
 
 ```sql
 SELECT c.lockfiles_unread_reason,

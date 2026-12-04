@@ -45,10 +45,12 @@ func TestADottedWriteIntoAMapIsNoPropertyOfTheProject(t *testing.T) {
 	// The neighbours that ARE properties of the project, beside the same
 	// map and the same dotted write: the quoted key is judged by itself.
 	for name, c := range map[string]struct{ body, x, reason string }{
-		"a quoted key beside the dotted write":      {"ext.x = [version: '9']\next.x.version = '2.20.0'\next['x.version'] = '2.17.2'\n", "2.17.2", ""},
-		"a quoted key not read, beside the dotted":  {"ext.x = [version: '9']\next.x.version = '2.20.0'\next['x.version'] = computeIt()\n", "", model.VersionReasonValueNotRead},
-		"set() in an ext block beside the dotted":   {"ext {\n x = [version: '9']\n x.version = '2.20.0'\n set('x.version', '2.17.2')\n}\n", "2.17.2", ""},
-		"a quoted key, the same inside subprojects": {"ext.x = [version: '9']\next['x.version'] = '2.17.2'\nsubprojects {\n ext['x.version'] = '2.17.2'\n}\n", "", model.VersionReasonValueNotRead},
+		"a quoted key beside the dotted write":     {"ext.x = [version: '9']\next.x.version = '2.20.0'\next['x.version'] = '2.17.2'\n", "2.17.2", ""},
+		"a quoted key not read, beside the dotted": {"ext.x = [version: '9']\next.x.version = '2.20.0'\next['x.version'] = computeIt()\n", "", model.VersionReasonValueNotRead},
+		"set() in an ext block beside the dotted":  {"ext {\n x = [version: '9']\n x.version = '2.20.0'\n set('x.version', '2.17.2')\n}\n", "2.17.2", ""},
+		// The root's own property, set once; the subprojects block is the
+		// projects' below (0.29.294; withheld before).
+		"a quoted key, the same inside subprojects": {"ext.x = [version: '9']\next['x.version'] = '2.17.2'\nsubprojects {\n ext['x.version'] = '2.17.2'\n}\n", "2.17.2", ""},
 	} {
 		got := r8Gradle(t, r9Boot(), r8Build(r9Plugins+c.body+r9Deps), "build.gradle")
 		if x := got["g:x"]; x.Version != c.x || x.VersionReason != c.reason {

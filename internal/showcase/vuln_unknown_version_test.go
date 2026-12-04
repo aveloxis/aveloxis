@@ -58,3 +58,41 @@ func TestTheShowcaseDoesNotSayVersionUnknown(t *testing.T) {
 		}
 	}
 }
+
+// 0.29.257 (summary/70, 8.4): the showcase leads with the worded alert
+// for findings on a malicious package or a known-exploited advisory, on
+// the tile and in the security line, before the critical count; a
+// repository with none shows no alert.
+func TestShowcaseLeadsWithTheFlaggedAlert(t *testing.T) {
+	const alert = "Alert: 1 on a malicious package"
+	d := RepoPageData{Slug: "o-r", Owner: "o", Name: "r", VulnTotal: 2, VulnCritical: 1, VulnState: "scanned 2026-11-01", VulnAlert: alert}
+	var b bytes.Buffer
+	if err := RenderRepo(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	out := b.String()
+	if n := strings.Count(out, alert); n != 2 {
+		t.Errorf("the alert is on the page %d time(s), want twice (the tile and the security line)", n)
+	}
+	if at, crit := strings.Index(out, alert), strings.Index(out, "1 critical"); at < 0 || crit < 0 || at > crit {
+		t.Errorf("the alert (at %d) must come before the critical count (at %d)", at, crit)
+	}
+	// A malware-only repository with nothing at a known version: the page
+	// does not read clean.
+	d = RepoPageData{Slug: "o-r", Owner: "o", Name: "r", VulnClean: false, VulnCountBlank: false, VulnState: "scanned 2026-11-01", VulnAlert: alert}
+	b.Reset()
+	if err := RenderRepo(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), alert) {
+		t.Error("a repository flagged only where no version is determined shows no alert")
+	}
+	d.VulnAlert = ""
+	b.Reset()
+	if err := RenderRepo(&b, d); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "Alert:") {
+		t.Error("a repository with nothing flagged shows an alert")
+	}
+}

@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 119,
+ "name": "I6 managed jar entry; the dependency is a test-jar",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>4</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><type>test-jar</type></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'dependencies.dependency.version' for g:m:test-jar is missing. @ line 1, column 330 | [ERROR] The build could not read 1 project -> [Help 1] | [ERROR] | [ERROR]   The project t:root:1 (/private/tmp/cla"
+}

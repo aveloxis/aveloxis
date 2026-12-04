@@ -1,0 +1,24 @@
+{
+ "source": "r8-50",
+ "index": 0,
+ "name": "R R01 settings.gradle is a link into gradle/",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "",
+  "gradle.properties": "v=2.0\n",
+  "gradle/real-settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "settings.gradle": "gradle/real-settings.gradle"
+ }
+}

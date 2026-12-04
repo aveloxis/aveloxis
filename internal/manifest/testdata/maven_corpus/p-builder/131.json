@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 131,
+ "name": "I9c one pom manages ${grp}:m at 4 then g:m at 3",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><grp>g</grp></properties><dependencyManagement><dependencies><dependency><groupId>${grp}</groupId><artifactId>m</artifactId><version>4</version></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

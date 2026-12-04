@@ -98,6 +98,9 @@ func TestEveryReasonTheReadersGiveCrossesTheChildBoundary(t *testing.T) {
 		}
 	}
 	want := map[string]string{"g:x": model.VersionReasonProfileManaged, "g:y": model.VersionReasonPlatformsDisagree, "g:z": model.VersionReasonValueNotRead}
+	// profile_not_determined (0.29.286) crosses the same boundary by the same
+	// list (model.VersionReasons, which the parent validates against); this
+	// tree has no profile of that kind, and internal/manifest holds its rows.
 	for name, reason := range want {
 		if got[name] != reason {
 			t.Errorf("%s arrived with reason %q, want %q (all that arrived: %v)", name, got[name], reason, got)

@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 80,
+ "name": "K K12 string concatenation",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval v = \"2\" + \".0\"\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

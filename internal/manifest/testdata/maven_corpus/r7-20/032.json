@@ -1,0 +1,27 @@
+{
+ "source": "r7-20",
+ "index": 32,
+ "name": "j03 jvm.config backslash word then -Duser.dir",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "sub/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>sub</artifactId><version>1</version><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3.9</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Dz=a\\\\b -Duser.dir=sub\n",
+  ".mvn/maven.config": "-Dv=3.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  },
+  {
+   "manifest": "sub/pom.xml",
+   "module": "sub",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

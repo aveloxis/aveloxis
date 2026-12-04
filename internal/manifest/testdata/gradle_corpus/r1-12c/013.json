@@ -1,0 +1,29 @@
+{
+ "source": "r1-12c",
+ "index": 13,
+ "name": "G7 apply path from a variable",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\ndef scripts = \"$rootDir/gradle\"\nsubprojects {\n    apply from: \"$scripts/versions.gradle\"\n}\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "gradle/versions.gradle": "ext.libVersion = '2.0'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

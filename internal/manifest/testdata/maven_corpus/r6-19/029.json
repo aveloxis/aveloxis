@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 29,
+ "name": "h30 ${project.build.finalName} default",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>30</version><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${project.build.finalName}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-root-30"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

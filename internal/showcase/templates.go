@@ -344,7 +344,7 @@ tr.featured td.name a:first-child { color: #1d4ed8; }
     <div class="stat"><div class="v">{{comma .Commits}}</div><div class="k">Commits</div>{{if .HasMetadata}}<div class="s">metadata {{commaInt .MetaCommits}}</div>{{end}}</div>
     <div class="stat"><div class="v">{{comma .Issues}}</div><div class="k">Issues</div>{{if .HasMetadata}}<div class="s">metadata {{commaInt .MetaIssues}}</div>{{end}}</div>
     <div class="stat"><div class="v">{{comma .PRs}}</div><div class="k">Pull requests</div>{{if .HasMetadata}}<div class="s">metadata {{commaInt .MetaPRs}}</div>{{end}}</div>
-    <div class="stat"><div class="v">{{if .VulnCountBlank}}—{{else}}{{commaInt .VulnTotal}}{{end}}</div><div class="k">Vulnerabilities</div>{{if gt .VulnCritical 0}}<div class="s crit">{{.VulnCritical}} critical</div>{{end}}{{if gt .VulnUnknownVersion 0}}<div class="s">{{commaInt .VulnUnknownVersion}} version not determined</div>{{end}}<div class="s">{{.VulnState}}</div></div>
+    <div class="stat"><div class="v">{{if .VulnCountBlank}}—{{else}}{{commaInt .VulnTotal}}{{end}}</div><div class="k">Vulnerabilities</div>{{if .VulnAlert}}<div class="s crit"><strong>{{.VulnAlert}}</strong></div>{{end}}{{if gt .VulnCritical 0}}<div class="s crit">{{.VulnCritical}} critical</div>{{end}}{{if gt .VulnUnknownVersion 0}}<div class="s">{{commaInt .VulnUnknownVersion}} version not determined</div>{{end}}<div class="s">{{.VulnState}}</div></div>
     <div class="stat"><div class="v">{{if .LastActivity}}{{.LastActivity}}{{else}}—{{end}}</div><div class="k">Last activity</div></div>
     <div class="stat"><div class="v">{{if .LastCollected}}{{.LastCollected}}{{else}}—{{end}}</div><div class="k">Last collected</div></div>
   </div>
@@ -372,6 +372,7 @@ tr.featured td.name a:first-child { color: #1d4ed8; }
 
   <div class="section-h">Security posture</div>
   <p class="note-line">
+    {{- if .VulnAlert}}<strong>{{.VulnAlert}}.</strong> {{end -}}
     {{- if gt .VulnTotal 0 -}}
       {{.VulnTotal}} open {{if eq .VulnTotal 1}}vulnerability{{else}}vulnerabilities{{end}} in dependencies{{if gt .VulnCritical 0}} ({{.VulnCritical}} critical){{end}}.
     {{- else if not .VulnClean -}}

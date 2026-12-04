@@ -32,6 +32,24 @@ func TestOneShotCollectStampsTheRepository(t *testing.T) {
 	if cont := strings.Index(body[collect:], "continue"); cont >= 0 && collect+cont < stamp {
 		t.Error("the stamp must run before the failed-collection arm's continue (a failed run may have written data)")
 	}
+	// --analysis: the analysis-side phases write too (the dependency
+	// inventory, SBOMs, findings), so they run between the collection and
+	// the stamp — a stamp ahead of them would leave their rows out of the
+	// API's replaced answers until the next collection. One call site, so
+	// no second one can sit after the stamp.
+	phases := strings.Index(body, "phases.RunAll(ctx, repoID)")
+	if phases < 0 {
+		t.Fatal("runCollect no longer runs the analysis phases through phases.RunAll — update this pin")
+	}
+	if n := strings.Count(body, ".RunAll("); n != 1 {
+		t.Fatalf("runCollect runs the analysis phases at %d sites, want 1", n)
+	}
+	if !(collect < phases && phases < stamp) {
+		t.Error("the analysis phases must run after coll.CollectRepo and BEFORE store.StampReposChangedOutsideJob: their writes are stamped too")
+	}
+	if n := strings.Count(body, "StampReposChangedOutsideJob("); n != 1 {
+		t.Fatalf("runCollect stamps at %d sites, want 1 (the one after every write of the run)", n)
+	}
 }
 
 // D7 (0.29.120, summary/63): backfill-jira-identities writes one

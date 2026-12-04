@@ -23,6 +23,13 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
+      # zsh for the scripts package's live comparison of the docs' shell-fence
+      # rule with a real zsh (TestZshRefusalRuleMatchesZsh), which skips where
+      # zsh is absent; the runner image has none (operator, 2026-12-02).
+      # TestCIInstallsZshBeforeItsGoTests holds this step before the tests.
+      - name: Install zsh
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
+
       # -timeout 20m (0.29.224): Go's default is 10 minutes a package. On
       # this two-core runner under -race with coverage, on 0.29.219,
       # internal/manifest took 545 and 552 s and internal/db 516 and 526 s
@@ -31,8 +38,18 @@ jobs:
       # 5m45s), and internal/db, internal/manifest and internal/collector
       # had each timed out on earlier commits of the same branch. The
       # value is the one scripts/skip-census.sh passes, for the same reason.
+      # -timeout 60m (0.29.294, operator 2026-12-01: "raise CI's timeout; the
+      # cost is what we have to pay; don't reduce coverage"): on PR #264
+      # internal/manifest passed 1,200 s here and was cut off (local, same
+      # flags: 480 s, so this runner is at least 2.5 times slower) and
+      # internal/db took 1,090 s; the slowest package is about 1,200-1,500 s,
+      # and 60 minutes is about three times that, the rule above.
+      # -timeout 120m (0.29.295, the same rule): the Gradle reader's new tests
+      # took internal/manifest to 809 s locally under -race (without coverage);
+      # at least 2.5 times that on this runner is about 2,000-2,300 s, and
+      # 120 minutes is about three times it.
       - name: Run tests
-        run: go test -race -timeout 20m -coverprofile=coverage.out ./...
+        run: go test -race -timeout 120m -coverprofile=coverage.out ./...
 
       # The cost tests skip under the race detector (it slows both input
       # sizes alike and their large inputs took minutes there), so they run
@@ -41,6 +58,19 @@ jobs:
       # directly inside the test) to be selected by this step.
       - name: Run cost tests (no race detector)
         run: go test -count=1 -run 'CostIsLinear|LookupsAreLogarithmic|^TestCheck(SeparatesLinear|PassesAllocating)|^TestLinearReportsAFailure$' ./internal/db/ ./internal/spdx/ ./internal/costtest/
+
+      # The collector's tests that do less under the race detector
+      # (manifestRaceEnabled: smaller inputs, a looser bound, or a skip),
+      # run here in full without it (summary/70 5.11 group D; review round
+      # 17). scripts/cost_tests_scheduled_test.go requires every Test of the
+      # package that reads manifestRaceEnabled, or calls a helper of the
+      # package that does, to be selected by a non-race step. One that needs
+      # the database (AVELOXIS_TEST_DB) runs from integration.yml's migrate
+      # job instead: this job has no database, and it would only skip here
+      # (review round 1 of 0.29.297, C1). About 30 s locally; the package
+      # default timeout (10 minutes) is far above that.
+      - name: Run the collector's race-reduced tests (no race detector)
+        run: go test -count=1 -run '^(TestTheLockfileSpoolLeavesNothingBehind|TestLockfileParsersScaleLinearly|TestNoRepeatedUnitOfALockfileIsReadInSuperLinearTime|TestALockfileIsNotRefusedForTheLockfileReadBeforeIt|TestWhatStartingTheChildCosts|TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits|TestAnHonestLockfileIsHeldInAKnownMultipleOfItsSize|TestALockfileOfAMillionPackagesCrosses|TestManyLockfilesAreReadUnderALimitSmallerThanTheirSumAndKeptOnDisk)$' ./internal/collector/
 
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

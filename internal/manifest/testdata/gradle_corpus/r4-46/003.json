@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 3,
+ "name": "S4 includeFlat from an inner build",
+ "files": {
+  "lib/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "sub/build.gradle": "",
+  "sub/gradle.properties": "w=2.0\n",
+  "sub/settings.gradle": "rootProject.name = 'rv'\nincludeFlat 'lib'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "lib/build.gradle",
+   "module": ":lib",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

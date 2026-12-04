@@ -1,0 +1,34 @@
+{
+ "source": "r9-39",
+ "index": 88,
+ "name": "b07R RENAMED settings v=${w}; both jvm -Dw=${z}; t1 -Dz=1.5, t2 -Dz=2.5 (a reference in a reference)",
+ "files": {
+  "n006/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>c</artifactId><version>1</version><packaging>pom</packaging><properties><v>1.0</v></properties></project>\n",
+  "n002/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r1</artifactId><version>1</version><packaging>pom</packaging><modules><module>../n005</module><module>../n000</module></modules></project>\n",
+  "n001/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r2</artifactId><version>1</version><packaging>pom</packaging><modules><module>../n004</module><module>../n000</module></modules></project>\n",
+  "n005/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../n006/pom.xml</relativePath></parent><artifactId>m1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d1</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "n004/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../n006/pom.xml</relativePath></parent><artifactId>m2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d2</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "n000/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../n006/pom.xml</relativePath></parent><artifactId>z</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>dz</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "n002/.mvn/maven.config": "-s\n../n003/s.xml\n-Dz=1.5\n",
+  "n001/.mvn/maven.config": "-s\n../n003/s.xml\n-Dz=2.5\n",
+  "n002/.mvn/jvm.config": "-Dw=${z}\n",
+  "n001/.mvn/jvm.config": "-Dw=${z}\n",
+  "n003/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>${w}</v></properties></profile></profiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "n004/pom.xml",
+   "module": "m2",
+   "dep": "g:d2",
+   "tool": "2.5"
+  },
+  {
+   "manifest": "n005/pom.xml",
+   "module": "m1",
+   "dep": "g:d1",
+   "tool": "1.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -54,6 +54,9 @@ func (s *Scheduler) runRepoMetadataBackfill(ctx context.Context) {
 	totalFailed := 0
 	skippedNoKey := 0       // GitHub candidates met with no usable GitHub key
 	skippedNoGitLabKey := 0 // GitLab candidates met with no usable GitLab key (PR #218 review E15)
+	// GitLab candidates off the configured GitLab instance (the host guard,
+	// summary/77): another server's project, never asked of this one.
+	skippedOffInstance := 0
 	// Keyset cursor: pages advance past every repo seen, including the ones
 	// whose fetch failed (nothing is stamped on failure, so a plain LIMIT
 	// re-served them on every later page).
@@ -62,7 +65,7 @@ func (s *Scheduler) runRepoMetadataBackfill(ctx context.Context) {
 	for {
 		if ctx.Err() != nil {
 			s.logger.Info("repo metadata backfill stopping (ctx cancelled)",
-				"processed", totalProcessed, "failed", totalFailed, "skipped_no_github_key", skippedNoKey, "skipped_no_gitlab_key", skippedNoGitLabKey)
+				"processed", totalProcessed, "failed", totalFailed, "skipped_no_github_key", skippedNoKey, "skipped_no_gitlab_key", skippedNoGitLabKey, "skipped_gitlab_off_instance", skippedOffInstance)
 			return
 		}
 
@@ -77,7 +80,7 @@ func (s *Scheduler) runRepoMetadataBackfill(ctx context.Context) {
 		}
 		if len(targets) == 0 {
 			s.logger.Info("repo metadata backfill complete",
-				"processed", totalProcessed, "failed", totalFailed, "skipped_no_github_key", skippedNoKey, "skipped_no_gitlab_key", skippedNoGitLabKey)
+				"processed", totalProcessed, "failed", totalFailed, "skipped_no_github_key", skippedNoKey, "skipped_no_gitlab_key", skippedNoGitLabKey, "skipped_gitlab_off_instance", skippedOffInstance)
 			return
 		}
 
@@ -102,6 +105,17 @@ func (s *Scheduler) runRepoMetadataBackfill(ctx context.Context) {
 				}
 				client = s.ghClient
 			case model.PlatformGitLab:
+				if hostErr := s.gitLabHostCheck(&model.Repo{Platform: model.PlatformGitLab, GitURL: t.GitURL}); hostErr != nil {
+					// Not asked, not stamped (nothing was answered), not a
+					// failure: the job's guard records it on the queue row
+					// at every collection. Said once per run.
+					if skippedOffInstance == 0 {
+						s.logger.Error("repo metadata backfill: skipping GitLab repositories that are not on the configured GitLab instance — the configured server's answer would be another project's",
+							"repo_id", t.RepoID, "error", hostErr)
+					}
+					skippedOffInstance++
+					continue
+				}
 				if !s.gitlabKeysAvailable() {
 					// PR #218 review E15, the GitLab twin of the arm above:
 					// with no usable GitLab key the fetch fails on the pool's

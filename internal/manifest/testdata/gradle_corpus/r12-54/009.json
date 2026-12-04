@@ -1,0 +1,26 @@
+{
+ "source": "r12-54",
+ "index": 9,
+ "name": "N N10 projectDir L/sub, L -> deep/a/b, deep/a/b/sub -> ../c",
+ "files": {
+  "build.gradle": "",
+  "deep/a/b/k": "",
+  "deep/a/c/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "deep/a/c/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('L/sub')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "deep/a/c/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "L": "deep/a/b",
+  "deep/a/b/sub": "../c"
+ }
+}

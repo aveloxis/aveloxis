@@ -303,6 +303,11 @@ func TestContributorsNeedingASearchOrEnrichmentAreListed(t *testing.T) {
 	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.contributors SET cntrb_last_search_attempted_at = NOW() - INTERVAL '90 days', cntrb_last_enriched_at = NOW() - INTERVAL '90 days' WHERE cntrb_id = $1::uuid`, old)
 	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.contributors SET cntrb_deleted = 1 WHERE cntrb_id = $1::uuid`, deleted)
 	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.contributors SET cntrb_company = 'has one' WHERE cntrb_id = $1::uuid`, linked)
+	// 0.29.283: the enrichment offers a login only with GitHub evidence for
+	// it; every row here is a GitHub contributor.
+	for _, id := range []string{want, linked, noreply, noReply, recent, old, deleted} {
+		mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.contributors SET gh_login = cntrb_login WHERE cntrb_id = $1::uuid`, id)
+	}
 
 	search, err := store.GetContributorsNeedingSearch(ctx, 1_000_000)
 	if err != nil {
@@ -330,7 +335,7 @@ func TestContributorsNeedingASearchOrEnrichmentAreListed(t *testing.T) {
 	}
 	listed := map[string]bool{}
 	for _, l := range thin {
-		listed[l] = true
+		listed[l.Login] = true
 	}
 	for login, in := range map[string]bool{tag + "-want": true, tag + "-old": true, tag + "-noreply": true, tag + "-no-reply": true, tag + "-linked": false, tag + "-recent": false, tag + "-deleted": false} {
 		if listed[login] != in {

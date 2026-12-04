@@ -1,0 +1,499 @@
+{
+ "ignore": {},
+ "rules": [
+  {
+   "name": "the schema stamp",
+   "table": "aveloxis_ops.schema_meta",
+   "mode": "may-differ",
+   "reason": "every migrate writes its own version and time"
+  },
+  {
+   "name": "advisories: created and seeded",
+   "table": "aveloxis_data.advisories",
+   "mode": "must-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.237: the advisory store. The migrate seeds one row per advisory the findings name, from their own copies (the ledgered step \"seed the advisory store from the finding copies\")"
+  },
+  {
+   "name": "advisories: its indexes",
+   "table": "aveloxis_data.advisories",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisories_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisories: its constraints",
+   "table": "aveloxis_data.advisories",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_aliases: created and seeded",
+   "table": "aveloxis_data.advisory_aliases",
+   "mode": "must-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.237: the seed writes each advisory's CVE alias from the finding copies"
+  },
+  {
+   "name": "advisory_aliases: its indexes",
+   "table": "aveloxis_data.advisory_aliases",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_aliases_pkey",
+    "idx_advisory_aliases_alias"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_aliases: its constraints",
+   "table": "aveloxis_data.advisory_aliases",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_history: created and seeded",
+   "table": "aveloxis_data.advisory_history",
+   "mode": "must-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.237: the seed writes the first stored form of each advisory"
+  },
+  {
+   "name": "advisory_history: its indexes",
+   "table": "aveloxis_data.advisory_history",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_history_pkey",
+    "advisory_history_vuln_id_variant_digest_key"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_history: its constraints",
+   "table": "aveloxis_data.advisory_history",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_affected: created empty",
+   "table": "aveloxis_data.advisory_affected",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.237: the packages and ranges an advisory names; written when a record is fetched. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_affected: its indexes",
+   "table": "aveloxis_data.advisory_affected",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_affected_pkey",
+    "idx_advisory_affected_package_key"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_affected: its constraints",
+   "table": "aveloxis_data.advisory_affected",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_assertions: created empty",
+   "table": "aveloxis_data.advisory_assertions",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.240: what each exploitation catalogue lists; written by a source load. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_assertions: its indexes",
+   "table": "aveloxis_data.advisory_assertions",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_assertions_pkey",
+    "idx_advisory_assertions_source_id"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_assertions: its constraints",
+   "table": "aveloxis_data.advisory_assertions",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_scores: created empty",
+   "table": "aveloxis_data.advisory_scores",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.240: exploit-probability scores; written by a source load. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_scores: its indexes",
+   "table": "aveloxis_data.advisory_scores",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_scores_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_scores: its constraints",
+   "table": "aveloxis_data.advisory_scores",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "cve_records: created empty",
+   "table": "aveloxis_data.cve_records",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.240: CVE record states; written by a source load. The migrate creates it and writes no row"
+  },
+  {
+   "name": "cve_records: its indexes",
+   "table": "aveloxis_data.cve_records",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "cve_records_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "cve_records: its constraints",
+   "table": "aveloxis_data.cve_records",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_owed: created empty",
+   "table": "aveloxis_ops.advisory_owed",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.239: owed cache stamps and re-links; written by advisory writes under serve. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_owed: its indexes",
+   "table": "aveloxis_ops.advisory_owed",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_owed_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_owed: its constraints",
+   "table": "aveloxis_ops.advisory_owed",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_relink_pending: created empty",
+   "table": "aveloxis_ops.advisory_relink_pending",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.245: re-links to retry; written by the re-linker. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_relink_pending: its indexes",
+   "table": "aveloxis_ops.advisory_relink_pending",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_relink_pending_pkey",
+    "idx_advisory_relink_pending_retry"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_relink_pending: its constraints",
+   "table": "aveloxis_ops.advisory_relink_pending",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_settings: created empty",
+   "table": "aveloxis_ops.advisory_settings",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.240: the band of the likely fact and the re-link switch; written at a serve start. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_settings: its indexes",
+   "table": "aveloxis_ops.advisory_settings",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_settings_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_settings: its constraints",
+   "table": "aveloxis_ops.advisory_settings",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "advisory_source_state: created empty",
+   "table": "aveloxis_ops.advisory_source_state",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.242: each enrichment source's last load; written by a load. The migrate creates it and writes no row"
+  },
+  {
+   "name": "advisory_source_state: its indexes",
+   "table": "aveloxis_ops.advisory_source_state",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "advisory_source_state_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "advisory_source_state: its constraints",
+   "table": "aveloxis_ops.advisory_source_state",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "vuln_digest_sent: created empty",
+   "table": "aveloxis_ops.vuln_digest_sent",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.248: the digest's record of mailed findings; written by a digest run. The migrate creates it and writes no row"
+  },
+  {
+   "name": "vuln_digest_sent: its indexes",
+   "table": "aveloxis_ops.vuln_digest_sent",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "vuln_digest_sent_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "vuln_digest_sent: its constraints",
+   "table": "aveloxis_ops.vuln_digest_sent",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "vuln_digest_state: created empty",
+   "table": "aveloxis_ops.vuln_digest_state",
+   "mode": "may-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.248: the digest's state; written at a serve start. The migrate creates it and writes no row"
+  },
+  {
+   "name": "vuln_digest_state: its indexes",
+   "table": "aveloxis_ops.vuln_digest_state",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "vuln_digest_state_pkey"
+   ],
+   "reason": "schema.sql creates the table with these"
+  },
+  {
+   "name": "vuln_digest_state: its constraints",
+   "table": "aveloxis_ops.vuln_digest_state",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "the table's primary key, its checks and its foreign key where it has one"
+  },
+  {
+   "name": "findings: the columns added NULL",
+   "table": "aveloxis_data.repo_deps_vulnerabilities",
+   "mode": "must-differ",
+   "kinds": [
+    "column-added"
+   ],
+   "columns": [
+    "package_key",
+    "scanned_version"
+   ],
+   "null_only": true,
+   "reason": "0.29.244 (package_key) and 0.29.256 (scanned_version): added NULL for every existing finding; a scan writes both on every insert, and serve's package-key fill fills older rows. No existing column of a finding moves"
+  },
+  {
+   "name": "findings: their new indexes",
+   "table": "aveloxis_data.repo_deps_vulnerabilities",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "idx_repo_deps_vulns_package_key",
+    "idx_repo_deps_vulns_vuln_id"
+   ],
+   "reason": "0.29.237 and 0.29.244: the lookup by advisory and by package key, built by the migrate CONCURRENTLY"
+  },
+  {
+   "name": "findings: the advisory foreign key",
+   "table": "aveloxis_data.repo_deps_vulnerabilities",
+   "mode": "must-differ",
+   "kinds": [
+    "constraint-added"
+   ],
+   "reason": "0.29.237: every finding names a stored advisory, added after the seed"
+  },
+  {
+   "name": "the exposure view's lookup index",
+   "table": "aveloxis_data.explorer_package_exposure",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "idx_explorer_package_exposure_key"
+   ],
+   "reason": "0.29.264: a package profile finds its row by key"
+  },
+  {
+   "name": "the usage view's index",
+   "table": "aveloxis_data.explorer_package_usage",
+   "mode": "must-differ",
+   "kinds": [
+    "index-added"
+   ],
+   "objects": [
+    "idx_explorer_package_usage_pkg"
+   ],
+   "reason": "0.29.253: the third supply-chain view, unique on its package key"
+  },
+  {
+   "name": "the ledger: the seed's step",
+   "table": "aveloxis_ops.migration_ledger",
+   "mode": "must-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.237: the one ledgered step of this release, the seed of the advisory store"
+  },
+  {
+   "name": "program_markers: cursor_text",
+   "table": "aveloxis_ops.program_markers",
+   "mode": "must-differ",
+   "kinds": [
+    "column-added"
+   ],
+   "columns": [
+    "cursor_text"
+   ],
+   "reason": "0.29.238: a marker's text position (the feed's time, the band reset's advisory), added with the default ''"
+  },
+  {
+   "name": "program_markers: the two marks the migrate writes",
+   "table": "aveloxis_ops.program_markers",
+   "mode": "must-differ",
+   "kinds": [
+    "added"
+   ],
+   "reason": "0.29.239: the first-fill hold of owed stamps, started by the migrate that seeds the store; 0.29.253: whether the supply-chain views are keyed, written by the view build"
+  }
+ ],
+ "verify_ok": [
+  "invalid indexes"
+ ]
+}

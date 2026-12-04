@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 54,
+ "name": "C C01 checkstyle.toolVersion",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply plugin: 'checkstyle'\ndependencies {\n    implementation \"com.puppycrawl.tools:checkstyle:${checkstyle.toolVersion}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not declared)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

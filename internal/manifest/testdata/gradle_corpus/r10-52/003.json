@@ -1,0 +1,25 @@
+{
+ "source": "r10-52",
+ "index": 3,
+ "name": "N N04 app/gradle.properties -> ../cfg/../app2/p.properties (up and back down: the cache's fallback)",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app2/p.properties": "v=2.0\n",
+  "build.gradle": "",
+  "cfg/k": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('app')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app/gradle.properties": "../cfg/../app2/p.properties"
+ }
+}

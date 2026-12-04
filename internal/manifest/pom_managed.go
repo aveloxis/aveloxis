@@ -28,6 +28,17 @@ type MavenManaged struct {
 	// poms, with the repository hosts they came from (0.29.185). A tree can
 	// depend on a host with no dependency row saying so.
 	TreeHosts []MavenTreeHosts
+	// Extensions names each tree whose build has a .mvn/extensions.xml, with
+	// the coordinates it lists (0.29.29x). An extension is code that runs
+	// inside Maven and may change a model; nothing is decided from the list
+	// (mvnExtensionsChangeNothing), which is recorded for whoever does.
+	Extensions []MavenTreeExtensions
+}
+
+// MavenTreeExtensions is one Maven tree and the build extensions it names.
+type MavenTreeExtensions struct {
+	Root       string   `json:"root"`
+	Extensions []string `json:"extensions"`
 }
 
 // MavenTreeHosts is one Maven tree and the repository hosts its chains used.
@@ -52,9 +63,11 @@ type MavenTreeGap struct {
 // and every pom whose verified parent chain reaches one of them; a pom with
 // neither is its own tree. It is not whole when a pom of it could not be
 // read or parsed, a parent or an imported BOM could not be obtained, a BOM
-// import is ambiguous, or dependencyManagement sits inside a profile: a
-// module that was not seen may be the user of an entry, so that tree's
-// entries stay inventoried and no note is written for it. Other trees of the
+// import is ambiguous, dependencyManagement sits inside a profile, or a
+// profile of a pom's chain is one whose activation is the building
+// machine's and that would change something (0.29.277): a module that was
+// not seen may be the user of an entry, so that tree's entries stay
+// inventoried and no note is written for it. Other trees of the
 // repository are unaffected (a broken fixture is its own tree).
 func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 	var res MavenManaged
@@ -94,12 +107,12 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 	// managed entries noted as unused, while a version of one of its
 	// dependencies had been withheld because a pom BEHIND the BOM (its
 	// parent, a BOM it imports) could not be obtained. The verdict agrees
-	// with what the questions do (pomContext.managed): a tree that is whole
+	// with what the questions do (mvnEffective.managedVersion): a tree that is whole
 	// has had nothing withheld. Decided once per BOM for the walk.
 	//
 	// height is how many BOMs deep the imports below a BOM go, itself
 	// counted: a question follows imports pomChainLimit deep and no deeper
-	// (pomContext.lookup), so a pom whose import is higher than that has
+	// (mvnEffective.ask), so a pom whose import is higher than that has
 	// imports no question reaches, and is not whole. Both facts are the
 	// BOM's own, whatever depth it is met at (round 8: the verdict was
 	// worked out with the depth it was first met at and remembered for every
@@ -111,33 +124,51 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 		height int
 		done   bool
 	}
-	facts := map[*pomModel]*bomFacts{}
-	var bomOf func(b *pomModel) *bomFacts
-	bomOf = func(b *pomModel) *bomFacts {
-		if f, ok := facts[b]; ok {
+	facts := map[*mvnEffective]*bomFacts{}
+	var bomOf func(be *mvnEffective, b *mvnBuild) *bomFacts
+	bomOf = func(be *mvnEffective, b *mvnBuild) *bomFacts {
+		if f, ok := facts[be]; ok {
 			// Met again inside itself (not done): a cycle of imports, which
 			// Maven refuses to build and a question does not see past
-			// (pomLookup.within). Every BOM of the cycle is not whole.
+			// (mvnAsk.within). Every BOM of the cycle is not whole.
 			if !f.done {
 				return &bomFacts{}
 			}
 			return f
 		}
 		f := &bomFacts{whole: true, height: 1}
-		facts[b] = f
-		if _, _, _, whole := t.chainWhole(b); !whole {
+		facts[be] = f
+		if be.tailGap != "" || be.tailUnknown != "" || !t.chainIsWhole(be.chain[0]) {
 			f.whole = false
 		}
-		bc := t.context(b)
-		for _, cm := range bc.chain {
-			for _, j := range cm.index().imports {
-				bg, ba, bv := importCoordinates(bc, cm.managed[j])
-				next, _, _ := t.obtain(bg, ba, bv, bc.asker(cm))
+		for _, l := range be.layers {
+			if l.undecided() {
+				f.whole = false
+			}
+			for n := 0; n < l.index().count(); n++ {
+				switch imports, why := be.importIs(l.entry(l.index().pos(n))); {
+				case why != "":
+					f.whole = false
+					continue
+				case !imports:
+					continue // an entry of the list in this model
+				}
+				c := be.importAt(nil, l, n)
+				if c.why != "" {
+					f.whole = false
+					continue
+				}
+				next, _, _ := t.obtain(c.group, c.artifact, c.version, pomAsker{from: l.raw.path, reading: be.chain[0].path, declared: be.declared, unasked: be.unasked})
 				if next == nil {
 					f.whole = false
 					continue
 				}
-				below := bomOf(next)
+				ne := t.effective(next, be.importRole(), b)
+				if ne == nil {
+					f.whole = false
+					continue
+				}
+				below := bomOf(ne, b)
 				if !below.whole {
 					f.whole = false
 				}
@@ -149,13 +180,14 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 		f.done = true
 		return f
 	}
-	bomWhole := func(b *pomModel) bool {
-		f := bomOf(b)
+	bomWhole := func(be *mvnEffective, b *mvnBuild) bool {
+		f := bomOf(be, b)
 		return f.whole && f.height <= pomChainLimit
 	}
 
 	gapOf := map[string]string{}     // a member pom -> why its tree is not whole
 	hostsOf := map[string][]string{} // a member pom -> the hosts its chains used
+	extensionsOf := map[string][]string{}
 	for _, p := range t.pomFiles {
 		find(p)
 		m := t.model(p)
@@ -163,57 +195,85 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 			gapOf[p] = "a pom could not be read or parsed"
 			continue
 		}
-		chain, _, _, whole := t.chainWhole(m)
-		hostsOf[p] = chainHosts(chain)
-		for _, c := range chain[1:] {
+		b := t.buildOfPom(m)
+		e := t.effective(m, mvnRoleBuild, b)
+		hostsOf[p] = chainHosts(e.chain)
+		for _, c := range e.chain[1:] {
 			if !strings.HasPrefix(c.path, "remote:") {
 				union(p, c.path)
 			}
 		}
-		if !whole {
+		if !t.chainIsWhole(m) {
 			gapOf[p] = "a parent pom could not be obtained"
 		}
-		for _, mod := range m.modules {
+		for _, mod := range t.modulesOf(m) {
 			target := modulePom(p, mod)
 			union(p, target)
 			if t.model(target) == nil {
 				gapOf[p] = "a module could not be read"
 			}
 		}
-		if m.profileManagement {
+		if len(b.extensions) > 0 {
+			extensionsOf[p] = b.extensions
+			if !mvnExtensionsChangeNothing {
+				gapOf[p] = "the build runs extensions (.mvn/extensions.xml), which may change its models"
+			}
+		}
+		if m.profileManagement && mvnProfileManagementLeavesTreeNotWhole {
 			gapOf[p] = "dependencyManagement inside a profile is not applied"
 		}
-		c := t.context(m)
-		for _, cm := range c.chain {
-			// EVERY import the pom declares (the index's whole list, which
-			// the lookups never shorten): one that leads nowhere is what
+		if b.unread != "" {
+			// The build's own .mvn files were there and could not be read:
+			// every value that rests on a property or a profile is withheld.
+			gapOf[p] = "the build's command line (.mvn) could not be read"
+		}
+		for _, l := range e.layers {
+			// A profile of the chain whose state is the building machine's:
+			// what it would set, manage or import is withheld from this
+			// pom's dependencies, so which entry each of them uses is not
+			// known, and the tree's entries stay inventoried.
+			if l.undecided() {
+				gapOf[p] = "a profile's activation depends on the machine that builds"
+			}
+			// EVERY import the pom declares: one that leads nowhere is what
 			// makes the tree not whole.
-			for _, j := range cm.index().imports {
-				bg, ba, bv := importCoordinates(c, cm.managed[j])
-				if _, ambiguous := t.byCoordinates(bg, ba, bv, cm.path, c.chain[0].path); ambiguous {
+			for n := 0; n < l.index().count(); n++ {
+				switch imports, why := e.importIs(l.entry(l.index().pos(n))); {
+				case why != "":
+					// Whether it imports is not known: told as an import
+					// whose coordinates are not known is (below).
+					gapOf[p] = "a profile's activation depends on the machine that builds"
+					if why != model.VersionReasonProfileNotDetermined {
+						gapOf[p] = "an imported BOM could not be obtained"
+					}
+					continue
+				case !imports:
+					continue // an entry of the list in this model
+				}
+				c := e.importAt(nil, l, n)
+				if c.why != "" {
+					gapOf[p] = "a profile's activation depends on the machine that builds"
+					if c.why != model.VersionReasonProfileNotDetermined {
+						gapOf[p] = "an imported BOM could not be obtained"
+					}
+					continue
+				}
+				if _, ambiguous := t.byCoordinates(c.group, c.artifact, c.version, l.raw.path, e.chain[0].path); ambiguous {
 					gapOf[p] = "a BOM import matches more than one pom of the repository"
 					continue
 				}
-				// Found through the one path (obtain): the pom of the clone
-				// with the coordinates, else a repository's, asked for once
-				// per walk. An import whose coordinates hold a reference is
-				// another coordinate in each pom that inherits it, and is
-				// asked for each (a module that sets the property otherwise
-				// does import another BOM); how many coordinates an analysis
-				// may ask for is the source's to bound.
-				bom, _, _ := t.obtain(bg, ba, bv, c.asker(cm))
+				bom, _, _ := t.obtain(c.group, c.artifact, c.version, pomAsker{from: l.raw.path, reading: e.chain[0].path, declared: e.declared, unasked: e.unasked})
 				if bom == nil {
 					gapOf[p] = "an imported BOM could not be obtained"
 					continue
 				}
 				if strings.HasPrefix(bom.path, "remote:") {
-					bomChain, _, _, _ := t.chainWhole(bom)
+					bomChain, _, _ := t.stagedChain(bom)
 					hostsOf[p] = mergeHosts(hostsOf[p], chainHosts(bomChain))
 				}
-				// Whole only if its own chain and its own imports are
-				// (round 7), and its imports go no deeper than a question
-				// follows them (round 8).
-				if !bomWhole(bom) {
+				// Whole only if its own chain and its own imports are, and its
+				// imports go no deeper than a question follows them.
+				if be := t.effective(bom, mvnRoleImport, b); be == nil || !bomWhole(be, b) {
 					gapOf[p] = "an imported BOM could not be read whole"
 				}
 			}
@@ -280,6 +340,33 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 			treeHosts[find(p)] = mergeHosts(treeHosts[find(p)], hosts)
 		}
 	}
+	// Every extension the builds of a tree name, each once, its poms taken
+	// in byte order: a tree two builds with different extensions.xml build
+	// has both lists, the same ones every time (the first list met in the
+	// map's order was kept: whole-program review, M-I1).
+	treeExtensions := map[string][]string{}
+	extensionSeen := map[string]map[string]bool{}
+	extensionPaths := make([]string, 0, len(extensionsOf))
+	for p := range extensionsOf {
+		extensionPaths = append(extensionPaths, p)
+	}
+	sort.Strings(extensionPaths)
+	for _, p := range extensionPaths {
+		root := find(p)
+		if extensionSeen[root] == nil {
+			extensionSeen[root] = map[string]bool{}
+		}
+		for _, ext := range extensionsOf[p] {
+			if !extensionSeen[root][ext] {
+				extensionSeen[root][ext] = true
+				treeExtensions[root] = append(treeExtensions[root], ext)
+			}
+		}
+	}
+	for root, list := range treeExtensions {
+		res.Extensions = append(res.Extensions, MavenTreeExtensions{Root: t.rootMost(members[root], root), Extensions: list})
+	}
+	sort.Slice(res.Extensions, func(i, j int) bool { return res.Extensions[i].Root < res.Extensions[j].Root })
 	for root, hosts := range treeHosts {
 		res.TreeHosts = append(res.TreeHosts, MavenTreeHosts{Root: t.rootMost(members[root], root), Hosts: hosts})
 	}
@@ -287,10 +374,20 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 	return res
 }
 
-// importCoordinates is what the import e is in the effective model c, for
-// the pass over the whole tree.
-func importCoordinates(c *pomContext, e pomManaged) (bg, ba, bv string) {
-	return c.interpolate(e.group), c.interpolate(e.artifact), c.interpolate(e.version)
+// mvnProfileManagementLeavesTreeNotWhole is the decision (PROVISIONAL, the
+// owner may change it) that a tree with dependencyManagement inside a
+// profile is not read whole, as before the stages, whatever the profile's
+// state: its managed entries stay inventoried. The stages DO apply such
+// management, and know whether the profile's state is known
+// (mvnInjected.undecided, knownProfileManagement): with this false, only a
+// profile whose state is not known keeps the tree from being whole.
+const mvnProfileManagementLeavesTreeNotWhole = true
+
+// chainIsWhole reports that the parents of m were followed to a pom with no
+// parent.
+func (t *pomTree) chainIsWhole(m *pomModel) bool {
+	t.stagedChain(m)
+	return t.chains[m].whole
 }
 
 // rootMost names a tree by its shallowest pom, relative to the clone.

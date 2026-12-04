@@ -1600,7 +1600,9 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_libyear (
     -- it none and a parent pom or BOM that might manage it could not be
     -- obtained: inherited_not_found, inherited_lookup_failed or
     -- inherited_repository_refused; 0.29.215 adds profile_managed,
-    -- platforms_disagree and value_not_read (docs/schema.md). NULL otherwise.
+    -- platforms_disagree and value_not_read; 0.29.286 adds
+    -- profile_not_determined; 0.29.294 adds not_a_project (docs/schema.md).
+    -- NULL otherwise.
     version_reason   TEXT,
     -- v0.29.185: the package repository hosts whose fetched poms this
     -- version was worked out through (a parent from one, a BOM from
@@ -1856,6 +1858,17 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_vulnerabilities (
     -- older. NULL on a row not yet decided under the rule: anything acts.
     decided_asked_at    TIMESTAMPTZ,
     decided_targets_at  TIMESTAMPTZ,
+    -- 0.29.244: the package key of the finding's package (pkgid), from its
+    -- purl, or from its ecosystem and name when it has no readable purl.
+    -- It is how a changed advisory finds the repositories that hold a
+    -- package. NULL: not keyable, or written before the column and not yet
+    -- reached by the fill.
+    package_key         TEXT,
+    -- 0.29.256: the version the scan matched, read out of the purl by the
+    -- same function as the key (pkgid.KeyOfPurl). '' when the purl has no
+    -- version or cannot be read. NULL: written before the column and not
+    -- yet reached by the fill; a reader then takes it from the purl.
+    scanned_version     TEXT,
     -- v0.27.11 version-resolution accuracy: the raw requirement string
     -- from the manifest ("apache-airflow>=3.0.0") and how the scanned
     -- version was chosen: 'locked' (a lockfile resolved it, or go.mod
@@ -1901,6 +1914,161 @@ CREATE INDEX IF NOT EXISTS idx_repo_deps_vulns_repo_id
 CREATE INDEX IF NOT EXISTS idx_repo_deps_vulns_cve_id
     ON aveloxis_data.repo_deps_vulnerabilities (cve_id)
     WHERE cve_id != '';
+
+-- The advisory store (0.29.237; the second part of the vulnerability
+-- program). An advisory is an entity of its own: one row per identifier,
+-- whatever number of repositories hold a finding for it. Until this release
+-- its text, severity and aliases existed only as copies on every finding.
+--
+-- fill_state says where the row's content came from: 'seeded' (from the
+-- finding copies, by the migrate), 'stub' (the identifier alone: the detail
+-- could not be fetched), 'full' (a fetched record) or 'upstream_gone' (the
+-- source answered not-found on separate days; gone_from_state is the state
+-- it was entered from and returns to). A full record always replaces a
+-- seeded or stub row; a stub never replaces anything; full over full
+-- applies only for a newer modified_at, or an older decoder_format.
+-- not_found_at is a first not-found that has not yet been confirmed.
+-- affected_digest is the digest of the affected entries in the canonical
+-- form the matcher reads; it is compared before and after a write to tell
+-- whether the holders must be matched again.
+-- malicious is a stored fact the tier is computed from: the identifier or
+-- an alias is a malicious-package record (MAL-).
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisories (
+    vuln_id          TEXT PRIMARY KEY,
+    fill_state       TEXT NOT NULL DEFAULT 'stub'
+                     CHECK (fill_state IN ('seeded', 'stub', 'full', 'upstream_gone')),
+    gone_from_state  TEXT CHECK (gone_from_state IS NULL OR gone_from_state IN ('seeded', 'stub', 'full')),
+    not_found_at     TIMESTAMPTZ,
+    decoder_format   INTEGER NOT NULL DEFAULT 0,
+    source           TEXT NOT NULL DEFAULT '',
+    cve_id           TEXT NOT NULL DEFAULT '',
+    severity         TEXT NOT NULL DEFAULT 'UNKNOWN',
+    cvss_score       DOUBLE PRECISION NOT NULL DEFAULT 0,
+    cvss_vector      TEXT NOT NULL DEFAULT '',
+    summary          TEXT NOT NULL DEFAULT '',
+    details          TEXT NOT NULL DEFAULT '',
+    vuln_references  JSONB NOT NULL DEFAULT '[]',
+    published_at     TIMESTAMPTZ,
+    modified_at      TIMESTAMPTZ,
+    withdrawn_at     TIMESTAMPTZ,
+    malicious        BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Stored facts derived from what the enrichment sources say of any
+    -- identifier in the advisory's source-identifier set (its own
+    -- identifier and its aliases): a catalogue lists it as exploited
+    -- (exploited_sources names the catalogues, sorted), its exploit
+    -- probability is inside the configured band (likely), a CVE record of
+    -- the set is rejected (cve_rejected). One statement derives them
+    -- (advisory_facts.go).
+    exploited         BOOLEAN NOT NULL DEFAULT FALSE,
+    exploited_sources TEXT[] NOT NULL DEFAULT '{}',
+    likely            BOOLEAN NOT NULL DEFAULT FALSE,
+    cve_rejected      BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The digest of what the sources say of the set (each catalogue entry,
+    -- each rejected CVE record, with the time it began): what the API sends
+    -- as source_values. A change to it owes the advisory's holders a stamp
+    -- as a change to the facts does. NULL until first computed.
+    assertions_digest TEXT,
+    affected_digest  TEXT NOT NULL DEFAULT '',
+    fetched_at       TIMESTAMPTZ,
+    -- The drain's backoff for this identifier: how many fetches have failed
+    -- in a row, and when it may be asked again. Reset by a stored record.
+    fetch_failures   INTEGER NOT NULL DEFAULT 0,
+    fetch_retry_at   TIMESTAMPTZ,
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- advisory_aliases: the other identifiers an advisory is known by, as its
+-- source of record lists them (OSV's alone in this release), in the
+-- record's order (ordinal). The index on alias is how a catalogue entry for
+-- a CVE finds the advisories it means.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_aliases (
+    vuln_id TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    alias   TEXT NOT NULL,
+    ordinal INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (vuln_id, alias)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_aliases_alias
+    ON aveloxis_data.advisory_aliases (alias);
+
+-- advisory_affected: each affected entry of a fetched record, whole: the
+-- package (the source's ecosystem name, its name and purl, and the package
+-- key every inventory table carries), every range with its type, repository
+-- and events, and the versions enumerated as affected. Filled only from
+-- fetched records, never from the finding copies. A writer replaces only
+-- the rows of its own source.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_affected (
+    vuln_id      TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    source       TEXT NOT NULL,
+    ordinal      INTEGER NOT NULL,
+    ecosystem    TEXT NOT NULL DEFAULT '',
+    package_name TEXT NOT NULL DEFAULT '',
+    package_purl TEXT NOT NULL DEFAULT '',
+    package_key  TEXT NOT NULL DEFAULT '',
+    ranges       JSONB NOT NULL DEFAULT '[]',
+    versions     JSONB NOT NULL DEFAULT '[]',
+    PRIMARY KEY (vuln_id, source, ordinal)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_affected_package_key
+    ON aveloxis_data.advisory_affected (package_key)
+    WHERE package_key <> '';
+
+-- advisory_history: every earlier form of an advisory's displayed values
+-- (the columns once copied onto each finding). variant_digest is the
+-- arbiter: a variant is too large for an index entry, and a seeded variant
+-- has no modified time.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_history (
+    history_id     BIGSERIAL PRIMARY KEY,
+    vuln_id        TEXT NOT NULL REFERENCES aveloxis_data.advisories(vuln_id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    variant        JSONB NOT NULL,
+    variant_digest TEXT NOT NULL,
+    modified_at    TIMESTAMPTZ,
+    recorded_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    UNIQUE (vuln_id, variant_digest)
+);
+
+-- advisory_assertions (0.29.240): what an exploitation catalogue says, per
+-- source and per the SOURCE's own identifier (a CVE), not per advisory: a
+-- row means the source lists that identifier as exploited. An advisory's
+-- exploited fact is derived from these through its source-identifier set,
+-- so an advisory first seen later inherits what was asserted earlier.
+-- changed_at is when the source began to assert it and is kept across a
+-- load that changes nothing; read_at is when the source was last read and
+-- is named by no cached reader.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_assertions (
+    source     TEXT NOT NULL,
+    source_id  TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (source, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_assertions_source_id
+    ON aveloxis_data.advisory_assertions (source_id);
+
+-- advisory_scores (0.29.240): the exploit-probability score of a CVE, kept
+-- only for identifiers some stored advisory carries. score and percentile
+-- are the source's own values (0 to 1); score_date is the date of the file
+-- they came from. Served by an uncached route, never from a cached answer:
+-- the likely fact on the advisory is what cached answers show.
+CREATE TABLE IF NOT EXISTS aveloxis_data.advisory_scores (
+    source_id  TEXT PRIMARY KEY,
+    score      DOUBLE PRECISION NOT NULL,
+    percentile DOUBLE PRECISION NOT NULL DEFAULT 0,
+    score_date DATE,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- cve_records (0.29.240): the state of a CVE record ('PUBLISHED',
+-- 'REJECTED'), kept only for identifiers some stored advisory carries. A
+-- rejected record is that source's statement, shown on the row; it never
+-- withdraws an advisory.
+CREATE TABLE IF NOT EXISTS aveloxis_data.cve_records (
+    cve_id     TEXT PRIMARY KEY,
+    state      TEXT NOT NULL,
+    changed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    read_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 
 CREATE TABLE IF NOT EXISTS aveloxis_data.repo_sbom_scans (
     rsb_id           BIGSERIAL PRIMARY KEY,
@@ -2644,16 +2812,128 @@ CREATE TABLE IF NOT EXISTS aveloxis_ops.deploy_ack (
 -- program_markers (v0.29.173): one row per background walk that runs to an
 -- end and must not start over: where it is (cursor_id), where it stops
 -- (bound_id, fixed when it begins), what it did, and when it finished. The
--- first is the package-key fill, one row per table it walks.
+-- first is the package-key fill, one row per table it walks. cursor_text
+-- (0.29.238) is the position of a walk over a text key (the advisory
+-- drain's, over the advisory identifier).
 CREATE TABLE IF NOT EXISTS aveloxis_ops.program_markers (
     marker       TEXT PRIMARY KEY,
     cursor_id    BIGINT NOT NULL DEFAULT 0,
+    cursor_text  TEXT NOT NULL DEFAULT '',
     bound_id     BIGINT NOT NULL DEFAULT 0,
     rows_done    BIGINT NOT NULL DEFAULT 0,
     rows_skipped BIGINT NOT NULL DEFAULT 0,
     started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     completed_at TIMESTAMPTZ
+);
+
+-- advisory_owed (0.29.239): work an advisory write leaves for a loop. One
+-- row per change, never merged at write time (a uniqueness rule would let a
+-- writer's change ride on a row the consumer is about to delete, and lose
+-- it). kind 'stamp': the cached pages of every repository holding the
+-- advisory must be replaced, because the write changed a value they show.
+-- held_cause names the first-fill hold the row waits for ('' = none): while
+-- that hold lasts the settler leaves the row. The consumer deletes exactly
+-- the rows it took, by owed_id, never by a bound: writers commit out of
+-- sequence order.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_owed (
+    owed_id    BIGSERIAL PRIMARY KEY,
+    kind       TEXT NOT NULL CHECK (kind IN ('stamp', 'relink')),
+    vuln_id    TEXT NOT NULL,
+    held_cause TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- vuln_digest_state (0.29.248): the operator digest's one row. last_sent_at
+-- is the end of the last window (0.29.301: the start of the oldest
+-- transaction open when that run read, or, when none was, the run's clock;
+-- less a second since 0.29.302), where the next window opens; NULL until a
+-- window was evaluated. Releases before 0.29.301 stored the run's clock
+-- there (a file per host user until 0.29.248). last_run_at (0.29.302; the
+-- read clock and the half check since 0.29.303) is the clock at which the
+-- last run that evaluated its window without a failed send read it, which
+-- decides when the next digest is due (an interval after it, less half of
+-- the hourly check); NULL until a run of 0.29.302 or later did, and
+-- last_sent_at serves then.
+-- baseline_at is set by the run that recorded, without mailing, every
+-- finding the top section then admitted; source_marks names the enrichment
+-- sources whose first-load period a digest run has seen over.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.vuln_digest_state (
+    singleton    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    last_sent_at TIMESTAMPTZ,
+    last_run_at  TIMESTAMPTZ,
+    baseline_at  TIMESTAMPTZ,
+    source_marks TEXT[] NOT NULL DEFAULT '{}'
+);
+
+-- vuln_digest_sent (0.29.248): what the digest's top section has mailed, or
+-- recorded without mailing (mailed false: the backlog, a repository that
+-- was gone, a source still in its first load). One row per repository,
+-- advisory and package. A finding with a row is not mailed again; a row is
+-- deleted when no admitted finding remains for it.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.vuln_digest_sent (
+    repo_id     BIGINT NOT NULL,
+    vuln_id     TEXT NOT NULL,
+    package_key TEXT NOT NULL,
+    mailed      BOOLEAN NOT NULL,
+    recorded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (repo_id, vuln_id, package_key)
+);
+
+-- advisory_relink_pending (0.29.245): the re-links that failed, one row per
+-- repository and package, kept for the same loop to retry: failures counts
+-- them, and retry_at is when the row is due again (the square of the
+-- failures in hours, at most a week). The loop deletes a row when its
+-- re-link succeeds; the settler deletes rows older than the re-link
+-- age-out, by which time the repository's own scan has carried the change.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_relink_pending (
+    repo_id     BIGINT NOT NULL,
+    package_key TEXT NOT NULL,
+    failures    INTEGER NOT NULL DEFAULT 1,
+    retry_at    TIMESTAMPTZ NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (repo_id, package_key)
+);
+CREATE INDEX IF NOT EXISTS idx_advisory_relink_pending_retry
+    ON aveloxis_ops.advisory_relink_pending (retry_at);
+
+-- advisory_settings (0.29.240): the band of the likely fact, as the store
+-- last applied it (NULL until a serve has stored one), and whether
+-- re-links are recorded. One row. likely is set at likely_upper and cleared only
+-- below likely_lower, so a score near the cut-off does not move the fact
+-- with every daily file; a start that finds other values in the
+-- configuration resets every fact from the upper value alone.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_settings (
+    singleton    BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (singleton),
+    likely_upper DOUBLE PRECISION,
+    likely_lower DOUBLE PRECISION,
+    -- relink_on (0.29.244): whether an advisory write records owed
+    -- re-links. serve sets it at start: on when the ticker is on and every
+    -- package-key fill is complete. Off, no re-link row is written and
+    -- scans carry every change, as before the ticker.
+    relink_on    BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- advisory_source_state (0.29.242): what the last load of each enrichment
+-- source was, and whether removals are held. stamp is what the applied file
+-- called itself (the catalogue's version, the score file's date, the CVE
+-- list's release); file_rows its number of rows, which the next load of a
+-- source with no stated count is checked against. held_clears is how many
+-- advisory facts the last load would have cleared and did not, because that
+-- was more than the configured share (0 = none held): they stay set, and
+-- may be stale, until the operator confirms the source. attempted_at and
+-- failures are the loop's backoff: when it last tried, and how many tries
+-- have failed in a row since the last load that was applied.
+CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_source_state (
+    source       TEXT PRIMARY KEY,
+    stamp        TEXT NOT NULL DEFAULT '',
+    file_rows    INTEGER NOT NULL DEFAULT 0,
+    loaded_at    TIMESTAMPTZ,
+    held_clears  INTEGER NOT NULL DEFAULT 0,
+    held_at      TIMESTAMPTZ,
+    attempted_at TIMESTAMPTZ,
+    failures     INTEGER NOT NULL DEFAULT 0
 );
 
 -- package_repository_hosts (v0.29.185; summary/70, 4.5, D14): every package
@@ -3750,7 +4030,7 @@ AS $$
         WHEN lower(addr) IN ('jira@apache.org', 'git@apache.org', 'gitbox@apache.org') THEN TRUE
         WHEN lower(addr) LIKE 'jira+%@apache.org' THEN TRUE
         -- Bugzilla relays (v0.29.0 pre-release, summary/27 B0): the
-        -- Go twin is collector.IsAutomationEmail; the ledgered phantom
+        -- Go twin is model.IsAutomationEmail; the ledgered phantom
         -- heal reads THIS function, so adding them here catches the
         -- ~4 live bugzilla@ phantoms on the first v0.29.0 migrate.
         WHEN lower(addr) = 'bugzilla@apache.org' THEN TRUE

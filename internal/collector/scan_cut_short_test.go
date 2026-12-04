@@ -38,13 +38,18 @@ func TestAScanCutShortIsNotComplete(t *testing.T) {
 		{"the closing was cancelled", live, linking.Outcome{CloseErr: fmt.Errorf("closing: %w", context.Canceled)}, true},
 		{"the marking was cancelled", live, linking.Outcome{MarkErr: context.Canceled}, true},
 		{"the marking ran out of time", live, linking.Outcome{MarkErr: context.DeadlineExceeded}, true},
+		// R2L-2 (review round 2 of 0.29.301/302): a close refused because
+		// the link lock could not be confirmed held (B5R-1).
+		{"the close was refused: lock not confirmed", live, linking.Outcome{CloseErr: fmt.Errorf("%w: x", linking.ErrLinkLockNotConfirmed)}, true},
 	} {
 		err := scanCutShort(c.ctx, c.out)
 		if (err != nil) != c.cut {
 			t.Errorf("%s: %v, want cut short %v", c.what, err, c.cut)
 		}
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			t.Errorf("%s: the error %v is not the context's", c.what, err)
+		// The error is the reason the scan was cut short: the context's,
+		// or the refused close's.
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, linking.ErrLinkLockNotConfirmed) {
+			t.Errorf("%s: the error %v is neither the context's nor a refused close's", c.what, err)
 		}
 	}
 	// The wiring: the check stands between each linking exit and the lines

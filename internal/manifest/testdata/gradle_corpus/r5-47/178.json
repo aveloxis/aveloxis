@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 178,
+ "name": "H H9 kotlin if-else assignment",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nvar v = \"1.0\"\nif (hasProperty(\"x\")) v = \"3.0\" else v = \"2.0\"\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

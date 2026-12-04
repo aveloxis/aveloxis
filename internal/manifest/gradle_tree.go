@@ -5,13 +5,10 @@ package manifest
 
 import (
 	"errors"
-	"fmt"
-	"io/fs"
 	"log/slog"
-	"os"
 	"path/filepath"
-	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -35,6 +32,8 @@ const (
 )
 
 type gradleTree struct {
+	// fs is the reader's way to the files of the clone (gradle_fs.go).
+	fs     gFS
 	root   string
 	logger *slog.Logger
 	// pom is the Maven tree of the same walk: a platform is a BOM, read and
@@ -43,126 +42,27 @@ type gradleTree struct {
 	// repos are the repositories each Gradle file read declares, by its
 	// path relative to the clone.
 	repos map[string][]gradleRepo
-	// dirs is what is known at each directory; belows what a directory
-	// directly below each directory starts from (below). Each holds
-	// pointers into shared chains, never a copy of what is above it.
-	dirs   map[string]*gradleKnown
-	belows map[string]*gradleKnown
 	// unreadParts are the files that are larger than a build file is
-	// (MaxBuildFileBytes) and were not read, in the order they were met
+	// (MaxBuildFileBytes), or could not be reached or read, and were not
+	// read, in the order they were met
 	// (noteUnread); unreadWarned the ones already said in the log.
 	unreadParts  []string
 	unreadWarned map[string]bool
-	// counted are the files whose bytes are in the memo's allowance.
-	counted map[string]bool
-	// memo holds, for each applied script, what reading it gave, with what
-	// it took from outside (gradleMemo). memoBytes is what the memo holds
-	// and memoLimit what it may: the bytes of Gradle files read. A reading
-	// there is no room to remember is made again.
-	memo                 map[string][]*gradleMemo
-	memoBytes, memoLimit int
-	// bundles holds, for each applied script, what applying it left behind
-	// (gradleBundle): the script's own layer and those of every script it
-	// applies, as one shared run.
-	bundles map[string][]*gradleBundle
-	// roots caches rootOf.
-	roots map[string]string
-	// fullReads counts the files read in full (tokenised and walked) and
-	// opens the files opened, for tests: a count where a clock cannot tell.
-	fullReads int
-	opens     int
-	// scanned counts the bytes tokenised, for tests.
-	scanned int
-	// toks are the tokens of the applied scripts read, with their index
-	// (scan).
-	toks map[string]*gradleIndex
-	// applying is the applied script being read (readApplied), "" otherwise.
-	applying string
+	// opens counts the files opened, for tests: a count where a clock
+	// cannot tell.
+	opens int
+	// evals are the builds the one-pass reader evaluated, by root
+	// (gradle_eval.go).
+	evals map[string]*gEval
 }
 
-// gradleKnown is what is known at one directory of the tree. Every field is
-// a pointer into a chain shared with the directories above: a directory
-// that adds nothing holds what its parent holds, and one that adds holds
-// one more link.
-type gradleKnown struct {
-	vars *gradleVars
-	libs *gradleLibs
-	// platforms are the BOMs the build files above apply to the projects
-	// below them (allprojects, subprojects).
-	platforms *gradleList[gradleDecl]
-	// shared are the repositories that serve this directory's dependencies
-	// and may be fetched from, declared by the build files above (for all
-	// their projects) and the settings file, the nearest first.
-	shared *gradleList[string]
-	// sharedUnasked: a build file above, or the settings file, declares for
-	// the projects here a repository that is never asked
-	// (repositoryUnasked).
-	sharedUnasked bool
-	// unread names a file this directory's build depends on (a settings
-	// file, a build file above, an applied script, a buildSrc source, a
-	// catalogue) that is too large to be read; "" when none is. A build file
-	// under it is then not read: see declared.
-	unread string
-}
+// errGradleBuildPartUnread: a file the build file depends on is too large,
+// or could not be reached or read (noteUnread says which, in the log).
+var errGradleBuildPartUnread = errors.New("a file this build file depends on was not read (larger than a build file is, MaxBuildFileBytes, or it could not be reached or read); nothing was taken from the build file")
 
-// gradleList is a list built by adding in front of, or after, the list of
-// the directory above, without copying that list: the directories times
-// the entries they inherit would not be linear in what was read.
-type gradleList[T any] struct {
-	before, after []T
-	parent        *gradleList[T]
-	n             int
-}
-
-func (l *gradleList[T]) len() int {
-	if l == nil {
-		return 0
-	}
-	return l.n
-}
-
-// with is l with items in front of it and after it.
-func (l *gradleList[T]) with(before, after []T) *gradleList[T] {
-	if len(before) == 0 && len(after) == 0 {
-		return l
-	}
-	return &gradleList[T]{before: before, after: after, parent: l, n: l.len() + len(before) + len(after)}
-}
-
-// flat is the list written out: for each link, what it put in front, the
-// list above, what it put after.
-func (l *gradleList[T]) flat() []T {
-	if l == nil {
-		return nil
-	}
-	out := make([]T, 0, l.n)
-	var afters [][]T
-	for ; l != nil; l = l.parent {
-		out = append(out, l.before...)
-		afters = append(afters, l.after)
-	}
-	for i := len(afters) - 1; i >= 0; i-- {
-		out = append(out, afters[i]...)
-	}
-	return out
-}
-
-// gradleMemo is one reading of an applied script: what it took from outside
-// (reads), and what it gave. A script applied by many projects is read once
-// for all whose scope answers the same for the names it looked up.
-type gradleMemo struct {
-	reads   map[string]gradleRead
-	own     map[string]string
-	gone    map[string]bool
-	sure    map[string]int
-	applies []string
-}
-
-// errGradleBuildPartUnread: a file the build file depends on is too large.
-var errGradleBuildPartUnread = errors.New("a file this build file depends on is larger than a build file is (MaxBuildFileBytes) and was not read; nothing was taken from the build file")
-
-// noteUnread records that a file of the build was not read because it is
-// too large, and says so in the log by name, once per file and walk.
+// noteUnread records that a file of the build was not read (too large, or
+// it could not be reached or read), and says so in the log by name and
+// why, once per file and walk.
 func (t *gradleTree) noteUnread(path, why string) {
 	t.unreadParts = append(t.unreadParts, path)
 	if t.unreadWarned[path] {
@@ -178,114 +78,8 @@ func (t *gradleTree) noteUnread(path, why string) {
 	}
 }
 
-// scan reads content, noting nothing.
-//
-// The tokens of an applied script are made once for the walk and kept: it is
-// the file read again and again (a build file is read for itself, and once
-// more for the directories below it).
-func (t *gradleTree) scan(path, content string, outer *gradleVars, libs *gradleLibs) *gradleBuild {
-	return t.scanAfter(path, content, outer, nil, false, libs)
-}
-
-// scanAfter is scan for a file whose applied scripts have been read: outer
-// is applied with what they assign in front (readGradleAfter).
-func (t *gradleTree) scanAfter(path, content string, outer, applied *gradleVars, ordered bool, libs *gradleLibs) *gradleBuild {
-	t.fullReads++
-	idx, kept := t.toks[path]
-	if !kept {
-		t.scanned += len(content)
-		idx = newGradleIndex(gradleTokens(content))
-		if path == t.applying {
-			if t.toks == nil {
-				t.toks = map[string]*gradleIndex{}
-			}
-			t.toks[path] = idx
-		}
-	}
-	b := readGradleAfter(idx.toks, idx, outer, applied, ordered, libs)
-	if len(b.unread) > 0 && t.logger != nil {
-		names := make([]string, 0, len(b.unread))
-		for name := range b.unread {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		t.logger.Warn("a Gradle file assigns a value longer than is read; a version written with it is not read (value_not_read)", "path", path, "variables", strings.Join(names, ", "))
-	}
-	return b
-}
-
-// readApplied is what reading the applied script at path gives with outer
-// known. A reading whose every lookup outside the script is answered by
-// outer as it was before is not made again: the result is the same. ok is
-// false when the file cannot be read at all.
-func (t *gradleTree) readApplied(path string, outer *gradleVars) (*gradleMemo, bool) {
-next:
-	for _, e := range t.memo[path] {
-		for name, r := range e.reads {
-			v, ok, _ := outer.get(name)
-			if ok != r.ok || v != r.value {
-				continue next
-			}
-		}
-		return e, true
-	}
-	// A script whose tokens are kept is not opened again: it is read from
-	// them.
-	content := ""
-	if _, kept := t.toks[path]; !kept {
-		var ok bool
-		if content, ok = t.content(path); !ok {
-			return nil, false
-		}
-	}
-	t.applying = path
-	b := t.scan(path, content, outer, nil)
-	t.applying = ""
-	e := &gradleMemo{reads: b.reads, applies: b.applies}
-	e.own, e.gone = b.result()
-	e.sure = b.sure()
-	// What the entry holds, as text: the names and values. An entry's text
-	// is no more than its script's, so the first reading of a script is
-	// always kept.
-	size := 0
-	for k, r := range e.reads {
-		size += len(k) + len(r.value)
-	}
-	for k, v := range e.own {
-		size += len(k) + len(v)
-	}
-	for k := range e.gone {
-		size += len(k)
-	}
-	for k := range e.sure {
-		size += len(k)
-	}
-	for _, a := range e.applies {
-		size += len(a)
-	}
-	// Kept while the memo is no larger than the files read: many scripts
-	// each read with many different scopes are read again, not remembered.
-	if t.memoBytes+size <= t.memoLimit {
-		if t.memo == nil {
-			t.memo = map[string][]*gradleMemo{}
-		}
-		t.memo[path] = append(t.memo[path], e)
-		t.memoBytes += size
-	}
-	return e, true
-}
-
-// firstUnread is the first file noted since mark, or earlier when there is
-// none.
-func (t *gradleTree) firstUnread(mark int, earlier string) string {
-	if earlier == "" && len(t.unreadParts) > mark {
-		return t.unreadParts[mark]
-	}
-	return earlier
-}
-
 func newGradleTree(root string, logger *slog.Logger) *gradleTree {
-	return &gradleTree{root: filepath.Clean(root), logger: logger, dirs: map[string]*gradleKnown{}, belows: map[string]*gradleKnown{}, counted: map[string]bool{}}
+	return &gradleTree{root: filepath.Clean(root), logger: logger}
 }
 
 // gradleDeclared is the roster's reader for build.gradle and
@@ -299,421 +93,11 @@ func (t *gradleTree) within(path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// content reads a file of the tree: inside the clone and a regular file (a
-// symbolic link is refused, as for a pom).
-func (t *gradleTree) content(path string) (string, bool) {
-	path = filepath.Clean(path)
-	if !regularBuildFile(t.root, path) {
-		if buildFileTooLarge(path) {
-			t.noteUnread(path, "larger than a build file is (MaxBuildFileBytes)")
-		}
-		return "", false
-	}
-	data, err := ReadManifest(path)
-	if err != nil {
-		// The file is there (regularBuildFile said so) and was not read:
-		// that is not the same as its not being there (SR-5). The build is
-		// reported unread, as for a file over MaxBuildFileBytes. Before
-		// 0.29.215 this only logged, and a version catalogue the reader's
-		// memory bound refused left a build reading 1 dependency of 51 with
-		// nothing recorded (review round 8).
-		t.noteUnread(path, "could not be read: "+err.Error())
-		return "", false
-	}
-	t.opens++
-	// What the memo may hold grows with each file read, once.
-	if !t.counted[path] {
-		t.counted[path] = true
-		t.memoLimit += len(data) + gradleMemoPerFile
-	}
-	return string(data), true
-}
-
-// declared reads the build file at path with what its tree knows. An
-// error: the file, or a file it depends on, is larger than a build file is;
-// nothing is taken from such a file.
+// declared reads the build file at path by Gradle's evaluation of its
+// build (gradle_eval.go). An error: the file, or a file it depends on, could
+// not be read, or the build asks more than one reading does.
 func (t *gradleTree) declared(path string) ([]model.LibyearDep, error) {
-	path = filepath.Clean(path)
-	content, ok := t.content(path)
-	if !ok {
-		if buildFileTooLarge(path) {
-			return nil, errBuildFileTooLarge
-		}
-		return nil, nil
-	}
-	dir := filepath.Dir(path)
-	known := t.at(dir)
-	mark := len(t.unreadParts)
-	// Read once for the files it applies.
-	pre := t.scan(path, content, known.vars, nil)
-	vars := t.applied(pre.applies, dir, known.vars, 0, newGradleSeen(path), nil)
-	// A file this one depends on was not read: a settings file, a build
-	// file above, a script it applies, a buildSrc source, a catalogue. What
-	// it would have assigned (a version, a platform, a repository) is not
-	// known, and a build read without it reads as a whole one with other
-	// versions. So nothing is taken from this file, and it is reported as a
-	// manifest that could not be read, naming the file (0.29.209; such a
-	// file was dropped without a word).
-	if part := t.firstUnread(mark, known.unread); part != "" {
-		rel, err := filepath.Rel(t.root, part)
-		if err != nil {
-			rel = filepath.Base(part)
-		}
-		return nil, fmt.Errorf("%w: %s", errGradleBuildPartUnread, filepath.ToSlash(rel))
-	}
-	b := t.scanAfter(path, content, vars, known.vars, true, known.libs)
-	t.noteRepositories(path, b)
-	if t.pom == nil {
-		return b.libyearDeps(), nil
-	}
-	own := b.platformDecls()
-	if len(own)+known.platforms.len() > 0 {
-		// The repositories a BOM of this file may be asked of: the file's
-		// own, then the ones shared from above.
-		var repos []string
-		unasked := known.sharedUnasked
-		for _, r := range b.repos {
-			repos = append(repos, r.fetchable()...)
-			unasked = unasked || repositoryUnasked(r.DeclaredRepository)
-		}
-		t.applyPlatforms(b, own, known.platforms.flat(), uniqueStrings(append(repos, known.shared.flat()...)), unasked)
-	}
-	return b.libyearDeps(), nil
-}
-
-// at is what is known at dir: what is known at the directory above, then
-// this directory's gradle.properties, its settings file, its catalogues and
-// its buildSrc. The build file of a directory above is known to the ones
-// below; a directory's own build file is read by declared.
-func (t *gradleTree) at(dir string) *gradleKnown {
-	dir = filepath.Clean(dir)
-	if k, ok := t.dirs[dir]; ok {
-		return k
-	}
-	k := &gradleKnown{}
-	t.dirs[dir] = k // set first: a cycle of directories is impossible, a re-entry is harmless
-	if dir != t.root && t.within(dir) {
-		// What every directory directly below `up` starts from is the
-		// same, so it is worked out once per `up`, and SHARED: this
-		// directory holds its parent's chains, and adds links for what it
-		// has of its own (0.29.210; it used to copy every variable and
-		// accessor of the directories above).
-		*k = *t.below(filepath.Dir(dir))
-	}
-	if !t.within(dir) {
-		return k
-	}
-	mark := len(t.unreadParts)
-	defer func() { k.unread = t.firstUnread(mark, k.unread) }()
-	t.buildSrc(k, filepath.Join(dir, "buildSrc"))
-	if content, ok := t.content(filepath.Join(dir, "gradle.properties")); ok {
-		k.vars = k.vars.push(gradleProperties(content), nil)
-	}
-	for _, name := range []string{"settings.gradle", "settings.gradle.kts"} {
-		p := filepath.Join(dir, name)
-		if content, ok := t.content(p); ok {
-			pre := t.scan(p, content, k.vars, nil)
-			vars := t.applied(pre.applies, dir, k.vars, 0, newGradleSeen(p), nil)
-			b := t.scanAfter(p, content, vars, k.vars, true, nil)
-			k.vars = vars.push(b.result())
-			t.noteRepositories(p, b)
-			// A settings file's repositories are the whole build's.
-			var settings []string
-			for _, r := range b.repos {
-				settings = append(settings, r.fetchable()...)
-				k.sharedUnasked = k.sharedUnasked || repositoryUnasked(r.DeclaredRepository)
-			}
-			k.shared = k.shared.with(nil, settings)
-		}
-	}
-	t.catalogues(k, filepath.Join(dir, "gradle"))
-	return k
-}
-
-// below is what a directory directly below up starts from: what is known
-// at up, then up's own build file, whose ext is the rootProject's (or a
-// parent project's) and is visible below. Read once per up; the result is
-// shared by every directory below.
-func (t *gradleTree) below(up string) *gradleKnown {
-	if k, ok := t.belows[up]; ok {
-		return k
-	}
-	above := t.at(up)
-	k := &gradleKnown{}
-	*k = *above
-	mark := len(t.unreadParts)
-	for _, name := range []string{"build.gradle", "build.gradle.kts"} {
-		p := filepath.Join(up, name)
-		if content, ok := t.content(p); ok {
-			pre := t.scan(p, content, k.vars, nil)
-			vars := t.applied(pre.applies, up, k.vars, 0, newGradleSeen(p), nil)
-			b := t.scanAfter(p, content, vars, k.vars, true, above.libs)
-			k.vars = vars.push(b.result())
-			t.noteRepositories(p, b)
-			var nearer []string
-			for _, r := range b.repos {
-				if r.shared {
-					nearer = append(nearer, r.fetchable()...)
-					k.sharedUnasked = k.sharedUnasked || repositoryUnasked(r.DeclaredRepository)
-				}
-			}
-			var platforms []gradleDecl
-			for _, d := range b.platformDecls() {
-				if d.forSubprojects {
-					platforms = append(platforms, d)
-				}
-			}
-			k.shared = k.shared.with(nearer, nil)
-			k.platforms = k.platforms.with(nil, platforms)
-		}
-	}
-	k.unread = t.firstUnread(mark, k.unread)
-	t.belows[up] = k
-	return k
-}
-
-// gradleBundle is what applying one script left behind, under one outer
-// scope: the layers of every script applied inside it and its own, as ONE
-// run (seg) that every scope it applies in holds by reference.
-//
-// Round 4: a script applied by k directories that itself applies k small
-// scripts gave every directory a layer, and a check, for each small script:
-// 99 MB kept for 246 KB of files, and time to match. A run is built once,
-// for each outer scope that answers differently, and a directory takes one
-// link for it.
-//
-// It stands for another scope exactly when that scope answers as the one
-// it was built under did for every name a reading in it looked for outside
-// its own text (reads). That is more than is needed (a name an earlier
-// script of the run assigns is never asked of the scope), and never less:
-// with those answers equal, every reading in the run is given what it was
-// given before, in the same order.
-type gradleBundle struct {
-	reads map[string]gradleRead
-	seg   *gradleVars
-	// scripts are the files applied in it, the script itself first: none
-	// may have been applied already by the file being read. nest is how
-	// many levels of "apply from" it holds below itself.
-	scripts []string
-	has     map[string]bool
-	nest    int
-}
-
-// gradleSeen is what the file being read has applied so far: scripts one
-// by one, and whole runs by reference.
-type gradleSeen struct {
-	paths map[string]bool
-	runs  []*gradleBundle
-}
-
-func newGradleSeen(self string) *gradleSeen {
-	return &gradleSeen{paths: map[string]bool{self: true}}
-}
-
-// has reports whether p was applied already.
-func (s *gradleSeen) has(p string) bool {
-	if s.paths[p] {
-		return true
-	}
-	for _, r := range s.runs {
-		if r.has[p] {
-			return true
-		}
-	}
-	return false
-}
-
-// gradleBundleBuild is a bundle being put together: what the readings in
-// it looked for, the scripts applied, and whether it can be kept at all.
-type gradleBundleBuild struct {
-	reads   map[string]bool
-	scripts []string
-	nest    int
-	// partial: something in it depended on more than the outer scope (a
-	// script already applied by the file being read was passed over, the
-	// depth bound cut it short, or a file could not be read): it is what
-	// THIS file gets, and is not kept for another.
-	partial bool
-}
-
-func (bb *gradleBundleBuild) note(reads map[string]gradleRead) {
-	if bb == nil {
-		return
-	}
-	for name := range reads {
-		if bb.reads == nil {
-			bb.reads = map[string]bool{}
-		}
-		bb.reads[name] = true
-	}
-}
-
-// applied returns outer with what the files named in applies assign, each
-// read with what was known before it. Nothing is copied: each script's
-// assignments are one more layer, and a script applied before under a
-// scope that answered the same is one link to the run it left (applyOne).
-// into, when not nil, is the bundle these applications are part of.
-func (t *gradleTree) applied(applies []string, dir string, outer *gradleVars, depth int, seen *gradleSeen, into *gradleBundleBuild) *gradleVars {
-	vars := outer
-	if depth >= gradleApplyDepth {
-		if into != nil && len(applies) > 0 {
-			into.partial = true
-		}
-		return vars
-	}
-	for _, written := range applies {
-		p := t.applyPath(written, dir)
-		if p == "" {
-			continue
-		}
-		if seen.has(p) {
-			// Applied already by the file being read. Inside the bundle
-			// being built that is its own doing, and the same every time;
-			// before it, it is this file's, and the bundle is not kept.
-			if into != nil && !slices.Contains(into.scripts, p) {
-				into.partial = true
-			}
-			continue
-		}
-		vars = t.applyOne(p, vars, depth, seen, into)
-	}
-	return vars
-}
-
-// applyOne is vars with what applying the script at p leaves behind.
-func (t *gradleTree) applyOne(p string, vars *gradleVars, depth int, seen *gradleSeen, into *gradleBundleBuild) *gradleVars {
-next:
-	for _, bd := range t.bundles[p] {
-		if depth+bd.nest >= gradleApplyDepth {
-			continue
-		}
-		// None of the run's scripts may have been applied already by this
-		// file.
-		for _, s := range bd.scripts[1:] {
-			if seen.has(s) {
-				continue next
-			}
-		}
-		for name, r := range bd.reads {
-			v, ok, _ := vars.get(name)
-			if ok != r.ok || v != r.value {
-				continue next
-			}
-		}
-		// The run's scripts are now applied by this file: by reference to
-		// the run, not one by one (k files that each marked the k scripts
-		// of a shared run allocated the pairs).
-		seen.runs = append(seen.runs, bd)
-		if into != nil {
-			into.scripts = append(into.scripts, bd.scripts...)
-			into.nest = max(into.nest, 1+bd.nest)
-			for name := range bd.reads {
-				into.note(map[string]gradleRead{name: {}})
-			}
-		}
-		return vars.pushSeg(bd.seg)
-	}
-	seen.paths[p] = true
-	bb := &gradleBundleBuild{scripts: []string{p}}
-	mark, start := len(t.unreadParts), vars
-	// Read for the files it applies itself, then, with those known, for
-	// what it assigns. With none of its own the second reading is the
-	// first.
-	first, ok := t.readApplied(p, vars)
-	if !ok {
-		// Not read (and noted).
-		t.bundled(into, bb, true)
-		return vars
-	}
-	bb.note(first.reads)
-	before := vars
-	vars = t.applied(first.applies, filepath.Dir(p), vars, depth+1, seen, bb)
-	e := first
-	if vars != before {
-		if e, ok = t.readApplied(p, vars); !ok {
-			t.bundled(into, bb, true)
-			return vars
-		}
-		bb.note(e.reads)
-	}
-	under := vars
-	if vars = vars.push(e.own, e.gone); vars != under {
-		// A layer of this script's alone, made here: the mark is its.
-		vars.sure = e.sure
-	}
-	partial := bb.partial || len(t.unreadParts) != mark
-	t.bundled(into, bb, partial)
-	if !partial {
-		t.keepBundle(p, bb, start, vars)
-	}
-	return vars
-}
-
-// bundled folds a bundle that was built (or given up) into the one it is
-// part of.
-func (t *gradleTree) bundled(into, bb *gradleBundleBuild, partial bool) {
-	if into == nil {
-		return
-	}
-	into.scripts = append(into.scripts, bb.scripts...)
-	into.nest = max(into.nest, 1+bb.nest)
-	into.partial = into.partial || partial
-	for name := range bb.reads {
-		if into.reads == nil {
-			into.reads = map[string]bool{}
-		}
-		into.reads[name] = true
-	}
-}
-
-// keepBundle keeps what applying p under start left behind (the layers
-// between start and vars), while the memo has room for it.
-func (t *gradleTree) keepBundle(p string, bb *gradleBundleBuild, start, vars *gradleVars) {
-	bd := &gradleBundle{reads: make(map[string]gradleRead, len(bb.reads)), scripts: bb.scripts, nest: bb.nest, has: make(map[string]bool, len(bb.scripts))}
-	for _, s := range bb.scripts {
-		bd.has[s] = true
-	}
-	size := 0
-	for name := range bb.reads {
-		v, ok, _ := start.get(name)
-		bd.reads[name] = gradleRead{value: v, ok: ok}
-		size += len(name) + len(v)
-	}
-	// The scripts' paths are the tree's own strings, held once already:
-	// here they are a slice of references.
-	size += 2 * gradleMemoRefBytes * len(bb.scripts) // the list and the set
-	// The run: the links between vars and start, in their order, on a
-	// chain of its own. The maps (and the runs of the scripts inside) are
-	// shared, not copied.
-	var links []*gradleVars
-	for n := vars; n != start && n != nil; n = n.parent {
-		links = append(links, n)
-	}
-	for i := len(links) - 1; i >= 0; i-- {
-		bd.seg = &gradleVars{own: links[i].own, gone: links[i].gone, sure: links[i].sure, seg: links[i].seg, parent: bd.seg}
-		// What a link holds is held by the run: its assignments are
-		// counted with it (a run inside it is counted where it was kept).
-		// Without this a run kept the assignments of a reading the memo
-		// itself had no room for.
-		for k, v := range links[i].own {
-			size += len(k) + len(v)
-		}
-		for k := range links[i].gone {
-			size += len(k)
-		}
-		for k := range links[i].sure {
-			size += len(k)
-		}
-	}
-	size += gradleBundleLinkBytes * len(links)
-	if t.memoBytes+size > t.memoLimit {
-		return
-	}
-	if t.bundles == nil {
-		t.bundles = map[string][]*gradleBundle{}
-	}
-	t.bundles[p] = append(t.bundles[p], bd)
-	t.memoBytes += size
+	return t.gradleEvalDeclared(filepath.Clean(path))
 }
 
 // What the memo counts for the parts of a kept run that are not text: a
@@ -725,144 +109,7 @@ func (t *gradleTree) keepBundle(p string, bb *gradleBundleBuild, start, vars *gr
 // scripts, whose text is less than the links that stand for them, is kept.
 // The memo is still bounded by what was read: by its bytes and the number
 // of its files.
-const (
-	gradleBundleLinkBytes = 64
-	gradleMemoRefBytes    = 16
-	gradleMemoPerFile     = gradleApplyDepth * (gradleBundleLinkBytes + 2*gradleMemoRefBytes)
-)
-
-// applyPath resolves the path an "apply from" names: relative to the file
-// that applies it, or to the root when it is written from the root
-// ($rootDir, ${rootProject.projectDir}). A URL, or a path with another
-// variable, is not opened.
-func (t *gradleTree) applyPath(written, dir string) string {
-	for _, rootVar := range []string{"${rootDir}", "$rootDir", "${rootProject.projectDir}", "$rootProject.projectDir", "${rootProject.rootDir}", "${project.rootDir}"} {
-		if rest, ok := strings.CutPrefix(written, rootVar); ok {
-			return filepath.Clean(filepath.Join(t.rootOf(dir), filepath.FromSlash(rest)))
-		}
-	}
-	for _, here := range []string{"${projectDir}", "$projectDir", "${project.projectDir}"} {
-		if rest, ok := strings.CutPrefix(written, here); ok {
-			written = strings.TrimPrefix(rest, "/")
-		}
-	}
-	if written == "" || strings.Contains(written, "$") || strings.Contains(written, "://") {
-		return ""
-	}
-	if filepath.IsAbs(written) {
-		return ""
-	}
-	return filepath.Clean(filepath.Join(dir, filepath.FromSlash(written)))
-}
-
-// rootOf is the root of the build dir belongs to: the nearest directory at
-// or above it that holds a settings file, or the clone's root.
-func (t *gradleTree) rootOf(dir string) string {
-	dir = filepath.Clean(dir)
-	if r, ok := t.roots[dir]; ok {
-		return r
-	}
-	r := t.rootOfDir(dir)
-	if t.roots == nil {
-		t.roots = map[string]string{}
-	}
-	t.roots[dir] = r
-	return r
-}
-
-func (t *gradleTree) rootOfDir(dir string) string {
-	for d := filepath.Clean(dir); t.within(d); d = filepath.Dir(d) {
-		for _, name := range []string{"settings.gradle", "settings.gradle.kts"} {
-			if info, err := os.Lstat(filepath.Join(d, name)); err == nil && info.Mode().IsRegular() {
-				return d
-			}
-		}
-		if d == t.root {
-			break
-		}
-	}
-	return t.root
-}
-
-// gradleProperties reads a gradle.properties file: name=value or
-// name: value, # and ! comments.
-func gradleProperties(content string) map[string]string {
-	out := map[string]string{}
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || line[0] == '#' || line[0] == '!' {
-			continue
-		}
-		i := strings.IndexAny(line, "=:")
-		if i <= 0 {
-			continue
-		}
-		name, value := strings.TrimSpace(line[:i]), strings.TrimSpace(line[i+1:])
-		if name != "" && value != "" {
-			out[name] = value
-		}
-	}
-	return out
-}
-
-// buildSrc adds the constants declared in a buildSrc directory's sources
-// (object Versions { const val kotlin = "1.9" } is Versions.kotlin). The
-// files are read twice, so a constant built from one declared in a later
-// file is settled.
-func (t *gradleTree) buildSrc(k *gradleKnown, dir string) {
-	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return
-	}
-	var files []string
-	_ = filepath.WalkDir(filepath.Join(dir, "src"), func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		switch filepath.Ext(p) {
-		case ".kt", ".kts", ".groovy", ".java", ".gradle":
-			if len(files) < gradleBuildSrcFiles {
-				files = append(files, p)
-			}
-		}
-		return nil
-	})
-	sort.Strings(files)
-	for round := 0; round < 2; round++ {
-		for _, p := range files {
-			if content, ok := t.content(p); ok {
-				k.vars = k.vars.push(t.scan(p, content, k.vars, nil).result())
-			}
-		}
-	}
-}
-
-// catalogues adds the version catalogues of a gradle directory: every
-// *.versions.toml, under the name before the suffix (libs.versions.toml is
-// "libs").
-func (t *gradleTree) catalogues(k *gradleKnown, dir string) {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		name, ok := strings.CutSuffix(e.Name(), ".versions.toml")
-		if !ok || name == "" {
-			continue
-		}
-		content, ok := t.content(filepath.Join(dir, e.Name()))
-		if !ok {
-			continue
-		}
-		vars, libs := readGradleCatalogue(name, content)
-		k.vars = k.vars.push(vars, nil)
-		if len(libs) > 0 {
-			k.libs = &gradleLibs{own: libs, parent: k.libs}
-		}
-	}
-}
+const ()
 
 // gradleAccessor is the accessor of a catalogue alias: '-', '_' and '.'
 // all separate its parts (androidx-core_ktx is androidx.core.ktx).
@@ -873,18 +120,53 @@ var gradleAccessorDots = strings.NewReplacer("-", ".", "_", ".")
 // readGradleCatalogue reads one version catalogue: its versions as
 // variables named <name>.versions.<alias>, its libraries and bundles as
 // accessors.
+//
+// Every alias is the alias as Gradle normalizes it (gradleAccessor,
+// AliasNormalizer), and so is every reference to one: a version.ref and a
+// bundle's members name the normalized alias (whole-chunk review round 1,
+// G-F2: they were matched as written, and foo_ver did not find foo-ver).
+// Two aliases of one section that normalize alike do not fail Gradle's
+// build: it keeps the first of two versions, and replaces a library or a
+// bundle with the later one, with a warning (DefaultVersionCatalogBuilder;
+// whole-chunk review round 2, G2-4). Which one it kept is not this
+// reader's to choose (G-F4: the map's order chose it): two versions that
+// disagree are left out; two libraries of one coordinate keep their row
+// with no version when they disagree (or when one has a version.ref:
+// Gradle 9.9.1 refuses that catalogue, "Undefined version reference"), and
+// two of different coordinates are left out, a bundle naming them not
+// refused for it; two bundles keep their rows when they name the same
+// libraries (in any order), and are left out otherwise. A reference to no
+// version, and a bundle with a member that is no library, fail Gradle's
+// build (InvalidUserDataException); what they declare has no version, and
+// says why.
 func readGradleCatalogue(name, content string) (vars map[string]string, libs map[string][]gradleDecl) {
 	vars, libs = map[string]string{}, map[string][]gradleDecl{}
 	sections := gradleTOMLSections(content)
-	versions := map[string]string{} // by alias as written
+	versions := map[string]string{} // by normalized alias
+	clash := map[string]bool{}
 	for alias, raw := range sections["versions"] {
+		key := gradleAccessor(alias)
 		v := gradleCatalogueVersion(gradleTOMLValue(raw, gradleCatalogueDepth))
-		versions[alias] = v
+		if prev, seen := versions[key]; seen && prev != v {
+			clash[key] = true
+		}
+		versions[key] = v
+	}
+	for key := range clash {
+		delete(versions, key)
+	}
+	for key, v := range versions {
 		if v != "" {
-			vars[name+".versions."+gradleAccessor(alias)] = v
+			vars[name+".versions."+key] = v
 		}
 	}
 	byAlias := map[string]gradleDecl{}
+	from := map[string]string{} // the alias as written that byAlias keeps
+	// clash: aliases that normalize alike and name two coordinates;
+	// disagree: one coordinate with versions that differ; twice: any two
+	// aliases that normalize alike; refd: an alias with a version.ref.
+	clash = map[string]bool{}
+	disagree, twice, refd := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for alias, raw := range sections["libraries"] {
 		f := gradleTOMLValue(raw, gradleCatalogueDepth)
 		var d gradleDecl
@@ -906,7 +188,10 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 			d.written = d.group + ":" + d.artifact
 			switch {
 			case f["version.ref"] != "":
-				d.version = versions[f["version.ref"]]
+				v, ok := versions[gradleAccessor(f["version.ref"])]
+				if d.version = v; !ok {
+					d.reason = model.VersionReasonValueNotRead
+				}
 				d.written += ":${" + name + ".versions." + f["version.ref"] + "}"
 			default:
 				sub := map[string]string{}
@@ -929,19 +214,102 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 		if !gradleIsVersion(d.version) {
 			d.version = ""
 		}
-		byAlias[alias] = d
-		libs[name+"."+gradleAccessor(alias)] = []gradleDecl{d}
-	}
-	for alias, raw := range sections["bundles"] {
-		var decls []gradleDecl
-		for _, member := range gradleTOMLArray(raw) {
-			if d, ok := byAlias[member]; ok {
-				decls = append(decls, d)
+		key := gradleAccessor(alias)
+		refd[key] = refd[key] || f["version.ref"] != ""
+		if prev, seen := byAlias[key]; seen {
+			twice[key] = true
+			switch {
+			case prev.group != d.group || prev.artifact != d.artifact:
+				clash[key] = true
+			case gradleCatalogueSays(prev) != gradleCatalogueSays(d):
+				disagree[key] = true
+			}
+			if from[key] < alias {
+				continue // the first alias as written is kept, whatever the map's order
 			}
 		}
-		libs[name+".bundles."+gradleAccessor(alias)] = decls
+		byAlias[key], from[key] = d, alias
+	}
+	for key := range clash {
+		delete(byAlias, key)
+	}
+	for key := range twice {
+		if d, ok := byAlias[key]; ok && (disagree[key] || refd[key]) {
+			// One coordinate, and which version Gradle kept is not known
+			// (or Gradle refuses the catalogue: a version.ref among them).
+			// The row stands, with no version, and no platform answers for
+			// it (versionWritten).
+			d.version, d.reason, d.versionWritten = "", model.VersionReasonValueNotRead, true
+			byAlias[key] = d
+		}
+	}
+	for key, d := range byAlias {
+		libs[name+"."+key] = []gradleDecl{d}
+	}
+	bundles := map[string][]gradleDecl{}
+	members := map[string]string{}    // what each bundle names, as a set, to see two that normalize alike
+	bundleFrom := map[string]string{} // the alias as written that bundles keeps
+	libClash := clash
+	clash = map[string]bool{}
+	for alias, raw := range sections["bundles"] {
+		var decls []gradleDecl
+		var named []string
+		missing := false
+		for _, member := range gradleTOMLArray(raw) {
+			m := gradleAccessor(member)
+			named = append(named, m)
+			switch d, ok := byAlias[m]; {
+			case ok:
+				decls = append(decls, d)
+			case libClash[m]:
+				// A library two aliases name with two coordinates: Gradle
+				// has one of them, and the bundle is not refused; which
+				// coordinate is not known, so it gives no row.
+			default:
+				missing = true
+			}
+		}
+		if missing {
+			// Gradle refuses the bundle (a member that is no library); what
+			// it names has no version, and no platform answers for it
+			// (versionWritten: a platform's version would stand beside the
+			// reason).
+			for i := range decls {
+				decls[i].version, decls[i].reason, decls[i].versionWritten = "", model.VersionReasonValueNotRead, true
+			}
+		}
+		sort.Strings(named)
+		uniq := named[:0]
+		for i, m := range named {
+			if i == 0 || m != named[i-1] {
+				uniq = append(uniq, m)
+			}
+		}
+		set := strings.Join(uniq, "\x00")
+		key := gradleAccessor(alias)
+		if prev, seen := members[key]; seen {
+			if prev != set {
+				clash[key] = true
+			}
+			if bundleFrom[key] < alias {
+				continue // the first alias as written is kept, whatever the map's order
+			}
+		}
+		bundles[key], members[key], bundleFrom[key] = decls, set, alias
+	}
+	for key, decls := range bundles {
+		if !clash[key] {
+			libs[name+".bundles."+key] = decls
+		}
 	}
 	return vars, libs
+}
+
+// gradleCatalogueSays is what a catalogue's library declares, for telling
+// two aliases that normalize alike apart: its coordinate, its version or why
+// it has none, and whether a version is written.
+func gradleCatalogueSays(d gradleDecl) string {
+	return d.group + ":" + d.artifact + ":" + d.version + ":" + d.reason + ":" + strconv.FormatBool(strings.Count(d.written, ":") >= 2)
 }
 
 // gradleCatalogueVersion is the one version a catalogue's version value
@@ -1210,7 +578,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 	// applied is one BOM: its effective model, or, for one whose content is
 	// not known, why.
 	type applied struct {
-		ctx      *pomContext
+		ctx      *mvnEffective
 		missing  string
 		enforced bool
 		decl     gradleDecl
@@ -1279,7 +647,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 		}
 	}
 	var springBOMs, platforms []applied
-	rd := &pomReading{}
+	rd := &mvnReading{}
 	whole := map[string]bool{} // "g:a:v" of each BOM obtained whole
 	for i, g := range ordered {
 		p := g.decl
@@ -1300,7 +668,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 			*into = append(*into, applied{missing: unknown, enforced: p.enforced, decl: p, own: g.own, gap: reason})
 			continue
 		}
-		c := t.pom.context(bom)
+		c := t.pom.effective(bom, mvnRoleGradle, nil)
 		if i < nSpring {
 			// Spring's plugin reads a BOM with the project's properties,
 			// and the import's own bomProperty ones, over the BOM's
@@ -1309,7 +677,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 			// BOM's 2.14.1 stored). A model of its own: the shared one is
 			// the BOM as its own properties make it, which is what a
 			// platform(...) of it is.
-			c = t.pom.newContext(bom)
+			c = t.pom.newEffective(bom, mvnRoleGradle, nil)
 			props := p.bomProps
 			c.over = func(name string) (string, bool) {
 				if v, ok := props[name]; ok {
@@ -1321,7 +689,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 		// Walk the BOM's own imports now, so that whether it was read whole
 		// is known before anything is decided from it (a lookup of a
 		// coordinate nothing manages visits every import).
-		_, _, _, bomGap, _ := c.managed(rd, "\x00", "\x00")
+		_, _, _, _, bomGap, _ := c.managedVersion(rd, "\x00", "\x00", pomDepKind{})
 		*into = append(*into, applied{ctx: c, enforced: p.enforced, decl: p, own: g.own, gap: bomGap})
 		if bomGap == "" {
 			whole[p.group+":"+p.artifact+":"+p.version] = true
@@ -1403,7 +771,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 				}
 				continue
 			}
-			v, found, stop, via, g, passed := bom.ctx.ask(rd, d.group, d.artifact)
+			v, found, stop, via, g, passed := bom.ctx.managedVersion(rd, d.group, d.artifact, pomDepKind{})
 			gap = worseReason(gap, g)
 			via = mergeHosts(chainHosts(bom.ctx.chain), via)
 			record(&all, v, found, stop, via, passed)
@@ -1466,7 +834,7 @@ func (t *gradleTree) applyPlatforms(b *gradleBuild, own, inherited []gradleDecl,
 					byPlugin = answer{kind: saysNotKnown, reason: bom.missing}
 					break
 				}
-				v, found, stop, via, g, passed := bom.ctx.ask(rd, d.group, d.artifact)
+				v, found, stop, via, g, passed := bom.ctx.managedVersion(rd, d.group, d.artifact, pomDepKind{})
 				gap = worseReason(gap, g)
 				switch {
 				case passed != "":

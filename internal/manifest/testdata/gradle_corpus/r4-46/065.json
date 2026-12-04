@@ -1,0 +1,22 @@
+{
+ "source": "r4-46",
+ "index": 65,
+ "name": "L43 apply from rootDir string chain",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\napply from: \"$rootDir/x.gradle\"\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n",
+  "x.gradle": "ext.v = '5.0'\napply from: \"$rootDir/y.gradle\"\n",
+  "y.gradle": "ext.v = ext.v + '.1'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "5.0.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

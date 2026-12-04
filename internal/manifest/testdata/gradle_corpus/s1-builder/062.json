@@ -1,0 +1,35 @@
+{
+ "source": "s1-builder",
+ "index": 62,
+ "name": "rootProject names the root's own property, whatever the subproject has",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:${rootProject.ext.libVersion}\"\n    implementation \"g:own:${project.ext.libVersion}\"\n    implementation \"g:short:${rootProject.libVersion}\"\n}\n",
+  "build.gradle": "ext.libVersion = '2.0'\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:own",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:short",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

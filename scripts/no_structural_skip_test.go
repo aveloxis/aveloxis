@@ -21,6 +21,7 @@ var envSkipVocabulary = regexp.MustCompile(strings.Join([]string{
 	`not installed`, `not on PATH`, `not found on PATH`, `no go toolchain`, `git not available`, `sha256sum nor shasum`,
 	`running as root`, `root ignores`, `permission bits`, `can create directories under a read-only parent`,
 	`only on darwin`, `acts only on darwin`, `symlinks (unavailable|unsupported)`, `shell-script fakes`,
+	`only on a case-sensitive file system`, `only on a case-insensitive file system`, // review 55, approved by the operator 2026-12-02: a Gradle corpus recording made on one kind of file system holds only there
 	`timing comparison`, `cannot start sleep`, `cannot spawn`, `pgrep never saw`, `the closed port answered`, "`false` did not fail",
 	`cannot CREATE ROLE`, `cannot GRANT`, `CREATEDB`, `cannot create scratch roles`, `pg_hba does not admit`,
 	`must be a URL so the viewer`, `premise gone on this server`, `no background workers visible`,

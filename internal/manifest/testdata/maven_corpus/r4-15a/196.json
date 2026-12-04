@@ -1,0 +1,20 @@
+{
+ "source": "r4-15a",
+ "index": 196,
+ "name": "b89 settings profile property and pom's active profile property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n",
+  ".mvn/maven.config": "-s\n.mvn/settings.xml\n",
+  ".mvn/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><properties><lib.version>6</lib.version></properties></profile></profiles><activeProfiles><activeProfile>s</activeProfile></activeProfiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "6"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

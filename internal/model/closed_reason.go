@@ -49,6 +49,13 @@ type OpenFinding struct {
 	// last decided the finding; nil on a finding never decided under the
 	// rule.
 	DecidedAskedAt *time.Time
+	// The rest of what a write of the finding would carry (0.29.245): a
+	// re-link compares it with the row it would write, and confirms the
+	// finding without writing when nothing differs.
+	FixedVersion        string
+	IntroducedVersion   string
+	DeclaredRequirement string
+	DependencyScope     string // as stored (StoredScope)
 }
 
 // DecisionGuard is what a closing scan knows about its own age: when it read
@@ -59,4 +66,10 @@ type OpenFinding struct {
 type DecisionGuard struct {
 	TargetsReadAt time.Time
 	AnswerAskedAt map[string]time.Time
+	// ScopeKeys (0.29.245) limits a close to the findings of these
+	// packages (package keys). nil is the whole repository, a scan's close;
+	// a re-link passes the packages of the advisories it re-links, and
+	// closes nothing else. A finding with no stored key is outside every
+	// scope.
+	ScopeKeys []string
 }

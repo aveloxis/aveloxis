@@ -1,0 +1,48 @@
+{
+ "source": "r6-19",
+ "index": 120,
+ "name": "c12 reactor: options file jvm.options, maven.config -Dw",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>a</module><module>b</module></modules><dependencies><dependency><groupId>g</groupId><artifactId>w</artifactId><version>${w}</version></dependency></dependencies></project>\n",
+  "a/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>a</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "b/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>b</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=jvm.options\n",
+  "jvm.options": "-Dv=12.0\n",
+  "a/jvm.options": "-Dv=12.1\n",
+  ".mvn/maven.config": "-Dw=12.5\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/pom.xml",
+   "module": "a",
+   "dep": "g:m",
+   "tool": "12.0"
+  },
+  {
+   "manifest": "a/pom.xml",
+   "module": "a",
+   "dep": "g:w",
+   "tool": "12.5"
+  },
+  {
+   "manifest": "b/pom.xml",
+   "module": "b",
+   "dep": "g:m",
+   "tool": "12.0"
+  },
+  {
+   "manifest": "b/pom.xml",
+   "module": "b",
+   "dep": "g:w",
+   "tool": "12.5"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:w",
+   "tool": "12.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

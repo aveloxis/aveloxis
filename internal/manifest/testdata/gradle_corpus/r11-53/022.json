@@ -1,0 +1,21 @@
+{
+ "source": "r11-53",
+ "index": 22,
+ "name": "E E01 a regular FILE named gradle at the build root",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle": "#!/bin/sh\necho not gradle\n",
+  "gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r53'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

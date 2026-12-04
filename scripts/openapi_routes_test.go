@@ -966,6 +966,23 @@ func TestOpenAPIHasNoUnquotedYAML11Booleans(t *testing.T) {
 	}
 }
 
+// TestOpenAPIUsesNoNullableKeyword: the document is OpenAPI 3.1, which has
+// no `nullable` keyword (a reader ignores it, and the field then reads as
+// never null). A field that can be null is `type: [X, "null"]`. Nine were
+// written the 3.0 way in 0.29.247 to 0.29.250.
+func TestOpenAPIUsesNoNullableKeyword(t *testing.T) {
+	spec := srctest.Read(t, openAPISpecPath)
+	if !strings.Contains(spec, "\nopenapi: 3.1") {
+		t.Fatalf("%s no longer declares OpenAPI 3.1: this rule is about that version; review it", openAPISpecPath)
+	}
+	srctest.MinCount(t, "fields typed as possibly null", strings.Count(spec, `, "null"]`), 30)
+	for i, line := range strings.Split(spec, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "nullable:") {
+			t.Errorf("%s:%d: `nullable` is not an OpenAPI 3.1 keyword; write the type as [X, \"null\"]", openAPISpecPath, i+1)
+		}
+	}
+}
+
 // TestOpenAPIAccessClassifierFixtures drives apiAccess with each class.
 func TestOpenAPIAccessClassifierFixtures(t *testing.T) {
 	calls := func(names ...string) apiHandlerFacts {

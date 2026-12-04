@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 103,
+ "name": "g14 extensions.xml declaration, comment, namespace, empty",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/extensions.xml": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!-- none -->\n<extensions xmlns=\"http://maven.apache.org/EXTENSIONS/1.0.0\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">\n</extensions>\n",
+  ".mvn/maven.config": "-Dv=14.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "14.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

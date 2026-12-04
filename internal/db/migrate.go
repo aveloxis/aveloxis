@@ -2972,6 +2972,83 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// release", and the first lockfile phase after the deploy writes them.
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_read_at", "TIMESTAMPTZ")
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_unread_reason", "TEXT")
+	// 0.29.237 (summary/70, 5.1): the advisory store's index, seed and
+	// foreign key.
+	migrateAdvisoryStore(ctx, pg, logger, errs)
+}
+
+// migrateAdvisoryStore runs the advisory store's migrate steps
+// (advisory_seed.go has each of them and the reasons for their order): the
+// findings index; the seed from the finding copies, ledgered (the ledger
+// records completion only: an interrupted seed starts again at the first
+// window, which is safe because every statement has a real arbiter and
+// none overwrites a row); the foreign key with its orphan passes.
+func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	// 0.29.238: a text cursor for a walk over a text key (the advisory
+	// drain). The table exists on every fleet since 0.29.173, so the
+	// column needs its own guard.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.program_markers", "cursor_text", "TEXT NOT NULL DEFAULT ''")
+	// 0.29.240: the stored facts. The table exists on a database that ran
+	// 0.29.237, so each column needs its own guard.
+	// relink_on joined advisory_settings at 0.29.244, four versions after
+	// the table: a database that ran a build in between has the table
+	// without it (review round 5; SR-8).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_settings", "relink_on", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// The band became nullable at the same release (a row can exist for
+	// the re-link switch before any band is stored); the same databases
+	// have it NOT NULL, and SetAdvisoryRelink's insert of a row with no band
+	// failed on every start there (C-F1, round 1 of the chunk-2 review).
+	// Idempotent: a nullable column stays so. One row, no rewrite.
+	execMigrationStep(ctx, pg, logger, errs, "v0.29.244 advisory_settings band DROP NOT NULL",
+		`ALTER TABLE aveloxis_ops.advisory_settings ALTER COLUMN likely_upper DROP NOT NULL, ALTER COLUMN likely_lower DROP NOT NULL`)
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.238's two columns (review round 1, D3): they had no guard, so a
+	// database that ran exactly 0.29.237, which creates the table without
+	// them, would have failed every drain batch on an undefined column.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_failures", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_retry_at", "TIMESTAMPTZ")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited_sources", "TEXT[] NOT NULL DEFAULT '{}'")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "likely", "BOOLEAN NOT NULL DEFAULT FALSE")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "cve_rejected", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.244: the findings' package key and its index. The column is
+	// added before the index that names it (SR-8); the index is built
+	// here, concurrently, never by the base DDL (SR-2).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "package_key", "TEXT")
+	// 0.29.256: the scanned version, beside the key it is read with.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "scanned_version", "TEXT")
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_repo_deps_vulns_package_key",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_repo_deps_vulns_package_key
+		 ON aveloxis_data.repo_deps_vulnerabilities (package_key)
+		 WHERE package_key IS NOT NULL`)
+	ensureAdvisoryFindingsIndex(ctx, pg, logger, errs)
+	runOnce(ctx, pg, logger, errs, "v0.29.237 seed the advisory store from the finding copies", func(errs *[]error) {
+		seedAdvisoryStoreStep(ctx, pg, logger, errs)
+	})
+	ensureAdvisoryForeignKey(ctx, pg, logger, errs)
+	// 0.29.239: the first-fill hold starts with the deploy that seeds the
+	// store (advisory_owed.go). Started once; a later migrate finds it.
+	if err := pg.StartAdvisoryFirstFillHold(ctx); err != nil {
+		logger.Error("schema migration error", "step", "start the advisory first-fill hold", "error", err)
+		*errs = append(*errs, fmt.Errorf("start the advisory first-fill hold: %w", err))
+	}
+	// R4-4 (2026-12-02): the digest of each advisory's source statements,
+	// and its baseline for the rows that have none. The table exists on
+	// every database that ran 0.29.237, so the column needs its guard
+	// (SR-8). The fill is not ledgered: it runs at every migrate and
+	// touches only rows with no digest, which a release before this one
+	// may have created meanwhile.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "assertions_digest", "TEXT")
+	if n, err := pg.fillAdvisoryAssertionsDigests(ctx); err != nil {
+		logger.Error("schema migration error", "step", "fill the advisories' assertion digests", "error", err)
+		*errs = append(*errs, fmt.Errorf("fill the advisories' assertion digests: %w", err))
+	} else if n > 0 {
+		logger.Info("filled the assertion digest of advisories that had none; no stamp is owed for it", "advisories", n)
+	}
+	// R7W-1 (review round 1 of 0.29.301): the clock of the digest's last
+	// run, apart from its window's end. The table exists on every database
+	// that ran 0.29.248, so the column needs its guard (SR-8). NULL until a
+	// run evaluates its window; DigestWindow reads last_sent_at then.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.vuln_digest_state", "last_run_at", "TIMESTAMPTZ")
 }
 
 // MigrateAdvisoryLockID is the postgres advisory-lock id used by

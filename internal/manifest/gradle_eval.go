@@ -1,0 +1,3762 @@
+// SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
+// SPDX-License-Identifier: MIT
+
+package manifest
+
+// The Gradle reader in Gradle's own evaluation order (summary/76; the plan,
+// summary/reader-corpus/gradle/gr1-plan.md). Stages A to E:
+//
+//	A  build discovery: the build a build file belongs to is found as Gradle
+//	   finds it (BuildLayoutFactory.findLayoutRecursively: the nearest
+//	   directory upward holding a settings file; a buildSrc directory is a
+//	   build of its own, isBuildSrc; no settings file: the start directory
+//	   with an empty one, getLayoutWithDefaultSettingsFile, measured with
+//	   Gradle 9.9.1);
+//	B  the build root's gradle.properties (javaPropertiesLoad);
+//	C  the settings file, evaluated in one pass (gradleSettings): the
+//	   project tree as DefaultSettings.include builds it;
+//	D  each project's properties (DefaultGradlePropertiesController:
+//	   root, then the project's own directory);
+//	E  every project in Gradle's configuration order (ProjectOrderingUtil:
+//	   depth, then path, case-insensitively), each script in Gradle's two
+//	   phases (buildscript {} and plugins {} first, then the body top to
+//	   bottom), cross-project blocks run on their targets where they are
+//	   written, apply from run where it is written, afterEvaluate after the
+//	   script; every name looked up as ExtensibleDynamicObject does at that
+//	   point (gEval.lookupOn).
+//
+// What cannot be evaluated is a value too: gVal.known false. A statement the
+// evaluator cannot evaluate makes unknown the names it could set, for the
+// projects it applies to, from that point (poison, wild).
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf16"
+
+	"github.com/aveloxis/aveloxis/internal/model"
+)
+
+// gVal is one value: a string, or unknown (known false: the build sets it to
+// something the reader cannot work out).
+type gVal struct {
+	s     string
+	known bool
+	// isMap: the name holds a map (ext.x = [k: ..]); entry: the value is an
+	// entry of one (x.k), which is no property of the project named x.k.
+	isMap, entry bool
+	// isBool: a Boolean (true, false, a comparison), not a String: Groovy
+	// truth differs (castToBoolean).
+	isBool bool
+	// alias: a local holding the project ("project"), the root project
+	// ("root") or an extra-properties object ("ext", "rootext"): def p =
+	// project; p.version = ..  writes the project's version.
+	alias string
+}
+
+// gProject is one project of a build (DefaultProjectDescriptor and the
+// project's own state as the evaluation goes).
+type gProject struct {
+	path, name, dir string
+	buildFileName   string // set by settings; "" = the default names
+	buildFile       string // resolved, absolute; "" when none exists
+	parent          *gProject
+	children        []*gProject
+	depth           int
+	// props are the project-scoped gradle properties: the root's, then the
+	// project directory's (ProjectScopedGradleProperties.loadNewState).
+	props map[string]string
+	// bean are the project's own properties of the five names
+	// ProjectPropertySettingBuildLoader.assignSelectedPropertiesDirectly
+	// takes from gradle.properties, and what the scripts set on them.
+	bean map[string]gVal
+	// ext is the extra properties' storage; wild: a statement that could
+	// have set ANY name ran on this project (then a name not in ext is
+	// unknown, not looked for further).
+	ext  map[string]gVal
+	wild bool
+	// locking: dependencyLocking seen for the project (stage H, later).
+	evaluated, evaluating bool
+	after                 []gDeferred
+	// Lock state (stage H, gradle_lock.go), as the statements left it in
+	// the order they ran: lockDefault what every configuration was last
+	// set to (1 activated, -1 deactivated: lockAllConfigurations,
+	// unlockAllConfigurations, configurations.all { .. }), lockConf a
+	// configuration set one by one since; lockMode "" (DEFAULT),
+	// "LENIENT", "STRICT" or "?" (not read); lockFile the moved lock file
+	// (lockFileUnknown: moved where the reader cannot work out);
+	// lockIgnored the ignoredDependencies patterns (lockIgnoredBad: one
+	// Gradle refuses); lockUnknown: a statement that could change any of
+	// them was not evaluated.
+	lockDefault     int8
+	lockConf        map[string]bool
+	lockMode        string
+	lockFile        string
+	lockFileUnknown bool
+	lockIgnored     []string
+	lockIgnoredBad  bool
+	lockUnknown     bool
+	// multi: names the project's ext was given more than one value
+	// (springProperty).
+	multi map[string]bool
+	idx   int // place in Gradle's order
+	// dirUnknown: the settings move it somewhere the reader cannot work out.
+	dirUnknown bool
+	// beanOpen: a plugin that is not Gradle's own was applied: what it sets
+	// on the project's own properties (version, group) is not known.
+	beanOpen bool
+	segs     []string
+}
+
+// gDeferred is a closure run later: afterEvaluate.
+type gDeferred struct {
+	file     string
+	lo, hi   int
+	locals   *gLocals
+	manifest string
+	poison   bool
+	onlyRoot bool // gradle.rootProject { }: the root project alone
+}
+
+// gLocals are a script's local variables (def, val, var), visible in its
+// closures and nowhere else. A local declared inside a block (an if's, a
+// closure's) is the block's: level is the depth of blocks (evWalk's) its
+// scope was opened at, and the scope is left when that block closes
+// (whole-chunk review round 2, G2-3: a def in an earlier block hid a
+// catalogue after it).
+type gLocals struct {
+	m      map[string]gVal
+	parent *gLocals
+	level  int
+}
+
+// gManifest is what the evaluation gives one build file (the manifest the
+// rows are stored under): the declarations made by its own statements (and
+// by the scripts it applies), for whichever project they ran on.
+type gManifest struct {
+	decls   []gradleDecl
+	site    []string
+	bySite  map[string]int
+	repos   []gradleRepo
+	boms    []gradleDecl
+	managed []gradleDecl
+	plugins map[string]string
+	// repoTarget runs beside repos: the project each was declared for.
+	repoTarget []string
+}
+
+// declare gives the local name the value v in the innermost block open
+// where it is declared: a scope for that block is opened at its first
+// local.
+func (ev *gEvalCtx) declare(name string, v gVal) {
+	if ev.locals.level != ev.level || ev.locals.m == nil {
+		ev.locals = &gLocals{m: map[string]gVal{}, parent: ev.locals, level: ev.level}
+	}
+	ev.locals.m[name] = v
+}
+
+// findLocal is the locals' find, each scope it looks in charged to the
+// work bound (nested blocks each with a local are a chain as long as the
+// nesting).
+func (ev *gEvalCtx) findLocal(name string) (gVal, bool, *gLocals) {
+	for l := ev.locals; l != nil; l = l.parent {
+		ev.e.charge(1)
+		if v, ok := l.m[name]; ok {
+			return v, true, l
+		}
+	}
+	return gVal{}, false, nil
+}
+
+// leaveBlocks closes the scopes of the blocks deeper than level (evWalk's
+// pop).
+func (ev *gEvalCtx) leaveBlocks(level int) {
+	ev.level = level
+	for ev.locals != nil && ev.locals.level > level {
+		ev.locals = ev.locals.parent
+	}
+}
+
+// gEval is one build: its settings, projects and rows.
+type gEval struct {
+	t         *gradleTree
+	root      string
+	rootProps map[string]string
+	projects  map[string]*gProject
+	order     []*gProject
+	byFile    map[string]*gProject // by the build file's path, or its identity (gradleFileID) through a link
+	// unknownUnder are directories under which a directory's project
+	// status is not known (an include the settings evaluation could not
+	// evaluate); unknownAll: every directory's.
+	unknownUnder []string
+	unknownAll   bool
+	gext         map[string]gVal
+	gextWild     bool
+	hooks        []gDeferred
+	staticVars   map[string]string // buildSrc constants and catalogue versions
+	libs         *gradleLibs       // catalogue accessors
+	catalogues   map[string]bool   // the catalogues' names (libs), whose versions are in staticVars
+	// imported: the catalogues Gradle imports (libs.versions.toml, the
+	// ones the settings create), each an extension of every project; the
+	// others in catalogues are read by a known difference (loadStatic).
+	imported     map[string]bool
+	scripts      map[string]string
+	buildLogic   bool
+	toks         map[string]*gradleIndex
+	locks        map[string]GradleLockState
+	mOrder       []string     // the manifests in the order they were first read
+	settingsRepo []gradleRepo // the settings file's repositories
+	braces       map[string][]int32
+	// suspect are the names a write the evaluator does not model may set
+	// (gradle_writes.go): unknown from the moment the file that holds the
+	// write is read. suspectAll: too many to hold.
+	suspect    map[string]bool
+	suspectAll bool
+	// lockRefs are the tokens of each file that name the lock state's DSL
+	// (review 47, I2); lockDone the ones the evaluator read. A reference
+	// left unread makes every project's lock state unknown.
+	// listed and included are the script-plugin directories and the
+	// included builds already read (by resolved path).
+	listed, included map[string]bool
+	legacy           map[string]gLegacyLock
+	lockRefs         map[string][]int
+	lockDone         map[string]map[int]bool
+	manifests        map[string]*gManifest
+	mark0            int
+	work, limit      int
+	entries          int
+	over             bool
+	unread           string
+	broken           error
+}
+
+// gradleEvalWorkMax bounds the tokens walked (and the lookups made) in one
+// build: a block over N projects walks its body N times, as Gradle runs it.
+// Derived from the child's CPU limit (plan section 7): a quarter of 180 s is
+// 45 s; the slowest path measured walks 26 million tokens a second (a
+// settings loop whose body is one long include, 4e8 in 15.3 s,
+// TestTheGradleEvaluatorStaysInsideTheChildsLimits), so 45 s is 1.2e9; the
+// bound is a third of that, for a slower machine than the one measured.
+const gradleEvalWorkMax = 400_000_000
+
+// gradleEvalWorkLimit is the bound in force (a test lowers it).
+var gradleEvalWorkLimit = gradleEvalWorkMax
+
+// gradleEvalEntriesMax bounds the names the projects of one build hold in
+// all: a quarter of the child's 2048 MiB at 300 bytes a name (measured: 137
+// to 169 bytes of heap a name in use, the map entry, its key and the value
+// header, TestTheGradleEvaluatorStaysInsideTheChildsLimits; values are
+// shared, not copied). About 1.8 million: an honest build of 3,000 projects
+// with 200 names each holds 600,000.
+const gradleEvalEntriesMax = (2048 << 20) / 4 / 300
+
+// gradlePathMax is Linux's PATH_MAX: no project directory is longer.
+const gradlePathMax = 4096
+
+// errGradleBuildTooCostly: the build asks more evaluation than one reading
+// may do (gradleEvalWorkMax); nothing is taken from it.
+var errGradleBuildTooCostly = errors.New("the Gradle build asks more evaluation than one reading does (gradleEvalWorkMax); nothing was taken from it")
+
+// gradleBuildRoot is stage A for the directory of a build file.
+func (t *gradleTree) gradleBuildRoot(dir string) string {
+	for d := filepath.Clean(dir); t.within(d); d = filepath.Dir(d) {
+		if t.gradleIsBuildRoot(d) {
+			return d
+		}
+		if d == t.root {
+			break
+		}
+	}
+	return filepath.Clean(dir)
+}
+
+// gradleIsBuildRoot: a directory with a settings file (a link to one
+// inside the clone is one: Gradle's File.isFile follows it, review 47),
+// or a buildSrc.
+func (t *gradleTree) gradleIsBuildRoot(d string) bool {
+	for _, name := range []string{"settings.gradle", "settings.gradle.kts", "settings.gradle.dcl"} {
+		if _, ok := t.gradleFile(filepath.Join(d, name)); ok {
+			return true
+		}
+	}
+	return filepath.Base(d) == "buildSrc"
+}
+
+// evalFor is the evaluated build a build file belongs to: the OUTERMOST
+// build whose settings make it a project's build file (the build started at
+// the repository's root, as the Maven reader answers for the root-started
+// build: a directory with a settings file of its own that an outer build
+// includes is read as that build's project), else the build stage A finds
+// for it.
+func (t *gradleTree) evalFor(path string) *gEval {
+	path = filepath.Clean(path)
+	var roots []string
+	for d := filepath.Dir(path); t.within(d); d = filepath.Dir(d) {
+		if t.gradleIsBuildRoot(d) {
+			roots = append(roots, d)
+		}
+		if d == t.root {
+			break
+		}
+	}
+	for k := len(roots) - 1; k >= 1; k-- {
+		e := t.evalAt(roots[k])
+		if p, _ := e.status(path); p != nil {
+			return e
+		}
+		// An outer build whose settings could include this directory and
+		// were not evaluated: which build the file is in is not known, and
+		// the inner build's answer is not taken for it (plan D3).
+		if _, why := e.status(path); why == model.VersionReasonValueNotRead {
+			return e
+		}
+	}
+	return t.evalAt(t.gradleBuildRoot(filepath.Dir(path)))
+}
+
+// evalAt is the build rooted at root, evaluated once.
+func (t *gradleTree) evalAt(root string) *gEval {
+	if t.evals == nil {
+		t.evals = map[string]*gEval{}
+	}
+	if e, ok := t.evals[root]; ok {
+		return e
+	}
+	e := newGEval(t, root)
+	t.evals[root] = e
+	// The resolver's calls count against this evaluation's work bound
+	// (review 52, F3).
+	t.fs.charge = e.charge
+	defer func() { t.fs.charge = nil }()
+	func() {
+		// A reader defect must not end the reading of the whole repository
+		// (review 46, H1): the build is reported not read, and the defect
+		// logged. The fuzz target keeps the defects out.
+		defer func() {
+			if r := recover(); r != nil {
+				e.broken = fmt.Errorf("the Gradle reader failed on this build: %v", r)
+				if t.logger != nil {
+					t.logger.Error("the Gradle reader failed on a build; nothing is taken from it", "build", root, "panic", fmt.Sprint(r))
+				}
+			}
+		}()
+		e.run()
+		if e.lockUnread() {
+			// A reference to the lock state's DSL the evaluator did not
+			// read (code it does not run, a shape it does not know): any
+			// project's lock state may be anything (review 47, I2).
+			for _, p := range e.order {
+				p.lockUnknown = true
+			}
+		}
+	}()
+	return e
+}
+
+// newGEval is an evaluation of the build at root, nothing read yet.
+func newGEval(t *gradleTree, root string) *gEval {
+	return &gEval{t: t, root: root, projects: map[string]*gProject{}, byFile: map[string]*gProject{}, gext: map[string]gVal{},
+		toks: map[string]*gradleIndex{}, locks: map[string]GradleLockState{}, braces: map[string][]int32{}, manifests: map[string]*gManifest{},
+		scripts: map[string]string{}, limit: gradleEvalWorkLimit, suspect: map[string]bool{}, lockRefs: map[string][]int{},
+		lockDone: map[string]map[int]bool{}}
+}
+
+func (e *gEval) charge(n int) bool {
+	e.work += n
+	if e.work > e.limit {
+		e.over = true
+	}
+	return !e.over
+}
+
+func (e *gEval) index(path, content string) *gradleIndex {
+	if x, ok := e.toks[path]; ok {
+		return x
+	}
+	x := newGradleIndex(gradleTokens(content))
+	e.toks[path] = x
+	if strings.HasSuffix(path, ".gradle") || strings.HasSuffix(path, ".gradle.kts") {
+		names, all, steps := gradleUnmodelledWrites(content, strings.HasSuffix(path, ".kts"))
+		e.charge(len(x.toks) + steps)
+		if all {
+			e.suspectAll = true
+		}
+		for name := range names {
+			if len(e.suspect) >= gradleSuspectMax {
+				e.suspectAll = true
+				break
+			}
+			e.suspect[name] = true
+		}
+		for i, t := range x.toks {
+			if t.kind == 'i' && gradleNamesLockState(t.text) {
+				e.lockRefs[path] = append(e.lockRefs[path], i)
+			}
+		}
+	}
+	// Each opening brace's partner, once per file: finding a block's end
+	// by counting from its brace was the square of the file for braces
+	// nested or repeated (TestNoRepeatedUnitIsReadInSuperLinearTime).
+	partner := make([]int32, len(x.toks))
+	var open []int32
+	for i, t := range x.toks {
+		partner[i] = -1
+		if t.kind != 'p' {
+			continue
+		}
+		switch t.text {
+		case "{":
+			open = append(open, int32(i))
+		case "}":
+			if len(open) > 0 {
+				partner[open[len(open)-1]] = int32(i)
+				open = open[:len(open)-1]
+			}
+		}
+	}
+	e.braces[path] = partner
+	return x
+}
+
+// gradleSuspectMax bounds the names the scan of writes holds: past it,
+// every name is taken to be written (a build file has far fewer names than
+// this; the bound keeps a hostile one from holding more than the scan's
+// own tokens).
+const gradleSuspectMax = 1 << 16
+
+// suspectName: a name a write the evaluator does not model may have set
+// (any part of a dotted name, an entry's map or key).
+func (e *gEval) suspectName(name string) bool {
+	if e.suspectAll {
+		return true
+	}
+	if len(e.suspect) == 0 {
+		return false
+	}
+	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '.' || r == '\x01' || r == '[' || r == ']' || r == '\'' || r == '"' }) {
+		if e.suspect[part] {
+			return true
+		}
+	}
+	return false
+}
+
+// gradleLockWords are the names of the lock state's DSL
+// (DependencyLockingHandler, ResolutionStrategy).
+var gradleLockWords = []string{"activateDependencyLocking", "deactivateDependencyLocking", "dependencyLocking", "lockAllConfigurations",
+	"unlockAllConfigurations", "ignoredDependencies", "lockFile", "lockMode"}
+
+// gradleNamesLockState: an identifier (dotted) names one of them.
+func gradleNamesLockState(text string) bool {
+	for _, part := range strings.Split(text, ".") {
+		for _, w := range gradleLockWords {
+			if part == w {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lockRead marks the lock references of path in [lo, hi) as read.
+func (e *gEval) lockRead(path string, lo, hi int) {
+	refs := e.lockRefs[path]
+	k := sort.SearchInts(refs, lo)
+	for ; k < len(refs) && refs[k] < hi; k++ {
+		if e.lockDone[path] == nil {
+			e.lockDone[path] = map[int]bool{}
+		}
+		e.lockDone[path][refs[k]] = true
+	}
+}
+
+// lockRefAt: a lock reference of path lies in [lo, hi).
+func (e *gEval) lockRefAt(path string, lo, hi int) bool {
+	refs := e.lockRefs[path]
+	k := sort.SearchInts(refs, lo)
+	return k < len(refs) && refs[k] < hi
+}
+
+// lockUnread: a lock reference of a file read was not read by the
+// evaluator (it was in code the evaluator does not run, or in a shape it
+// does not know).
+func (e *gEval) lockUnread() bool {
+	for path, refs := range e.lockRefs {
+		for _, r := range refs {
+			if !e.lockDone[path][r] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// blockEnd is the index after the block whose opening brace is at i of the
+// file (gradleSkipBlock's answer, from the partner table).
+func (e *gEval) blockEnd(path string, i int) int {
+	p := e.braces[path]
+	if i < len(p) && p[i] >= 0 {
+		return int(p[i]) + 1
+	}
+	if x, ok := e.toks[path]; ok {
+		return len(x.toks)
+	}
+	return i + 1
+}
+
+// run is stages B to E.
+func (e *gEval) run() {
+	e.mark0 = len(e.t.unreadParts)
+	defer func() {
+		if e.unread == "" && len(e.t.unreadParts) > e.mark0 {
+			e.unread = e.t.unreadParts[e.mark0]
+		}
+	}()
+	if content, ok := e.readRaw(filepath.Join(e.root, "gradle.properties")); ok {
+		props, err := javaPropertiesLoad(content)
+		if err != nil {
+			e.broken = err
+			return
+		}
+		e.rootProps = props
+	}
+	e.loadStatic()
+	e.findScriptPlugins(filepath.Join(e.root, "buildSrc"))
+	root := &gProject{path: ":", name: filepath.Base(e.root), dir: e.root}
+	e.projects[":"] = root
+	e.settings(root)
+	if e.broken != nil || e.over {
+		return
+	}
+	// The project order and each project's files and properties.
+	for _, p := range e.projects {
+		e.order = append(e.order, p)
+	}
+	sort.SliceStable(e.order, func(i, j int) bool { return gradleProjectLess(e.order[i], e.order[j]) })
+	for k, p := range e.order {
+		p.idx = k
+		p.buildFile = ""
+		if !p.dirUnknown {
+			p.buildFile = gradleProjectBuildFile(e.t, p)
+		}
+	}
+	for _, p := range e.order {
+		if p.buildFile == "" {
+			continue
+		}
+		// A project's build file by its path; by the file's identity only
+		// where the path goes through a symbolic link (a project directory
+		// that is a link inside the clone, or a projectDir moved onto one,
+		// is the project of the file the link leads to: review 47, M-3;
+		// two projects whose build files are one file through a link give
+		// it to the first in Gradle's order). The identity is os.SameFile
+		// of what the clone's root says the file is (gradleFileID): a read
+		// through up to 16 links has one, as the read has its file (review
+		// 54, F1: a path with every link followed had none past 8). A hard
+		// link is another path, so another file, as Gradle takes it (review
+		// 52, F2), except when one of the two is reached through a symbolic
+		// link: then the two share the identity (a known difference, review
+		// 53 H08-H10; git never checks out hard links).
+		key := filepath.Clean(p.buildFile)
+		if e.t.gradleViaLink(p.buildFile) {
+			key = e.t.gradleFileID(p.buildFile)
+		}
+		if key != "" {
+			if _, taken := e.byFile[key]; !taken {
+				e.byFile[key] = p
+			}
+		}
+	}
+	for _, p := range e.order {
+		p.props = e.rootProps
+		if p.dir != e.root {
+			if content, ok := e.readRaw(filepath.Join(p.dir, "gradle.properties")); ok {
+				own, err := javaPropertiesLoad(content)
+				if err != nil {
+					e.broken = err
+					return
+				}
+				merged := make(map[string]string, len(e.rootProps)+len(own))
+				for k, v := range e.rootProps {
+					merged[k] = v
+				}
+				for k, v := range own {
+					merged[k] = v
+				}
+				p.props = merged
+			}
+		}
+		p.bean = map[string]gVal{}
+		p.ext = map[string]gVal{}
+		for _, n := range []string{"version", "group", "status", "description"} {
+			if v, ok := p.props[n]; ok {
+				p.bean[n] = gVal{s: v, known: true}
+			}
+		}
+	}
+	// Settings hooks (gradle.allprojects {} and the like) run on each
+	// project before any build script.
+	for _, h := range e.hooks {
+		for _, p := range e.order {
+			if h.onlyRoot && p.path != ":" {
+				continue
+			}
+			e.runRange(h.file, h.lo, h.hi, p, h.locals, "", h.poison)
+		}
+	}
+	for _, p := range e.order {
+		if e.over || e.broken != nil {
+			return
+		}
+		e.evaluate(p)
+	}
+}
+
+// gradleProjectLess is ProjectOrderingUtil.compare within one build: depth,
+// then the path segment by segment, case-insensitively (Path.compareTo with
+// GUtil.caseInsensitive()), a shorter path first when one is a prefix.
+func gradleProjectLess(a, b *gProject) bool {
+	if a.depth != b.depth {
+		return a.depth < b.depth
+	}
+	as, bs := a.segments(), b.segments()
+	for i := 0; i < len(as) && i < len(bs); i++ {
+		if c := gradleCaseInsensitive(as[i], bs[i]); c != 0 {
+			return c < 0
+		}
+	}
+	return len(as) < len(bs)
+}
+
+// segments are the project path's elements, worked out once.
+func (p *gProject) segments() []string {
+	if p.segs == nil {
+		p.segs = strings.Split(strings.TrimPrefix(p.path, ":"), ":")
+	}
+	return p.segs
+}
+
+// gradleCaseInsensitive is GUtil.caseInsensitive() (base-services
+// org/gradle/util/internal/GUtil.java 188-198): String.compareToIgnoreCase,
+// then String.compareTo, ported over UTF-16 code units from the JDK that
+// runs Gradle here (OpenJDK 27.0.1, java/lang/StringUTF16.java
+// compareToCIImpl 692-726, compareCodePointCI 729-747, codePointIncluding
+// 755-775; StringLatin1.compareToCI 240-258 gives the same order for Latin-1
+// strings). Character.toUpperCase/toLowerCase are Go's unicode tables: a
+// character whose case mapping differs between the two Unicode versions is
+// a known difference.
+func gradleCaseInsensitive(a, b string) int {
+	x, y := utf16.Encode([]rune(a)), utf16.Encode([]rune(b))
+	if c := gradleCompareToCI(x, y); c != 0 {
+		return c
+	}
+	// String.compareTo: the first differing unit, else the lengths.
+	for i := 0; i < len(x) && i < len(y); i++ {
+		if x[i] != y[i] {
+			return int(x[i]) - int(y[i])
+		}
+	}
+	return len(x) - len(y)
+}
+
+func gradleCompareToCI(x, y []uint16) int {
+	for k1, k2 := 0, 0; k1 < len(x) && k2 < len(y); k1, k2 = k1+1, k2+1 {
+		cp1, cp2 := rune(x[k1]), rune(y[k2])
+		if cp1 == cp2 || gradleCompareCodePointCI(cp1, cp2) == 0 {
+			continue
+		}
+		cp1, n1 := gradleCodePointIncluding(x, cp1, k1)
+		k1 += n1
+		cp2, n2 := gradleCodePointIncluding(y, cp2, k2)
+		k2 += n2
+		if d := gradleCompareCodePointCI(cp1, cp2); d != 0 {
+			return d
+		}
+	}
+	return len(x) - len(y)
+}
+
+func gradleCompareCodePointCI(cp1, cp2 rune) int {
+	cp1, cp2 = unicode.ToUpper(cp1), unicode.ToUpper(cp2)
+	if cp1 != cp2 {
+		cp1, cp2 = unicode.ToLower(cp1), unicode.ToLower(cp2)
+		if cp1 != cp2 {
+			return int(cp1 - cp2)
+		}
+	}
+	return 0
+}
+
+// gradleCodePointIncluding: a surrogate pair's code point, and 1 when the
+// pair's second unit was taken (the JDK's negated return).
+func gradleCodePointIncluding(s []uint16, cp rune, i int) (rune, int) {
+	if !utf16.IsSurrogate(cp) {
+		return cp, 0
+	}
+	if cp >= 0xDC00 { // low
+		if i > 0 && s[i-1] >= 0xD800 && s[i-1] < 0xDC00 {
+			return utf16.DecodeRune(rune(s[i-1]), cp), 0
+		}
+		return cp, 0
+	}
+	if i+1 < len(s) && s[i+1] >= 0xDC00 && s[i+1] < 0xE000 {
+		return utf16.DecodeRune(cp, rune(s[i+1])), 1
+	}
+	return cp, 0
+}
+
+// gradleProjectBuildFile: the settings' buildFileName, else the first of
+// build.gradle, build.gradle.kts (ScriptingLanguages: .gradle, .gradle.kts,
+// .gradle.dcl in that order; a .dcl script is not read).
+func gradleProjectBuildFile(t *gradleTree, p *gProject) string {
+	names := []string{"build.gradle", "build.gradle.kts", "build.gradle.dcl"}
+	if p.buildFileName != "" {
+		names = []string{p.buildFileName}
+	}
+	for _, n := range names {
+		f := filepath.Join(p.dir, n)
+		if _, ok := t.gradleFile(f); ok {
+			if strings.HasSuffix(n, ".dcl") {
+				return ""
+			}
+			return f
+		}
+	}
+	return ""
+}
+
+// status says what a build file is: its project, or why it has none.
+func (e *gEval) status(path string) (*gProject, string) {
+	if e.t.gradleIsLink(path) {
+		// The file is a link: Gradle names a build file by the file the
+		// link leads to (Project.getBuildFile is canonical); this path is
+		// no project's.
+		return nil, model.VersionReasonNotAProject
+	}
+	if p, ok := e.byFile[filepath.Clean(path)]; ok {
+		return p, ""
+	}
+	if p, ok := e.byFile[e.t.gradleFileID(path)]; ok {
+		return p, "" // a project whose build file is this one through a link
+	}
+	dir := filepath.Dir(path)
+	if e.unknownAll {
+		return nil, model.VersionReasonValueNotRead
+	}
+	for _, u := range e.unknownUnder {
+		if dir == u || strings.HasPrefix(dir, u+string(filepath.Separator)) {
+			return nil, model.VersionReasonValueNotRead
+		}
+	}
+	return nil, model.VersionReasonNotAProject
+}
+
+// descendants are p's projects below it, in Gradle's order.
+func (e *gEval) descendants(p *gProject) []*gProject {
+	var out []*gProject
+	var walk func(q *gProject)
+	walk = func(q *gProject) {
+		for _, c := range q.children {
+			out = append(out, c)
+			walk(c)
+		}
+	}
+	walk(p)
+	e.charge(len(out))
+	sort.Slice(out, func(i, j int) bool { return out[i].idx < out[j].idx })
+	return out
+}
+
+// evaluate configures one project (ProjectState.ensureConfigured).
+func (e *gEval) evaluate(p *gProject) {
+	if p.evaluated || p.evaluating {
+		return
+	}
+	p.evaluating = true
+	defer func() { p.evaluating, p.evaluated = false, true }()
+	if p.buildFile != "" {
+		content, ok := e.read(p.buildFile)
+		if ok {
+			e.runScript(p.buildFile, content, p, p.buildFile, nil, true)
+		}
+	}
+	// The hooks run once the script has: an afterEvaluate registered while
+	// they run finds the project evaluated (and is run as code the reader
+	// cannot place, evBlock), never queued again.
+	after := p.after
+	p.after = nil
+	p.evaluated = true
+	for _, d := range after {
+		e.runRange(d.file, d.lo, d.hi, p, d.locals, d.manifest, d.poison)
+	}
+}
+
+// runScript runs one whole script on a target: phase 1 (top-level
+// buildscript {} and plugins {} blocks) when twoPhase, then the rest.
+func (e *gEval) runScript(path, content string, target *gProject, manifest string, locals *gLocals, twoPhase bool) {
+	x := e.index(path, content)
+	scope := &gLocals{m: map[string]gVal{}, parent: locals}
+	if twoPhase {
+		toks := x.toks
+		depth := 0
+		atStart := true
+		for i := 0; i < len(toks); i++ {
+			tk := toks[i]
+			switch {
+			case tk.kind == 'p' && tk.text == "{":
+				depth++
+				atStart = true
+				continue
+			case tk.kind == 'p' && tk.text == "}":
+				depth--
+				atStart = true
+				continue
+			case tk.kind == 'n':
+				atStart = true
+				continue
+			}
+			if depth == 0 && atStart && tk.kind == 'i' && (tk.text == "buildscript" || tk.text == "plugins") &&
+				i+1 < len(toks) && toks[i+1].kind == 'p' && toks[i+1].text == "{" {
+				end := e.blockEnd(path, i+1)
+				b := e.builder(path, x, target, manifest, scope)
+				b.evWalk(toks, i, end, false)
+				e.collect(b)
+				e.applyPlugins(b, target, manifest)
+				i = end - 1
+				atStart = true
+				continue
+			}
+			atStart = false
+		}
+	}
+	b := e.builder(path, x, target, manifest, scope)
+	b.evWalk(x.toks, 0, len(x.toks), twoPhase)
+	e.collect(b)
+}
+
+// runRange runs a closure's body (lo..hi of a file already indexed) on a
+// target.
+func (e *gEval) runRange(path string, lo, hi int, target *gProject, locals *gLocals, manifest string, poison bool) {
+	x, ok := e.toks[path]
+	if !ok || e.over {
+		return
+	}
+	b := e.builder(path, x, target, manifest, &gLocals{m: map[string]gVal{}, parent: locals})
+	if poison {
+		b.ev.poison++
+	}
+	b.evWalk(x.toks, lo, hi, false)
+	e.collect(b)
+}
+
+// gEvalCtx is what a gradleBuild knows while it is read by the evaluator.
+type gEvalCtx struct {
+	e         *gEval
+	target    *gProject
+	file      string
+	manifest  string
+	locals    *gLocals
+	level     int    // the depth of blocks open in evWalk (gLocals.level)
+	poison    int    // > 0: every name set is unknown (an unknown condition)
+	object    int    // > 0: inside a closure of another object
+	task      int    // > 0: inside a task's closure (its ext is the task's)
+	eager     int    // > 0: inside an eager task's closure (task x { }, tasks.create)
+	objBlock  bool   // the assignment being read stands in a closure of another object
+	aliasName string // the name an assignment writes, when it was written through an alias (def e = ext; e.v)
+	deferred  int    // > 0: inside a closure that runs later, or never (plugins.withId, tasks.register, a stored closure)
+	rootExt   int    // > 0: inside rootProject.ext { } (its plain names are the root's extra properties)
+	inExt     int    // > 0: inside ext { }, ext.with { } (its plain names are extra properties, never version/group)
+	projQual  bool
+	owner     string
+	ownerP    *gProject // the project "root" means (evOwner)
+	extNS     bool      // the name is written on the extra properties (ext.x), never a project's own
+	param     string    // the closure's parameter that names the target ({ p -> })
+	explicit  bool
+	local     bool
+	site      int
+	depth     int
+	sets      int // names set so far (evSet), for the safety net in evWalk
+}
+
+// evBegin notes, for the assignment about to be read, whose name its written
+// name is (evOwner) and whether it declares a local (def, val, var).
+func (b *gradleBuild) evBegin(written string, declared bool) {
+	if b.ev == nil {
+		return
+	}
+	b.evOwner(written)
+	b.ev.local = declared && !b.ev.explicit && b.ev.owner == ""
+}
+
+func (b *gradleBuild) evEnd() {
+	if b.ev == nil {
+		return
+	}
+	b.ev.owner, b.ev.explicit, b.ev.extNS, b.ev.local, b.ev.ownerP, b.ev.projQual = "", false, false, false, nil, false
+	b.ev.objBlock, b.ev.aliasName = false, ""
+}
+
+// evWild: a statement that sets a name the reader cannot work out (ext.set
+// with a computed name): any name of the project it runs on.
+func (b *gradleBuild) evWild(written string) {
+	b.evOwner(written)
+	switch {
+	case b.ev.task > 0 && b.ev.owner == "":
+	case b.ev.owner == "root":
+		b.ev.e.setWild(b.ev.e.projects[":"])
+	case b.ev.owner == "gradle":
+		b.ev.e.gextWild = true
+	default:
+		b.ev.e.setWild(b.ev.target)
+	}
+	b.evEnd()
+}
+
+// setWild: from here every name of p is unknown until it is assigned again,
+// the ones it has too (the statement could have set them).
+func (e *gEval) setWild(p *gProject) {
+	// Charged per project too: the callers that mean "any project" call it
+	// for every project (review 46, H2).
+	e.charge(len(p.ext) + 1)
+	for k := range p.ext {
+		p.ext[k] = gVal{}
+	}
+	p.wild = true
+}
+
+// evByProject reads `val x: T by project` (Kotlin): the project property x.
+func (b *gradleBuild) evByProject(name, on string) {
+	p := b.ev.target
+	if on == "rootProject" {
+		p = b.ev.e.projects[":"]
+	}
+	v, ok := b.ev.e.lookupOn(p, name)
+	if !ok {
+		v = gVal{}
+	}
+	b.ev.declare(name, v)
+}
+
+// evSiteOf is a declaration's place for collect.
+func (b *gradleBuild) evSiteOf(group, artifact, config string, platform bool) string {
+	if b.ev == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s#%d#%s#%s:%s#%t", b.ev.file, b.ev.site, config, group, artifact, platform)
+}
+
+// gradleWritten is an expression's tokens as text, for a row's requirement.
+func gradleWritten(toks []gradleTok) string {
+	var sb strings.Builder
+	for _, t := range toks {
+		if sb.Len() > gradleInterpolatedLimit {
+			break
+		}
+		if t.kind == 's' {
+			sb.WriteString("'" + t.text + "'")
+		} else if t.kind != 'n' {
+			sb.WriteString(t.text)
+		}
+	}
+	return sb.String()
+}
+
+func (e *gEval) builder(path string, x *gradleIndex, target *gProject, manifest string, locals *gLocals) *gradleBuild {
+	b := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}, libs: e.libs,
+		idx: x}
+	b.ev = &gEvalCtx{e: e, target: target, file: path, manifest: manifest, locals: locals}
+	return b
+}
+
+// collect moves a reading's declarations to the manifest they are written
+// in. A declaration that runs on several projects (a root file's
+// subprojects { dependencies {} }) is one row: kept when every project gives
+// it the same version, withheld (value_not_read) when they differ.
+func (e *gEval) collect(b *gradleBuild) {
+	if b.ev.manifest == "" {
+		return
+	}
+	m := e.manifests[b.ev.manifest]
+	if m == nil {
+		m = &gManifest{bySite: map[string]int{}}
+		e.manifests[b.ev.manifest] = m
+		e.mOrder = append(e.mOrder, b.ev.manifest)
+	}
+	tag := ""
+	if b.ev.target != nil {
+		tag = b.ev.target.path
+	}
+	for k := range b.boms {
+		b.boms[k].evTarget = tag
+	}
+	for k := range b.managed {
+		b.managed[k].evTarget = tag
+	}
+	for _, d := range b.decls {
+		d.evTarget = tag
+		site := d.evSite
+		if site != "" {
+			if at, ok := m.bySite[site]; ok {
+				if prev := m.decls[at]; prev.version != d.version || prev.reason != d.reason {
+					m.decls[at].version, m.decls[at].reason = "", model.VersionReasonValueNotRead
+				}
+				m.decls[at].evTargets = gradleBitSet(m.decls[at].evTargets, b.ev.target)
+				continue
+			}
+			d.evTargets = gradleBitSet(nil, b.ev.target)
+			m.bySite[site] = len(m.decls)
+		}
+		m.decls = append(m.decls, d)
+		m.site = append(m.site, site)
+	}
+	b.decls = nil
+	m.repos = append(m.repos, b.repos...)
+	for range b.repos {
+		m.repoTarget = append(m.repoTarget, tag)
+	}
+	m.boms = append(m.boms, b.boms...)
+	m.managed = append(m.managed, b.managed...)
+	for id, v := range b.plugins {
+		if b.ev.target != nil && b.ev.manifest == b.ev.target.buildFile {
+			if m.plugins == nil {
+				m.plugins = map[string]string{}
+			}
+			m.plugins[id] = v
+		}
+	}
+}
+
+// gradleBitSet adds p (by its place in Gradle's order) to a declaration's
+// projects.
+func gradleBitSet(bits []uint64, p *gProject) []uint64 {
+	if p == nil {
+		return bits
+	}
+	w := p.idx / 64
+	for len(bits) <= w {
+		bits = append(bits, 0)
+	}
+	bits[w] |= 1 << (uint(p.idx) % 64)
+	return bits
+}
+
+// gradleBitHas: p is one of the projects.
+func gradleBitHas(bits []uint64, p *gProject) bool {
+	if p == nil {
+		return false
+	}
+	w := p.idx / 64
+	return w < len(bits) && bits[w]&(1<<(uint(p.idx)%64)) != 0
+}
+
+// ---- stage C: the settings file.
+
+// settings evaluates the build's settings file (the first of
+// settings.gradle, settings.gradle.kts). What it can do: include, the
+// directories and build file names of projects, included builds,
+// gradle.ext, gradle.allprojects hooks. A statement that could change the
+// project set and is not evaluated makes the status of the directories it
+// could add unknown.
+func (e *gEval) settings(root *gProject) {
+	var path, content string
+	for _, n := range []string{"settings.gradle", "settings.gradle.kts", "settings.gradle.dcl"} {
+		p := filepath.Join(e.root, n)
+		if c, ok := e.read(p); ok {
+			path, content = p, c
+			break
+		}
+		if e.t.gradleExists(p) {
+			// There but not read (too large, or a .dcl script): the project
+			// set is not known.
+			e.unknownAll = true
+			return
+		}
+	}
+	if path == "" {
+		return
+	}
+	x := e.index(path, content)
+	// The settings file's repositories, read as the syntax they are (the
+	// repositories reader of the build files): they serve every project
+	// (dependencyResolutionManagement) or the plugins.
+	sb := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}, idx: x}
+	sb.walk(x.toks, true)
+	e.t.noteRepositories(path, sb)
+	e.settingsRepo = sb.repos
+	s := &gSettingsEval{e: e, x: x, path: path, vars: map[string]gVal{}}
+	s.walk(0, len(x.toks), nil, false)
+	e.includedBuildLogic(x.toks)
+}
+
+// includedBuildLogic: an included build (includeBuild, at the top or in
+// pluginManagement) is the repository's own code, and a plugin it builds
+// is applied by id. Its precompiled script plugins run where they are
+// applied, as buildSrc's do; any other plugin of it is build logic the
+// reader does not run (review 47, O6).
+func (e *gEval) includedBuildLogic(toks []gradleTok) {
+	for i, t := range toks {
+		if t.kind != 'i' || (t.text != "includeBuild" && !strings.HasSuffix(t.text, ".includeBuild")) {
+			continue
+		}
+		e.buildLogic = true
+		args := toks[i+1:]
+		if len(args) > 0 && args[0].kind == 'p' && args[0].text == "(" {
+			args = args[1:]
+		}
+		if len(args) == 0 || args[0].kind != 's' || strings.Contains(args[0].text, "$") {
+			continue // a directory the reader cannot work out: its plugins are unknown code
+		}
+		dir := filepath.Join(e.root, filepath.FromSlash(args[0].text))
+		if e.included[dir] {
+			continue // the same spelling: resolved once
+		}
+		entries, key, ok := e.t.gradleList(dir)
+		if !ok || key == "" || e.included[key] {
+			continue // once per directory (review 48, B3)
+		}
+		if e.included == nil {
+			e.included = map[string]bool{}
+		}
+		e.included[key], e.included[dir] = true, true
+		e.findScriptPlugins(dir)
+		e.charge(1 + len(entries))
+		for _, en := range entries {
+			if e.over {
+				return
+			}
+			if en.IsDir() && !strings.HasPrefix(en.Name(), ".") {
+				e.findScriptPlugins(filepath.Join(dir, en.Name()))
+			}
+		}
+	}
+}
+
+type gSettingsEval struct {
+	e    *gEval
+	x    *gradleIndex
+	path string
+	vars map[string]gVal // settings ext and locals
+}
+
+// gradleSettingsPluginsKnown are the settings plugins the plan's decision D4
+// takes to change no project set and no property.
+var gradleSettingsPluginsKnown = map[string]bool{
+	"com.gradle.develocity": true, "com.gradle.enterprise": true, "com.gradle.common-custom-user-data-gradle-plugin": true,
+	"org.gradle.toolchains.foojay-resolver-convention": true, "org.gradle.toolchains.foojay-resolver": true,
+}
+
+// walk reads the settings statements of lo..hi. bind is an element of a
+// literal loop (it, or a named parameter); poison: inside a condition or a
+// closure the evaluator does not decide.
+func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
+	toks := s.x.toks
+	lastIf := 0 // 1 true, -1 false, 2 unknown, 0 none
+	for i := lo; i < hi; {
+		if !s.e.charge(1) {
+			return
+		}
+		tk := toks[i]
+		if tk.kind == 'n' || (tk.kind == 'p' && tk.text == "}") {
+			i++
+			continue
+		}
+		stmt, end := s.stmt(i)
+		if !s.e.charge(len(stmt)) {
+			return
+		}
+		next := end
+		if end < hi && toks[end].kind == 'p' && toks[end].text == "{" {
+			next = s.e.blockEnd(s.path, end)
+		}
+		head := ""
+		if len(stmt) > 0 && stmt[0].kind == 'i' {
+			head = stmt[0].text
+		}
+		body := func() (int, int) { return end + 1, next - 1 }
+		hasBody := next > end
+		switch {
+		case head == "if" && hasBody:
+			c := s.cond(stmt[1:], bind)
+			lo2, hi2 := body()
+			switch c {
+			case 1:
+				s.walk(lo2, hi2, bind, poison)
+			case 2:
+				s.walk(lo2, hi2, bind, true)
+			}
+			lastIf = c
+			if c == 0 {
+				lastIf = 2
+			}
+			i = next
+			continue
+		case head == "else" && hasBody:
+			lo2, hi2 := body()
+			c := 1
+			if len(stmt) > 1 && stmt[1].kind == 'i' && stmt[1].text == "if" {
+				c = s.cond(stmt[2:], bind)
+				if c == 0 {
+					c = 2
+				}
+			}
+			switch {
+			case lastIf == 1:
+			case lastIf == 2 || c == 2:
+				s.walk(lo2, hi2, bind, true)
+				lastIf = 2
+			case c == 1:
+				s.walk(lo2, hi2, bind, poison)
+				lastIf = 1
+			}
+			i = next
+			continue
+		}
+		lastIf = 0
+		switch {
+		case head == "include" || head == "include." || head == "settings.include":
+			s.include(stmt[1:], bind, poison)
+		case head == "includeFlat":
+			// A sibling of the root: outside the clone's build.
+		case head == "includeBuild" || head == "pluginManagement.includeBuild":
+			// A build of its own (stage A finds its root by its settings).
+		case strings.HasPrefix(head, "project") && len(stmt) > 1:
+			s.projectAssignment(stmt, bind, poison)
+		case head == "rootProject.name" && len(stmt) >= 3 && stmt[1].text == "=":
+			if v := s.value(stmt[2:], bind); len(v) == 1 && v[0].known && !poison {
+				s.e.projects[":"].name = v[0].s
+			}
+		case head == "rootProject.projectDir" || head == "settings.rootProject.projectDir":
+			// rootProject.projectDir = file('x') (review 46, H12): the root
+			// project's directory moves; the build's root (its
+			// gradle.properties, its settings file) does not.
+			root := s.e.projects[":"]
+			if len(stmt) >= 3 && stmt[1].text == "=" {
+				if dir, ok := s.file(stmt[2:], bind); ok && !poison {
+					root.dir = dir
+				} else {
+					root.dirUnknown = true
+					s.e.unknownUnder = append(s.e.unknownUnder, s.e.root)
+				}
+			}
+		case head == "gradle.ext" && hasBody, head == "ext" && hasBody:
+			lo2, hi2 := body()
+			s.walk(lo2, hi2, bind, poison)
+		case strings.HasPrefix(head, "gradle.ext.") || strings.HasPrefix(head, "ext.") || head == "def" || head == "val" || head == "var":
+			s.assignment(stmt, bind, poison)
+		case (head == "gradle.allprojects" || head == "gradle.beforeProject" || head == "gradle.projectsLoaded") && hasBody:
+			lo2, hi2 := body()
+			s.e.hooks = append(s.e.hooks, gDeferred{file: s.path, lo: lo2, hi: hi2, poison: poison || head != "gradle.allprojects"})
+		case head == "gradle.rootProject" && hasBody:
+			lo2, hi2 := body()
+			// Gradle.rootProject(Action): run on the root project when it is
+			// created, before any build script (review 46, M5).
+			s.e.hooks = append(s.e.hooks, gDeferred{file: s.path, lo: lo2, hi: hi2, poison: poison, onlyRoot: true})
+		case head == "plugins" && hasBody:
+			lo2, hi2 := body()
+			for k := lo2; k < hi2; k++ {
+				if toks[k].kind == 'i' && toks[k].text == "id" && k+1 < hi2 {
+					id := ""
+					for m := k + 1; m < hi2 && toks[m].kind != 'n'; m++ {
+						if toks[m].kind == 's' {
+							id = toks[m].text
+							break
+						}
+					}
+					if !gradleSettingsPluginsKnown[id] {
+						s.e.unknownAll = true
+					}
+				}
+			}
+		case hasBody && head == "dependencyResolutionManagement":
+			lo2, hi2 := body()
+			s.settingsCatalogues(lo2, hi2)
+		case hasBody && (head == "pluginManagement" || head == "buildCache" ||
+			head == "develocity" || head == "gradleEnterprise" || head == "toolchainManagement" || head == "buildscript"):
+			// Catalogues, repositories, caches: no project is added here.
+		case len(stmt) > 0 && stmt[0].kind == 'p' && stmt[0].text == "[" && hasBody:
+			s.literalLoop(stmt, end, next, bind, poison)
+		case (head == "listOf" || head == "arrayOf" || head == "setOf") && hasBody:
+			s.kotlinLoop(stmt, end, next, bind, poison)
+		case head != "" && hasBody && (strings.HasSuffix(head, ".each") || strings.HasSuffix(head, ".forEach")):
+			s.namedLoop(stmt, head, end, next, bind, poison)
+		default:
+			if s.mentionsProjects(i, next) {
+				s.e.unknownAll = true
+			}
+		}
+		i = next
+	}
+}
+
+// stmt is the statement at i, from the index.
+func (s *gSettingsEval) stmt(i int) ([]gradleTok, int) {
+	x := s.x
+	end := int(x.end[i])
+	if end <= i {
+		end = i + 1
+	}
+	return x.flat[x.pos[i]:x.pos[end]], end
+}
+
+// mentionsProjects: a statement the evaluator does not read that names one
+// of the things that change the project set.
+func (s *gSettingsEval) mentionsProjects(lo, hi int) bool {
+	for k := lo; k < hi && k < len(s.x.toks); k++ {
+		tk := s.x.toks[k]
+		if tk.kind != 'i' {
+			continue
+		}
+		for _, w := range []string{"include", "includeFlat", "projectDir", "buildFileName", "project", "rootProject.children"} {
+			if tk.text == w || strings.HasSuffix(tk.text, "."+w) || strings.HasPrefix(tk.text, w+".") || strings.HasPrefix(tk.text, w+"(") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// value is a settings expression: strings (interpolated with the settings'
+// names), names, +, a list of them.
+func (s *gSettingsEval) value(toks []gradleTok, bind map[string]gVal) []gVal {
+	toks = gradleUnparen(toks)
+	if len(toks) >= 2 && toks[0].kind == 'p' && toks[0].text == "[" && toks[len(toks)-1].text == "]" {
+		var out []gVal
+		for _, part := range gradleSplit(toks[1 : len(toks)-1]) {
+			if len(part) > 0 {
+				out = append(out, s.value(part, bind)...)
+			}
+		}
+		return out
+	}
+	var sb strings.Builder
+	known := true
+	for _, tk := range toks {
+		switch tk.kind {
+		case 's':
+			if !tk.interp || !strings.Contains(tk.text, "$") {
+				sb.WriteString(tk.text)
+				continue
+			}
+			v, ok := s.interpolate(tk.text, bind)
+			known = known && ok
+			sb.WriteString(v)
+		case 'i':
+			v, ok := s.name(tk.text, bind)
+			if ok && len(v) > 1 {
+				return v
+			}
+			if !ok || len(v) != 1 || !v[0].known {
+				known = false
+				continue
+			}
+			sb.WriteString(v[0].s)
+		case 'p':
+			if tk.text != "+" {
+				return []gVal{{}}
+			}
+		}
+		if sb.Len() > gradleInterpolatedLimit {
+			return []gVal{{}}
+		}
+	}
+	if !known {
+		return []gVal{{}}
+	}
+	return []gVal{{s: sb.String(), known: true}}
+}
+
+func (s *gSettingsEval) interpolate(text string, bind map[string]gVal) (string, bool) {
+	var sb strings.Builder
+	ok := true
+	for i := 0; i < len(text); i++ {
+		if text[i] != '$' || i+1 >= len(text) {
+			sb.WriteByte(text[i])
+			continue
+		}
+		var name string
+		if text[i+1] == '{' {
+			end := strings.IndexByte(text[i:], '}')
+			if end < 0 {
+				return "", false
+			}
+			name, i = strings.TrimSpace(text[i+2:i+end]), i+end
+		} else {
+			j := i + 1
+			for j < len(text) && (gradleIdentPart(text[j]) || text[j] == '.') {
+				j++
+			}
+			name, i = text[i+1:j], j-1
+		}
+		v, found := s.name(name, bind)
+		if !found || len(v) != 1 || !v[0].known {
+			ok = false
+			continue
+		}
+		sb.WriteString(v[0].s)
+	}
+	return sb.String(), ok
+}
+
+// name: a loop's element, a settings variable, gradle.ext, then the build's
+// gradle properties (the settings object's dynamic lookup).
+func (s *gSettingsEval) name(n string, bind map[string]gVal) ([]gVal, bool) {
+	if v, ok := bind[n]; ok {
+		return []gVal{v}, true
+	}
+	if v, ok := s.vars[n]; ok {
+		return []gVal{v}, true
+	}
+	if l, ok := s.vars["\x00list:"+n]; ok {
+		var out []gVal
+		for _, part := range strings.Split(l.s, "\x00") {
+			out = append(out, gVal{s: part, known: l.known})
+		}
+		return out, true
+	}
+	if bare, ok := strings.CutPrefix(n, "gradle.ext."); ok {
+		v, has := s.e.gext[bare]
+		return []gVal{v}, has
+	}
+	if n == "rootDir" || n == "settingsDir" {
+		return []gVal{{s: s.e.root, known: true}}, true
+	}
+	if v, ok := s.e.rootProps[n]; ok {
+		return []gVal{{s: v, known: true}}, true
+	}
+	return nil, false
+}
+
+// include is Settings.include(paths) (DefaultSettings 195-210).
+func (s *gSettingsEval) include(args []gradleTok, bind map[string]gVal, poison bool) {
+	args = gradleUnparen(args)
+	for _, part := range gradleSplit(args) {
+		if len(part) == 0 {
+			continue
+		}
+		for _, v := range s.value(part, bind) {
+			if !v.known || poison {
+				if v.known {
+					// An include under a condition: that directory only.
+					s.e.unknownUnder = append(s.e.unknownUnder, s.e.dirOfPath(v.s))
+				} else {
+					s.e.unknownAll = true
+				}
+				continue
+			}
+			s.e.include(v.s)
+		}
+	}
+}
+
+// include adds a path as DefaultSettings.include does: a leading colon
+// dropped (removeTrailingColon), each missing element created with the
+// directory of its parent AT THIS MOMENT plus its name.
+func (e *gEval) include(path string) {
+	path = strings.TrimPrefix(path, ":")
+	parent := e.projects[":"]
+	sub := ""
+	for _, el := range strings.Split(path, ":") {
+		sub += ":" + el
+		p := e.projects[sub]
+		if p == nil {
+			dir := filepath.Join(parent.dir, el)
+			// A project directory longer than a path can be (PATH_MAX,
+			// 4096 on Linux) names nothing on disk, and a deep chain of
+			// them would hold the square of its length: the build is
+			// not read.
+			if len(dir) > gradlePathMax || !e.charge(len(sub)+len(dir)) {
+				e.over = true
+				return
+			}
+			p = &gProject{path: sub, name: el, dir: dir, parent: parent, depth: parent.depth + 1}
+			parent.children = append(parent.children, p)
+			e.projects[sub] = p
+		}
+		parent = p
+	}
+}
+
+// dirOfPath is the default directory of a project path not yet included.
+func (e *gEval) dirOfPath(path string) string {
+	dir := e.root
+	for _, el := range strings.Split(strings.TrimPrefix(path, ":"), ":") {
+		dir = filepath.Join(dir, el)
+	}
+	return dir
+}
+
+// projectAssignment reads project(':x').projectDir = ... and
+// project(':x').buildFileName = ....
+func (s *gSettingsEval) projectAssignment(stmt []gradleTok, bind map[string]gVal, poison bool) {
+	// project ( ':x' ) .projectDir = value  -- tokens: project ( s ) . projectDir = ...
+	if len(stmt) < 7 || stmt[0].text != "project" || stmt[1].text != "(" || stmt[2].kind != 's' || stmt[3].text != ")" {
+		if s.mentionsTokens(stmt) {
+			s.e.unknownAll = true
+		}
+		return
+	}
+	k := 4
+	field := ""
+	if stmt[k].kind == 'p' && stmt[k].text == "." && k+1 < len(stmt) && stmt[k+1].kind == 'i' {
+		field, k = stmt[k+1].text, k+2
+	} else if stmt[k].kind == 'i' && strings.HasPrefix(stmt[k].text, ".") {
+		field, k = strings.TrimPrefix(stmt[k].text, "."), k+1
+	}
+	if k >= len(stmt) || stmt[k].text != "=" {
+		return
+	}
+	target := s.e.projects[":"+strings.TrimPrefix(stmt[2].text, ":")]
+	if stmt[2].text == ":" {
+		target = s.e.projects[":"]
+	}
+	value := stmt[k+1:]
+	switch field {
+	case "projectDir":
+		dir, ok := s.file(value, bind)
+		if target == nil {
+			s.e.unknownAll = true
+			return
+		}
+		if !ok || poison {
+			// Moved to a directory the reader cannot work out (review 46,
+			// H13): the project's directory is not known, and the file in
+			// its default directory is not read as its build file. Its
+			// build file may be any file of the build: no file's status is
+			// known.
+			target.dirUnknown = true
+			s.e.unknownAll = true
+			return
+		}
+		target.dir = dir
+	case "buildFileName":
+		v := s.value(value, bind)
+		if target == nil || len(v) != 1 || !v[0].known || poison {
+			s.e.unknownAll = true
+			return
+		}
+		target.buildFileName = v[0].s
+	case "name":
+		s.e.unknownAll = true
+	}
+}
+
+func (s *gSettingsEval) mentionsTokens(stmt []gradleTok) bool {
+	for _, t := range stmt {
+		if t.kind == 'i' && (strings.Contains(t.text, "projectDir") || strings.Contains(t.text, "buildFileName")) {
+			return true
+		}
+	}
+	return false
+}
+
+// file reads file('x'), new File(settingsDir|rootDir, 'x'), "$rootDir/x",
+// file("$rootDir/x"): an absolute directory inside the clone.
+func (s *gSettingsEval) file(toks []gradleTok, bind map[string]gVal) (string, bool) {
+	var rel string
+	switch {
+	case len(toks) >= 4 && toks[0].kind == 'i' && (toks[0].text == "file" || toks[0].text == "settings.file") && toks[1].text == "(":
+		v := s.value(toks[2:len(toks)-1], bind)
+		if len(v) != 1 || !v[0].known {
+			return "", false
+		}
+		rel = v[0].s
+	case len(toks) >= 6 && toks[0].kind == 'i' && toks[0].text == "new" && toks[1].kind == 'i' && toks[1].text == "File" && toks[2].text == "(":
+		parts := gradleSplit(toks[3 : len(toks)-1])
+		if len(parts) != 2 || len(parts[0]) != 1 || (parts[0][0].text != "settingsDir" && parts[0][0].text != "rootDir" && parts[0][0].text != "rootProject.projectDir") {
+			return "", false
+		}
+		v := s.value(parts[1], bind)
+		if len(v) != 1 || !v[0].known {
+			return "", false
+		}
+		rel = v[0].s
+	default:
+		v := s.value(toks, bind)
+		if len(v) != 1 || !v[0].known {
+			return "", false
+		}
+		rel = v[0].s
+	}
+	dir := rel
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(s.e.root, filepath.FromSlash(rel))
+	}
+	dir = filepath.Clean(dir)
+	if !s.e.t.within(dir) {
+		return "", false
+	}
+	return dir, true
+}
+
+// assignment reads gradle.ext.x = .., ext.x = .., def x = ...
+func (s *gSettingsEval) assignment(stmt []gradleTok, bind map[string]gVal, poison bool) {
+	j := 0
+	for j < len(stmt) && stmt[j].kind == 'i' && gradleModifiers[stmt[j].text] {
+		j++
+	}
+	if j+2 > len(stmt) || stmt[j].kind != 'i' || stmt[j+1].text != "=" {
+		return
+	}
+	name := stmt[j].text
+	isGradle := strings.HasPrefix(name, "gradle.ext.")
+	bare := strings.TrimPrefix(strings.TrimPrefix(name, "gradle.ext."), "ext.")
+	rhs := stmt[j+2:]
+	if len(rhs) == 0 {
+		// x = { ... }: a closure (the statement ends at its brace); no value
+		// the reader reads (review 46, H1: this indexed an empty slice).
+		if isGradle {
+			s.e.gext[bare] = gVal{}
+		} else {
+			s.vars[bare] = gVal{}
+		}
+		return
+	}
+	if len(rhs) >= 2 && rhs[0].text == "[" && rhs[len(rhs)-1].text == "]" && len(rhs) > 2 && rhs[2].kind == 'p' && rhs[2].text == ":" {
+		// A map: [k: 'v', ...] gives name.k.
+		for _, entry := range gradleSplit(rhs[1 : len(rhs)-1]) {
+			if len(entry) < 3 || entry[1].text != ":" || (entry[0].kind != 'i' && entry[0].kind != 's') {
+				continue
+			}
+			v := s.value(entry[2:], bind)
+			val := gVal{}
+			if len(v) == 1 && !poison {
+				val = v[0]
+			}
+			if isGradle {
+				s.e.gext[bare+"."+entry[0].text] = val
+			} else {
+				s.vars[bare+"."+entry[0].text] = val
+			}
+		}
+		return
+	}
+	vals := s.value(rhs, bind)
+	isList := rhs[0].kind == 'p' && rhs[0].text == "["
+	if len(vals) == 1 && !isList {
+		v := vals[0]
+		if poison {
+			v = gVal{}
+		}
+		if isGradle {
+			s.e.gext[bare] = v
+		} else {
+			s.vars[bare] = v
+		}
+		return
+	}
+	// A list: kept for a loop over it.
+	parts := make([]string, len(vals))
+	known := !poison
+	for k, v := range vals {
+		parts[k], known = v.s, known && v.known
+	}
+	s.vars["\x00list:"+bare] = gVal{s: strings.Join(parts, "\x00"), known: known}
+}
+
+// literalLoop: ['a', 'b'].each { include it } and with a named parameter.
+func (s *gSettingsEval) literalLoop(stmt []gradleTok, end, next int, bind map[string]gVal, poison bool) {
+	// stmt: [ ... ] .each   (the closure follows)
+	close := -1
+	depth := 0
+	for k, t := range stmt {
+		if t.kind == 'p' && t.text == "[" {
+			depth++
+		} else if t.kind == 'p' && t.text == "]" {
+			depth--
+			if depth == 0 {
+				close = k
+				break
+			}
+		}
+	}
+	if close < 0 || close+2 >= len(stmt) || stmt[close+1].text != "." || stmt[close+2].kind != 'i' || (stmt[close+2].text != "each" && stmt[close+2].text != "forEach") {
+		if s.mentionsProjects(end, next) {
+			s.e.unknownAll = true
+		}
+		return
+	}
+	s.loop(s.value(stmt[:close+1], bind), end, next, bind, poison)
+}
+
+func (s *gSettingsEval) namedLoop(stmt []gradleTok, head string, end, next int, bind map[string]gVal, poison bool) {
+	list, ok := s.name(strings.TrimSuffix(strings.TrimSuffix(head, ".each"), ".forEach"), bind)
+	if !ok || len(stmt) != 1 {
+		if s.mentionsProjects(end, next) {
+			s.e.unknownAll = true
+		}
+		return
+	}
+	s.loop(list, end, next, bind, poison)
+}
+
+// kotlinLoop: listOf("a", "b").forEach { include(it) } (Kotlin settings).
+func (s *gSettingsEval) kotlinLoop(stmt []gradleTok, end, next int, bind map[string]gVal, poison bool) {
+	// listOf ( items ) . forEach
+	if len(stmt) < 5 || stmt[1].text != "(" {
+		if s.mentionsProjects(end, next) {
+			s.e.unknownAll = true
+		}
+		return
+	}
+	depth, close := 0, -1
+	for k := 1; k < len(stmt); k++ {
+		if stmt[k].kind == 'p' && stmt[k].text == "(" {
+			depth++
+		} else if stmt[k].kind == 'p' && stmt[k].text == ")" {
+			depth--
+			if depth == 0 {
+				close = k
+				break
+			}
+		}
+	}
+	if close < 0 || close+2 != len(stmt)-1 || stmt[close+1].text != "." || stmt[close+2].text != "forEach" {
+		if s.mentionsProjects(end, next) {
+			s.e.unknownAll = true
+		}
+		return
+	}
+	var list []gVal
+	for _, part := range gradleSplit(stmt[2:close]) {
+		if len(part) > 0 {
+			list = append(list, s.value(part, bind)...)
+		}
+	}
+	s.loop(list, end, next, bind, poison)
+}
+
+// loop runs a closure body once per element, the element bound to `it` or
+// to the closure's one parameter (`{ m -> ... }`).
+func (s *gSettingsEval) loop(list []gVal, end, next int, bind map[string]gVal, poison bool) {
+	toks := s.x.toks
+	lo, hi := end+1, next-1
+	param := "it"
+	for k := lo; k < hi; k++ {
+		if toks[k].kind == 'n' {
+			continue
+		}
+		if toks[k].kind == 'i' && k+2 < hi && toks[k+1].text == "-" && toks[k+2].text == ">" {
+			param, lo = toks[k].text, k+3
+		}
+		break
+	}
+	for _, v := range list {
+		inner := map[string]gVal{}
+		for k, x := range bind {
+			inner[k] = x
+		}
+		inner[param] = v
+		s.walk(lo, hi, inner, poison || !v.known)
+	}
+}
+
+// cond decides a settings condition: 1 true, -1 false, 2 unknown.
+func (s *gSettingsEval) cond(toks []gradleTok, bind map[string]gVal) int {
+	toks = gradleUnparen(toks)
+	// hasProperty('x') of the settings (review 46, M2): a name the build's
+	// gradle.properties or the settings file give is there; any other may be
+	// a property of a settings plugin or extension: not known.
+	if len(toks) == 4 && toks[0].kind == 'i' && (toks[0].text == "hasProperty" || toks[0].text == "settings.hasProperty") &&
+		toks[1].text == "(" && toks[2].kind == 's' && toks[3].text == ")" {
+		if _, ok := s.e.rootProps[toks[2].text]; ok {
+			return 1
+		}
+		if _, ok := s.vars[toks[2].text]; ok {
+			return 1
+		}
+		return 2
+	}
+	if len(toks) == 1 && toks[0].kind == 'i' {
+		switch toks[0].text {
+		case "true":
+			return 1
+		case "false":
+			return -1
+		}
+	}
+	return 2
+}
+
+// ---- stage E: one pass over a script.
+
+// evWalk reads lo..hi of a file's tokens in one pass: an assignment takes
+// effect where it stands and a declaration reads the values as they are
+// there. phase2: the top-level buildscript {} and plugins {} blocks were
+// run first (runScript) and are skipped.
+func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
+	ev := b.ev
+	e := ev.e
+	var stack []string
+	var quals []string
+	var levels []gradleLevel
+	var marks []byte // per level: 'n' as above, 'p' poison, 'o' another object, 't' a task
+	level := func() gradleLevel {
+		if len(levels) == 0 {
+			return gradleLevel{}
+		}
+		return levels[len(levels)-1]
+	}
+	top := func() string {
+		if len(stack) == 0 {
+			return ""
+		}
+		return stack[len(stack)-1]
+	}
+	lastIf := map[int]int{}
+	second, head := "", ""
+	atStart := true
+	stmtStart := lo
+	parens := 0
+	pop := func() {
+		if len(stack) == 0 {
+			return
+		}
+		switch marks[len(marks)-1] {
+		case 'p':
+			ev.poison--
+		case 'o':
+			ev.object--
+		case 't':
+			ev.task--
+		case 'T':
+			ev.task--
+			ev.eager--
+		case 'd':
+			ev.object--
+			ev.deferred--
+		case 'D':
+			ev.task--
+			ev.deferred--
+		case 'R':
+			ev.rootExt--
+		case 'X':
+			ev.inExt--
+		}
+		stack, quals, levels, marks = stack[:len(stack)-1], quals[:len(quals)-1], levels[:len(levels)-1], marks[:len(marks)-1]
+		ev.leaveBlocks(len(stack))
+	}
+	push := func(name string, mark byte) {
+		levels = append(levels, level().enter(name))
+		stack = append(stack, name)
+		outer := ""
+		if len(quals) > 0 {
+			outer = quals[len(quals)-1]
+		}
+		switch {
+		case outer == gradleNoQualifier, gradleTypeWords[name] && len(outer)+len(second)+1 > gradleInterpolatedLimit:
+			quals = append(quals, gradleNoQualifier)
+		case gradleTypeWords[name] && second != "":
+			quals = append(quals, outer+second+".")
+		default:
+			quals = append(quals, outer)
+		}
+		marks = append(marks, mark)
+		ev.level = len(stack)
+		switch mark {
+		case 'p':
+			ev.poison++
+		case 'o':
+			ev.object++
+		case 't':
+			ev.task++
+		case 'T':
+			ev.task++
+			ev.eager++
+		case 'd':
+			ev.object++
+			ev.deferred++
+		case 'D':
+			ev.task++
+			ev.deferred++
+		case 'R':
+			ev.rootExt++
+		case 'X':
+			ev.inExt++
+		}
+	}
+	defer func() {
+		for len(stack) > 0 {
+			pop()
+		}
+	}()
+	for i := lo; i < hi; i++ {
+		if !e.charge(1) {
+			return
+		}
+		t := toks[i]
+		switch {
+		case t.kind == 'p' && (t.text == "(" || t.text == "["):
+			parens++
+		case t.kind == 'p' && (t.text == ")" || t.text == "]"):
+			if parens > 0 {
+				parens--
+			}
+		case t.kind == 'n' && parens > 0:
+			continue
+		case t.kind == 'n':
+			atStart, head = true, ""
+			continue
+		case t.kind == 'p' && t.text == "{":
+			if parens > 0 {
+				// A closure passed as an argument (findAll { }, a filter):
+				// code the reader does not run.
+				push(head, 'o')
+				atStart, head = true, ""
+				continue
+			}
+			if i > lo && toks[i-1].kind == 'p' && toks[i-1].text == "=" {
+				// A closure as a value (def c = { .. }): it runs when it
+				// is called, which the reader does not follow; what it does
+				// is deferred (review 47, O5).
+				push(head, 'd')
+				atStart, head = true, ""
+				continue
+			}
+			if c, ok := gradleNamedConfiguration(toks[stmtStart:i]); ok {
+				// configurations.named('x') { .. }: the configuration x's
+				// block.
+				head = "configurations." + c
+			}
+			if e.lockRefAt(ev.file, stmtStart, i) && gradleLockBlock(head) {
+				e.lockRead(ev.file, stmtStart, i)
+			}
+			depth := len(stack)
+			end := e.blockEnd(ev.file, i)
+			if skip := b.evBlock(toks, i, end, stmtStart, head, depth, phase2, lastIf, push); skip {
+				i = end - 1
+				atStart, head = true, ""
+				continue
+			}
+			atStart, head = true, ""
+			continue
+		case t.kind == 'p' && t.text == "}":
+			pop()
+			atStart, head = true, ""
+			continue
+		}
+		if !atStart {
+			continue
+		}
+		atStart = false
+		stmtStart = i
+		if t.kind == 'i' {
+			head, second = t.text, ""
+			for j := i; j < len(toks) && toks[j].kind == 'i'; j++ {
+				if gradleTypeWords[toks[j].text] && j+1 < len(toks) && toks[j+1].kind == 'i' {
+					head, second = toks[j].text, toks[j+1].text
+					break
+				}
+			}
+		}
+		if head != "else" {
+			delete(lastIf, len(stack))
+		}
+		at := level()
+		inDeps := at.inDeps
+		b.inShared, b.inSubOnly, b.forConfig = false, false, at.forConfig
+		ev.site = i
+		switch {
+		case at.inManagement && (inDeps || top() == "dependencySet"):
+			b.managedEntry(toks, i, head, top())
+		case (inDeps || at.inRepos) && t.kind == 'i' && b.evIsAssignment(toks, i):
+			// v = .. inside dependencies { } or repositories { }: the
+			// closure's delegate, then the project (evSet decides).
+			b.assignment(toks, i, top(), "")
+		case inDeps:
+			if next, ok := b.declaration(toks, i); ok {
+				i = next - 1
+				atStart, head = true, ""
+			}
+		case at.inRepos:
+			if next, ok := b.repository(toks, i, at); ok {
+				i = next - 1
+				atStart, head = true, ""
+			}
+		case head == "mavenBom" && top() == "imports":
+			b.mavenBom(toks, i)
+		case (head == "bomProperty" || head == "bomProperties") && top() == "mavenBom":
+			b.bomProperty(toks, i)
+		case head == "id" && top() == "plugins":
+			b.plugin(toks, i)
+		case top() == "dependencyLocking" || b.lockStatement(toks, i):
+			b.evLocking(toks, i, stack)
+		case head == "evaluationDependsOnChildren" || head == "project.evaluationDependsOnChildren":
+			// Project.evaluationDependsOnChildren: each child evaluated now.
+			for _, c := range ev.target.children {
+				e.evaluate(c)
+			}
+		case head == "evaluationDependsOn" || head == "project.evaluationDependsOn":
+			stmt, _ := b.statement(toks, i)
+			args := gradleUnparen(stmt[1:])
+			if len(args) == 1 && args[0].kind == 's' {
+				if p := e.relativeProject(ev.target, args[0].text); p != nil {
+					e.evaluate(p)
+				}
+			}
+		case head == "apply" || head == "project.apply" || strings.HasSuffix(head, ".apply"):
+			stmt, end := b.statement(toks, i)
+			if r, onTarget := b.evReceiver(head); head == "apply" || onTarget || r == "project.apply" {
+				b.evApply(stmt[1:])
+			} else {
+				// apply on an object the reader does not know (another
+				// project, a loop's element): any name of any project.
+				for _, p := range e.order {
+					e.setWild(p)
+				}
+			}
+			i = end - 1
+			atStart, head = true, ""
+		case t.kind == 'i' && b.evBeanCall(toks, i, top(), quals):
+			// setVersion('2.0'), version '2.0': read as the assignment.
+		case t.kind == 'i':
+			qual := ""
+			if len(quals) > 0 {
+				qual = quals[len(quals)-1]
+			}
+			if qual != gradleNoQualifier {
+				before := ev.sets
+				b.assignment(toks, i, top(), qual)
+				if ev.sets == before {
+					b.evUnread(toks, i)
+				}
+			}
+		}
+	}
+}
+
+// evBeanCall reads the setter and command forms of the project's version
+// and group (setVersion('2.0'), project.setGroup(..), version '2.0',
+// version('2.0')) as the assignment they are (review 47, I4: Project's
+// setVersion; a property named as a method with one argument sets it).
+func (b *gradleBuild) evBeanCall(toks []gradleTok, i int, block string, quals []string) bool {
+	stmt, _ := b.statement(toks, i)
+	if len(stmt) < 2 || stmt[0].kind != 'i' {
+		return false
+	}
+	prefix, name := "", stmt[0].text
+	if n, ok := strings.CutPrefix(name, "project."); ok {
+		prefix, name = "project.", n
+	}
+	prop := ""
+	switch name {
+	case "setVersion", "setGroup":
+		if stmt[1].kind == 'p' && stmt[1].text == "(" {
+			prop = strings.ToLower(name[3:4]) + name[4:]
+		}
+	case "version", "group":
+		// The command form's argument is an expression: a string, a name,
+		// or a parenthesised call (version('2.0')); anything else (a
+		// label, "group:", a map key) is no setter.
+		if stmt[1].kind == 's' || stmt[1].kind == 'i' || (stmt[1].kind == 'p' && stmt[1].text == "(") {
+			prop = name
+		} else if !(stmt[1].kind == 'p' && (stmt[1].text == "=" || stmt[1].text == "." || stmt[1].text == "{" || stmt[1].text == "[")) &&
+			b.ev.object == 0 && b.ev.task == 0 {
+			// version /2.0/, group: ..: a form the reader does not read
+			// (a slashy string, a label): what it does to the project's
+			// version or group is not known (review 51, F03).
+			b.ev.target.beanOpen = true
+		}
+	}
+	if prop == "" {
+		return false
+	}
+	// The argument ends with its line (a statement that does not end runs
+	// on to the end of the file, and the walk begins one at every line of
+	// it: copying it whole at each was the square of the file, review 50
+	// F7). Charged to the work bound.
+	for k, tk := range stmt {
+		if k > 0 && tk.kind == 'n' {
+			stmt = stmt[:k]
+			break
+		}
+	}
+	b.ev.e.charge(len(stmt))
+	qual := ""
+	if len(quals) > 0 {
+		qual = quals[len(quals)-1]
+	}
+	if qual == gradleNoQualifier {
+		return false
+	}
+	args := b.unparen(stmt[1:])
+	synth := make([]gradleTok, 0, len(args)+3)
+	synth = append(synth, gradleTok{kind: 'i', text: prefix + prop}, gradleTok{kind: 'p', text: "="})
+	synth = append(synth, args...)
+	synth = append(synth, gradleTok{kind: 'n'})
+	b.assignment(synth, 0, block, qual)
+	return true
+}
+
+// lockStatement: the statement at i names the lock state's DSL.
+func (b *gradleBuild) lockStatement(toks []gradleTok, i int) bool {
+	e := b.ev.e
+	if len(e.lockRefs[b.ev.file]) == 0 {
+		return false
+	}
+	_, end := b.statement(toks, i)
+	return e.lockRefAt(b.ev.file, i, end)
+}
+
+// gradleNamedConfiguration: toks are configurations.named('x') or
+// configurations.getByName('x') (Groovy or Kotlin): x.
+func gradleNamedConfiguration(toks []gradleTok) (string, bool) {
+	if len(toks) == 4 && toks[0].kind == 'i' && toks[1].text == "(" && toks[2].kind == 's' && toks[3].text == ")" {
+		switch strings.TrimPrefix(toks[0].text, "project.") {
+		case "configurations.named", "configurations.getByName":
+			return toks[2].text, true
+		}
+	}
+	return "", false
+}
+
+// gradleLockBlock: a block whose head names the lock state's DSL and that
+// the lock reader reads (gradleLockContext).
+func gradleLockBlock(head string) bool {
+	h := strings.TrimPrefix(head, "project.")
+	return h == "dependencyLocking" || h == "rootProject.dependencyLocking"
+}
+
+// evUnread: a statement the assignment reader read as setting nothing that
+// reaches the extra properties by a way the reader does not model
+// (extensions.getByName('ext').set(..), getExtensions().getExtraProperties(),
+// the<ExtraPropertiesExtension>(), a project's properties or metaClass)
+// could set any name of the project: every name of it is unknown from here
+// (review 46, the design rule: never silent). A rootProject. receiver is the
+// root's; any other receiver the reader does not know, every project's.
+func (b *gradleBuild) evUnread(toks []gradleTok, i int) {
+	stmt, end := b.statement(toks, i)
+	if end < len(toks) && toks[end].kind == 'p' && toks[end].text == "{" {
+		// The statement opens a block: evBlock decides what its body is
+		// (ext { }, rootProject.ext { }, a closure of another object).
+		return
+	}
+	// The receiver chain is at the statement's start: no further than
+	// gradleUnreadLHS tokens are looked at (a statement that does not end
+	// runs to the end of the file, and is begun again at every brace).
+	if len(stmt) > gradleUnreadLHS {
+		stmt = stmt[:gradleUnreadLHS]
+	}
+	// A write into the map properties / getProperties() returns sets
+	// nothing: it is a copy (DefaultExtraPropertiesExtension.getProperties
+	// returns a new HashMap of the storage; Gradle 9.9.1 answered the value
+	// before the put, review 46 L47). Only the spelling where the map
+	// method follows the accessor directly is taken; any other stays unknown.
+	if stmt[0].kind == 'i' {
+		parts := strings.Split(stmt[0].text, ".")
+		if n := len(parts); n >= 2 && (parts[n-2] == "properties" || parts[n-2] == "getProperties") {
+			switch parts[n-1] {
+			case "put", "putAll", "remove", "clear", "putIfAbsent":
+				ok := true
+				for _, q := range parts[:n-2] {
+					if q != "project" && q != "ext" && q != "extra" && q != "rootProject" {
+						ok = false
+					}
+				}
+				if ok {
+					return
+				}
+			}
+		}
+	}
+	reaches := false
+	for _, t := range stmt {
+		if t.kind != 'i' {
+			continue
+		}
+		for _, part := range strings.Split(t.text, ".") {
+			switch part {
+			// (properties / getProperties is a copy: DefaultExtraPropertiesExtension
+			// .getProperties "must return a mutable map", a new HashMap; a
+			// put into it sets nothing. Review 46, L47.)
+			case "ext", "extra", "extensions", "getExtensions", "extraProperties", "getExtraProperties", "ExtraPropertiesExtension",
+				"setProperty", "metaClass", "setMetaClass":
+				reaches = true
+			}
+		}
+	}
+	if !reaches || len(stmt) == 0 {
+		return
+	}
+	e := b.ev.e
+	switch head := stmt[0].text; {
+	case stmt[0].kind == 'i' && strings.HasPrefix(head, "rootProject."):
+		e.setWild(e.projects[":"])
+	case stmt[0].kind == 'i' && (strings.HasPrefix(head, "project.") || !strings.Contains(head, ".") || strings.HasPrefix(head, "ext") ||
+		strings.HasPrefix(head, "extensions") || strings.HasPrefix(head, "getExtensions") || strings.HasPrefix(head, "extra")):
+		e.setWild(b.ev.target)
+	default:
+		for _, p := range e.order {
+			e.setWild(p)
+		}
+	}
+}
+
+// gradleUnreadLHS is how far evUnread looks for a write: the longest
+// left-hand side of an assignment the reader can meet in a real build
+// (rootProject.childProjects.app.extensions.extraProperties.set(...) is a
+// few tokens) many times over.
+const gradleUnreadLHS = 64
+
+// evBlock decides what a block that opens at toks[open] is, at the point
+// the walk is. It returns true when the block was dealt with whole (run on
+// other projects, deferred, or skipped); otherwise push was called for it.
+func (b *gradleBuild) evBlock(toks []gradleTok, open, end, stmtStart int, head string, depth int, phase2 bool, lastIf map[int]int, push func(string, byte)) bool {
+	ev := b.ev
+	e := ev.e
+	body := func() (int, int) { return open + 1, end - 1 }
+	inert := ev.object > 0 || ev.task > 0
+	switch {
+	case phase2 && depth == 0 && (head == "buildscript" || head == "plugins"):
+		return true
+	case head == "if":
+		c := 2
+		if !inert {
+			c = b.evCond(toks[stmtStart+1 : open])
+		}
+		lastIf[depth] = c
+		switch c {
+		case 1:
+			push(head, 'n')
+		case -1:
+			return true
+		default:
+			push(head, 'p')
+		}
+		return false
+	case head == "else":
+		prev, had := lastIf[depth]
+		c := 1
+		if stmtStart+1 < open && toks[stmtStart+1].kind == 'i' && toks[stmtStart+1].text == "if" {
+			c = b.evCond(toks[stmtStart+2 : open])
+		}
+		switch {
+		case !had || prev == 2 || c == 2:
+			lastIf[depth] = 2
+			push(head, 'p')
+		case prev == 1:
+			return true
+		case c == 1:
+			lastIf[depth] = 1
+			push(head, 'n')
+		default:
+			lastIf[depth] = -1
+			return true
+		}
+		return false
+	case head == "try" || head == "finally":
+		push(head, 'n')
+		return false
+	case gradleControlFlow[head]:
+		// catch (runs on an exception), loops, when: may run any number of
+		// times.
+		push(head, 'p')
+		return false
+	case head == "ext" || head == "extra" || head == "project.ext" || head == "project.extra" || head == "ext.with" || head == "project.ext.with":
+		push(head, 'X')
+		return false
+	case head == "rootProject.ext" || head == "rootProject.extra" || head == "rootProject.ext.with":
+		push(head, 'R')
+		return false
+	case gradleDeferredBlock(head):
+		// Runs later or never (review 46): what it sets is not known from
+		// here, and what it declares is not read at its definition.
+		if strings.HasPrefix(head, "tasks.") {
+			push(head, 'D')
+		} else {
+			push(head, 'd')
+		}
+		return false
+	case head == "task" || head == "tasks.create" || head == "project.task":
+		push(head, 'T')
+		return false
+	case head == "buildscript" || head == "dependencies" ||
+		head == "repositories" || head == "plugins" || head == "dependencyLocking" || head == "constraints" ||
+		head == "dependencyManagement" || head == "imports" || head == "dependencySet" || head == "mavenBom" ||
+		head == "pluginManagement" || head == "dependencyResolutionManagement":
+		push(head, 'n')
+		return false
+	case head == "allprojects" || head == "subprojects" || head == "project" || head == "configure" || head == "rootProject" ||
+		head == "project.allprojects" || head == "project.subprojects" || head == "rootProject.allprojects" || head == "rootProject.subprojects":
+		targets, known := b.evTargets(toks[stmtStart:open], head)
+		lo, hi := body()
+		poison := !known || inert || ev.poison > 0
+		if !known {
+			targets = append([]*gProject{ev.target}, e.descendants(ev.target)...)
+		}
+		for _, p := range targets {
+			b.evRunBody(lo, hi, p, poison)
+		}
+		return true
+	case head == "afterEvaluate" || head == "project.afterEvaluate":
+		lo, hi := body()
+		d := gDeferred{file: ev.file, lo: lo, hi: hi, locals: ev.locals, manifest: ev.manifest, poison: inert || ev.poison > 0}
+		if ev.target.evaluated {
+			b.evRunBody(lo, hi, ev.target, true)
+			return true
+		}
+		ev.target.after = append(ev.target.after, d)
+		return true
+	case strings.HasPrefix(head, "tasks.") || head == "tasks":
+		push(head, 't')
+		return false
+	default:
+		push(head, 'o')
+		return false
+	}
+}
+
+// evIsAssignment: the statement at i is name = value.
+func (b *gradleBuild) evIsAssignment(toks []gradleTok, i int) bool {
+	stmt, _ := b.statement(toks, i)
+	return len(stmt) >= 3 && stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "=" && !(stmt[2].kind == 'p' && stmt[2].text == "=")
+}
+
+// gradleDeferredBlock: a closure Gradle keeps and runs later, or when
+// something happens, or never: plugins.withId / pluginManager.withPlugin
+// (when the plugin is applied), lazy task configuration (tasks.register,
+// named, withType, configureEach, matching), task actions (doFirst,
+// doLast), the build's listeners, and a closure assigned to a name (def c =
+// { .. }; run when called).
+func gradleDeferredBlock(head string) bool {
+	h := strings.TrimPrefix(head, "project.")
+	switch h {
+	case "plugins.withId", "pluginManager.withPlugin", "plugins.withType", "plugins.whenPluginAdded", "plugins.all",
+		"tasks.register", "tasks.named", "tasks.withType", "tasks.configureEach", "tasks.matching", "tasks.all", "tasks.whenTaskAdded",
+		"doFirst", "doLast", "gradle.projectsEvaluated", "gradle.taskGraph.whenReady", "gradle.buildFinished", "gradle.afterProject",
+		"gradle.beforeProject", "def", "val", "var":
+		return true
+	}
+	return false
+}
+
+// evRunBody runs a block's body on one project (a closure with the project
+// as its delegate, ConfigureUtil DELEGATE_FIRST): the same file, the same
+// manifest, the script's locals in reach.
+func (b *gradleBuild) evRunBody(lo, hi int, p *gProject, poison bool) {
+	ev := b.ev
+	nb := ev.e.builder(ev.file, b.idx, p, ev.manifest, &gLocals{m: map[string]gVal{}, parent: ev.locals})
+	nb.ev.poison = ev.poison
+	if poison && nb.ev.poison == 0 {
+		nb.ev.poison = 1
+	}
+	nb.ev.depth = ev.depth
+	// { p -> ... }: p is the project the block runs on.
+	k := lo
+	for k < hi && b.idx.toks[k].kind == 'n' {
+		k++
+	}
+	if k+2 < hi && b.idx.toks[k].kind == 'i' && b.idx.toks[k+1].text == "-" && b.idx.toks[k+2].text == ">" {
+		nb.ev.param = b.idx.toks[k].text
+		lo = k + 3
+	}
+	nb.evWalk(b.idx.toks, lo, hi, false)
+	ev.e.collect(nb)
+}
+
+// evReceiver is a written name with the closure's own project receiver
+// (it., the parameter.) taken off: what it names on the target.
+func (b *gradleBuild) evReceiver(written string) (rest string, target bool) {
+	if b.ev.object > 0 || b.ev.task > 0 {
+		// it is a loop's element or the object's own: not the project.
+		return written, false
+	}
+	for _, r := range []string{"it.", b.ev.param + "."} {
+		if r != "." && strings.HasPrefix(written, r) {
+			return "project." + strings.TrimPrefix(written, r), true
+		}
+	}
+	return written, false
+}
+
+// evTargets are the projects a cross-project block runs on, in Gradle's
+// order; known false when they cannot be worked out.
+func (b *gradleBuild) evTargets(stmt []gradleTok, head string) ([]*gProject, bool) {
+	ev := b.ev
+	e := ev.e
+	self := ev.target
+	if strings.HasPrefix(head, "rootProject.") {
+		self = e.projects[":"]
+		head = strings.TrimPrefix(head, "rootProject.")
+	}
+	head = strings.TrimPrefix(head, "project.")
+	var flat []gradleTok
+	for _, t := range stmt {
+		if t.kind != 'n' {
+			flat = append(flat, t)
+		}
+	}
+	switch head {
+	case "allprojects":
+		if len(flat) != 1 {
+			return nil, false
+		}
+		return append([]*gProject{self}, e.descendants(self)...), true
+	case "subprojects":
+		if len(flat) != 1 {
+			return nil, false
+		}
+		return e.descendants(self), true
+	case "rootProject":
+		if len(flat) != 1 {
+			return nil, false
+		}
+		return []*gProject{e.projects[":"]}, true
+	case "project":
+		args := gradleUnparen(flat[1:])
+		if len(args) != 1 || args[0].kind != 's' || strings.Contains(args[0].text, "$") {
+			return nil, false
+		}
+		p := e.relativeProject(self, args[0].text)
+		if p == nil {
+			return nil, false
+		}
+		return []*gProject{p}, true
+	case "configure":
+		args := gradleUnparen(flat[1:])
+		var items [][]gradleTok
+		if len(args) >= 2 && args[0].text == "[" && args[len(args)-1].text == "]" {
+			items = gradleSplit(args[1 : len(args)-1])
+		} else {
+			items = [][]gradleTok{args}
+		}
+		var out []*gProject
+		for _, it := range items {
+			switch {
+			case len(it) == 1 && it[0].kind == 'i' && (it[0].text == "subprojects" || it[0].text == "project.subprojects"):
+				out = append(out, e.descendants(self)...)
+			case len(it) == 1 && it[0].kind == 'i' && (it[0].text == "allprojects" || it[0].text == "project.allprojects"):
+				out = append(append(out, self), e.descendants(self)...)
+			case len(it) == 1 && it[0].kind == 'i' && (it[0].text == "rootProject"):
+				out = append(out, e.projects[":"])
+			case len(it) == 1 && it[0].kind == 'i' && (it[0].text == "project"):
+				out = append(out, self)
+			case len(it) == 4 && it[0].kind == 'i' && it[0].text == "project" && it[1].text == "(" && it[2].kind == 's' && it[3].text == ")" && !strings.Contains(it[2].text, "$"):
+				p := e.relativeProject(self, it[2].text)
+				if p == nil {
+					return nil, false
+				}
+				out = append(out, p)
+			default:
+				return nil, false
+			}
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// relativeProject is Project.project(path): absolute from the root, or
+// relative to p.
+func (e *gEval) relativeProject(p *gProject, path string) *gProject {
+	if path == ":" {
+		return e.projects[":"]
+	}
+	if strings.HasPrefix(path, ":") {
+		return e.projects[path]
+	}
+	if p.path == ":" {
+		return e.projects[":"+path]
+	}
+	return e.projects[p.path+":"+path]
+}
+
+// evApply runs apply from: / apply plugin: where it is written.
+func (b *gradleBuild) evApply(args []gradleTok) {
+	ev := b.ev
+	e := ev.e
+	args = b.unparen(args)
+	for _, part := range gradleSplit(args) {
+		if len(part) < 3 || part[0].kind != 'i' || part[1].kind != 'p' || (part[1].text != ":" && part[1].text != "=") {
+			continue
+		}
+		v := part[2:]
+		switch part[0].text {
+		case "from":
+			path, ok := b.evFile(v)
+			if !ok || ev.object > 0 || ev.task > 0 || ev.poison > 0 {
+				e.setWild(ev.target)
+				continue
+			}
+			if ev.depth >= gradleApplyDepth {
+				e.setWild(ev.target)
+				continue
+			}
+			content, read := e.read(path)
+			if !read {
+				e.setWild(ev.target)
+				continue
+			}
+			nb := e.builder(path, e.index(path, content), ev.target, ev.manifest, &gLocals{m: map[string]gVal{}})
+			nb.ev.depth = ev.depth + 1
+			nb.evWalk(nb.idx.toks, 0, len(nb.idx.toks), false)
+			e.collect(nb)
+		case "plugin":
+			if v[0].kind == 's' {
+				b.evPlugin(v[0].text, "")
+			} else {
+				// A plugin class (apply plugin: SomeClass): code.
+				ev.target.beanOpen = true
+				if e.buildLogic {
+					e.setWild(ev.target)
+				}
+			}
+		}
+	}
+}
+
+// evFile resolves the file an apply from: names: relative to the project
+// directory, $rootDir, rootProject.file(..), file(..), project.file(..).
+func (b *gradleBuild) evFile(v []gradleTok) (string, bool) {
+	ev := b.ev
+	base := ev.target.dir
+	var raw string
+	switch {
+	case len(v) == 1 && v[0].kind == 's':
+		s := v[0].text
+		if v[0].interp {
+			var ok bool
+			s, ok = b.interpolate(s)
+			if !ok {
+				return "", false
+			}
+		}
+		raw = s
+	case len(v) == 4 && v[0].kind == 'i' && v[1].text == "(" && v[2].kind == 's' && v[3].text == ")":
+		switch v[0].text {
+		case "rootProject.file":
+			base = ev.e.projects[":"].dir
+		case "file", "project.file":
+		default:
+			return "", false
+		}
+		raw = v[2].text
+		if v[2].interp {
+			var ok bool
+			if raw, ok = b.interpolate(raw); !ok {
+				return "", false
+			}
+		}
+	default:
+		return "", false
+	}
+	if strings.Contains(raw, "://") {
+		return "", false
+	}
+	p := raw
+	if !filepath.IsAbs(p) {
+		p = filepath.Join(base, filepath.FromSlash(raw))
+	}
+	p = filepath.Clean(p)
+	if !ev.e.t.within(p) {
+		return "", false
+	}
+	return p, true
+}
+
+// gradleCorePlugin: a plugin of Gradle's own distribution (no dot in its id,
+// or org.gradle.*), which sets no project property a declaration reads.
+func gradleCorePlugin(id string) bool {
+	// DefaultPluginRegistry.lookup 175-181: an id with no namespace is
+	// looked up first as org.gradle.<id>; anything else (a no-dot id the
+	// build's own logic declares included) is not Gradle's (review 48, H-V).
+	return gradleCorePlugins[strings.TrimPrefix(id, "org.gradle.")]
+}
+
+// gradleCorePlugins are Gradle 9.9.1's own plugin ids, without their
+// org.gradle. namespace: the META-INF/gradle-plugins descriptors of the
+// distribution's lib/ and lib/plugins/ jars (86 of them).
+var gradleCorePlugins = map[string]bool{"antlr": true, "application": true, "assembler": true, "assembler-lang": true, "base": true, "binary-base": true, "build-dashboard": true, "build-init": true, "c": true, "c-lang": true, "checkstyle": true, "clang-compiler": true, "codenarc": true, "component-base": true, "component-model-base": true, "component-reporting-tasks": true, "cpp": true, "cpp-application": true, "cpp-lang": true, "cpp-library": true, "cpp-unit-test": true, "cunit": true, "cunit-test-suite": true, "distribution": true, "distribution-base": true, "ear": true, "eclipse": true, "eclipse-wtp": true, "gcc-compiler": true, "google-test": true, "google-test-test-suite": true, "groovy": true, "groovy-base": true, "groovy-gradle-plugin": true, "help-tasks": true, "idea": true, "ivy-publish": true, "jacoco": true, "jacoco-report-aggregation": true, "java": true, "java-base": true, "java-gradle-plugin": true, "java-library": true, "java-library-distribution": true, "java-platform": true, "java-test-fixtures": true, "jvm-ecosystem": true, "jvm-test-suite": true, "jvm-toolchain-management": true, "jvm-toolchains": true, "kotlin.kotlin-dsl-project": true, "kotlin.kotlin-dsl-root-project": true, "language-base": true, "lifecycle-base": true, "maven-publish": true, "microsoft-visual-cpp-compiler": true, "model-reporting-tasks": true, "native-component": true, "native-component-model": true, "objective-c": true, "objective-c-lang": true, "objective-cpp": true, "objective-cpp-lang": true, "pmd": true, "project-report": true, "project-reports": true, "publishing": true, "reporting-base": true, "scala": true, "scala-base": true, "signing": true, "software-reporting-tasks": true, "standard-tool-chains": true, "swift-application": true, "swift-library": true, "swiftpm-export": true, "test-report-aggregation": true, "test-suite-base": true, "version-catalog": true, "visual-studio": true, "war": true, "windows-resource-script": true, "windows-resources": true, "wrapper": true, "xcode": true, "xctest": true}
+
+// applyPlugins applies what a plugins {} block of phase 1 named.
+func (e *gEval) applyPlugins(b *gradleBuild, target *gProject, manifest string) {
+	ids := make([]string, 0, len(b.plugins))
+	for id := range b.plugins {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		b.evPlugin(id, b.plugins[id])
+	}
+}
+
+// evPlugin is one plugin applied to the target (plan decision D4): a
+// precompiled script plugin of the build's buildSrc runs its script here; a
+// core or published plugin sets nothing; any other plugin of the build's own
+// logic may set anything.
+func (b *gradleBuild) evPlugin(id, version string) {
+	ev := b.ev
+	e := ev.e
+	if script, ok := e.scripts[id]; ok {
+		if ev.depth >= gradleApplyDepth {
+			e.setWild(ev.target)
+			return
+		}
+		content, read := e.read(script)
+		if !read {
+			e.setWild(ev.target)
+			return
+		}
+		// Its declarations are the plugin's: not rows of this file (plan:
+		// the convention plugins' own rows are a later decision).
+		nb := e.builder(script, e.index(script, content), ev.target, "", &gLocals{m: map[string]gVal{}})
+		nb.ev.depth = ev.depth + 1
+		nb.evWalk(nb.idx.toks, 0, len(nb.idx.toks), false)
+		return
+	}
+	if !gradleCorePlugin(id) {
+		// Not Gradle's own: whether it sets the project's version or
+		// group is not known (review 47, I4).
+		ev.target.beanOpen = true
+	}
+	if gradleCorePlugin(id) || version != "" || !e.buildLogic {
+		return
+	}
+	e.setWild(ev.target)
+}
+
+// findScriptPlugins lists the precompiled script plugins of a buildSrc or
+// an included build: src/main/groovy/**/<id>.gradle and
+// src/main/kotlin/**/<id>.gradle.kts (with the file's package in front of a
+// Kotlin one), at any depth (review 48, H-V: a plugin in a subdirectory was
+// missed). Each directory is listed once (by its resolved path) and every
+// entry is charged to the work bound (review 48, B3).
+func (e *gEval) findScriptPlugins(dir string) {
+	if !e.t.gradleDirInClone(dir) {
+		return
+	}
+	e.buildLogic = true
+	for _, sub := range []string{"groovy", "kotlin"} {
+		stack := []string{filepath.Join(dir, "src", "main", sub)}
+		for len(stack) > 0 && !e.over {
+			d := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			entries, key, ok := e.t.gradleList(d)
+			if !ok || key == "" || e.listed[key] {
+				continue
+			}
+			if e.listed == nil {
+				e.listed = map[string]bool{}
+			}
+			e.listed[key] = true
+			e.charge(1 + len(entries))
+			for _, en := range entries {
+				name := en.Name()
+				switch {
+				case en.IsDir():
+					stack = append(stack, filepath.Join(d, name))
+				case !en.Type().IsRegular():
+				case sub == "groovy" && strings.HasSuffix(name, ".gradle"):
+					e.scripts[strings.TrimSuffix(name, ".gradle")] = filepath.Join(d, name)
+				case sub == "kotlin" && strings.HasSuffix(name, ".gradle.kts"):
+					id := strings.TrimSuffix(name, ".gradle.kts")
+					if content, ok := e.read(filepath.Join(d, name)); ok {
+						for _, line := range strings.SplitN(content, "\n", 20) {
+							if pkg, ok := strings.CutPrefix(strings.TrimSpace(line), "package "); ok {
+								id = strings.TrimSpace(pkg) + "." + id
+								break
+							}
+						}
+					}
+					e.scripts[id] = filepath.Join(d, name)
+				}
+			}
+		}
+	}
+}
+
+// ---- the lookup chain and the setter.
+
+// evLookup is the value of an expression read at this point.
+func (b *gradleBuild) evLookup(expr string) (string, bool) {
+	expr = strings.TrimSpace(expr)
+	if strings.HasPrefix(expr, "->") {
+		// "${-> v}": a closure, called each time the string is turned into
+		// text, with the values of then (review 47, I5): not known here.
+		b.lost = true
+		return "", false
+	}
+	if len(expr) > gradleInterpolatedLimit {
+		// Longer than a value can be (an unclosed ${ runs to the next
+		// brace): not read, and not tokenised again at every place.
+		b.lost = true
+		return "", false
+	}
+	if !gradlePlainName(expr) {
+		v := b.evExpr(gradleTokens(expr))
+		if !v.known {
+			b.lost = true
+		}
+		return v.s, v.known
+	}
+	v, found := b.evName(expr)
+	if found && (!v.known || v.isMap) {
+		// A map turned into text (Groovy's [k:v], Kotlin's {k=v}) is not
+		// rendered here.
+		b.lost = true
+		return "", false
+	}
+	return v.s, found && v.known
+}
+
+// gradlePlainName: a name, a dotted name, ext["x"] forms: what gradleVarName
+// reduces.
+func gradlePlainName(expr string) bool {
+	for i := 0; i < len(expr); i++ {
+		c := expr[i]
+		if gradleIdentPart(c) || c == '.' || c == '[' || c == ']' || c == '"' || c == '\'' || c == '(' || c == ')' || c == '-' {
+			continue
+		}
+		return false
+	}
+	return !strings.Contains(expr, "()") || strings.HasSuffix(expr, ".get()") || strings.HasSuffix(expr, ".toString()")
+}
+
+// evName looks a name up: the script's locals, then the project chain
+// (lookupOn), then the build's classpath constants and catalogue versions.
+func (b *gradleBuild) evName(expr string) (gVal, bool) {
+	ev := b.ev
+	e := ev.e
+	raw := strings.TrimSpace(expr)
+	for _, f := range []string{"property(", "project.property(", "findProperty(", "project.findProperty("} {
+		if strings.HasPrefix(raw, f) {
+			// property("x") as a name: the project chain only.
+			return e.lookupOn(ev.target, gradleVarName(raw))
+		}
+	}
+	r := b.evResolve(raw)
+	if e.suspectName(r.name) {
+		// A write the evaluator does not model may have set it.
+		return gVal{}, true
+	}
+	switch {
+	case r.unknown:
+		return gVal{}, true
+	case r.gradle:
+		v, ok := e.gext[r.name]
+		if !ok && e.gextWild {
+			return gVal{}, true
+		}
+		return v, ok
+	}
+	name := r.name
+	// ext['x.version'] and extra["x.version"] name the property x.version;
+	// x.version and versions['n'] navigate: the entry of a map x when
+	// there is one (gEntryKey), else, as before, the property of that name.
+	entry := ""
+	if dot := strings.IndexByte(name, '.'); dot > 0 && !gradleQuotedProperty(raw) {
+		entry = gEntryKey(name[:dot], name[dot+1:])
+	}
+	on := r.owner
+	plain := on == ev.target && !r.explicitProject && !r.ext
+	if plain {
+		if entry != "" {
+			if v, ok, _ := ev.findLocal(entry); ok {
+				return v, true
+			}
+		}
+		if v, ok, _ := ev.findLocal(name); ok {
+			return v, true
+		}
+	}
+	head, rest, dotted := strings.Cut(name, ".")
+	scope := gCatChain
+	if plain && dotted && e.catalogues[head] {
+		scope = b.catalogueScope(head)
+	}
+	lookup := func(n string) (gVal, bool) {
+		switch scope {
+		case gCatLocals:
+			return gVal{}, false
+		case gCatOwn:
+			return e.lookupOwn(on, n)
+		}
+		return e.lookupIn(on, n, r.ext)
+	}
+	if entry != "" {
+		if v, ok := lookup(entry); ok {
+			return v, true
+		}
+	}
+	if v, ok := lookup(name); ok {
+		return v, true
+	}
+	if !plain {
+		return gVal{}, false
+	}
+	if dotted && e.catalogues[head] {
+		// A catalogue is an extension of the project, and Gradle looks a
+		// name up among the locals and the project's own extra properties
+		// first (catalogueScope): a head word one of them holds is
+		// answered by it, whatever the catalogue holds (whole-chunk review
+		// round 1, G-F1; round 2, G2-1, G2-2). The entry it names was not
+		// found above, so it is not known.
+		if b.evHeadHeld(head) {
+			return gVal{}, true
+		}
+		if strings.HasPrefix(rest, "versions.") && !strings.HasSuffix(raw, ".get()") {
+			// A catalogue version is a provider: turned into text it is
+			// "provider(?)", and only .get() is the version (G-F5).
+			return gVal{}, true
+		}
+	}
+	if v, ok := e.staticVars[name]; ok {
+		return gVal{s: v, known: true}, true
+	}
+	return gVal{}, false
+}
+
+// evHeadHeld: the evaluator is reading, and head is a local the site sees,
+// or a property that answers before the catalogue head names
+// (catalogueScope: in a Groovy script the project's own extra properties
+// and gradle.properties, and for a catalogue Gradle would not import an
+// ancestor's inherited ones too; in a Kotlin script none), its value known
+// or not. Such a name answers before a catalogue of the same name does
+// (evName, gradleBuild.accessor). A name that only MAY be held (a project
+// on the chain that code the reader does not run may have given any name,
+// reached before the name is found; a suspect name) is not held here: the
+// catalogue's accessor answers there as it did before, and evName's
+// lookups have already said such a name's entries are not known.
+func (b *gradleBuild) evHeadHeld(head string) bool {
+	if b.ev == nil {
+		return false
+	}
+	if _, ok, _ := b.ev.findLocal(head); ok {
+		return true
+	}
+	scope := b.catalogueScope(head)
+	if scope == gCatLocals {
+		return false
+	}
+	e := b.ev.e
+	for q := b.ev.target; q != nil && (scope == gCatChain || q == b.ev.target); q = q.parent {
+		e.charge(1)
+		if _, ok := q.ext[head]; ok {
+			return true
+		}
+		if q.wild {
+			return false
+		}
+		if _, ok := q.props[head]; ok && !gradleConsumedProperty[head] {
+			return true
+		}
+	}
+	return false
+}
+
+// gCatScope is how far a plain name whose head word is a catalogue's name
+// is looked up before the catalogue answers (catalogueScope).
+type gCatScope int
+
+const (
+	gCatChain  gCatScope = iota // the locals and the whole project chain
+	gCatOwn                     // the locals and the project's own properties
+	gCatLocals                  // the locals alone
+)
+
+// catalogueScope: Gradle looks a plain name up on the project in the order
+// its own extra properties (gradle.properties entries among them), its
+// extensions, then what it inherits from its parent (Gradle 9.9.1: an
+// ancestor's ext.libs does not hide the imported libs; whole-chunk review
+// round 2, G2-1). An imported catalogue is an extension, so only the
+// project's own properties come before it; a catalogue Gradle would not
+// import is no extension (the reader reads it by a known difference), and
+// whatever the chain holds answers first. In the Kotlin DSL the accessor is
+// a static extension property: no extra property or gradle.properties entry
+// hides it, only a Kotlin local (G2-2).
+func (b *gradleBuild) catalogueScope(head string) gCatScope {
+	switch {
+	case strings.HasSuffix(b.ev.file, ".kts"):
+		return gCatLocals
+	case b.ev.e.imported[head]:
+		return gCatOwn
+	}
+	return gCatChain
+}
+
+// lookupOwn is lookupOn on the project alone: its own extra properties and
+// gradle.properties entries, none it inherits.
+func (e *gEval) lookupOwn(p *gProject, name string) (gVal, bool) {
+	if e.suspectName(name) {
+		return gVal{}, true
+	}
+	e.charge(1)
+	if v, ok := p.ext[name]; ok {
+		return v, true
+	}
+	if p.wild {
+		return gVal{}, true
+	}
+	if v, ok := p.props[name]; ok && !gradleConsumedProperty[name] {
+		return gVal{s: v, known: true}, true
+	}
+	return gVal{}, false
+}
+
+// lookupIn is lookupOn, or with ext the extra properties alone (ext.version
+// is no project's version: review 46, H9).
+func (e *gEval) lookupIn(p *gProject, name string, ext bool) (gVal, bool) {
+	if e.suspectName(name) {
+		return gVal{}, true
+	}
+	if !ext {
+		return e.lookupOn(p, name)
+	}
+	for q := p; q != nil; q = q.parent {
+		e.charge(1)
+		if v, ok := q.ext[name]; ok {
+			return v, true
+		}
+		if q.wild {
+			return gVal{}, true
+		}
+		if v, ok := q.props[name]; ok && !gradleConsumedProperty[name] {
+			return gVal{s: v, known: true}, true
+		}
+	}
+	return gVal{}, false
+}
+
+// gEntryKey is where an entry of the map m is held: apart from a property
+// named "m.k" (ext['m.k'] = ..), which is another thing (Spring's BOM
+// properties are such names; round 11 of the two-pass reader).
+func gEntryKey(m, k string) string { return m + "\x01" + k }
+
+// gradleQuotedProperty: ext['..'], extra[".."], project.ext['..'] and the
+// like name a property by its whole name.
+func gradleQuotedProperty(raw string) bool {
+	for _, p := range []string{"ext[", "extra[", "project.ext[", "project.extra[", "rootProject.ext[", "rootProject.extra["} {
+		if strings.HasPrefix(raw, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// lookupOn is a project property lookup (ExtensibleDynamicObject 263-292):
+// the bean, the project's own extra properties (storage, then its gradle
+// property defaults), then each ancestor's inheritable part (its extra
+// properties and their defaults; not its bean properties).
+func (e *gEval) lookupOn(p *gProject, name string) (gVal, bool) {
+	if e.suspectName(name) {
+		return gVal{}, true
+	}
+	switch name {
+	case "version":
+		if v, ok := p.bean[name]; ok {
+			return v, true
+		}
+		if p.wild || p.beanOpen {
+			// Code the reader does not run may have set it (a plugin
+			// not known to leave it alone, build logic): not known to
+			// be "unspecified" (review 47, I4).
+			return gVal{}, true
+		}
+		return gVal{s: "unspecified", known: true}, true
+	case "group", "description", "status":
+		if v, ok := p.bean[name]; ok {
+			return v, true
+		}
+		if p.wild || p.beanOpen {
+			return gVal{}, true
+		}
+	case "name":
+		return gVal{s: p.name, known: true}, true
+	case "path":
+		return gVal{s: p.path, known: true}, true
+	case "rootDir":
+		return gVal{s: e.root, known: true}, true
+	case "projectDir":
+		return gVal{s: p.dir, known: true}, true
+	}
+	for q := p; q != nil; q = q.parent {
+		e.charge(1)
+		if v, ok := q.ext[name]; ok {
+			return v, true
+		}
+		if q.wild {
+			return gVal{}, true
+		}
+		if v, ok := q.props[name]; ok && !gradleConsumedProperty[name] {
+			return gVal{s: v, known: true}, true
+		}
+	}
+	return gVal{}, false
+}
+
+// gradleConsumedProperty are the gradle.properties names set on the project
+// object instead of its extra properties (assignSelectedPropertiesDirectly).
+var gradleConsumedProperty = map[string]bool{"version": true, "group": true, "status": true, "buildDir": true, "description": true, "": true}
+
+// evSet gives a name its value on the project (or the local, the root, the
+// gradle object) the assignment names, where it is written.
+func (b *gradleBuild) evSet(name string, v gVal) {
+	ev := b.ev
+	e := ev.e
+	ev.sets++
+	if ev.poison > 0 || ev.deferred > 0 {
+		// Under a condition the reader cannot decide, or in a closure that
+		// runs later or never: what it sets is not known from here.
+		v = gVal{}
+	}
+	if !ev.local && (name == "metaClass" || strings.HasPrefix(name, "metaClass.") || strings.Contains(name, ".metaClass")) {
+		// A property added to the metaclass (project.metaClass.v = ..) is
+		// found by the project's dynamic lookup in a way the reader does
+		// not model: every name of the projects it may reach is unknown
+		// from here (review 46: never silent).
+		switch ev.owner {
+		case "root":
+			e.setWild(e.projects[":"])
+		case "", "gradle":
+			e.setWild(ev.target)
+		default:
+			for _, p := range e.order {
+				e.setWild(p)
+			}
+		}
+		return
+	}
+	inBlock := ev.object > 0 || ev.task > 0 || ev.objBlock
+	if ev.owner == "" && !ev.explicit && !ev.local {
+		switch {
+		case ev.rootExt > 0:
+			// rootProject.ext { v = .. }: the root's extra property.
+			ev.owner, ev.ownerP, ev.extNS, ev.explicit = "root", e.projects[":"], true, true
+		case ev.inExt > 0:
+			ev.extNS, ev.explicit = true, true
+		}
+	}
+	if ev.task > 0 && ev.extNS && !ev.projQual && ev.owner == "" {
+		// ext.x inside a task's closure: the task's own extra properties
+		// (a Task is ExtensionAware, and the closure's delegate answers
+		// first).
+		return
+	}
+	switch ev.owner {
+	case "gradle":
+		e.gext[name] = v
+		return
+	case "other":
+		// x.ext.v or x.v on an object the reader does not know (a loop's
+		// element, an alias): the name v, on every project that holds it,
+		// is not known from here. A name no project holds changes no value
+		// the reader knows (reading it finds nothing, and gives no version).
+		tail := name
+		if dot := strings.LastIndexByte(tail, '.'); dot >= 0 {
+			tail = tail[dot+1:]
+		}
+		for _, p := range e.order {
+			e.charge(1)
+			if _, held := p.ext[tail]; held {
+				e.setExt(p, tail, gVal{})
+			} else if _, held := p.props[tail]; held {
+				e.setExt(p, tail, gVal{})
+			} else if gradleBeanName[tail] {
+				p.bean[tail] = gVal{}
+			}
+		}
+		return
+	case "root":
+		p := ev.ownerP
+		if p == nil {
+			p = e.projects[":"]
+		}
+		if inBlock && ev.eager == 0 {
+			v = gVal{}
+		}
+		if !ev.extNS && gradleBeanName[name] {
+			p.bean[name] = v
+			return
+		}
+		e.setExt(p, name, v)
+		return
+	}
+	if ev.local {
+		ev.declare(name, v)
+		return
+	}
+	if _, ok, l := ev.findLocal(name); ok && !ev.explicit {
+		l.m[name] = v
+		return
+	}
+	if inBlock {
+		switch {
+		case ev.explicit && ev.eager > 0 && ev.object == 0:
+			// project.ext.x inside an eager task's closure (task x { }):
+			// the closure runs where it is written, and the explicit name
+			// is the project's (review 46, H7).
+		case ev.explicit:
+			v = gVal{}
+		default:
+			// A plain name in a closure of another object: Gradle looks it
+			// up on the closure's delegate first (ConfigureUtil,
+			// DELEGATE_FIRST), then on the script's project. A name the
+			// project holds may be set through it; which object answers is
+			// not known here (review 46: java { v = .. } sets the
+			// project's v): unknown. A name the project does not hold is
+			// the object's.
+			if _, found := e.lookupOn(ev.target, name); !found && !gradleBeanName[name] {
+				return
+			}
+			v = gVal{}
+		}
+	}
+	if !ev.extNS && gradleBeanName[name] {
+		ev.target.bean[name] = v
+		return
+	}
+	if dot := strings.IndexByte(name, '.'); dot > 0 && !b.quoted && !v.entry {
+		// A dotted write (ext.x.version = ..): Groovy reads ext.x and sets
+		// its entry. A map there gets the entry; with no such map the build
+		// fails (ExtraPropertiesExtension: no property x): unknown. A local
+		// map of the script (def x = [..]; x.version = ..) is the local's.
+		if hv, ok, l := ev.findLocal(name[:dot]); ok && hv.isMap && !ev.explicit {
+			l.m[gEntryKey(name[:dot], name[dot+1:])] = gVal{s: v.s, known: v.known, entry: true}
+			return
+		}
+		if hv, found := e.lookupOn(ev.target, name[:dot]); found && hv.isMap {
+			name, v.entry = gEntryKey(name[:dot], name[dot+1:]), true
+		} else {
+			v = gVal{}
+		}
+	}
+	e.setExt(ev.target, name, v)
+}
+
+// gradleBeanName are the project's own properties a script assigns without
+// ext (Project.setVersion, setGroup, setDescription, setStatus).
+var gradleBeanName = map[string]bool{"version": true, "group": true, "description": true, "status": true}
+
+// setExt sets one extra property, counting the names held
+// (gradleEvalEntriesMax).
+func (e *gEval) setExt(p *gProject, name string, v gVal) {
+	if old, had := p.ext[name]; had && (old.s != v.s || !old.known || !v.known) {
+		if p.multi == nil {
+			p.multi = map[string]bool{}
+		}
+		p.multi[name] = true
+	}
+	if _, had := p.ext[name]; !had {
+		e.entries++
+		if e.entries > gradleEvalEntriesMax {
+			e.over = true
+			return
+		}
+	}
+	p.ext[name] = v
+}
+
+// evOwner works out whose name an assignment's written name is.
+func (b *gradleBuild) evOwner(written string) {
+	ev := b.ev
+	r := b.evResolve(written)
+	ev.owner, ev.explicit, ev.extNS, ev.ownerP = "", r.ext || r.explicitProject, r.ext, nil
+	ev.projQual = r.explicitProject
+	if r.viaAlias {
+		ev.aliasName = r.name
+	}
+	switch {
+	case r.unknown:
+		ev.owner = "other"
+	case r.gradle:
+		ev.owner = "gradle"
+	case r.owner != nil && r.owner != ev.target:
+		ev.owner, ev.ownerP, ev.explicit = "root", r.owner, true
+	case r.explicitProject:
+		ev.explicit = true
+	}
+}
+
+// gRef is what a written name names (evResolve): its owner (a project, the
+// gradle object, an unknown object), whether it is written on the extra
+// properties explicitly (ext.x: never a project's own property such as
+// version), and the name.
+type gRef struct {
+	owner           *gProject
+	gradle, unknown bool
+	ext             bool
+	explicitProject bool
+	viaAlias        bool
+	name            string
+}
+
+// evResolve is the ONE reading of a name's prefixes (review 46, H3/H9/H10):
+// project. (repeated), rootProject., project.rootProject. and
+// gradle.rootProject. (the root project's), gradle.ext. and gradle. (the
+// gradle object's), ext./extra./ext[..]/extra[..] (the extra properties),
+// it. and a block's parameter (the project the block runs on), and a local
+// that aliases the project, the root or an extra-properties object. A first
+// segment that is a local holding something else, or anything not known,
+// leaves the owner unknown when more segments follow.
+func (b *gradleBuild) evResolve(written string) gRef {
+	ev := b.ev
+	e := ev.e
+	w := strings.TrimSpace(written)
+	r := gRef{owner: ev.target}
+	inBlock := ev.object > 0 || ev.task > 0
+	for {
+		switch {
+		case strings.HasPrefix(w, "project."):
+			w, r.explicitProject = w[len("project."):], true
+			continue
+		case strings.HasPrefix(w, "rootProject."):
+			w, r.owner, r.explicitProject = w[len("rootProject."):], e.projects[":"], true
+			continue
+		case strings.HasPrefix(w, "gradle.rootProject."):
+			w, r.owner, r.explicitProject = w[len("gradle.rootProject."):], e.projects[":"], true
+			continue
+		case strings.HasPrefix(w, "gradle.ext."):
+			r.gradle, r.name = true, gradleVarName(w[len("gradle.ext."):])
+			return r
+		case strings.HasPrefix(w, "gradle."):
+			r.gradle, r.name = true, gradleVarName(w[len("gradle."):])
+			return r
+		case strings.HasPrefix(w, "ext.") || strings.HasPrefix(w, "extra.") || strings.HasPrefix(w, "ext[") || strings.HasPrefix(w, "extra["):
+			r.ext = true
+			r.name = gradleVarName(w)
+			return r
+		case w == "ext" || w == "extra":
+			r.ext, r.name = true, ""
+			return r
+		case !inBlock && strings.HasPrefix(w, "it."):
+			w, r.explicitProject = w[3:], true
+			continue
+		case !inBlock && ev.param != "" && strings.HasPrefix(w, ev.param+"."):
+			w, r.explicitProject = w[len(ev.param)+1:], true
+			continue
+		}
+		break
+	}
+	if dot := strings.IndexByte(w, '.'); dot > 0 {
+		if lv, ok, _ := ev.findLocal(w[:dot]); ok {
+			switch lv.alias {
+			case "project":
+				r.explicitProject, r.viaAlias = true, true
+				r.name = gradleVarName(w[dot+1:])
+				return r
+			case "root":
+				r.owner, r.explicitProject, r.viaAlias = e.projects[":"], true, true
+				r.name = gradleVarName(w[dot+1:])
+				return r
+			case "ext":
+				r.ext, r.viaAlias, r.name = true, true, gradleVarName(w[dot+1:])
+				return r
+			case "rootext":
+				r.owner, r.ext, r.viaAlias, r.name = e.projects[":"], true, true, gradleVarName(w[dot+1:])
+				return r
+			}
+			if !lv.isMap {
+				// A local of the script holding something the reader does
+				// not know: it may be the project or its ext.
+				r.unknown = true
+			}
+		} else if strings.Contains(w, ".ext.") || strings.Contains(w, ".extra.") || strings.Contains(w, ".extensions.") {
+			// p.ext.x on an object the reader does not know.
+			r.unknown = true
+		} else if inBlock && !strings.Contains(w[:dot], "(") {
+			// x.v inside a closure, x no name the reader knows (a loop's
+			// element, [ext].each { it.v = .. }): it may be a project or
+			// its extra properties (review 46).
+			r.unknown = true
+		}
+	}
+	r.name = gradleVarName(w)
+	return r
+}
+
+// ---- conditions and small expressions.
+
+// evCond decides a condition: 1 true, -1 false, 2 unknown (Groovy truth:
+// null, false and "" are false).
+func (b *gradleBuild) evCond(toks []gradleTok) int {
+	v := b.evExpr(gradleUnparen(toks))
+	if !v.known {
+		return 2
+	}
+	if !gTruth(v) {
+		return -1
+	}
+	return 1
+}
+
+// evExpr evaluates the expressions a build uses for a version that are
+// fixed by Groovy's and Gradle's rules: strings, names, +, ==, !=, !, ?: ,
+// a ? b : c, findProperty, hasProperty, property. Anything else is unknown.
+func (b *gradleBuild) evExpr(toks []gradleTok) gVal {
+	var flat []gradleTok
+	for _, t := range toks {
+		if t.kind != 'n' {
+			flat = append(flat, t)
+		}
+	}
+	if len(flat) > gradleValueTokens {
+		return gVal{}
+	}
+	p := &gExprParser{b: b, toks: flat}
+	v := p.ternary()
+	if p.pos != len(p.toks) {
+		return gVal{}
+	}
+	return v
+}
+
+type gExprParser struct {
+	b    *gradleBuild
+	toks []gradleTok
+	pos  int
+}
+
+func (p *gExprParser) peek(text string) bool {
+	return p.pos < len(p.toks) && p.toks[p.pos].kind == 'p' && p.toks[p.pos].text == text
+}
+
+func (p *gExprParser) peek2(a, b string) bool {
+	return p.pos+1 < len(p.toks) && p.toks[p.pos].kind == 'p' && p.toks[p.pos].text == a && p.toks[p.pos+1].kind == 'p' && p.toks[p.pos+1].text == b
+}
+
+// gTruth is Groovy truth (Groovy 4.0.33, the one Gradle 9.9.1 runs:
+// DefaultTypeTransformation.castToBoolean, offsets 0-38: null is false, a
+// Boolean is its value, anything else its asBoolean();
+// StringGroovyMethods.asBoolean(CharSequence): a String is true when it is
+// not empty, "false" included).
+func gTruth(v gVal) bool {
+	switch {
+	case v.s == "\x00null":
+		return false
+	case v.isBool:
+		return v.s == "true"
+	}
+	return v.s != ""
+}
+
+func gBool(c bool) gVal {
+	if c {
+		return gVal{s: "true", known: true, isBool: true}
+	}
+	return gVal{s: "false", known: true, isBool: true}
+}
+
+func (p *gExprParser) ternary() gVal {
+	c := p.equality()
+	switch {
+	case p.peek2("?", ":"):
+		p.pos += 2
+		alt := p.ternary()
+		if !c.known {
+			return gVal{}
+		}
+		if gTruth(c) {
+			return c
+		}
+		return alt
+	case p.peek("?"):
+		p.pos++
+		a := p.ternary()
+		if !p.peek(":") {
+			p.pos = len(p.toks) + 1
+			return gVal{}
+		}
+		p.pos++
+		alt := p.ternary()
+		if !c.known {
+			return gVal{}
+		}
+		if gTruth(c) {
+			return a
+		}
+		return alt
+	}
+	return c
+}
+
+func (p *gExprParser) equality() gVal {
+	l := p.sum()
+	for p.peek2("=", "=") || p.peek2("!", "=") {
+		neg := p.toks[p.pos].text == "!"
+		p.pos += 2
+		r := p.sum()
+		if !l.known || !r.known {
+			l = gVal{}
+			continue
+		}
+		// Groovy ==: a String and a Boolean are never equal ('true' ==
+		// true is false); null equals only null.
+		same := l.s == r.s && l.isBool == r.isBool
+		l = gBool(same != neg)
+	}
+	return l
+}
+
+func (p *gExprParser) sum() gVal {
+	l := p.unary()
+	for p.peek("+") {
+		p.pos++
+		r := p.unary()
+		if !l.known || !r.known || len(l.s)+len(r.s) > gradleInterpolatedLimit {
+			l = gVal{}
+			continue
+		}
+		l = gVal{s: l.s + r.s, known: true}
+	}
+	return l
+}
+
+func (p *gExprParser) unary() gVal {
+	if p.peek("!") && !p.peek2("!", "=") {
+		p.pos++
+		v := p.unary()
+		if !v.known {
+			return v
+		}
+		return gBool(!gTruth(v))
+	}
+	return p.atom()
+}
+
+// postfix reads what follows a value that the reader evaluates: Kotlin's
+// "as String" / "as String?" (a cast that changes nothing a version is), and
+// .toBoolean() (StringGroovyMethods.toBoolean, Groovy 4.0.33: the trimmed
+// text equalsIgnoreCase "true" or "y", or equals "1").
+func (p *gExprParser) postfix(v gVal) gVal {
+	for {
+		switch {
+		case p.pos+1 < len(p.toks) && p.toks[p.pos].kind == 'i' && p.toks[p.pos].text == "as" && p.toks[p.pos+1].kind == 'i':
+			p.pos += 2
+			if p.peek("?") && !p.peek2("?", ":") {
+				p.pos++
+			}
+		case p.pos+3 < len(p.toks) && p.toks[p.pos].text == "." && p.toks[p.pos+1].text == "toBoolean" && p.toks[p.pos+2].text == "(" && p.toks[p.pos+3].text == ")":
+			p.pos += 4
+			if !v.known || v.isBool || v.s == "\x00null" {
+				return gVal{}
+			}
+			t := strings.TrimSpace(v.s)
+			v = gBool(strings.EqualFold(t, "true") || strings.EqualFold(t, "y") || t == "1")
+		default:
+			return v
+		}
+	}
+}
+
+func (p *gExprParser) atom() gVal {
+	if p.pos >= len(p.toks) {
+		p.pos++
+		return gVal{}
+	}
+	t := p.toks[p.pos]
+	switch t.kind {
+	case 's':
+		p.pos++
+		if !t.interp {
+			return gVal{s: t.text, known: true}
+		}
+		s, ok := p.b.interpolate(t.text)
+		return gVal{s: s, known: ok}
+	case 'p':
+		if t.text == "(" {
+			p.pos++
+			v := p.ternary()
+			if !p.peek(")") {
+				p.pos = len(p.toks) + 1
+				return gVal{}
+			}
+			p.pos++
+			return v
+		}
+		p.pos = len(p.toks) + 1
+		return gVal{}
+	}
+	p.pos++
+	name := t.text
+	switch name {
+	case "true", "false":
+		return p.postfix(gVal{s: name, known: true, isBool: true})
+	case "null":
+		return gVal{s: "\x00null", known: true}
+	}
+	if p.peek("(") {
+		// A call: only the property functions are known.
+		close := p.pos
+		depth := 0
+		for ; close < len(p.toks); close++ {
+			if p.toks[close].kind == 'p' && p.toks[close].text == "(" {
+				depth++
+			} else if p.toks[close].kind == 'p' && p.toks[close].text == ")" {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		args := p.toks[p.pos+1 : min(close, len(p.toks))]
+		p.pos = close + 1
+		fn := strings.TrimPrefix(strings.TrimPrefix(name, "project."), "rootProject.")
+		on := p.b.ev.target
+		if strings.HasPrefix(name, "rootProject.") {
+			on = p.b.ev.e.projects[":"]
+		}
+		if len(args) != 1 || args[0].kind != 's' || strings.Contains(args[0].text, "$") {
+			return gVal{}
+		}
+		v, found := p.b.ev.e.lookupOn(on, args[0].text)
+		// A name the extra properties, the property files and the project's
+		// own properties do not have may still be a task, an extension or a
+		// convention of the project (review 46: hasProperty('jar') is true
+		// with the java plugin): not known to be absent, so not known.
+		bean := gradleBeanName[args[0].text] || args[0].text == "name" || args[0].text == "path"
+		switch fn {
+		case "findProperty":
+			if !found {
+				return gVal{}
+			}
+			return p.postfix(v)
+		case "hasProperty":
+			switch {
+			case found && !v.known:
+				return gVal{}
+			case found || bean:
+				return gBool(true)
+			}
+			return gVal{}
+		case "property":
+			if !found {
+				return gVal{}
+			}
+			return p.postfix(v)
+		}
+		return gVal{}
+	}
+	v, found := p.b.evName(strings.TrimSuffix(name, ".toBoolean"))
+	if strings.HasSuffix(name, ".toBoolean") && p.peek("(") && p.pos+1 < len(p.toks) && p.toks[p.pos+1].text == ")" {
+		// x.toBoolean(): the tokenizer joins the name and the method.
+		p.pos += 2
+		if !found || !v.known || v.isBool {
+			return gVal{}
+		}
+		t := strings.TrimSpace(v.s)
+		return gBool(strings.EqualFold(t, "true") || strings.EqualFold(t, "y") || t == "1")
+	}
+	if !found {
+		return gVal{}
+	}
+	return p.postfix(v)
+}
+
+// gradleEvalDeclared is gradleTree.declared by the stages: the rows of one
+// build file, from its build's evaluation.
+func (t *gradleTree) gradleEvalDeclared(path string) (rows []model.LibyearDep, err error) {
+	e := t.evalFor(path)
+	// The resolver's calls outside an evaluation (the walk up to the
+	// build, stage A, the file's status) have the same bound (review 53,
+	// H1): past it nothing is taken from the file.
+	defer func() {
+		if t.gradleOutsideOver() {
+			if t.logger != nil {
+				t.logger.Warn("a Gradle build asks more of the file system than one reading does; nothing is taken from it", "path", path, "work", t.fs.outside)
+			}
+			rows, err = nil, errGradleBuildTooCostly
+		}
+	}()
+	if e.unread != "" {
+		rel, err := filepath.Rel(t.root, e.unread)
+		if err != nil {
+			rel = filepath.Base(e.unread)
+		}
+		return nil, fmt.Errorf("%w: %s", errGradleBuildPartUnread, filepath.ToSlash(rel))
+	}
+	if e.over {
+		if t.logger != nil {
+			t.logger.Warn("a Gradle build asks more evaluation than one reading does; nothing is taken from it", "build", e.root, "work", e.work)
+		}
+		return nil, errGradleBuildTooCostly
+	}
+	if e.broken != nil {
+		return nil, e.broken
+	}
+	p, why := e.status(path)
+	if p == nil {
+		// Not a project's build file (plan D2), or a directory whose
+		// status the settings evaluation could not decide (D3): its rows,
+		// with no version.
+		content, err := t.contentOr(path)
+		if err != nil {
+			// Not read is not "declares nothing" (whole-chunk review round
+			// 1, G-F3: a file over the bound gave no rows and no failure,
+			// where before 0.29.294 it was errBuildFileTooLarge). The work
+			// bound's refusal is the deferred check's.
+			var tooLarge *ManifestTooLargeError
+			switch {
+			case errors.Is(err, errGradleNotThere):
+				return nil, nil
+			case errors.Is(err, errGradleBuildTooCostly):
+				return nil, err
+			case errors.As(err, &tooLarge):
+				return nil, errBuildFileTooLarge
+			}
+			rel, rerr := filepath.Rel(t.root, path)
+			if rerr != nil {
+				rel = filepath.Base(path)
+			}
+			return nil, fmt.Errorf("%w: %s", errGradleBuildPartUnread, filepath.ToSlash(rel))
+		}
+		b := readGradleBuild(content)
+		t.noteRepositories(path, b)
+		deps := b.libyearDeps()
+		for i := range deps {
+			deps[i].Version, deps[i].VersionReason, deps[i].VersionSource, deps[i].VersionHosts = "", why, "", nil
+		}
+		return deps, nil
+	}
+	m := e.manifests[p.buildFile]
+	if m == nil {
+		m = &gManifest{}
+	}
+	// Stages F and G, per project the rows were declared for: the
+	// project's platforms and Spring BOMs are the ones declared FOR it, in
+	// this file (own) and in any other (a root file's subprojects block);
+	// the repositories asked are the ones declared for it, then the
+	// settings file's; a Spring BOM's property is the project's property as
+	// the evaluation leaves it (projectProperty, evFinal).
+	all := &gradleBuild{decls: m.decls, repos: gradleUniqueRepos(m.repos), boms: m.boms, managed: m.managed, plugins: m.plugins}
+	t.noteRepositories(path, all)
+	if t.pom == nil {
+		all.springBootBOM()
+		e.applyLocks(all.decls)
+		return all.libyearDeps(), nil
+	}
+	var order []string
+	groups := map[string]*gradleBuild{}
+	group := func(target string) *gradleBuild {
+		g := groups[target]
+		if g == nil {
+			g = &gradleBuild{}
+			for k, r := range m.repos {
+				if m.repoTarget[k] == target {
+					g.repos = append(g.repos, r)
+				}
+			}
+			if target == p.path {
+				g.plugins = m.plugins
+			}
+			proj := e.projects[target]
+			g.evFinal = func(name string) (gVal, bool) { return e.springProperty(proj, name) }
+			groups[target] = g
+			order = append(order, target)
+		}
+		return g
+	}
+	group(p.path)
+	for _, d := range m.decls {
+		g := group(d.evTarget)
+		g.decls = append(g.decls, d)
+	}
+	for _, d := range m.boms {
+		g := group(d.evTarget)
+		g.boms = append(g.boms, d)
+	}
+	for _, d := range m.managed {
+		g := group(d.evTarget)
+		g.managed = append(g.managed, d)
+	}
+	var deps []model.LibyearDep
+	for _, target := range order {
+		g := groups[target]
+		g.springBootBOM()
+		own := g.platformDecls()
+		inherited, shared, unasked := e.fromOtherFiles(filepath.Clean(path), target)
+		if len(own)+len(inherited) > 0 {
+			var repos []string
+			for _, r := range g.repos {
+				repos = append(repos, r.fetchable()...)
+				unasked = unasked || repositoryUnasked(r.DeclaredRepository)
+			}
+			t.applyPlatforms(g, own, inherited, uniqueStrings(append(repos, shared...)), unasked)
+		}
+		// Stage H after the platforms: a version lock state gives is the
+		// one in use, whatever a platform recommends.
+		e.applyLocks(g.decls)
+		deps = append(deps, g.libyearDeps()...)
+	}
+	return deps, nil
+}
+
+// gradleUniqueRepos: a block run on several projects declares its
+// repositories once for each; the file declares them once.
+func gradleUniqueRepos(in []gradleRepo) []gradleRepo {
+	seen := map[string]bool{}
+	var out []gradleRepo
+	for _, r := range in {
+		k := fmt.Sprintf("%#v", r)
+		if !seen[k] {
+			seen[k] = true
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// fromOtherFiles is what files other than the one being answered declare
+// FOR a project: its platforms and Spring BOMs and versions (in the order
+// the files were read), and the repositories that serve it (theirs, then
+// the settings file's), with whether one of those is never asked.
+func (e *gEval) fromOtherFiles(manifest, target string) (platforms []gradleDecl, repos []string, unasked bool) {
+	for _, name := range e.mOrder {
+		if name == manifest {
+			continue
+		}
+		m := e.manifests[name]
+		for _, d := range m.decls {
+			if d.platform && (d.evTarget == target || gradleBitHas(d.evTargets, e.projects[target])) {
+				platforms = append(platforms, d)
+			}
+		}
+		for _, d := range append(append([]gradleDecl(nil), m.boms...), m.managed...) {
+			if d.evTarget == target {
+				platforms = append(platforms, d)
+			}
+		}
+		for k, r := range m.repos {
+			if m.repoTarget[k] == target {
+				repos = append(repos, r.fetchable()...)
+				unasked = unasked || repositoryUnasked(r.DeclaredRepository)
+			}
+		}
+	}
+	for _, r := range e.settingsRepo {
+		repos = append(repos, r.fetchable()...)
+		unasked = unasked || repositoryUnasked(r.DeclaredRepository)
+	}
+	return platforms, repos, unasked
+}
+
+// springProperty is a project property as Spring's dependency-management
+// plugin reads it when it resolves (a property whose name has a dot, set
+// with ext['x.version'] or in gradle.properties): the project's value when
+// its evaluation ended. An entry of a map (ext.x = [version: ..]) is no
+// property named x.version.
+//
+// When Spring's plugin reads it is not modelled (the harness cannot run the
+// plugin: it is fetched from the plugin portal), so a property the project
+// was given more than one value, or one that was not read, is not known
+// (as the two-pass reader had it): which of them the plugin sees is not
+// settled by Gradle's order alone.
+func (e *gEval) springProperty(p *gProject, name string) (gVal, bool) {
+	for q := p; q != nil; q = q.parent {
+		if v, ok := q.ext[name]; ok {
+			if q.multi[name] || v.entry {
+				return gVal{}, !v.entry
+			}
+			return v, true
+		}
+		if q.wild {
+			return gVal{}, true
+		}
+		if v, ok := q.props[name]; ok {
+			return gVal{s: v, known: true}, true
+		}
+	}
+	return gVal{}, false
+}

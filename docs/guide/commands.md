@@ -38,7 +38,7 @@ The scheduler also runs these background tasks:
 | Org refresh | Every 4 hours | Re-fetches org membership lists |
 | Contributor breadth | Every 15 minutes (config `breadth_interval_minutes`) | Discovers cross-repo contributor activity via GitHub Events API |
 | Materialized view rebuild | Weekly (Saturday) | Pauses collection, refreshes the 20 8Knot materialized views, resumes |
-| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the two Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses |
+| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the three Aveloxis-owned supply-chain views CONCURRENTLY; seconds, collection never pauses |
 | Stale lock recovery | Every 5 minutes | Re-queues jobs locked for more than 1 hour |
 
 ### Scancode worker tuning
@@ -57,7 +57,7 @@ See [`configuration.md` -> scancode worker](../getting-started/configuration.md)
 ### Examples
 
 ```bash
-# Start with defaults (collection.workers, default 12; dashboard on 127.0.0.1:5555)
+# Start with defaults (collection.workers, default 12, and the dashboard on 127.0.0.1:5555)
 aveloxis serve
 
 # Start with 4 workers and a custom dashboard address (8082 is the port of the web GUI)
@@ -265,12 +265,31 @@ aveloxis collect [flags] <url> [<url> ...]
 |---|---|---|---|
 | `--full` | boolean | `false` | Full historical collection. Ignores the `days_until_recollect` window and fetches all data from the beginning. |
 | `--augur-keys` | boolean | `false` | Also load API keys from Augur's `augur_operations.worker_oauth` table. |
+| `--analysis` | boolean | `false` | After each repository's collection (whether or not every part of it succeeded, as for a job of `serve`), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below. |
+
+### What `collect` runs, and `--analysis`
+
+Without `--analysis`, `collect` runs the forge (API) collection, the facade (bare clone and `git log`) and commit resolution. It does not run dependency analysis, SBOM generation, the vulnerability scan or OpenSSF Scorecard, so the tables those phases fill are not written.
+
+With `--analysis`, each repository collected also gets, in the scheduler's order:
+
+1. **dependency analysis** (dependencies, libyear, lockfile packages, scc), on a temporary full clone made from the bare clone under `aveloxis-analysis` in the system temp dir and removed when the analysis ends;
+2. **SBOM generation** (CycloneDX and SPDX);
+3. the **vulnerability scan**.
+
+The phases use the same settings as `serve` (`collection.vuln_scan_transitive`, `collection.dev_build_deps`, `collection.github_actions_deps`, the GitHub key pool for the lookups GitHub hosts); both build them through one constructor, and `collect` logs the effective values once at start. A phase that fails is logged and does not stop the ones after it. A repository with no bare clone (the facade could not fetch it) is not analysed; that is recorded in its coverage record, and SBOMs and the scan still run, as in a scheduler job.
+
+- **Network.** These phases contact the package registries (libyear) and OSV.dev (the scan) from the host `collect` runs on.
+- **Scorecard is not run.** OpenSSF Scorecard is a remote run with its own concurrency limits, which only `serve` applies (see also `aveloxis run-scorecard`).
 
 ### Examples
 
 ```bash
 # Incremental collection (only new data since last run)
 aveloxis collect https://github.com/chaoss/augur
+
+# Full collection, then dependency analysis, SBOMs and the vulnerability scan
+aveloxis collect --full --analysis https://github.com/chaoss/augur
 
 # Full historical collection
 aveloxis collect --full https://github.com/chaoss/augur
@@ -325,9 +344,9 @@ aveloxis add-repo --from-augur
 
 ### Platform detection
 
-- URLs containing `github.com` are treated as GitHub
-- URLs containing `gitlab` in the hostname are treated as GitLab
-- A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included) is treated as GitLab; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
+- URLs on `github.com` are treated as GitHub
+- A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included; `https://gitlab.com` by default) is treated as GitLab, whatever its host name says; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
+- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing dot (`gitlab.example.org.`) or the scheme's default port (443 for `https`, 80 for `http`); another port is another server, the scheme itself is not compared, and a URL must also be under the instance's path prefix when it is installed under one. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0's `gitlab.instances`
 
 ---
 
@@ -425,10 +444,10 @@ are left as they are.
 aveloxis migrate
 ```
 
-Creates 173 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the two supply-chain views:
+Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
 
-- **`aveloxis_data`** (113 tables + 22 materialized views) -- all collected data
-- **`aveloxis_ops`** (56 tables) -- operational state
+- **`aveloxis_data`** (120 tables + 23 materialized views) -- all collected data
+- **`aveloxis_ops`** (62 tables) -- operational state
 - **`aveloxis_scan`** (4 tables) -- scancode per-file license/copyright results
 
 Also performs a data cleanup pass that nullifies garbage timestamps (year < 1970) across all tables, preventing BC-era dates from poisoning queries.
@@ -457,8 +476,7 @@ then run `aveloxis migrate --skip-views`. Every ledgered step is idempotent, so 
 
 ## `aveloxis backfill-identities`
 
-One-off repair for missing identity attribution (v0.26.5 — see
-`summary/identity-attribution-audit-2026-07-09.md`). The 2026-07-09
+One-off repair for missing identity attribution (v0.26.5). A 2026-07-09
 audit found `cntrb_id` 0% populated on `issue_assignees`,
 `pull_request_assignees`, `pull_request_reviewers`, and
 `pull_request_meta`, and `issues.closed_by_id` at 0.015% — while the
@@ -599,14 +617,45 @@ aveloxis migrate-cntrb-ids --limit 10000 # incremental run
 Run `aveloxis refresh-views` afterwards. Collision pairs are left for
 `merge-cntrb-collisions`.
 
+**Do not run this to make more contributors keep observed addresses and
+replaced logins** (0.29.284 keeps them only for the row at a forge user's
+deterministic id). The command moves a row to the deterministic id of an
+identity row that points at it and does not test how that identity was
+linked. A row that a login match linked to another person's forge account
+is moved onto that account's id, and from then on that person's addresses
+and replaced logins are kept for the row. With several identity rows on one
+contributor the target is whichever the query meets first. See
+[R5](../architecture/contributor-resolution.md#r5-email-aliasing).
+
 ---
 
 ## `aveloxis merge-cntrb-collisions`
 
 Soft-merges the rename-collision pairs `migrate-cntrb-ids` skips (v0.22.3):
-same platform user under two rows. Moves identities to the winner, merges
-non-empty fields, inserts an alias, marks the loser `cntrb_deleted = 1`
-(row stays in place — no FK rewrites).
+same platform user under two rows. Moves the pair's identity row to the
+winner, merges non-empty fields, inserts an alias, marks the loser
+`cntrb_deleted = 1` (row stays in place — no FK rewrites).
+
+A pair whose loser is (also) another account's row (another user number
+in its mirror, its identity rows or its derived id: a GitLab account's own
+row, or a second GitHub account an earlier release attached) is never
+merged: merging it would put that account on the winner's row, or
+soft-delete that account's own row. Such pairs are left out of the sample
+and counted in the plan line (on a dry run too) and in the final line
+(`left_loser_carries_another_account`).
+
+The winner is the row at the account's derived id, by the same rule the
+address search's link uses ([which row wins a
+merge](../architecture/contributor-resolution.md#which-row-wins-a-merge)).
+Each pair is merged in its own transaction, which locks the two rows first
+and checks the pair again: a pair that changed since it was sampled (one
+row soft-deleted, the identity row no longer on the loser, or the loser
+now carrying another account) is skipped,
+counted in the batch line (`batch_skipped_changed_since_sampled`) and in the
+final line. A batch that merges nothing ends the run: the pairs it skipped
+are named in a WARN and counted in the final line
+(`left_skipped_by_the_last_batch`), and a later run takes them again. A
+deadlock with a collection writer is retried.
 
 ```bash
 aveloxis merge-cntrb-collisions --dry-run
@@ -687,11 +736,11 @@ Manually refreshes the materialized views this database has — both sets, or on
 ```bash
 aveloxis refresh-views                     # both sets (--set all)
 aveloxis refresh-views --set 8knot         # the 20 views in matviews.sql (8Knot / analytics)
-aveloxis refresh-views --set supply-chain  # explorer_package_exposure + explorer_package_advisory (seconds)
+aveloxis refresh-views --set supply-chain  # the three supply-chain views (seconds)
 aveloxis refresh-views --aggregates        # + the dm_repo_* / dm_repo_group_* aggregate tables
 ```
 
-Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, which can also disable it) and the supply-chain pair every `collection.supply_chain_refresh_hours` (default 24; `0` disables the schedule). A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set; every migrate re-creates the supply-chain pair.
+Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, which can also disable it) and the three supply-chain views every `collection.supply_chain_refresh_hours` (default 24; `0` disables the schedule). A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set; every migrate re-creates the three supply-chain views.
 
 `--aggregates` (v0.28.18) additionally runs the `dm_` aggregate pass after the views — the same per-repo loop the weekly rebuild runs unless `collection.matview_rebuild_skip_dm_aggregates` is set. It is off by default because that pass runs for hours to days at fleet scale; with the skip knob on, this flag is the only way the `dm_` tables update. The pass holds a database advisory lock for its whole duration — if the weekly scheduler rebuild (or another `--aggregates` run) is already in it, the command exits nonzero with `another dm_ aggregate rebuild is already running` instead of interleaving two DELETE+INSERT passes over tables that have no unique key.
 
@@ -930,7 +979,7 @@ because PostgreSQL stores the `application_name` the client sent and
 never rewrites it.
 
 **The residual is the upgrade window.** A backend tagged by a
-pre-v0.29.4-round-12 binary carries no marker, so it falls back to the
+binary older than v0.29.4 carries no marker, so it falls back to the
 address rule — and behind a pooler that rule reads it as this host's.
 Until every host on the database runs a build with the marker, treat a
 "Persistent PIDs (this host)" entry on a **pooled** deployment as
@@ -1357,11 +1406,27 @@ rebuilds only the indexes it builds itself; since 0.29.146 repository rows
 with no owner or no name, a WARN: a URL that is not a repository's, such as
 an organization page, stored by an earlier release's add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge's own account pages,
-also a WARN: a sign-in page stored as a redirect target),
+also a WARN: a sign-in page stored as a redirect target; since 0.29.251
+`finding copies hold nothing the advisory store lacks`, described below),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector's 5% line, batch-vs-single stats agreement), and fill rates
 (report-only unless floors are set).
+
+**The finding-copies check (0.29.251).** Each finding still carries its own
+copy of nine things its advisory says: summary, details, severity, score,
+vector, aliases, CVE, references and source. Every reader takes them from
+the advisory store; the copies are to be dropped by a later release. This
+check reads every finding and says, per column, how many copies are
+`empty` (they carry nothing), `equal` to the store, `explained` (equal to a
+form the advisory had earlier, kept in its history) or `fail` (a value the
+store holds nowhere, or a finding with no advisory). A non-zero `fail` is
+reported as a WARN and names up to 20 findings; it does not fail the
+battery, because the release that drops the columns first saves such
+values into the history. The counts are the proof for that drop only once
+the advisory fill has completed its first pass over the store, and the
+check says so when it has not. With `collection.advisory_drain` off that
+pass never completes, so the proof cannot be produced.
 
 ```bash
 aveloxis data-verify                          # full battery, human report
@@ -1696,6 +1761,52 @@ spot repos whose staged rows aren't being processed.
 
 ---
 
+## `aveloxis advisory-sources`
+
+Lists the four enrichment sources (0.29.242), whether or not the
+configuration loads them: CISA's catalogue of known exploited
+vulnerabilities (`kev`), the EPSS exploit-probability scores (`epss`), the
+CVE records (`cve`) and ENISA's exploited list (`euvd`). For each it shows
+the file last read, when it was last read successfully (a look at an
+unchanged file counts; a source never loaded shows "never"), and whether
+removals are held.
+
+```bash
+aveloxis advisory-sources               # the state of every source
+aveloxis advisory-sources confirm kev   # apply a source's current file, removals included
+```
+
+### `aveloxis advisory-sources confirm`
+
+`aveloxis advisory-sources confirm SOURCE` applies the current file of `kev`,
+`epss` or `euvd`, removals included, after showing what it would clear.
+
+**Held removals.** A file that would clear more advisory facts than
+`collection.source_clear_share_percent`, and at least
+`collection.source_clear_min`, has its additions applied and its removals
+held: a catalogue that has lost part of itself must not un-flag the fleet
+without a person saying so. While removals are held, `serve` logs an error on
+every load of that source and the affected facts stay set, so a page can show
+"known exploited" for an advisory the catalogue no longer lists. Look at the
+source. When the removals are right (a score-model revision, a real cleanup
+of the catalogue), run `confirm`: it fetches the source's current file,
+checks it, prints how many facts it would clear against the database as it is
+now, and applies it when you type `yes` (`--yes` skips the question). It
+takes the same lock as `serve`'s loader, so a load cannot land between its
+fetch and its apply. A running `serve` then replaces the cached pages of the
+repositories concerned; with no `serve` running they wait for the next start.
+
+`kev`, `epss` and `euvd` can be confirmed. `cve` only adds and updates
+records and never holds anything. `confirm` is refused, before anything is
+contacted, for a catalogue that `collection.exploited_catalogues` does not
+list (0.29.265) and for `epss` when `collection.epss_scores` is off
+(0.29.266). When `serve` is loading the same source at that moment,
+nothing is applied and the command exits non-zero (0.29.271; it exited 0
+before): run it again when the load has ended. Declining at the prompt
+exits 0.
+
+---
+
 ## `aveloxis distribution-stats`
 
 Read-only rollup of the distribution-tracking subsystem (v0.24.0): which
@@ -1875,7 +1986,7 @@ binary, oldest first, without reading the database. It is exclusive: that releas
 ran. When no deploy was ever acknowledged, pass the schema stamp (`SELECT
 schema_version FROM aveloxis_ops.schema_meta`, read before the migrate
 moves it) with `--inclusive`, which prints the stamp release's own block as
-well: its steps were never acknowledged either (PR #218 fix review r1).
+well: its steps were never acknowledged either.
 `--inclusive` without `--since` is an error. Consecutive releases with identical steps print as one block
 labelled with the range it covers. When more than one release has steps, a
 header comes first: run `aveloxis stop all`, the migrate and `aveloxis start
@@ -1950,7 +2061,7 @@ migration still refuses beside another serve).
 
 Seeds `aveloxis_ops.jira_project_serve` from the synthetic Jira issues
 the mailing-list projection already minted — one registration per
-distinct project key (191 on the production `aveloxis` DB), each
+distinct project key, each
 mapped to its repo. Idempotent; re-running never clobbers an
 operator-fixed repo mapping. Makes no network calls: dead upstream
 keys are disabled by the collector on their first 400.

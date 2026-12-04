@@ -250,7 +250,7 @@ func TestAnAppliedScriptAssignsOverTheFileOnlyWhereThatIsSure(t *testing.T) {
 		"ext['..'], then the script applied":          {"ext['fooVersion'] = '1.0.0'\napply from: 'v.gradle'\n" + deps, "2.0.0"},
 		"assigned, then a script with an ext block":   {"ext.fooVersion = '1.0.0'\napply from: 'block.gradle'\n" + deps, "2.0.0"},
 		"assigned twice the same, then the script":    {"ext.fooVersion = '1.0.0'\next.fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "2.0.0"},
-		"assigned under a condition, then the script": {"if (true) {\n ext.fooVersion = '1.0.0'\n}\napply from: 'v.gradle'\n" + deps, "1.0.0"},
+		"assigned under a condition, then the script": {"if (true) {\n ext.fooVersion = '1.0.0'\n}\napply from: 'v.gradle'\n" + deps, "2.0.0"},
 		"as a local and then as a property":           {"def fooVersion = '1.0.0'\next.fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "1.0.0"},
 		"as a property and as a local, the script":    {"ext.fooVersion = '1.0.0'\ndef fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "1.0.0"},
 		"assigned, then a script that sets a local":   {"ext.fooVersion = '1.0.0'\napply from: 'local.gradle'\n" + deps, "1.0.0"},
@@ -259,9 +259,9 @@ func TestAnAppliedScriptAssignsOverTheFileOnlyWhereThatIsSure(t *testing.T) {
 		"assigned, then a script under a condition":   {"ext.fooVersion = '1.0.0'\napply from: 'cond.gradle'\n" + deps, "1.0.0"},
 		"a local of the file, then the script":        {"def fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "1.0.0"},
 		"assigned, the script applied inside a block": {"ext.fooVersion = '1.0.0'\nsubprojects {\n apply from: 'v.gradle'\n}\n" + deps, "1.0.0"},
-		"assigned, one of two applies inside a block": {"ext.fooVersion = '1.0.0'\napply from: 'v.gradle'\nif (ci) {\n apply from: 'other.gradle'\n}\n" + deps, "1.0.0"},
+		"assigned, one of two applies inside a block": {"ext.fooVersion = '1.0.0'\napply from: 'v.gradle'\nif (ci) {\n apply from: 'other.gradle'\n}\n" + deps, ""},
 		"the script applied, then assigned":           {"apply from: 'v.gradle'\next.fooVersion = '1.0.0'\n" + deps, "1.0.0"},
-		"assigned between two applied scripts":        {"apply from: 'other.gradle'\next.fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "1.0.0"},
+		"assigned between two applied scripts":        {"apply from: 'other.gradle'\next.fooVersion = '1.0.0'\napply from: 'v.gradle'\n" + deps, "2.0.0"},
 		"only the script assigns it":                  {"apply from: 'v.gradle'\n" + deps, "2.0.0"},
 		"assigned after the last of two scripts":      {"apply from: 'other.gradle'\napply from: 'v.gradle'\next.fooVersion = '1.0.0'\n" + deps, "1.0.0"},
 		"assigned before, a script that does not set": {"ext.fooVersion = '1.0.0'\napply from: 'other.gradle'\n" + deps, "1.0.0"},
@@ -309,8 +309,10 @@ func TestAValueTooLongToBeReadSaysSo(t *testing.T) {
 	if a := got["g:a"]; a.Version != "" || a.VersionReason != model.VersionReasonValueNotRead {
 		t.Errorf("a version built from more parts than is read: g:a at %q (%s); want value_not_read", a.Version, a.VersionReason)
 	}
-	if b := got["g:b"]; b.VersionReason != "" {
-		t.Errorf("g:b, written with another variable (vOther): reason %q, want none", b.VersionReason)
+	// vOther is assigned nowhere: no version, and the reason says so
+	// (0.29.294, review 46 L1; until then no reason).
+	if b := got["g:b"]; b.Version != "" || b.VersionReason != model.VersionReasonValueNotRead {
+		t.Errorf("g:b, written with a variable nothing assigns (vOther): %q (%q), want no version and value_not_read", b.Version, b.VersionReason)
 	}
 }
 

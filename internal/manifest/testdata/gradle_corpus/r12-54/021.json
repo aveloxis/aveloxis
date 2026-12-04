@@ -1,0 +1,25 @@
+{
+ "source": "r12-54",
+ "index": 21,
+ "name": "N N22 projectDir lnk -> deep/a, its gradle.properties -> ../../shared/p.properties",
+ "files": {
+  "build.gradle": "",
+  "deep/a/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('lnk')\n",
+  "shared/p.properties": "v=2.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "deep/a/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "deep/a/gradle.properties": "../../shared/p.properties",
+  "lnk": "deep/a"
+ }
+}

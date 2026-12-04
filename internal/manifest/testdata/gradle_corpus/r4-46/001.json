@@ -1,0 +1,43 @@
+{
+ "source": "r4-46",
+ "index": 1,
+ "name": "S2 include deep then move parent",
+ "files": {
+  "a/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "a/build.gradle": "apply plugin: 'java'\next.w = '4.0'\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude ':a:b'\nproject(':a').projectDir = file('x')\n",
+  "x/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "x/build.gradle": "apply plugin: 'java'\next.w = '3.0'\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "x/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  },
+  {
+   "manifest": "a/b/build.gradle",
+   "module": ":a:b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  },
+  {
+   "manifest": "x/b/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,26 @@
+{
+ "source": "p-builder",
+ "index": 267,
+ "name": "U6 jdk profile (off here) imports a BOM; the pom imports another first",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>b1</module><module>b2</module></modules><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>b1</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId></dependency></dependencies><profiles><profile><id>j</id><activation><jdk>[1.0,1.1)</jdk></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>b2</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "b2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>b2</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>2</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "b1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>b1</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:n",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] 'dependencies.dependency.version' for g:n:jar is missing. @ line 1, column 496 | [ERROR] The build could not read 1 project -> [Help 1] | [ERROR] | [ERROR]   The project t:root:1 (/private/tmp/claude-5"
+}

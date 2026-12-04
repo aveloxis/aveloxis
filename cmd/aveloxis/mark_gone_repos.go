@@ -108,6 +108,7 @@ the immediate, whole-cohort form and resets that cadence clock.`,
 				return fmt.Errorf("connecting to database: %w", err)
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): FindRepoByURL answers by the configured instance (review round 3 of 0.29.296, R3A-2)
 
 			return runMarkGoneRepos(ctx, store, logger, dryRun, limit)
 		},

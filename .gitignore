@@ -24,6 +24,9 @@ syslog
 # pkgid's purl cases with the purl builder. A fixture directory that moves
 # loses its exception (scripts/testdata_not_ignored_test.go catches it).
 !internal/manifest/testdata/manifest_corpus/*.json
+# 0.29.293: the Maven reader's corpus, one directory per source, each case with Maven's own answer.
+!internal/manifest/testdata/maven_corpus/*/*.json
+!internal/manifest/testdata/gradle_corpus/*/*.json
 !internal/pkgid/testdata/*.json
 # data-test snapshot inputs (0.29.142): the release's content rules, the
 # statement probes and the fleet shapes — named patterns only, so a scratch
@@ -104,6 +107,11 @@ aveloxis.nsa.json
 # Sphinx moves the previous .buildinfo here on a config-change rebuild; the live
 # .buildinfo is tracked, the backup is build noise (PR #197 round 15).
 docs/_build/html/.buildinfo.bak
+# scripts/build-docs.sh builds beside the tracked site and removes the
+# directory when it ends; a build that was killed (SIGKILL) leaves it. Its
+# run lock, the same.
+docs/_build/.html-build.*/
+docs/_build/.build-docs.lock/
 
 # Sphinx's cache: environment.pickle and one .doctree per page, Python pickles.
 # sphinx-build without -E loads them, and unpickling runs the callables a file

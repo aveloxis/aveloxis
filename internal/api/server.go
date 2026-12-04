@@ -312,6 +312,10 @@ func NewWithOptions(store *db.PostgresStore, logger *slog.Logger, opts Options) 
 	s.mux.HandleFunc("POST /api/v1/admin/monitor/queue/{repoID}/prioritize", s.handleAdminPrioritizeRepo)
 	// v0.27.4 — per-repo vulnerabilities + home-tab stars/activity.
 	s.mux.HandleFunc("GET /api/v1/repos/{repoID}/vulnerabilities", s.cachedRepoGET(pageExact, s.handleRepoVulnerabilities))
+	// 0.29.247: outside the page cache on purpose (advisory_routes.go).
+	s.mux.HandleFunc("GET /api/v1/repos/{repoID}/vulnerability-scores", s.handleRepoVulnerabilityScores)
+	s.mux.HandleFunc("GET /api/v1/vulnerability-settings", s.handleVulnerabilitySettings)
+	s.mux.HandleFunc("GET /api/v1/advisories/{vulnID}", s.handleAdvisory)
 	s.mux.HandleFunc("PUT /api/v1/repos/{repoID}/star", s.handleStarRepo)
 	s.mux.HandleFunc("DELETE /api/v1/repos/{repoID}/star", s.handleStarRepo)
 	// v0.27.85 — the repo page's star toggle reads its current state.

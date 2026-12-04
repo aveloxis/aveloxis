@@ -1,0 +1,29 @@
+{
+ "source": "s1-builder",
+ "index": 64,
+ "name": "subprojects assigns over the gradle.properties of a project between",
+ "files": {
+  "build.gradle": "subprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "libs/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "libs/core/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "libs/gradle.properties": "libVersion=3.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'libs:core'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "libs/core/build.gradle",
+   "module": ":libs:core",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "libs/build.gradle",
+   "module": ":libs",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

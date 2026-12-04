@@ -47,6 +47,8 @@ func TestBackfillCommitAuthorIDsUsesCaseInsensitiveJoin(t *testing.T) {
 	//   LOWER(c.cmt_author_platform_username) = LOWER(cn.gh_login)
 	//   c.cmt_author_platform_username ILIKE cn.gh_login   -- not quite right (wildcards)
 	//   LOWER variants only — keep this pin conservative.
+	// (Since the login rules the two sides meet in the repository's distinct
+	// lowered logins: each is compared with that value in LOWER.)
 	if !strings.Contains(body, "LOWER(c.cmt_author_platform_username)") ||
 		!strings.Contains(body, "LOWER(cn.gh_login)") {
 		t.Error("BackfillCommitAuthorIDs must compare LOWER(c.cmt_author_platform_username) to LOWER(cn.gh_login) so a contributor stored as 'nitisht' matches commit metadata 'NitishT'. Production diagnostic: 1,919 additional commits resolvable under case-insensitive comparison.")

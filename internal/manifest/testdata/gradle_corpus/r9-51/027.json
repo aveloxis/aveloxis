@@ -1,0 +1,23 @@
+{
+ "source": "r9-51",
+ "index": 27,
+ "name": "G G07 gradle.properties -> .//cfg///p.properties",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "cfg/p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r51'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle.properties": ".//cfg///p.properties"
+ }
+}

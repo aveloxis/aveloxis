@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 29,
+ "name": "W W08 version.replace into v",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\nversion = '2.0-SNAPSHOT'\next.v = version.replace('-SNAPSHOT', '')\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

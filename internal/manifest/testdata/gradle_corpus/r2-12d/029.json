@@ -1,0 +1,21 @@
+{
+ "source": "r2-12d",
+ "index": 29,
+ "name": "G27 script reads a name the block assigned before it",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    ext.base = '4'\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = \"${base}.2\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

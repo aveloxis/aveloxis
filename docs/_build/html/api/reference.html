@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API reference &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>API reference &mdash; Aveloxis 0.29.309 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,19 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -470,6 +488,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -753,6 +772,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#repeated-duplicate-key-value-violates-unique-constraint-contributors-pkey-in-postgres-logs">Repeated <code class="docutils literal notranslate"><span class="pre">duplicate</span> <span class="pre">key</span> <span class="pre">value</span> <span class="pre">violates</span> <span class="pre">unique</span> <span class="pre">constraint</span> <span class="pre">&quot;contributors_pkey&quot;</span></code> in Postgres logs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#case-variant-duplicate-repositories">Case-variant duplicate repositories</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#orphaned-postgres-backend-after-aveloxis-stop-serve">Orphaned postgres backend after <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">serve</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#advisory-lock-sessions-and-idle-session-timeout">Advisory lock sessions and <code class="docutils literal notranslate"><span class="pre">idle_session_timeout</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#serve-crashed-with-fatal-error-out-of-memory-allocating-heap-arena-metadata">serve crashed with <code class="docutils literal notranslate"><span class="pre">fatal</span> <span class="pre">error:</span> <span class="pre">out</span> <span class="pre">of</span> <span class="pre">memory</span> <span class="pre">allocating</span> <span class="pre">heap</span> <span class="pre">arena</span> <span class="pre">metadata</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
@@ -814,9 +834,9 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -900,6 +920,18 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#login-is-not-identity">Login is not identity</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#where-a-numbered-observation-goes">Where a numbered observation goes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#one-row-several-identity-rows-one-mirror">One row, several identity rows, one mirror</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#the-address-search">The address search</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#which-row-wins-a-merge">Which row wins a merge</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#cached-contributor-ids-and-the-merge-epoch">Cached contributor ids and the merge epoch</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#two-live-rows-with-one-gh-login">Two live rows with one <code class="docutils literal notranslate"><span class="pre">gh_login</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-is-not-closed">What is not closed</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
@@ -922,6 +954,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#data-quality-faq">Data-quality FAQ</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-do-i-see-two-rows-for-the-same-person">Why do I see two rows for the same person?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-do-two-rows-have-the-same-login">Why do two rows have the same login?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-canonical-empty">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> empty?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
@@ -1076,6 +1109,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1272,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1287,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/materialized-views.html#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/materialized-views.html#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1723,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1805,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -2017,6 +2084,27 @@ answers zeros to an unscoped caller (a scoped caller gets the <code class="docut
 <li><p><strong>vulnerabilities</strong> (<em>integer, required</em>) – Current findings (unresolved, not the repository’s own package, version known).</p></li>
 <li><p><strong>critical_vulns</strong> (<em>integer, required</em>) – Current findings with severity CRITICAL or a CVSS score of at least 9.0.</p></li>
 <li><p><strong>vulnerabilities_version_unknown</strong> (<em>integer, required</em>) – Findings matched against an unpinned version.</p></li>
+<li><p><strong>vulnerability_counts</strong> (<em>object</em>) – What a tile needs to lead with flagged findings (0.29.257),
+spelled as the <code class="docutils literal notranslate"><span class="pre">counts</span></code> of the repository’s vulnerability list
+are and counted by the same rules. <code class="docutils literal notranslate"><span class="pre">current</span></code> equals the flat
+<code class="docutils literal notranslate"><span class="pre">vulnerabilities</span></code>; the five <code class="docutils literal notranslate"><span class="pre">tier_</span></code> counts sum to it. The two
+<code class="docutils literal notranslate"><span class="pre">_anywhere</span></code> counts cover findings at a known version and those
+with no determined version together; they overlap and are never
+added. There is no critical count here: <code class="docutils literal notranslate"><span class="pre">critical_vulns</span></code> is
+that. Absent only on an answer whose vulnerability read did
+not run; a client then shows “not known”, not 0, and must not
+clear an alert the critical count would raise.</p></li>
+<li><p><strong>vulnerability_counts.current</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.malicious_anywhere</strong> (<em>integer, required</em>) – Current findings whose advisory marks a malicious package.</p></li>
+<li><p><strong>vulnerability_counts.exploited_anywhere</strong> (<em>integer, required</em>) – Current findings whose advisory an exploitation catalogue lists.</p></li>
+<li><p><strong>vulnerability_counts.self</strong> (<em>integer, required</em>) – Current advisories against the repository’s own published package.</p></li>
+<li><p><strong>vulnerability_counts.malicious_self</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.exploited_self</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.tier_malware</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.tier_exploited</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.tier_likely</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.tier_fix_published</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>vulnerability_counts.tier_no_fix_published</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>coverage</strong> (<em>object</em>) – What is known about whether the repository’s dependencies were read
 and checked (0.29.197), decided by one function for every answer that
 carries it. Draw <code class="docutils literal notranslate"><span class="pre">state</span></code> in words; show a count of findings blank when
@@ -2058,22 +2146,34 @@ repository’s lockfiles went unread at the last analysis. With
 versions and transitive dependencies are as old as that time;
 with it null, no lockfile row is stored, so transitive
 dependencies are not checked. <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is always sent
-(null, never absent). Since 0.29.215 it is the date of the
-lockfile rows that are stored, whichever reading stored them,
-and null when none is. Absent on an older server: show nothing.
+(null, never absent). Since 0.29.215 it is set only while
+lockfile rows are stored, and null when none is: the date of the
+last reading that completed, or, when none is recorded, of when
+the stored rows were written. Absent on an older server: show
+nothing.
 With the reason <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) the analysis
 did replace the stored rows: every lockfile but the ones too
 large was read then, and those keep their previous rows. No one
 date is true of the rows, so show none when <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is
 set. With <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> null no lockfile row is stored: show
 the “could not be read” sentence, as for any other reason
-(0.29.217). The same reason is given when the repository’s lockfiles
-would store more rows than are kept for one repository
-(4,000,000): that reading is refused whole and every stored row
-is the previous reading’s. While the object is set,
-<code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
-<li><p><strong>coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read), or the repository’s lockfiles would store more rows than are kept for one repository. A value a client does not know should be shown as written.</p></li>
+(0.29.217). With the reason <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code>
+(0.29.306; from 0.29.216 to 0.29.305 reported as
+<code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>) the reading’s lockfiles would store more
+rows than are kept for one repository (4,000,000): that reading
+is refused whole and stores nothing (lockfiles too large for
+memory may also have been skipped in it, and they are not
+listed), so it is dated as for any other reason: by the last
+reading that completed (or, when none is recorded, by when the
+stored rows were written); after a <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> reading
+some stored rows are newer than that date. While the object is
+set, <code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
+<li><p><strong>coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read). <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code> (0.29.306) means the reading’s lockfiles would store more rows than are kept for one repository, so nothing of that reading was stored; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. A value a client does not know should be shown as written.</p></li>
 <li><p><strong>coverage.lockfiles_unread.last_read_at</strong> (<em>['string', 'null']:date-time, required</em>)</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].path</strong> (<em>string, required</em>) – The lockfile, relative to the repository’s root.</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].size_bytes</strong> (<em>integer, null, required</em>) – Its length in bytes; null when the reader did not know it (the file grew while it was read).</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].limit_bytes</strong> (<em>integer, required</em>) – The largest lockfile of the same format the reader’s memory then allowed (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>, less what the reader held, divided by the format’s cost factor).</p></li>
 <li><p><strong>archived</strong> (<em>boolean</em>) – Single-repository answer only. The forge reports the repository as archived (read-only). The batch answer (<code class="docutils literal notranslate"><span class="pre">/repos/stats</span></code>) does not read it and always says <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
 <li><p><strong>last_activity_at</strong> (<em>string:date-time</em>) – Single-repository answer only. The latest observed activity; absent when unknown (and always absent in the batch answer).</p></li>
 <li><p><strong>forked_from</strong> (<em>string</em>) – Single-repository answer only (always absent in the batch answer). The upstream <code class="docutils literal notranslate"><span class="pre">owner/name</span></code> of a fork; <code class="docutils literal notranslate"><span class="pre">(unknown</span> <span class="pre">upstream)</span></code> when the forge reports a fork but not its upstream; absent otherwise.</p></li>
@@ -2169,6 +2269,27 @@ longer in the collection queue fall back to live counts.</p>
 <li><p><strong>{repo_id}.vulnerabilities</strong> (<em>integer, required</em>) – Current findings (unresolved, not the repository’s own package, version known).</p></li>
 <li><p><strong>{repo_id}.critical_vulns</strong> (<em>integer, required</em>) – Current findings with severity CRITICAL or a CVSS score of at least 9.0.</p></li>
 <li><p><strong>{repo_id}.vulnerabilities_version_unknown</strong> (<em>integer, required</em>) – Findings matched against an unpinned version.</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts</strong> (<em>object</em>) – What a tile needs to lead with flagged findings (0.29.257),
+spelled as the <code class="docutils literal notranslate"><span class="pre">counts</span></code> of the repository’s vulnerability list
+are and counted by the same rules. <code class="docutils literal notranslate"><span class="pre">current</span></code> equals the flat
+<code class="docutils literal notranslate"><span class="pre">vulnerabilities</span></code>; the five <code class="docutils literal notranslate"><span class="pre">tier_</span></code> counts sum to it. The two
+<code class="docutils literal notranslate"><span class="pre">_anywhere</span></code> counts cover findings at a known version and those
+with no determined version together; they overlap and are never
+added. There is no critical count here: <code class="docutils literal notranslate"><span class="pre">critical_vulns</span></code> is
+that. Absent only on an answer whose vulnerability read did
+not run; a client then shows “not known”, not 0, and must not
+clear an alert the critical count would raise.</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.current</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.malicious_anywhere</strong> (<em>integer, required</em>) – Current findings whose advisory marks a malicious package.</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.exploited_anywhere</strong> (<em>integer, required</em>) – Current findings whose advisory an exploitation catalogue lists.</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.self</strong> (<em>integer, required</em>) – Current advisories against the repository’s own published package.</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.malicious_self</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.exploited_self</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.tier_malware</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.tier_exploited</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.tier_likely</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.tier_fix_published</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>{repo_id}.vulnerability_counts.tier_no_fix_published</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>{repo_id}.coverage</strong> (<em>object</em>) – What is known about whether the repository’s dependencies were read
 and checked (0.29.197), decided by one function for every answer that
 carries it. Draw <code class="docutils literal notranslate"><span class="pre">state</span></code> in words; show a count of findings blank when
@@ -2210,22 +2331,34 @@ repository’s lockfiles went unread at the last analysis. With
 versions and transitive dependencies are as old as that time;
 with it null, no lockfile row is stored, so transitive
 dependencies are not checked. <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is always sent
-(null, never absent). Since 0.29.215 it is the date of the
-lockfile rows that are stored, whichever reading stored them,
-and null when none is. Absent on an older server: show nothing.
+(null, never absent). Since 0.29.215 it is set only while
+lockfile rows are stored, and null when none is: the date of the
+last reading that completed, or, when none is recorded, of when
+the stored rows were written. Absent on an older server: show
+nothing.
 With the reason <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) the analysis
 did replace the stored rows: every lockfile but the ones too
 large was read then, and those keep their previous rows. No one
 date is true of the rows, so show none when <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is
 set. With <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> null no lockfile row is stored: show
 the “could not be read” sentence, as for any other reason
-(0.29.217). The same reason is given when the repository’s lockfiles
-would store more rows than are kept for one repository
-(4,000,000): that reading is refused whole and every stored row
-is the previous reading’s. While the object is set,
-<code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
-<li><p><strong>{repo_id}.coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read), or the repository’s lockfiles would store more rows than are kept for one repository. A value a client does not know should be shown as written.</p></li>
+(0.29.217). With the reason <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code>
+(0.29.306; from 0.29.216 to 0.29.305 reported as
+<code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>) the reading’s lockfiles would store more
+rows than are kept for one repository (4,000,000): that reading
+is refused whole and stores nothing (lockfiles too large for
+memory may also have been skipped in it, and they are not
+listed), so it is dated as for any other reason: by the last
+reading that completed (or, when none is recorded, by when the
+stored rows were written); after a <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> reading
+some stored rows are newer than that date. While the object is
+set, <code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
+<li><p><strong>{repo_id}.coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read). <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code> (0.29.306) means the reading’s lockfiles would store more rows than are kept for one repository, so nothing of that reading was stored; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. A value a client does not know should be shown as written.</p></li>
 <li><p><strong>{repo_id}.coverage.lockfiles_unread.last_read_at</strong> (<em>['string', 'null']:date-time, required</em>)</p></li>
+<li><p><strong>{repo_id}.coverage.lockfiles_unread.lockfiles[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>{repo_id}.coverage.lockfiles_unread.lockfiles[].path</strong> (<em>string, required</em>) – The lockfile, relative to the repository’s root.</p></li>
+<li><p><strong>{repo_id}.coverage.lockfiles_unread.lockfiles[].size_bytes</strong> (<em>integer, null, required, required</em>) – Its length in bytes; null when the reader did not know it (the file grew while it was read).</p></li>
+<li><p><strong>{repo_id}.coverage.lockfiles_unread.lockfiles[].limit_bytes</strong> (<em>integer, required</em>) – The largest lockfile of the same format the reader’s memory then allowed (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>, less what the reader held, divided by the format’s cost factor).</p></li>
 <li><p><strong>{repo_id}.archived</strong> (<em>boolean</em>) – Single-repository answer only. The forge reports the repository as archived (read-only). The batch answer (<code class="docutils literal notranslate"><span class="pre">/repos/stats</span></code>) does not read it and always says <code class="docutils literal notranslate"><span class="pre">false</span></code>.</p></li>
 <li><p><strong>{repo_id}.last_activity_at</strong> (<em>string:date-time</em>) – Single-repository answer only. The latest observed activity; absent when unknown (and always absent in the batch answer).</p></li>
 <li><p><strong>{repo_id}.forked_from</strong> (<em>string</em>) – Single-repository answer only (always absent in the batch answer). The upstream <code class="docutils literal notranslate"><span class="pre">owner/name</span></code> of a fork; <code class="docutils literal notranslate"><span class="pre">(unknown</span> <span class="pre">upstream)</span></code> when the forge reports a fork but not its upstream; absent otherwise.</p></li>
@@ -2472,8 +2605,8 @@ metrics, once the repository’s daily commit picture is complete
 table (one row per repository, UTC day and author email), each
 day’s author resolved by the rule <code class="docutils literal notranslate"><span class="pre">/contributors/top</span></code> applies —
 the stored identity while live, else the forge’s numeric user id,
-the login, then the house email rule. Decided and kept (0.29.137;
-Copilot’s PR #249 review, comment 2, declined): a day on which two
+the login, then the house email rule. Decided and kept (0.29.137):
+a day on which two
 distinct live identities authored commits under one email resolves
 to one person or to none, where the per-file commit rows counted
 two. A repository whose picture is not complete keeps the per-file
@@ -2870,6 +3003,67 @@ rides on whatever that request answers, a <code class="docutils literal notransl
 </dd></dl>
 
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-repos-repoID-vulnerability-scores">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/repos/{repoID}/vulnerability-scores</span></span><a class="headerlink" href="#get--api-v1-repos-repoID-vulnerability-scores" title="Link to this definition"></a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Operation<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">repositoryVulnerabilityScores</span></code></p>
+</dd>
+<dt class="field-even">Access<span class="colon">:</span></dt>
+<dd class="field-even"><p>a session or an API token; anonymous callers too while <code class="docutils literal notranslate"><span class="pre">api.require_auth</span></code> is off or from an exempt network.</p>
+</dd>
+</dl>
+<p><strong>Returns the exploit-probability scores of the CVEs behind a repository’s live findings.</strong></p>
+<p>One row per advisory and CVE that has a score, highest first: the
+EPSS probability and percentile (0 to 1) and the date of the score
+file. This route is not cached, on purpose: the scores move with
+every daily file, and a cached repository answer has no time limit.
+The cached list (<code class="docutils literal notranslate"><span class="pre">/vulnerabilities</span></code>) carries the <code class="docutils literal notranslate"><span class="pre">likely</span></code> fact
+instead. At most 5,000 rows; <code class="docutils literal notranslate"><span class="pre">truncated</span></code> says when there were more.</p>
+<p>Handler: <code class="docutils literal notranslate"><span class="pre">handleRepoVulnerabilityScores</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>repoID</strong> (<em>integer:int64, required</em>) – A repository’s id (<code class="docutils literal notranslate"><span class="pre">repo_id</span></code>). A value that is not a positive integer is a <code class="docutils literal notranslate"><span class="pre">400</span></code>; an id no repository has is a <code class="docutils literal notranslate"><span class="pre">404</span></code> on every repository route (since 0.29.99).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Response JSON Object<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>truncated</strong> (<em>boolean, required</em>)</p></li>
+<li><p><strong>scores[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>scores[].vuln_id</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>scores[].cve</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>scores[].score</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>scores[].percentile</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>scores[].score_date</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Status Codes<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/200">200 OK</a></span> – The scores.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/400">400 Bad Request</a></span> – The request is malformed (an id that is not an integer, a value outside its enum, a missing parameter). <a class="reference internal" href="#shared-response-badrequest"><span class="std std-ref">Shared response BadRequest</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401">401 Unauthorized</a></span> – No valid Bearer token: missing, unknown, expired or revoked. <a class="reference internal" href="#shared-response-unauthorized"><span class="std std-ref">Shared response Unauthorized</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/403">403 Forbidden</a></span> – The repository is outside the caller’s scope (<code class="docutils literal notranslate"><span class="pre">repo_out_of_scope</span></code>), or a signed-in session’s automatic addition of it would exceed the account’s repository allocation (<code class="docutils literal notranslate"><span class="pre">capacity_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">kind</span></code> <code class="docutils literal notranslate"><span class="pre">allocation</span></code>). <a class="reference internal" href="#shared-response-repooutofscope"><span class="std std-ref">Shared response RepoOutOfScope</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/404">404 Not Found</a></span> – No repository has this id (<code class="docutils literal notranslate"><span class="pre">repo</span> <span class="pre">not</span> <span class="pre">found</span></code>). <a class="reference internal" href="#shared-response-reponotfound"><span class="std std-ref">Shared response RepoNotFound</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429">429 Too Many Requests</a></span> – Refused by a rate limit; retry after <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> seconds. <a class="reference internal" href="#shared-response-toomanyrequests"><span class="std std-ref">Shared response TooManyRequests</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/500">500 Internal Server Error</a></span> – A server-side failure. <a class="reference internal" href="#shared-response-servererror"><span class="std std-ref">Shared response ServerError</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503">503 Service Unavailable</a></span> – Retry later; this is never a sign-out. <a class="reference internal" href="#shared-response-serviceunavailable"><span class="std std-ref">Shared response ServiceUnavailable</span></a>.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Response Headers<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>X-Aveloxis-Added-To-Group</strong> (<span><em>string</em></span>) – Present once, on the answer whose request added the repository to
+the caller’s “Shared with Me” group (a signed-in session following a
+link to a repository outside its groups). Its value is the group’s
+name. The addition happens before the operation runs, so the header
+rides on whatever that request answers, a <code class="docutils literal notranslate"><span class="pre">400</span></code>, <code class="docutils literal notranslate"><span class="pre">404</span></code>, <code class="docutils literal notranslate"><span class="pre">429</span></code> or
+<code class="docutils literal notranslate"><span class="pre">500</span></code> included; the reference declares it on the success response.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-repos-repoID-traffic">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/repos/{repoID}/traffic</span></span><a class="headerlink" href="#get--api-v1-repos-repoID-traffic" title="Link to this definition"></a></dt>
 <dd><dl class="field-list simple">
@@ -3115,12 +3309,21 @@ it to.</p>
 <p><strong>Returns a repository’s vulnerability findings, current and resolved, with their counts.</strong></p>
 <p>Every finding the OSV scans recorded for the repository’s
 dependencies. A finding with <code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> is history. <code class="docutils literal notranslate"><span class="pre">counts</span></code>
-classifies each finding once: <code class="docutils literal notranslate"><span class="pre">resolved</span></code>; <code class="docutils literal notranslate"><span class="pre">self</span></code> (an advisory about
-the repository’s own package); <code class="docutils literal notranslate"><span class="pre">unknown_version</span></code> (an unpinned
-range, except GitHub Actions refs); otherwise <code class="docutils literal notranslate"><span class="pre">current</span></code>, split into
-<code class="docutils literal notranslate"><span class="pre">direct</span></code>/<code class="docutils literal notranslate"><span class="pre">transitive</span></code> and <code class="docutils literal notranslate"><span class="pre">runtime</span></code>/<code class="docutils literal notranslate"><span class="pre">dev</span></code>, with <code class="docutils literal notranslate"><span class="pre">critical</span></code> (severity
-<code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> or CVSS 9.0 and up) counted within <code class="docutils literal notranslate"><span class="pre">current</span></code> and
+classifies each finding once: <code class="docutils literal notranslate"><span class="pre">withdrawn</span></code> (its advisory was
+withdrawn while the finding was open); <code class="docutils literal notranslate"><span class="pre">resolved</span></code>; <code class="docutils literal notranslate"><span class="pre">self</span></code> (an
+advisory about the repository’s own package); <code class="docutils literal notranslate"><span class="pre">unknown_version</span></code> (an
+unpinned range, except GitHub Actions refs); otherwise <code class="docutils literal notranslate"><span class="pre">current</span></code>,
+split into <code class="docutils literal notranslate"><span class="pre">direct</span></code>/<code class="docutils literal notranslate"><span class="pre">transitive</span></code> and <code class="docutils literal notranslate"><span class="pre">runtime</span></code>/<code class="docutils literal notranslate"><span class="pre">dev</span></code>, with <code class="docutils literal notranslate"><span class="pre">critical</span></code>
+(severity <code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> or CVSS 9.0 and up) counted within <code class="docutils literal notranslate"><span class="pre">current</span></code> and
 <code class="docutils literal notranslate"><span class="pre">unknown_version_critical</span></code> within <code class="docutils literal notranslate"><span class="pre">unknown_version</span></code>.</p>
+<p>The five <code class="docutils literal notranslate"><span class="pre">tier_*</span></code> keys split <code class="docutils literal notranslate"><span class="pre">current</span></code> by the evidence that a
+finding matters and sum to it. <code class="docutils literal notranslate"><span class="pre">malicious_anywhere</span></code> and
+<code class="docutils literal notranslate"><span class="pre">exploited_anywhere</span></code> count the findings whose advisory is a
+malicious-package record, or is listed as exploited, among <code class="docutils literal notranslate"><span class="pre">current</span></code>
+and <code class="docutils literal notranslate"><span class="pre">unknown_version</span></code> together; one finding can be in both, so the
+two are never added. A withdrawn finding is in <code class="docutils literal notranslate"><span class="pre">withdrawn</span></code> and in no
+other key, so <code class="docutils literal notranslate"><span class="pre">resolved</span></code> can go down when a withdrawal is learned
+after a finding closed.</p>
 <p>Current transitive findings carry <code class="docutils literal notranslate"><span class="pre">introduced_by</span></code> when the
 repository’s lockfiles give the dependency edges. When the edge or
 certainty lookups fail, the findings are still served, without that
@@ -3142,6 +3345,11 @@ part, and the answer is not cached.</p>
 <li><p><strong>repo_id</strong> (<em>integer:int64, required</em>)</p></li>
 <li><p><strong>vulnerabilities[]</strong> (<em>object</em>) – One vulnerability finding (<code class="docutils literal notranslate"><span class="pre">vulnJSON</span></code>).</p></li>
 <li><p><strong>vulnerabilities[].class</strong> (<em>string:enum, required</em>) – The finding’s one class, decided by the server (0.29.196).
+<code class="docutils literal notranslate"><span class="pre">withdrawn</span></code> (0.29.241): the advisory’s source withdrew it, and
+the finding is current or closed at or after the withdrawal; it
+wins over every other class. A finding that closed first and
+whose advisory was withdrawn later is <code class="docutils literal notranslate"><span class="pre">closed</span></code> and carries both
+<code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> and <code class="docutils literal notranslate"><span class="pre">withdrawn_at</span></code>.
 <cite>closed</cite>: no longer reported (see <cite>closed_reason</cite>). <cite>self</cite>: an
 advisory against a package the repository publishes.
 <code class="docutils literal notranslate"><span class="pre">version_not_determined</span></code>: the dependency declares no version, so
@@ -3155,6 +3363,49 @@ management. <code class="docutils literal notranslate"><span class="pre">lowest_
 allows; the version in use may be a later one. <code class="docutils literal notranslate"><span class="pre">floating_ref</span></code>: a
 GitHub Actions ref that moves. <code class="docutils literal notranslate"><span class="pre">not_classified</span></code>: a row written
 before the resolution was stored.</p></li>
+<li><p><strong>vulnerabilities[].tier</strong> (<em>string:enum</em>) – Present on <code class="docutils literal notranslate"><span class="pre">exposure</span></code> findings only (0.29.241). The first rule
+met: <code class="docutils literal notranslate"><span class="pre">malware</span></code> (the advisory is a malicious-package record),
+<code class="docutils literal notranslate"><span class="pre">exploited</span></code> (a catalogue lists it as exploited), <code class="docutils literal notranslate"><span class="pre">likely</span></code> (its
+exploit probability is inside the configured band),
+<code class="docutils literal notranslate"><span class="pre">fix_published</span></code> (the finding carries a fixed version: a fix is
+published for the package, which is not a statement about the
+version in use), <code class="docutils literal notranslate"><span class="pre">no_fix_published</span></code>.</p></li>
+<li><p><strong>vulnerabilities[].malicious</strong> (<em>boolean</em>) – The advisory’s identifier or one of its aliases is a malicious-package record. On every row, whatever its class.</p></li>
+<li><p><strong>vulnerabilities[].exploited</strong> (<em>boolean</em>) – An exploitation catalogue lists the advisory. On every row, whatever its class.</p></li>
+<li><p><strong>vulnerabilities[].exploited_sources[]</strong> (<em>string</em>)</p></li>
+<li><p><strong>vulnerabilities[].likely</strong> (<em>boolean</em>) – The advisory’s exploit probability is inside the configured band. On every row.</p></li>
+<li><p><strong>vulnerabilities[].cve_rejected</strong> (<em>boolean</em>) – A CVE record of the advisory is rejected. It is that source’s statement and changes neither the class nor the tier.</p></li>
+<li><p><strong>vulnerabilities[].withdrawn_at</strong> (<em>string:date-time</em>) – When the advisory’s source withdrew it. Present whenever the advisory is withdrawn; <code class="docutils literal notranslate"><span class="pre">class</span></code> says whether that makes the finding withdrawn.</p></li>
+<li><p><strong>vulnerabilities[].published</strong> (<em>string:date-time</em>) – When the advisory was published, where its record says.</p></li>
+<li><p><strong>vulnerabilities[].source_values</strong> (<em>object</em>) – What each source says (0.29.247). <code class="docutils literal notranslate"><span class="pre">severity</span></code> names the source the
+displayed severity comes from. <code class="docutils literal notranslate"><span class="pre">exploited</span></code> lists each catalogue
+that lists the advisory, with the identifier it lists and the
+time it began to; <code class="docutils literal notranslate"><span class="pre">cve_rejected</span></code> lists each rejected CVE record
+the same way. The two lists are absent when no source says so.
+<code class="docutils literal notranslate"><span class="pre">since</span></code> is when the statement began, never when the source was
+last read.</p></li>
+<li><p><strong>vulnerabilities[].source_values.severity[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.severity[].source</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.severity[].severity</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.severity[].cvss_score</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.severity[].cvss_vector</strong> (<em>string</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.exploited[]</strong> (<em>object</em>) – One source’s statement about one identifier of an advisory.</p></li>
+<li><p><strong>vulnerabilities[].source_values.exploited[].source</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.exploited[].id</strong> (<em>string, required</em>) – The identifier the source speaks of (a CVE).</p></li>
+<li><p><strong>vulnerabilities[].source_values.exploited[].since</strong> (<em>string:date-time, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.cve_rejected[]</strong> (<em>object</em>) – One source’s statement about one identifier of an advisory.</p></li>
+<li><p><strong>vulnerabilities[].source_values.cve_rejected[].source</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].source_values.cve_rejected[].id</strong> (<em>string, required</em>) – The identifier the source speaks of (a CVE).</p></li>
+<li><p><strong>vulnerabilities[].source_values.cve_rejected[].since</strong> (<em>string:date-time, required</em>)</p></li>
+<li><p><strong>vulnerabilities[].libyear_status</strong> (<em>string</em>) – What the registry lookup of the finding’s package found
+(0.29.255): the dependency inventory’s <code class="docutils literal notranslate"><span class="pre">libyear_status</span></code> for the
+package, on a direct dependency. <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> on a
+malicious-package finding does not contradict the advisory:
+registries delete malicious releases, so the package is either
+removed as malicious or a private package that shares the name.
+Absent for a transitive package (it has no lookup), when the
+repository’s declarations of the package carry different
+statuses, and when the inventory could not be read.</p></li>
 <li><p><strong>vulnerabilities[].closed_reason</strong> (<em>string</em>) – Present on a <code class="docutils literal notranslate"><span class="pre">closed</span></code> finding that did not close because of a
 fix: <code class="docutils literal notranslate"><span class="pre">superseded</span></code> (now tracked at a known version),
 <code class="docutils literal notranslate"><span class="pre">version_determined</span></code> (does not affect the version in use),
@@ -3167,7 +3418,7 @@ Absent: the dependency moved past the advisory or was removed.</p></li>
 <li><p><strong>vulnerabilities[].package_name</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>vulnerabilities[].package_purl</strong> (<em>string</em>)</p></li>
 <li><p><strong>vulnerabilities[].ecosystem</strong> (<em>string</em>)</p></li>
-<li><p><strong>vulnerabilities[].severity</strong> (<em>string, required</em>) – The advisory’s severity word as stored (<code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code>, <code class="docutils literal notranslate"><span class="pre">HIGH</span></code>, <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code>/<code class="docutils literal notranslate"><span class="pre">MODERATE</span></code>, <code class="docutils literal notranslate"><span class="pre">LOW</span></code>), or empty.</p></li>
+<li><p><strong>vulnerabilities[].severity</strong> (<em>string, required</em>) – The advisory’s severity word as stored (<code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code>, <code class="docutils literal notranslate"><span class="pre">HIGH</span></code>, <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code>/<code class="docutils literal notranslate"><span class="pre">MODERATE</span></code>, <code class="docutils literal notranslate"><span class="pre">LOW</span></code>), or <code class="docutils literal notranslate"><span class="pre">UNKNOWN</span></code> when the advisory carries no severity; never empty.</p></li>
 <li><p><strong>vulnerabilities[].cvss_score</strong> (<em>number, required</em>)</p></li>
 <li><p><strong>vulnerabilities[].cvss_vector</strong> (<em>string</em>)</p></li>
 <li><p><strong>vulnerabilities[].summary</strong> (<em>string, required</em>)</p></li>
@@ -3238,22 +3489,56 @@ repository’s lockfiles went unread at the last analysis. With
 versions and transitive dependencies are as old as that time;
 with it null, no lockfile row is stored, so transitive
 dependencies are not checked. <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is always sent
-(null, never absent). Since 0.29.215 it is the date of the
-lockfile rows that are stored, whichever reading stored them,
-and null when none is. Absent on an older server: show nothing.
+(null, never absent). Since 0.29.215 it is set only while
+lockfile rows are stored, and null when none is: the date of the
+last reading that completed, or, when none is recorded, of when
+the stored rows were written. Absent on an older server: show
+nothing.
 With the reason <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) the analysis
 did replace the stored rows: every lockfile but the ones too
 large was read then, and those keep their previous rows. No one
 date is true of the rows, so show none when <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is
 set. With <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> null no lockfile row is stored: show
 the “could not be read” sentence, as for any other reason
-(0.29.217). The same reason is given when the repository’s lockfiles
-would store more rows than are kept for one repository
-(4,000,000): that reading is refused whole and every stored row
-is the previous reading’s. While the object is set,
-<code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
-<li><p><strong>coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read), or the repository’s lockfiles would store more rows than are kept for one repository. A value a client does not know should be shown as written.</p></li>
+(0.29.217). With the reason <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code>
+(0.29.306; from 0.29.216 to 0.29.305 reported as
+<code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>) the reading’s lockfiles would store more
+rows than are kept for one repository (4,000,000): that reading
+is refused whole and stores nothing (lockfiles too large for
+memory may also have been skipped in it, and they are not
+listed), so it is dated as for any other reason: by the last
+reading that completed (or, when none is recorded, by when the
+stored rows were written); after a <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> reading
+some stored rows are newer than that date. While the object is
+set, <code class="docutils literal notranslate"><span class="pre">clean_result</span></code> is false (0.29.216). Or <code class="docutils literal notranslate"><span class="pre">null</span></code>.</p></li>
+<li><p><strong>coverage.lockfiles_unread.reason</strong> (<em>string:enum, required</em>) – Why the latest reading did not finish. <code class="docutils literal notranslate"><span class="pre">lockfiles_not_reached</span></code> (0.29.215) means the reader was stopped before it reached the lockfiles. <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read). <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code> (0.29.306) means the reading’s lockfiles would store more rows than are kept for one repository, so nothing of that reading was stored; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. A value a client does not know should be shown as written.</p></li>
 <li><p><strong>coverage.lockfiles_unread.last_read_at</strong> (<em>['string', 'null']:date-time, required</em>)</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].path</strong> (<em>string, required</em>) – The lockfile, relative to the repository’s root.</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].size_bytes</strong> (<em>integer, null, required, required, required</em>) – Its length in bytes; null when the reader did not know it (the file grew while it was read).</p></li>
+<li><p><strong>coverage.lockfiles_unread.lockfiles[].limit_bytes</strong> (<em>integer, required</em>) – The largest lockfile of the same format the reader’s memory then allowed (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>, less what the reader held, divided by the format’s cost factor).</p></li>
+<li><p><strong>time_to_close</strong> (<em>object</em>) – Time to close (0.29.250), not “time to resolve”: the median and mean
+days from a finding’s first detection in its repository to its
+close, over closures with no <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code> of findings that were
+exposure while open, by severity. Everything else that ends a
+finding is counted beside the measure, never inside it. Two answers
+carry it: a repository’s vulnerabilities, over that repository’s
+findings (absent when the repository’s coverage record could not
+be read), and a package’s profile (0.29.254), over the package’s
+findings in every repository of the caller’s scope, each finding’s
+first scan being its own repository’s.</p></li>
+<li><p><strong>time_to_close.start</strong> (<em>string:enum, required</em>) – Where the clock starts. It is not the advisory’s publication date.</p></li>
+<li><p><strong>time_to_close.by_severity</strong> (<em>object, required</em>) – One entry for each of <code class="docutils literal notranslate"><span class="pre">critical</span></code>, <code class="docutils literal notranslate"><span class="pre">high</span></code>, <code class="docutils literal notranslate"><span class="pre">medium</span></code>, <code class="docutils literal notranslate"><span class="pre">low</span></code> and <code class="docutils literal notranslate"><span class="pre">unrated</span></code> (where a malicious package’s closure falls, since its record carries no severity).</p></li>
+<li><p><strong>time_to_close.by_severity.{key}</strong> (<em>object</em>) – One entry per {key}.</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.median_days</strong> (<em>number, null, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> when there is no closure, never 0.</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.mean_days</strong> (<em>number, null, required</em>)</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.closures</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.detected_at_first_scan</strong> (<em>integer, required</em>) – Closures of findings first detected at their repository’s first scan. Their true start is not known.</p></li>
+<li><p><strong>time_to_close.closed_before_reasons</strong> (<em>integer, required</em>) – Closures made before reasons were recorded. They cannot be told from reasoned closures and are not in the measure.</p></li>
+<li><p><strong>time_to_close.by_reason</strong> (<em>object, required</em>) – Closures with each <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code>, over the measure’s own population. None is in the measure.</p></li>
+<li><p><strong>time_to_close.by_reason.{key}</strong> (<em>integer</em>) – One entry per {key}.</p></li>
+<li><p><strong>time_to_close.withdrawn</strong> (<em>integer, required</em>) – Findings whose advisory was withdrawn.</p></li>
+<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope.</p></li>
 <li><p><strong>counts</strong> (<em>object, required</em>)</p></li>
 <li><p><strong>counts.current</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>counts.resolved</strong> (<em>integer, required</em>)</p></li>
@@ -3265,6 +3550,19 @@ is the previous reading’s. While the object is set,
 <li><p><strong>counts.self</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>counts.unknown_version</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>counts.unknown_version_critical</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>counts.withdrawn</strong> (<em>integer</em>) – Findings of class <code class="docutils literal notranslate"><span class="pre">withdrawn</span></code>. In no other key.</p></li>
+<li><p><strong>counts.tier_malware</strong> (<em>integer</em>) – Current findings of tier <code class="docutils literal notranslate"><span class="pre">malware</span></code>. The five <code class="docutils literal notranslate"><span class="pre">tier_</span></code> keys sum to <code class="docutils literal notranslate"><span class="pre">current</span></code>.</p></li>
+<li><p><strong>counts.tier_exploited</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.tier_likely</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.tier_fix_published</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.tier_no_fix_published</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.exploited_current</strong> (<em>integer</em>) – Current findings whose advisory is listed as exploited, whatever their tier (a malicious one is tier <code class="docutils literal notranslate"><span class="pre">malware</span></code>). At least <code class="docutils literal notranslate"><span class="pre">tier_exploited</span></code>.</p></li>
+<li><p><strong>counts.malicious_unknown_version</strong> (<em>integer</em>) – Findings counted in <code class="docutils literal notranslate"><span class="pre">unknown_version</span></code> whose advisory is a malicious-package record. They have no tier.</p></li>
+<li><p><strong>counts.exploited_unknown_version</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.malicious_self</strong> (<em>integer</em>) – Findings counted in <code class="docutils literal notranslate"><span class="pre">self</span></code> whose advisory is a malicious-package record. Not in <code class="docutils literal notranslate"><span class="pre">malicious_anywhere</span></code>.</p></li>
+<li><p><strong>counts.exploited_self</strong> (<em>integer</em>)</p></li>
+<li><p><strong>counts.malicious_anywhere</strong> (<em>integer</em>) – <code class="docutils literal notranslate"><span class="pre">tier_malware</span></code> plus <code class="docutils literal notranslate"><span class="pre">malicious_unknown_version</span></code>.</p></li>
+<li><p><strong>counts.exploited_anywhere</strong> (<em>integer</em>) – <code class="docutils literal notranslate"><span class="pre">exploited_current</span></code> plus <code class="docutils literal notranslate"><span class="pre">exploited_unknown_version</span></code>.</p></li>
 <li><p><strong>counts.resolved_unlabelled</strong> (<em>integer</em>) – Closed findings with no <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code>, which are the ones resolved in the ordinary sense. With the <code class="docutils literal notranslate"><span class="pre">resolved_&lt;reason&gt;</span></code> keys it sums to <code class="docutils literal notranslate"><span class="pre">resolved</span></code>.</p></li>
 <li><p><strong>counts.resolved_superseded</strong> (<em>integer</em>)</p></li>
 <li><p><strong>counts.resolved_version_determined</strong> (<em>integer</em>)</p></li>
@@ -3429,7 +3727,7 @@ window whose <code class="docutils literal notranslate"><span class="pre">since<
 <dt class="field-even">Response JSON Array of Objects<span class="colon">:</span></dt>
 <dd class="field-even"><ul class="simple">
 <li><p><strong>cntrb_id</strong> (<em>string:uuid, required</em>)</p></li>
-<li><p><strong>login</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>login</strong> (<em>string, required</em>) – The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.</p></li>
 <li><p><strong>full_name</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>email</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>profile_company</strong> (<em>string, required</em>)</p></li>
@@ -3658,8 +3956,8 @@ repository’s picture is complete (<code class="docutils literal notranslate"><
 each day’s author resolved by one rule — the stored identity while
 live, else the forge’s numeric user id, the login, then the house
 email rule — shared with the <code class="docutils literal notranslate"><span class="pre">contributors</span></code> and <code class="docutils literal notranslate"><span class="pre">committers</span></code>
-metrics of <code class="docutils literal notranslate"><span class="pre">/metric-series</span></code>. Decided and kept (0.29.137; Copilot’s
-PR #249 review, comment 2, declined): a day on which two distinct
+metrics of <code class="docutils literal notranslate"><span class="pre">/metric-series</span></code>. Decided and kept (0.29.137): a day on
+which two distinct
 live identities authored commits under one email credits one of
 them or neither, never both.</p>
 <p>Handler: <code class="docutils literal notranslate"><span class="pre">handleTopContributors</span></code>.</p>
@@ -3693,7 +3991,7 @@ window whose <code class="docutils literal notranslate"><span class="pre">since<
 <li><p><strong>limit</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>contributors[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>contributors[].cntrb_id</strong> (<em>string:uuid, required</em>)</p></li>
-<li><p><strong>contributors[].login</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>contributors[].login</strong> (<em>string, required</em>) – The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.</p></li>
 <li><p><strong>contributors[].full_name</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>contributors[].activity_class</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>contributors[].commits</strong> (<em>integer, required</em>) – Distinct commits authored in the window.</p></li>
@@ -3773,7 +4071,7 @@ not collected here stay. Answers are cached for 60 seconds.</p>
 <li><p><strong>limit</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>contributors[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>contributors[].cntrb_id</strong> (<em>string:uuid, required</em>)</p></li>
-<li><p><strong>contributors[].login</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>contributors[].login</strong> (<em>string, required</em>) – The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.</p></li>
 <li><p><strong>contributors[].backfilled_at</strong> (<em>['string', 'null']:date-time, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> while the history backfill has not reached this contributor: an empty <code class="docutils literal notranslate"><span class="pre">elsewhere</span></code> then means “pending”, not “nowhere else”. Automation accounts stay <code class="docutils literal notranslate"><span class="pre">null</span></code> by design.</p></li>
 <li><p><strong>contributors[].elsewhere[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>contributors[].elsewhere[].repo_full_name</strong> (<em>string, required</em>)</p></li>
@@ -3842,7 +4140,7 @@ Answers are cached for 60 seconds.</p>
 <dt class="field-odd">Response JSON Object<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>cntrb_id</strong> (<em>string:uuid, required</em>)</p></li>
-<li><p><strong>login</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>login</strong> (<em>string, required</em>) – The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.</p></li>
 <li><p><strong>backfilled_at</strong> (<em>['string', 'null']:date-time, required</em>) – Same meaning as in <code class="docutils literal notranslate"><span class="pre">ElsewhereContributor</span></code>.</p></li>
 <li><p><strong>months</strong> (<em>integer, required</em>) – The window in months, after the cap.</p></li>
 <li><p><strong>repos[]</strong> (<em>object</em>)</p></li>
@@ -4149,6 +4447,102 @@ which is not collected yet. Empty lists are <code class="docutils literal notran
 <h2>Supply chain<a class="headerlink" href="#supply-chain" title="Link to this heading"></a></h2>
 <p>Package-centred view of dependencies and advisories across repositories.</p>
 <dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-vulnerability-settings">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/vulnerability-settings</span></span><a class="headerlink" href="#get--api-v1-vulnerability-settings" title="Link to this definition"></a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Operation<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">vulnerabilitySettings</span></code></p>
+</dd>
+<dt class="field-even">Access<span class="colon">:</span></dt>
+<dd class="field-even"><p>a signed-in session or an API token.</p>
+</dd>
+</dl>
+<p><strong>Returns the band behind the “likely” label and each enrichment source’s state.</strong></p>
+<p><code class="docutils literal notranslate"><span class="pre">likely_upper</span></code> and <code class="docutils literal notranslate"><span class="pre">likely_lower</span></code> are exploit probabilities from 0 to
+1: an advisory becomes likely when its score reaches the upper value
+and stops being so only below the lower one. Both are <code class="docutils literal notranslate"><span class="pre">null</span></code> until a
+<code class="docutils literal notranslate"><span class="pre">serve</span></code> has stored them. <code class="docutils literal notranslate"><span class="pre">sources</span></code> lists the enrichment sources;
+<code class="docutils literal notranslate"><span class="pre">removals_held</span></code> true means the source’s last file would have cleared
+more facts than the operator’s configured share, so its removals
+wait for the operator and the facts it accounts for may be stale.
+Not cached.</p>
+<p>Handler: <code class="docutils literal notranslate"><span class="pre">handleVulnerabilitySettings</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Response JSON Object<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>likely_upper</strong> (<em>number, null, required</em>)</p></li>
+<li><p><strong>likely_lower</strong> (<em>number, null, required</em>)</p></li>
+<li><p><strong>sources[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>sources[].source</strong> (<em>string:enum, required</em>)</p></li>
+<li><p><strong>sources[].removals_held</strong> (<em>boolean, required</em>)</p></li>
+<li><p><strong>sources[].loaded_at</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+</ul>
+</dd>
+<dt class="field-even">Status Codes<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/200">200 OK</a></span> – The settings.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401">401 Unauthorized</a></span> – No valid Bearer token: missing, unknown, expired or revoked. <a class="reference internal" href="#shared-response-unauthorized"><span class="std std-ref">Shared response Unauthorized</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429">429 Too Many Requests</a></span> – Refused by a rate limit; retry after <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> seconds. <a class="reference internal" href="#shared-response-toomanyrequests"><span class="std std-ref">Shared response TooManyRequests</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/500">500 Internal Server Error</a></span> – A server-side failure. <a class="reference internal" href="#shared-response-servererror"><span class="std std-ref">Shared response ServerError</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503">503 Service Unavailable</a></span> – Retry later; this is never a sign-out. <a class="reference internal" href="#shared-response-serviceunavailable"><span class="std std-ref">Shared response ServiceUnavailable</span></a>.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
+<dt class="sig sig-object http" id="get--api-v1-advisories-vulnID">
+<span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/advisories/{vulnID}</span></span><a class="headerlink" href="#get--api-v1-advisories-vulnID" title="Link to this definition"></a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Operation<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">advisoryText</span></code></p>
+</dd>
+<dt class="field-even">Access<span class="colon">:</span></dt>
+<dd class="field-even"><p>a signed-in session or an API token.</p>
+</dd>
+</dl>
+<p><strong>Returns one advisory’s own text, whole.</strong></p>
+<p>The vulnerability list carries an excerpt of an advisory’s details
+(2,000 bytes). This route returns the whole text with the
+references, the aliases in the record’s order and the record’s
+dates. <code class="docutils literal notranslate"><span class="pre">text_complete</span></code> is false for an advisory the store still
+holds as a copy from a finding, or by its identifier alone, which
+has not been fetched yet. Not cached, and not a repository’s.</p>
+<p>Handler: <code class="docutils literal notranslate"><span class="pre">handleAdvisory</span></code>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>vulnID</strong> (<em>string, required</em>) – The advisory’s identifier (GHSA, PYSEC, CVE, MAL, …).</p></li>
+</ul>
+</dd>
+<dt class="field-even">Response JSON Object<span class="colon">:</span></dt>
+<dd class="field-even"><ul class="simple">
+<li><p><strong>vuln_id</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>source</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>summary</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>details</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>text_complete</strong> (<em>boolean, required</em>)</p></li>
+<li><p><strong>references[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>aliases[]</strong> (<em>string</em>)</p></li>
+<li><p><strong>published</strong> (<em>string:date-time</em>)</p></li>
+<li><p><strong>modified</strong> (<em>string:date-time</em>)</p></li>
+<li><p><strong>withdrawn_at</strong> (<em>string:date-time</em>)</p></li>
+</ul>
+</dd>
+<dt class="field-odd">Status Codes<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/200">200 OK</a></span> – The advisory.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401">401 Unauthorized</a></span> – No valid Bearer token: missing, unknown, expired or revoked. <a class="reference internal" href="#shared-response-unauthorized"><span class="std std-ref">Shared response Unauthorized</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/404">404 Not Found</a></span> – No such resource. <a class="reference internal" href="#shared-response-notfound"><span class="std std-ref">Shared response NotFound</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429">429 Too Many Requests</a></span> – Refused by a rate limit; retry after <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> seconds. <a class="reference internal" href="#shared-response-toomanyrequests"><span class="std std-ref">Shared response TooManyRequests</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/500">500 Internal Server Error</a></span> – A server-side failure. <a class="reference internal" href="#shared-response-servererror"><span class="std std-ref">Shared response ServerError</span></a>.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503">503 Service Unavailable</a></span> – Retry later; this is never a sign-out. <a class="reference internal" href="#shared-response-serviceunavailable"><span class="std std-ref">Shared response ServiceUnavailable</span></a>.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="http get">
 <dt class="sig sig-object http" id="get--api-v1-supply-chain-packages">
 <span class="sig-name descname"><span class="pre">GET</span> </span><span class="sig-name descname"><span class="pre">/api/v1/supply-chain/packages</span></span><a class="headerlink" href="#get--api-v1-supply-chain-packages" title="Link to this definition"></a></dt>
 <dd><dl class="field-list simple">
@@ -4187,15 +4581,15 @@ Answers are cached for 60 seconds.</p>
 <li><p><strong>packages[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>packages[].ecosystem</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>packages[].package_name</strong> (<em>string, required</em>)</p></li>
-<li><p><strong>packages[].cohort_repos</strong> (<em>integer, required</em>) – Repositories in scope with a finding on this package.</p></li>
+<li><p><strong>packages[].cohort_repos</strong> (<em>integer, required</em>) – Repositories in scope with a finding on this package. 0 for a package listed only because it is flagged on dependencies with no determined version (0.29.252); such a package has every count of this object at 0 except the two <code class="docutils literal notranslate"><span class="pre">_undetermined</span></code> marks, and <code class="docutils literal notranslate"><span class="pre">null</span></code> for its shares, median, severity and score.</p></li>
 <li><p><strong>packages[].repos_unresolved</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].findings</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].findings_unresolved</strong> (<em>integer, required</em>)</p></li>
-<li><p><strong>packages[].pct_unresolved</strong> (<em>number, required</em>)</p></li>
-<li><p><strong>packages[].pct_transitive</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>packages[].pct_unresolved</strong> (<em>number, null, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version: not applicable, never 0.</p></li>
+<li><p><strong>packages[].pct_transitive</strong> (<em>number, null, required</em>)</p></li>
 <li><p><strong>packages[].median_days_open</strong> (<em>number, null, required</em>)</p></li>
-<li><p><strong>packages[].worst_severity</strong> (<em>string, required</em>)</p></li>
-<li><p><strong>packages[].max_cvss</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>packages[].worst_severity</strong> (<em>string, null, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version. The empty string, as before, for a package whose advisories carry no severity.</p></li>
+<li><p><strong>packages[].max_cvss</strong> (<em>number, null, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version; 0, as before, for a package whose advisories carry no score.</p></li>
 <li><p><strong>packages[].n_advisories</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].distinct_versions_in_use</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].modal_version</strong> (<em>string, required</em>)</p></li>
@@ -4207,6 +4601,29 @@ Answers are cached for 60 seconds.</p>
 <li><p><strong>packages[].lead_advisory_repos</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].repos_with_known_versions</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>packages[].closed_with_reason</strong> (<em>integer, required</em>) – Findings on this package that closed for a reason other than a fix (the package’s version was worked out, lost or changed, or its purl can no longer be sent to OSV). Since 0.29.167 they are in no other figure of this object, and a package with only such findings is not listed.</p></li>
+<li><p><strong>packages[].malicious_repos</strong> (<em>integer</em>) – Repositories with a current finding on this package, at a known version, whose advisory marks a malicious package (0.29.249).</p></li>
+<li><p><strong>packages[].malicious_repos_undetermined</strong> (<em>integer</em>) – Repositories whose only such finding is on a dependency with no declared version. A repository flagged both ways is counted in <code class="docutils literal notranslate"><span class="pre">malicious_repos</span></code> only. These two and the two <code class="docutils literal notranslate"><span class="pre">exploited_</span></code> counts are the only figures of this object that look at dependencies with no declared version.</p></li>
+<li><p><strong>packages[].exploited_repos</strong> (<em>integer</em>) – As <code class="docutils literal notranslate"><span class="pre">malicious_repos</span></code>, for an advisory an exploitation catalogue lists.</p></li>
+<li><p><strong>packages[].exploited_repos_undetermined</strong> (<em>integer</em>)</p></li>
+<li><p><strong>packages[].top_probability</strong> (<em>number, null</em>) – The highest EPSS exploit probability (0 to 1) among the CVEs of the package’s current advisories at a known version. <code class="docutils literal notranslate"><span class="pre">null</span></code> means no such CVE has a score, never 0.</p></li>
+<li><p><strong>packages[].top_probability_percentile</strong> (<em>number, null</em>)</p></li>
+<li><p><strong>packages[].top_probability_date</strong> (<em>['string', 'null']:date-time</em>) – The date of the score file the value came from.</p></li>
+<li><p><strong>packages[].top_probability_cve</strong> (<em>string</em>) – The CVE the value belongs to; empty when there is none.</p></li>
+<li><p><strong>packages[].exposed_in_use</strong> (<em>integer</em>) – Repositories with a current finding matched against the version in use (0.29.252). A repository is counted under each evidence grade it has a current finding at, so the four <code class="docutils literal notranslate"><span class="pre">exposed_</span></code> counts need not sum to <code class="docutils literal notranslate"><span class="pre">repos_unresolved</span></code>.</p></li>
+<li><p><strong>packages[].exposed_lowest_allowed</strong> (<em>integer</em>) – Matched against the lowest version a declared range allows.</p></li>
+<li><p><strong>packages[].exposed_floating_ref</strong> (<em>integer</em>) – Matched against a GitHub Actions ref that moves.</p></li>
+<li><p><strong>packages[].exposed_not_classified</strong> (<em>integer</em>) – A finding written before the evidence was stored.</p></li>
+<li><p><strong>packages[].urgent_advisory</strong> (<em>string</em>) – The second lead (0.29.252), the most urgent CURRENT advisory by tier, then the widest. The existing <code class="docutils literal notranslate"><span class="pre">lead_advisory</span></code> is the widest over all the package’s findings. Empty when the package has no current finding at a known version.</p></li>
+<li><p><strong>packages[].urgent_tier</strong> (<em>string:enum</em>)</p></li>
+<li><p><strong>packages[].urgent_cve</strong> (<em>string</em>)</p></li>
+<li><p><strong>packages[].urgent_severity</strong> (<em>string</em>)</p></li>
+<li><p><strong>packages[].urgent_fixed_version</strong> (<em>string</em>)</p></li>
+<li><p><strong>packages[].urgent_advisory_repos</strong> (<em>integer</em>)</p></li>
+<li><p><strong>packages[].urgent_published_at</strong> (<em>['string', 'null']:date-time</em>) – When the advisory was published; <code class="docutils literal notranslate"><span class="pre">null</span></code> when its record has no date.</p></li>
+<li><p><strong>packages[].urgent_first_detected</strong> (<em>['string', 'null']:date-time</em>) – The earliest detection of the advisory on this package in scope.</p></li>
+<li><p><strong>packages[].lead_published_at</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+<li><p><strong>packages[].lead_first_detected</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+<li><p><strong>packages[].repos_declaring</strong> (<em>integer, null</em>) – Repositories in scope whose inventory declares the package directly (0.29.253), whether or not it has an advisory. A package reached only through lockfiles has 0. <code class="docutils literal notranslate"><span class="pre">null</span></code> is “not known”, never 0; it is sent while the package keys are still being filled after an upgrade, and for a package whose findings could not be keyed. A package that is only declared is listed with this count, every other count at 0 and <code class="docutils literal notranslate"><span class="pre">null</span></code> for its shares, median, severity and score.</p></li>
 <li><p><strong>sort</strong> (<em>string, required</em>) – The sort in effect.</p></li>
 <li><p><strong>generated_at</strong> (<em>string:date-time, required</em>)</p></li>
 </ul>
@@ -4240,7 +4657,11 @@ Answers are cached for 60 seconds.</p>
 <p>The scope rules of <code class="docutils literal notranslate"><span class="pre">supplyChainPackages</span></code>. <code class="docutils literal notranslate"><span class="pre">name</span></code> is the rest of the
 path and may contain slashes (Maven and Go names). Answers are
 cached for 60 seconds.</p>
-<p>Cost: four queries over the scope’s findings on a cache miss.</p>
+<p>Cost: seven queries on a cache miss, over the scope’s findings and
+its lockfile rows: the package’s row, its advisories, its versions
+in use, its exposed repositories, their lockfile counts (not run
+when no repository is exposed), the repositories with no
+determined version, and the findings for the time to close.</p>
 <p>Handler: <code class="docutils literal notranslate"><span class="pre">handleSupplyChainPackage</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -4253,6 +4674,7 @@ cached for 60 seconds.</p>
 <dd class="field-even"><ul class="simple">
 <li><p><strong>group</strong> (<em>integer:int64</em>) – A group id the caller owns (any group for an administrator).</p></li>
 <li><p><strong>repos</strong> (<em>integer</em>) – Affected repositories to list; values that are not positive mean 50, larger values are capped at 500.</p></li>
+<li><p><strong>repos_undetermined</strong> (<em>integer</em>) – Repositories of the “version not determined” list to return (0.29.254); the same default and cap as <code class="docutils literal notranslate"><span class="pre">repos</span></code>.</p></li>
 </ul>
 </dd>
 <dt class="field-odd">Response JSON Object<span class="colon">:</span></dt>
@@ -4265,15 +4687,15 @@ cached for 60 seconds.</p>
 <li><p><strong>package</strong> (<em>object, required</em>)</p></li>
 <li><p><strong>package.ecosystem</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>package.package_name</strong> (<em>string, required</em>)</p></li>
-<li><p><strong>package.cohort_repos</strong> (<em>integer, required</em>) – Repositories in scope with a finding on this package.</p></li>
+<li><p><strong>package.cohort_repos</strong> (<em>integer, required</em>) – Repositories in scope with a finding on this package. 0 for a package listed only because it is flagged on dependencies with no determined version (0.29.252); such a package has every count of this object at 0 except the two <code class="docutils literal notranslate"><span class="pre">_undetermined</span></code> marks, and <code class="docutils literal notranslate"><span class="pre">null</span></code> for its shares, median, severity and score.</p></li>
 <li><p><strong>package.repos_unresolved</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.findings</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.findings_unresolved</strong> (<em>integer, required</em>)</p></li>
-<li><p><strong>package.pct_unresolved</strong> (<em>number, required</em>)</p></li>
-<li><p><strong>package.pct_transitive</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>package.pct_unresolved</strong> (<em>number, null, required, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version: not applicable, never 0.</p></li>
+<li><p><strong>package.pct_transitive</strong> (<em>number, null, required, required</em>)</p></li>
 <li><p><strong>package.median_days_open</strong> (<em>number, null, required, required</em>)</p></li>
-<li><p><strong>package.worst_severity</strong> (<em>string, required</em>)</p></li>
-<li><p><strong>package.max_cvss</strong> (<em>number, required</em>)</p></li>
+<li><p><strong>package.worst_severity</strong> (<em>string, null, required, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version. The empty string, as before, for a package whose advisories carry no severity.</p></li>
+<li><p><strong>package.max_cvss</strong> (<em>number, null, required, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> (since 0.29.252) for a package with no finding at a known version; 0, as before, for a package whose advisories carry no score.</p></li>
 <li><p><strong>package.n_advisories</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.distinct_versions_in_use</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.modal_version</strong> (<em>string, required</em>)</p></li>
@@ -4285,6 +4707,29 @@ cached for 60 seconds.</p>
 <li><p><strong>package.lead_advisory_repos</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.repos_with_known_versions</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>package.closed_with_reason</strong> (<em>integer, required</em>) – Findings on this package that closed for a reason other than a fix (the package’s version was worked out, lost or changed, or its purl can no longer be sent to OSV). Since 0.29.167 they are in no other figure of this object, and a package with only such findings is not listed.</p></li>
+<li><p><strong>package.malicious_repos</strong> (<em>integer</em>) – Repositories with a current finding on this package, at a known version, whose advisory marks a malicious package (0.29.249).</p></li>
+<li><p><strong>package.malicious_repos_undetermined</strong> (<em>integer</em>) – Repositories whose only such finding is on a dependency with no declared version. A repository flagged both ways is counted in <code class="docutils literal notranslate"><span class="pre">malicious_repos</span></code> only. These two and the two <code class="docutils literal notranslate"><span class="pre">exploited_</span></code> counts are the only figures of this object that look at dependencies with no declared version.</p></li>
+<li><p><strong>package.exploited_repos</strong> (<em>integer</em>) – As <code class="docutils literal notranslate"><span class="pre">malicious_repos</span></code>, for an advisory an exploitation catalogue lists.</p></li>
+<li><p><strong>package.exploited_repos_undetermined</strong> (<em>integer</em>)</p></li>
+<li><p><strong>package.top_probability</strong> (<em>number, null</em>) – The highest EPSS exploit probability (0 to 1) among the CVEs of the package’s current advisories at a known version. <code class="docutils literal notranslate"><span class="pre">null</span></code> means no such CVE has a score, never 0.</p></li>
+<li><p><strong>package.top_probability_percentile</strong> (<em>number, null</em>)</p></li>
+<li><p><strong>package.top_probability_date</strong> (<em>['string', 'null']:date-time</em>) – The date of the score file the value came from.</p></li>
+<li><p><strong>package.top_probability_cve</strong> (<em>string</em>) – The CVE the value belongs to; empty when there is none.</p></li>
+<li><p><strong>package.exposed_in_use</strong> (<em>integer</em>) – Repositories with a current finding matched against the version in use (0.29.252). A repository is counted under each evidence grade it has a current finding at, so the four <code class="docutils literal notranslate"><span class="pre">exposed_</span></code> counts need not sum to <code class="docutils literal notranslate"><span class="pre">repos_unresolved</span></code>.</p></li>
+<li><p><strong>package.exposed_lowest_allowed</strong> (<em>integer</em>) – Matched against the lowest version a declared range allows.</p></li>
+<li><p><strong>package.exposed_floating_ref</strong> (<em>integer</em>) – Matched against a GitHub Actions ref that moves.</p></li>
+<li><p><strong>package.exposed_not_classified</strong> (<em>integer</em>) – A finding written before the evidence was stored.</p></li>
+<li><p><strong>package.urgent_advisory</strong> (<em>string</em>) – The second lead (0.29.252), the most urgent CURRENT advisory by tier, then the widest. The existing <code class="docutils literal notranslate"><span class="pre">lead_advisory</span></code> is the widest over all the package’s findings. Empty when the package has no current finding at a known version.</p></li>
+<li><p><strong>package.urgent_tier</strong> (<em>string:enum</em>)</p></li>
+<li><p><strong>package.urgent_cve</strong> (<em>string</em>)</p></li>
+<li><p><strong>package.urgent_severity</strong> (<em>string</em>)</p></li>
+<li><p><strong>package.urgent_fixed_version</strong> (<em>string</em>)</p></li>
+<li><p><strong>package.urgent_advisory_repos</strong> (<em>integer</em>)</p></li>
+<li><p><strong>package.urgent_published_at</strong> (<em>['string', 'null']:date-time</em>) – When the advisory was published; <code class="docutils literal notranslate"><span class="pre">null</span></code> when its record has no date.</p></li>
+<li><p><strong>package.urgent_first_detected</strong> (<em>['string', 'null']:date-time</em>) – The earliest detection of the advisory on this package in scope.</p></li>
+<li><p><strong>package.lead_published_at</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+<li><p><strong>package.lead_first_detected</strong> (<em>['string', 'null']:date-time</em>)</p></li>
+<li><p><strong>package.repos_declaring</strong> (<em>integer, null</em>) – Repositories in scope whose inventory declares the package directly (0.29.253), whether or not it has an advisory. A package reached only through lockfiles has 0. <code class="docutils literal notranslate"><span class="pre">null</span></code> is “not known”, never 0; it is sent while the package keys are still being filled after an upgrade, and for a package whose findings could not be keyed. A package that is only declared is listed with this count, every other count at 0 and <code class="docutils literal notranslate"><span class="pre">null</span></code> for its shares, median, severity and score.</p></li>
 <li><p><strong>advisories[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>advisories[].vuln_id</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>advisories[].cve_id</strong> (<em>string, required</em>)</p></li>
@@ -4294,6 +4739,11 @@ cached for 60 seconds.</p>
 <li><p><strong>advisories[].repos</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>advisories[].repos_unresolved</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>advisories[].first_seen</strong> (<em>['string', 'null']:date-time, required</em>)</p></li>
+<li><p><strong>advisories[].published_at</strong> (<em>['string', 'null']:date-time</em>) – When the advisory was published (0.29.265); <code class="docutils literal notranslate"><span class="pre">null</span></code> when its record has no date.</p></li>
+<li><p><strong>advisories[].malicious</strong> (<em>boolean</em>) – The advisory marks a malicious package (0.29.254).</p></li>
+<li><p><strong>advisories[].exploited</strong> (<em>boolean</em>) – An exploitation catalogue lists the advisory.</p></li>
+<li><p><strong>advisories[].withdrawn_at</strong> (<em>['string', 'null']:date-time</em>) – Set when the advisory was withdrawn after every finding counted on the row had closed; <code class="docutils literal notranslate"><span class="pre">null</span></code> otherwise. An advisory withdrawn while a finding was open has no row for that finding.</p></li>
+<li><p><strong>advisories[].repos_undetermined</strong> (<em>integer</em>) – Repositories whose only current flagged finding of this advisory is on a dependency with no determined version. An advisory held only that way is a row with <code class="docutils literal notranslate"><span class="pre">repos</span></code> and <code class="docutils literal notranslate"><span class="pre">repos_unresolved</span></code> at 0, an empty <code class="docutils literal notranslate"><span class="pre">fixed_version</span></code>, a <code class="docutils literal notranslate"><span class="pre">null</span></code> <code class="docutils literal notranslate"><span class="pre">first_seen</span></code>, and this count; such rows come last.</p></li>
 <li><p><strong>advisories[].advisory_url</strong> (<em>string, required</em>) – The advisory’s OSV page.</p></li>
 <li><p><strong>advisories[].cve_url</strong> (<em>string</em>) – The CVE record; absent without a CVE id.</p></li>
 <li><p><strong>versions[]</strong> (<em>object</em>)</p></li>
@@ -4304,18 +4754,49 @@ cached for 60 seconds.</p>
 <li><p><strong>repos[].repo_owner</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>repos[].repo_name</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>repos[].findings_unresolved</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>repos[].flagged</strong> (<em>boolean, required</em>) – The repository has a current finding of this package at a known version whose advisory is malicious or exploited (0.29.254).</p></li>
 <li><p><strong>repos[].transitive</strong> (<em>boolean, required</em>)</p></li>
 <li><p><strong>repos[].versions[]</strong> (<em>string</em>)</p></li>
 <li><p><strong>repos[].version_detail[]</strong> (<em>object</em>)</p></li>
 <li><p><strong>repos[].version_detail[].version</strong> (<em>string, required</em>)</p></li>
 <li><p><strong>repos[].version_detail[].findings_unresolved</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>repos[].version_detail[].lockfiles</strong> (<em>integer, required</em>) – Lockfiles in the repository’s current snapshot that resolve the package to this version; 0 is a real answer.</p></li>
+<li><p><strong>repos_undetermined</strong> (<em>object, required</em>) – The “version not determined” list (0.29.254). A repository is in it when, for at least one of the two marks, it has a current finding with that flag on a dependency with no determined version and no current finding with that flag at a known version. <code class="docutils literal notranslate"><span class="pre">total</span></code> is therefore the number of repositories behind the package’s two <code class="docutils literal notranslate"><span class="pre">_undetermined</span></code> counts, taken together. A repository can be in this list and in <code class="docutils literal notranslate"><span class="pre">repos</span></code>.</p></li>
+<li><p><strong>repos_undetermined.total</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>repos_undetermined.repos[]</strong> (<em>object</em>)</p></li>
+<li><p><strong>repos_undetermined.repos[].repo_id</strong> (<em>integer:int64, required</em>)</p></li>
+<li><p><strong>repos_undetermined.repos[].repo_owner</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>repos_undetermined.repos[].repo_name</strong> (<em>string, required</em>)</p></li>
+<li><p><strong>repos_undetermined.repos[].malicious</strong> (<em>boolean, required</em>) – It is in the list for the malicious mark.</p></li>
+<li><p><strong>repos_undetermined.repos[].exploited</strong> (<em>boolean, required</em>)</p></li>
+<li><p><strong>time_to_close</strong> (<em>object, required</em>) – Time to close (0.29.250), not “time to resolve”: the median and mean
+days from a finding’s first detection in its repository to its
+close, over closures with no <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code> of findings that were
+exposure while open, by severity. Everything else that ends a
+finding is counted beside the measure, never inside it. Two answers
+carry it: a repository’s vulnerabilities, over that repository’s
+findings (absent when the repository’s coverage record could not
+be read), and a package’s profile (0.29.254), over the package’s
+findings in every repository of the caller’s scope, each finding’s
+first scan being its own repository’s.</p></li>
+<li><p><strong>time_to_close.start</strong> (<em>string:enum, required</em>) – Where the clock starts. It is not the advisory’s publication date.</p></li>
+<li><p><strong>time_to_close.by_severity</strong> (<em>object, required</em>) – One entry for each of <code class="docutils literal notranslate"><span class="pre">critical</span></code>, <code class="docutils literal notranslate"><span class="pre">high</span></code>, <code class="docutils literal notranslate"><span class="pre">medium</span></code>, <code class="docutils literal notranslate"><span class="pre">low</span></code> and <code class="docutils literal notranslate"><span class="pre">unrated</span></code> (where a malicious package’s closure falls, since its record carries no severity).</p></li>
+<li><p><strong>time_to_close.by_severity.{key}</strong> (<em>object</em>) – One entry per {key}.</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.median_days</strong> (<em>number, null, required, required</em>) – <code class="docutils literal notranslate"><span class="pre">null</span></code> when there is no closure, never 0.</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.mean_days</strong> (<em>number, null, required, required</em>)</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.closures</strong> (<em>integer, required</em>)</p></li>
+<li><p><strong>time_to_close.by_severity.{key}.detected_at_first_scan</strong> (<em>integer, required</em>) – Closures of findings first detected at their repository’s first scan. Their true start is not known.</p></li>
+<li><p><strong>time_to_close.closed_before_reasons</strong> (<em>integer, required</em>) – Closures made before reasons were recorded. They cannot be told from reasoned closures and are not in the measure.</p></li>
+<li><p><strong>time_to_close.by_reason</strong> (<em>object, required</em>) – Closures with each <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code>, over the measure’s own population. None is in the measure.</p></li>
+<li><p><strong>time_to_close.by_reason.{key}</strong> (<em>integer</em>) – One entry per {key}.</p></li>
+<li><p><strong>time_to_close.withdrawn</strong> (<em>integer, required</em>) – Findings whose advisory was withdrawn.</p></li>
+<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope.</p></li>
 <li><p><strong>generated_at</strong> (<em>string:date-time, required</em>)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Status Codes<span class="colon">:</span></dt>
 <dd class="field-even"><ul class="simple">
-<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/200">200 OK</a></span> – The package profile.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/200">200 OK</a></span> – The package profile. It answers exactly when the package list has a row for the package in that scope, so (since 0.29.252 and 0.29.253) also for a package flagged only on dependencies with no determined version, and for one that is only declared.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/400">400 Bad Request</a></span> – An empty ecosystem or name, or <code class="docutils literal notranslate"><span class="pre">invalid</span> <span class="pre">group</span></code>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401">401 Unauthorized</a></span> – No valid Bearer token: missing, unknown, expired or revoked. <a class="reference internal" href="#shared-response-unauthorized"><span class="std std-ref">Shared response Unauthorized</span></a>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/404">404 Not Found</a></span> – <code class="docutils literal notranslate"><span class="pre">package</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">findings</span> <span class="pre">in</span> <span class="pre">this</span> <span class="pre">scope</span></code>, or <code class="docutils literal notranslate"><span class="pre">group</span> <span class="pre">not</span> <span class="pre">found</span></code>.</p></li>
@@ -8836,7 +9317,9 @@ null and the status is not <code class="docutils literal notranslate"><span clas
 <li><p><strong>version_source</strong> (<em>string</em>) – How the version was worked out when it was not simply declared (<code class="docutils literal notranslate"><span class="pre">locked</span></code>, <code class="docutils literal notranslate"><span class="pre">locked-several</span></code>, <code class="docutils literal notranslate"><span class="pre">managed</span></code>). Absent otherwise.</p></li>
 <li><p><strong>version_reason</strong> (<em>string:enum</em>) – Why there is no version, when the build file names none that can
 be relied on. Absent otherwise. A value a client does not know
-should be shown as written.
+(one a newer release added) is best shown as a neutral “version
+not determined” rather than as the raw code; aveloxis-gui shows
+it that way.
 <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code>, <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code>,
 <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code>: a parent pom or BOM that might
 have supplied it could not be obtained.
@@ -8855,6 +9338,20 @@ given a managed version. (0.29.215 gave this reason behind any
 profile that managed the dependency; since 0.29.216 only a
 default-active profile’s own declaration does, and since
 0.29.217 only in the pom that holds the profile.)
+<code class="docutils literal notranslate"><span class="pre">profile_not_determined</span></code> (0.29.286): Maven; the version depends
+on a profile whose activation cannot be decided from the
+repository: one activated by the JDK, the operating system, a
+property of the machine that builds, or a file path that
+cannot be followed inside the clone. It is given for what that
+profile would change, and for what a default profile beside it
+sets (Maven switches a default profile off when another
+profile of the same pom is active).
+<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no
+project’s: the settings file of its build includes no project
+there (no include names the directory, the project was moved
+with projectDir, or buildFileName names another file), so
+Gradle never evaluates it. Its declarations are kept, with no
+version.
 <code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code> (0.29.215): Gradle; more than one platform
 (or a platform and Spring’s dependency-management plugin) gives
 the dependency a version, and they do not agree in a way that
@@ -8961,7 +9458,9 @@ null and the status is not <code class="docutils literal notranslate"><span clas
 <li><p><strong>version_source</strong> (<em>string</em>) – How the version was worked out when it was not simply declared (<code class="docutils literal notranslate"><span class="pre">locked</span></code>, <code class="docutils literal notranslate"><span class="pre">locked-several</span></code>, <code class="docutils literal notranslate"><span class="pre">managed</span></code>). Absent otherwise.</p></li>
 <li><p><strong>version_reason</strong> (<em>string:enum</em>) – Why there is no version, when the build file names none that can
 be relied on. Absent otherwise. A value a client does not know
-should be shown as written.
+(one a newer release added) is best shown as a neutral “version
+not determined” rather than as the raw code; aveloxis-gui shows
+it that way.
 <code class="docutils literal notranslate"><span class="pre">inherited_not_found</span></code>, <code class="docutils literal notranslate"><span class="pre">inherited_lookup_failed</span></code>,
 <code class="docutils literal notranslate"><span class="pre">inherited_repository_refused</span></code>: a parent pom or BOM that might
 have supplied it could not be obtained.
@@ -8980,6 +9479,20 @@ given a managed version. (0.29.215 gave this reason behind any
 profile that managed the dependency; since 0.29.216 only a
 default-active profile’s own declaration does, and since
 0.29.217 only in the pom that holds the profile.)
+<code class="docutils literal notranslate"><span class="pre">profile_not_determined</span></code> (0.29.286): Maven; the version depends
+on a profile whose activation cannot be decided from the
+repository: one activated by the JDK, the operating system, a
+property of the machine that builds, or a file path that
+cannot be followed inside the clone. It is given for what that
+profile would change, and for what a default profile beside it
+sets (Maven switches a default profile off when another
+profile of the same pom is active).
+<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no
+project’s: the settings file of its build includes no project
+there (no include names the directory, the project was moved
+with projectDir, or buildFileName names another file), so
+Gradle never evaluates it. Its declarations are kept, with no
+version.
 <code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code> (0.29.215): Gradle; more than one platform
 (or a platform and Spring’s dependency-management plugin) gives
 the dependency a version, and they do not agree in a way that

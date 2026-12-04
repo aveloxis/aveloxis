@@ -1139,6 +1139,20 @@ func (c *Client) ListReleases(ctx context.Context, owner, repo string) iter.Seq2
 
 // --- ContributorCollector ---
 
+// ErrGitContributorsUnlisted marks the failure of the second half of
+// ListContributors, the git contributors (/repository/contributors), after
+// the client's retries: the project members, the half that carries user
+// ids, were listed in full before it. The staged collector records such a
+// failure (a WARN with the error's kind and the project, and a count) and
+// does NOT fail the job for it (0.29.310, review round 2, ID2-F2). A
+// difference from GitHub on purpose: GitHub's ListContributors is one
+// listing, of accounts with ids, and its failure fails the job as before.
+// GitLab's git contributors are authors known by an address alone, which
+// the facade's commits give too; GitLab computes the listing from the
+// repository, it times out on large ones, and failing the job for it held
+// last_collected back for good on every such project (0.29.309, IC-2).
+var ErrGitContributorsUnlisted = errors.New("git contributors")
+
 func (c *Client) ListContributors(ctx context.Context, owner, repo string) iter.Seq2[model.Contributor, error] {
 	pp := projectPath(owner, repo)
 
@@ -1170,23 +1184,101 @@ func (c *Client) ListContributors(ctx context.Context, owner, repo string) iter.
 			}
 		}
 
-		// Second: git contributors (from repository commits).
+		// Second: git contributors (from repository commits). GitLab gives
+		// a git author NAME, an address and commit counts: no username and
+		// no user id. The name is therefore never a Login (operator,
+		// 2026-11-29: cntrb_login holds a forge username, never a person's
+		// name; before, the name was yielded as Login, and a forge user
+		// whose login equalled it was matched to the author's row). A git
+		// author is a person known by an address: it is yielded with an
+		// empty Login and no identity, which the staged processor stores as
+		// an email-only contributor (db.EnsureGitAuthorContributors). An
+		// entry with no address a person can be known by is not yielded: a
+		// name alone identifies nobody (SR-6).
 		contribPath := fmt.Sprintf("/projects/%s/repository/contributors", pp)
+		var withoutAddress int
 		for raw, err := range platform.PaginateGitLab[glContributor](ctx, c.http, contribPath) {
 			if err != nil {
-				// This endpoint may 403 for some repos; don't fail entirely.
-				c.logger.Warn("failed to fetch git contributors", "error", err)
+				// A stop ends the listing quietly (0.29.309, review round
+				// 1, IC-2).
+				if ctx.Err() != nil {
+					return
+				}
+				// The forge's answer about the project (the skip class: the
+				// 403 this endpoint gives for some repositories, a 404, a
+				// listing past the pagination cap): the members stand and
+				// the listing ends, logged, not an error (the staged
+				// collector's isOptionalEndpointSkip class).
+				if platform.ClassifyError(err) == platform.ClassSkip {
+					c.logger.Warn("git contributors not listed: GitLab's answer for this project's repository contributors is a skip, not a failure; the project members were listed",
+						"owner", owner, "repo", repo, "error", err)
+					return
+				}
+				// Any other failure survived the client's retries: it is
+				// the caller's, as GitHub's ListContributors yields every
+				// error (before, it was logged and swallowed, and the
+				// listing looked complete). It is marked as this listing's
+				// (ErrGitContributorsUnlisted): the staged collector
+				// records it and does not fail the job for it (0.29.310,
+				// review round 2, ID2-F2).
+				yield(model.Contributor{}, fmt.Errorf("%w: %w", ErrGitContributorsUnlisted, err))
 				return
 			}
-			if !yield(model.Contributor{
-				Login:    raw.Name,
-				Email:    raw.Email,
-				FullName: raw.Name,
-			}, nil) {
+			author, ok := gitAuthorContributor(raw)
+			if !ok {
+				withoutAddress++
+				continue
+			}
+			if !yield(author, nil) {
 				return
 			}
 		}
+		if withoutAddress > 0 {
+			c.logger.Info("git contributors without a usable address were left out (a name alone identifies nobody)",
+				"owner", owner, "repo", repo, "count", withoutAddress)
+		}
 	}
+}
+
+// gitAuthorContributor is the contributor a git contributors entry stands
+// for: the address (trimmed) and the author name, with no Login and no
+// identity. It reports false for an entry whose address is none, a GitHub
+// noreply address or an automated sender's (model.NeverAnAliasEmail, the
+// one rule for the addresses that never stand for a person).
+func gitAuthorContributor(raw glContributor) (model.Contributor, bool) {
+	address := strings.TrimSpace(raw.Email)
+	if model.NeverAnAliasEmail(address) {
+		return model.Contributor{}, false
+	}
+	return model.Contributor{Email: address, FullName: strings.TrimSpace(raw.Name)}, true
+}
+
+// UserProfileByID reads one GitLab user's public profile by its numeric
+// id (0.29.283): GET /users/:id. The id is exact, where a username can be
+// taken over by another account, and this route is the one that carries the
+// organization and the location (the list route /users?username= answers
+// with the basic fields only). The contributor it returns carries the
+// profile's company and location and one GitLab identity whose UserID is
+// the id GitLab ANSWERED with: the caller compares it with the id it asked
+// for before it writes anything.
+func (c *Client) UserProfileByID(ctx context.Context, id int64) (*model.Contributor, error) {
+	var raw glUser
+	if err := c.http.GetJSON(ctx, fmt.Sprintf("/users/%d", id), &raw); err != nil {
+		return nil, err
+	}
+	return &model.Contributor{
+		Login:    raw.Username,
+		FullName: raw.Name,
+		Company:  raw.Company,
+		Location: raw.Location,
+		Identities: []model.ContributorIdentity{{
+			Platform: model.PlatformGitLab,
+			UserID:   raw.ID,
+			Login:    raw.Username,
+			Name:     raw.Name,
+			State:    raw.State,
+		}},
+	}, nil
 }
 
 func (c *Client) EnrichContributor(ctx context.Context, login string) (*model.Contributor, error) {

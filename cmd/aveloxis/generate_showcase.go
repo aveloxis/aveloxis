@@ -18,6 +18,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/collector"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/showcase"
+	"github.com/aveloxis/aveloxis/internal/vulnclass"
 	"github.com/spf13/cobra"
 )
 
@@ -488,6 +489,7 @@ func buildRepoPage(ctx context.Context, store *db.PostgresStore, logger *slog.Lo
 		return d, fmt.Errorf("vulnerability counts: %w", err)
 	}
 	d.VulnTotal, d.VulnCritical, d.VulnUnknownVersion = vc.Exposure, vc.Critical, vc.UnknownVersion
+	d.VulnAlert = vulnclass.FlaggedAlert(vc.MaliciousAnywhere, vc.ExploitedAnywhere)
 	// v0.28.2 (items 1c+4): the forge's metadata totals for the tile
 	// sub-lines — one cheap cached read (GetRepoStats reads queue
 	// cache + latest repo_info snapshot; ~27 featured repos per run).

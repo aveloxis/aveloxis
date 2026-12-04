@@ -409,8 +409,8 @@ paths:
         table (one row per repository, UTC day and author email), each
         day's author resolved by the rule `/contributors/top` applies —
         the stored identity while live, else the forge's numeric user id,
-        the login, then the house email rule. Decided and kept (0.29.137;
-        Copilot's PR #249 review, comment 2, declined): a day on which two
+        the login, then the house email rule. Decided and kept (0.29.137):
+        a day on which two
         distinct live identities authored commits under one email resolves
         to one person or to none, where the per-file commit rows counted
         two. A repository whose picture is not complete keeps the per-file
@@ -950,8 +950,8 @@ paths:
         each day's author resolved by one rule — the stored identity while
         live, else the forge's numeric user id, the login, then the house
         email rule — shared with the `contributors` and `committers`
-        metrics of `/metric-series`. Decided and kept (0.29.137; Copilot's
-        PR #249 review, comment 2, declined): a day on which two distinct
+        metrics of `/metric-series`. Decided and kept (0.29.137): a day on
+        which two distinct
         live identities authored commits under one email credits one of
         them or neither, never both.
 
@@ -1159,6 +1159,188 @@ paths:
           $ref: '#/components/responses/ServerError'
         "503":
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/repos/{repoID}/vulnerability-scores:
+    get:
+      operationId: repositoryVulnerabilityScores
+      summary: Returns the exploit-probability scores of the CVEs behind a repository's live findings.
+      description: |
+        One row per advisory and CVE that has a score, highest first: the
+        EPSS probability and percentile (0 to 1) and the date of the score
+        file. This route is not cached, on purpose: the scores move with
+        every daily file, and a cached repository answer has no time limit.
+        The cached list (`/vulnerabilities`) carries the `likely` fact
+        instead. At most 5,000 rows; `truncated` says when there were more.
+
+        Handler: `handleRepoVulnerabilityScores`.
+      tags: [Repositories]
+      security: [{sessionToken: []}, {apiToken: []}, {}]
+      parameters:
+        - $ref: '#/components/parameters/RepoID'
+      responses:
+        "200":
+          description: The scores.
+          headers:
+            X-Aveloxis-Added-To-Group:
+              $ref: '#/components/headers/AddedToGroup'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [scores, truncated]
+                properties:
+                  truncated:
+                    type: boolean
+                  scores:
+                    type: array
+                    items:
+                      type: object
+                      required: [vuln_id, cve, score, percentile]
+                      properties:
+                        vuln_id:
+                          type: string
+                        cve:
+                          type: string
+                        score:
+                          type: number
+                        percentile:
+                          type: number
+                        score_date:
+                          type: [string, "null"]
+                          format: date-time
+        "400":
+          $ref: '#/components/responses/BadRequest'
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "403":
+          $ref: '#/components/responses/RepoOutOfScope'
+        "404":
+          $ref: '#/components/responses/RepoNotFound'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/vulnerability-settings:
+    get:
+      operationId: vulnerabilitySettings
+      summary: Returns the band behind the "likely" label and each enrichment source's state.
+      description: |
+        `likely_upper` and `likely_lower` are exploit probabilities from 0 to
+        1: an advisory becomes likely when its score reaches the upper value
+        and stops being so only below the lower one. Both are `null` until a
+        `serve` has stored them. `sources` lists the enrichment sources;
+        `removals_held` true means the source's last file would have cleared
+        more facts than the operator's configured share, so its removals
+        wait for the operator and the facts it accounts for may be stale.
+        Not cached.
+
+        Handler: `handleVulnerabilitySettings`.
+      tags: [Supply chain]
+      security: [{sessionToken: []}, {apiToken: []}]
+      responses:
+        "200":
+          description: The settings.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [likely_upper, likely_lower, sources]
+                properties:
+                  likely_upper:
+                    type: [number, "null"]
+                  likely_lower:
+                    type: [number, "null"]
+                  sources:
+                    type: array
+                    items:
+                      type: object
+                      required: [source, removals_held]
+                      properties:
+                        source:
+                          type: string
+                          enum: [kev, epss, cve, euvd]
+                        removals_held:
+                          type: boolean
+                        loaded_at:
+                          type: [string, "null"]
+                          format: date-time
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/v1/advisories/{vulnID}:
+    get:
+      operationId: advisoryText
+      summary: Returns one advisory's own text, whole.
+      description: |
+        The vulnerability list carries an excerpt of an advisory's details
+        (2,000 bytes). This route returns the whole text with the
+        references, the aliases in the record's order and the record's
+        dates. `text_complete` is false for an advisory the store still
+        holds as a copy from a finding, or by its identifier alone, which
+        has not been fetched yet. Not cached, and not a repository's.
+
+        Handler: `handleAdvisory`.
+      tags: [Supply chain]
+      security: [{sessionToken: []}, {apiToken: []}]
+      parameters:
+        - name: vulnID
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The advisory's identifier (GHSA, PYSEC, CVE, MAL, ...).
+      responses:
+        "200":
+          description: The advisory.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [vuln_id, source, summary, details, text_complete, references, aliases]
+                properties:
+                  vuln_id:
+                    type: string
+                  source:
+                    type: string
+                  summary:
+                    type: string
+                  details:
+                    type: string
+                  text_complete:
+                    type: boolean
+                  references:
+                    type: array
+                    items:
+                      type: object
+                  aliases:
+                    type: array
+                    items:
+                      type: string
+                  published:
+                    type: string
+                    format: date-time
+                  modified:
+                    type: string
+                    format: date-time
+                  withdrawn_at:
+                    type: string
+                    format: date-time
+        "401":
+          $ref: '#/components/responses/Unauthorized'
+        "404":
+          $ref: '#/components/responses/NotFound'
+        "429":
+          $ref: '#/components/responses/TooManyRequests'
+        "500":
+          $ref: '#/components/responses/ServerError'
+        "503":
+          $ref: '#/components/responses/ServiceUnavailable'
   /api/v1/supply-chain/packages:
     get:
       operationId: supplyChainPackages
@@ -1198,7 +1380,7 @@ paths:
           required: false
           schema:
             type: string
-            enum: [repos, unresolved, cvss, transitive, versions, days, name]
+            enum: [repos, unresolved, cvss, transitive, versions, days, name, exploited, probability, declaring]
             default: repos
         - name: limit
           in: query
@@ -1271,7 +1453,11 @@ paths:
         path and may contain slashes (Maven and Go names). Answers are
         cached for 60 seconds.
 
-        Cost: four queries over the scope's findings on a cache miss.
+        Cost: seven queries on a cache miss, over the scope's findings and
+        its lockfile rows: the package's row, its advisories, its versions
+        in use, its exposed repositories, their lockfile counts (not run
+        when no repository is exposed), the repositories with no
+        determined version, and the findings for the time to close.
 
         Handler: `handleSupplyChainPackage`.
       tags: [Supply chain]
@@ -1304,14 +1490,21 @@ paths:
           schema:
             type: integer
             default: 50
+        - name: repos_undetermined
+          in: query
+          required: false
+          description: Repositories of the "version not determined" list to return (0.29.254); the same default and cap as `repos`.
+          schema:
+            type: integer
+            default: 50
       responses:
         "200":
-          description: The package profile.
+          description: The package profile. It answers exactly when the package list has a row for the package in that scope, so (since 0.29.252 and 0.29.253) also for a package flagged only on dependencies with no determined version, and for one that is only declared.
           content:
             application/json:
               schema:
                 type: object
-                required: [scope, package, advisories, versions, repos, generated_at]
+                required: [scope, package, advisories, versions, repos, repos_undetermined, time_to_close, generated_at]
                 properties:
                   scope:
                     $ref: '#/components/schemas/SupplyChainScope'
@@ -1327,8 +1520,36 @@ paths:
                       $ref: '#/components/schemas/PackageVersionUse'
                   repos:
                     type: array
+                    description: Repositories with a current finding at a known version; since 0.29.254 those with a flagged finding (`flagged`) come first.
                     items:
                       $ref: '#/components/schemas/PackageExposedRepo'
+                  repos_undetermined:
+                    type: object
+                    description: The "version not determined" list (0.29.254). A repository is in it when, for at least one of the two marks, it has a current finding with that flag on a dependency with no determined version and no current finding with that flag at a known version. `total` is therefore the number of repositories behind the package's two `_undetermined` counts, taken together. A repository can be in this list and in `repos`.
+                    required: [repos, total]
+                    properties:
+                      total:
+                        type: integer
+                      repos:
+                        type: array
+                        items:
+                          type: object
+                          required: [repo_id, repo_owner, repo_name, malicious, exploited]
+                          properties:
+                            repo_id:
+                              type: integer
+                              format: int64
+                            repo_owner:
+                              type: string
+                            repo_name:
+                              type: string
+                            malicious:
+                              type: boolean
+                              description: It is in the list for the malicious mark.
+                            exploited:
+                              type: boolean
+                  time_to_close:
+                    $ref: '#/components/schemas/TimeToClose'
                   generated_at:
                     type: string
                     format: date-time
@@ -1718,12 +1939,22 @@ paths:
       description: |
         Every finding the OSV scans recorded for the repository's
         dependencies. A finding with `resolved_at` is history. `counts`
-        classifies each finding once: `resolved`; `self` (an advisory about
-        the repository's own package); `unknown_version` (an unpinned
-        range, except GitHub Actions refs); otherwise `current`, split into
-        `direct`/`transitive` and `runtime`/`dev`, with `critical` (severity
-        `CRITICAL` or CVSS 9.0 and up) counted within `current` and
+        classifies each finding once: `withdrawn` (its advisory was
+        withdrawn while the finding was open); `resolved`; `self` (an
+        advisory about the repository's own package); `unknown_version` (an
+        unpinned range, except GitHub Actions refs); otherwise `current`,
+        split into `direct`/`transitive` and `runtime`/`dev`, with `critical`
+        (severity `CRITICAL` or CVSS 9.0 and up) counted within `current` and
         `unknown_version_critical` within `unknown_version`.
+
+        The five `tier_*` keys split `current` by the evidence that a
+        finding matters and sum to it. `malicious_anywhere` and
+        `exploited_anywhere` count the findings whose advisory is a
+        malicious-package record, or is listed as exploited, among `current`
+        and `unknown_version` together; one finding can be in both, so the
+        two are never added. A withdrawn finding is in `withdrawn` and in no
+        other key, so `resolved` can go down when a withdrawal is learned
+        after a finding closed.
 
         Current transitive findings carry `introduced_by` when the
         repository's lockfiles give the dependency edges. When the edge or
@@ -1769,6 +2000,8 @@ paths:
                     $ref: '#/components/schemas/LockfileCertainty'
                   coverage:
                     $ref: '#/components/schemas/Coverage'
+                  time_to_close:
+                    $ref: '#/components/schemas/TimeToClose'
                   counts:
                     type: object
                     required: [current, resolved, critical, direct, transitive, dev, runtime, self, unknown_version, unknown_version_critical]
@@ -1793,6 +2026,39 @@ paths:
                         type: integer
                       unknown_version_critical:
                         type: integer
+                      withdrawn:
+                        type: integer
+                        description: Findings of class `withdrawn`. In no other key.
+                      tier_malware:
+                        type: integer
+                        description: Current findings of tier `malware`. The five `tier_` keys sum to `current`.
+                      tier_exploited:
+                        type: integer
+                      tier_likely:
+                        type: integer
+                      tier_fix_published:
+                        type: integer
+                      tier_no_fix_published:
+                        type: integer
+                      exploited_current:
+                        type: integer
+                        description: Current findings whose advisory is listed as exploited, whatever their tier (a malicious one is tier `malware`). At least `tier_exploited`.
+                      malicious_unknown_version:
+                        type: integer
+                        description: Findings counted in `unknown_version` whose advisory is a malicious-package record. They have no tier.
+                      exploited_unknown_version:
+                        type: integer
+                      malicious_self:
+                        type: integer
+                        description: Findings counted in `self` whose advisory is a malicious-package record. Not in `malicious_anywhere`.
+                      exploited_self:
+                        type: integer
+                      malicious_anywhere:
+                        type: integer
+                        description: '`tier_malware` plus `malicious_unknown_version`.'
+                      exploited_anywhere:
+                        type: integer
+                        description: '`exploited_current` plus `exploited_unknown_version`.'
                       resolved_unlabelled:
                         type: integer
                         description: Closed findings with no `closed_reason`, which are the ones resolved in the ordinary sense. With the `resolved_<reason>` keys it sums to `resolved`.
@@ -7404,6 +7670,46 @@ components:
         vulnerabilities_version_unknown:
           type: integer
           description: Findings matched against an unpinned version.
+        vulnerability_counts:
+          type: object
+          description: |
+            What a tile needs to lead with flagged findings (0.29.257),
+            spelled as the `counts` of the repository's vulnerability list
+            are and counted by the same rules. `current` equals the flat
+            `vulnerabilities`; the five `tier_` counts sum to it. The two
+            `_anywhere` counts cover findings at a known version and those
+            with no determined version together; they overlap and are never
+            added. There is no critical count here: `critical_vulns` is
+            that. Absent only on an answer whose vulnerability read did
+            not run; a client then shows "not known", not 0, and must not
+            clear an alert the critical count would raise.
+          required: [current, malicious_anywhere, exploited_anywhere, self, malicious_self, exploited_self, tier_malware, tier_exploited, tier_likely, tier_fix_published, tier_no_fix_published]
+          properties:
+            current:
+              type: integer
+            malicious_anywhere:
+              type: integer
+              description: Current findings whose advisory marks a malicious package.
+            exploited_anywhere:
+              type: integer
+              description: Current findings whose advisory an exploitation catalogue lists.
+            self:
+              type: integer
+              description: Current advisories against the repository's own published package.
+            malicious_self:
+              type: integer
+            exploited_self:
+              type: integer
+            tier_malware:
+              type: integer
+            tier_exploited:
+              type: integer
+            tier_likely:
+              type: integer
+            tier_fix_published:
+              type: integer
+            tier_no_fix_published:
+              type: integer
         coverage:
           $ref: '#/components/schemas/Coverage'
         archived:
@@ -7556,6 +7862,7 @@ components:
           format: uuid
         login:
           type: string
+          description: The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.
         full_name:
           type: string
         email:
@@ -7627,6 +7934,7 @@ components:
           format: uuid
         login:
           type: string
+          description: The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.
         full_name:
           type: string
         activity_class:
@@ -7678,6 +7986,7 @@ components:
           format: uuid
         login:
           type: string
+          description: The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.
         backfilled_at:
           type: [string, "null"]
           format: date-time
@@ -7736,6 +8045,7 @@ components:
           format: uuid
         login:
           type: string
+          description: The display login, that is the first non-empty of the first-seen login, the current GitHub login and the GitLab username.
         backfilled_at:
           type: [string, "null"]
           format: date-time
@@ -7781,7 +8091,7 @@ components:
           type: string
         cohort_repos:
           type: integer
-          description: Repositories in scope with a finding on this package.
+          description: Repositories in scope with a finding on this package. 0 for a package listed only because it is flagged on dependencies with no determined version (0.29.252); such a package has every count of this object at 0 except the two `_undetermined` marks, and `null` for its shares, median, severity and score.
         repos_unresolved:
           type: integer
         findings:
@@ -7789,15 +8099,19 @@ components:
         findings_unresolved:
           type: integer
         pct_unresolved:
-          type: number
+          type: [number, "null"]
+          description: '`null` (since 0.29.252) for a package with no finding at a known version: not applicable, never 0.'
         pct_transitive:
-          type: number
+          type: [number, "null"]
         median_days_open:
           type: [number, "null"]
         worst_severity:
-          type: string
+          type: [string, "null"]
+          description: '`null` (since 0.29.252) for a package with no finding at a known version. The empty string, as before, for a package whose advisories carry no severity.'
         max_cvss:
-          type: number
+          type: [number, "null"]
+          description: '`null` (since 0.29.252) for a package with no finding at a known version; 0, as before, for a package whose advisories carry no score.'
+
         n_advisories:
           type: integer
         distinct_versions_in_use:
@@ -7821,6 +8135,72 @@ components:
         closed_with_reason:
           type: integer
           description: Findings on this package that closed for a reason other than a fix (the package's version was worked out, lost or changed, or its purl can no longer be sent to OSV). Since 0.29.167 they are in no other figure of this object, and a package with only such findings is not listed.
+        malicious_repos:
+          type: integer
+          description: Repositories with a current finding on this package, at a known version, whose advisory marks a malicious package (0.29.249).
+        malicious_repos_undetermined:
+          type: integer
+          description: Repositories whose only such finding is on a dependency with no declared version. A repository flagged both ways is counted in `malicious_repos` only. These two and the two `exploited_` counts are the only figures of this object that look at dependencies with no declared version.
+        exploited_repos:
+          type: integer
+          description: As `malicious_repos`, for an advisory an exploitation catalogue lists.
+        exploited_repos_undetermined:
+          type: integer
+        top_probability:
+          type: [number, "null"]
+          description: The highest EPSS exploit probability (0 to 1) among the CVEs of the package's current advisories at a known version. `null` means no such CVE has a score, never 0.
+        top_probability_percentile:
+          type: [number, "null"]
+        top_probability_date:
+          type: [string, "null"]
+          format: date-time
+          description: The date of the score file the value came from.
+        top_probability_cve:
+          type: string
+          description: The CVE the value belongs to; empty when there is none.
+        exposed_in_use:
+          type: integer
+          description: Repositories with a current finding matched against the version in use (0.29.252). A repository is counted under each evidence grade it has a current finding at, so the four `exposed_` counts need not sum to `repos_unresolved`.
+        exposed_lowest_allowed:
+          type: integer
+          description: Matched against the lowest version a declared range allows.
+        exposed_floating_ref:
+          type: integer
+          description: Matched against a GitHub Actions ref that moves.
+        exposed_not_classified:
+          type: integer
+          description: A finding written before the evidence was stored.
+        urgent_advisory:
+          type: string
+          description: The second lead (0.29.252), the most urgent CURRENT advisory by tier, then the widest. The existing `lead_advisory` is the widest over all the package's findings. Empty when the package has no current finding at a known version.
+        urgent_tier:
+          type: string
+          enum: ["", malware, exploited, likely, fix_published, no_fix_published]
+        urgent_cve:
+          type: string
+        urgent_severity:
+          type: string
+        urgent_fixed_version:
+          type: string
+        urgent_advisory_repos:
+          type: integer
+        urgent_published_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the advisory was published; `null` when its record has no date.
+        urgent_first_detected:
+          type: [string, "null"]
+          format: date-time
+          description: The earliest detection of the advisory on this package in scope.
+        lead_published_at:
+          type: [string, "null"]
+          format: date-time
+        lead_first_detected:
+          type: [string, "null"]
+          format: date-time
+        repos_declaring:
+          type: [integer, "null"]
+          description: Repositories in scope whose inventory declares the package directly (0.29.253), whether or not it has an advisory. A package reached only through lockfiles has 0. `null` is "not known", never 0; it is sent while the package keys are still being filled after an upgrade, and for a package whose findings could not be keyed. A package that is only declared is listed with this count, every other count at 0 and `null` for its shares, median, severity and score.
     PackageAdvisory:
       type: object
       required: [vuln_id, cve_id, severity, max_cvss, fixed_version, repos, repos_unresolved, first_seen, advisory_url]
@@ -7842,6 +8222,23 @@ components:
         first_seen:
           type: [string, "null"]
           format: date-time
+        published_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the advisory was published (0.29.265); `null` when its record has no date.
+        malicious:
+          type: boolean
+          description: The advisory marks a malicious package (0.29.254).
+        exploited:
+          type: boolean
+          description: An exploitation catalogue lists the advisory.
+        withdrawn_at:
+          type: [string, "null"]
+          format: date-time
+          description: Set when the advisory was withdrawn after every finding counted on the row had closed; `null` otherwise. An advisory withdrawn while a finding was open has no row for that finding.
+        repos_undetermined:
+          type: integer
+          description: Repositories whose only current flagged finding of this advisory is on a dependency with no determined version. An advisory held only that way is a row with `repos` and `repos_unresolved` at 0, an empty `fixed_version`, a `null` `first_seen`, and this count; such rows come last.
         advisory_url:
           type: string
           description: The advisory's OSV page.
@@ -7869,7 +8266,7 @@ components:
           description: Lockfiles in the repository's current snapshot that resolve the package to this version; 0 is a real answer.
     PackageExposedRepo:
       type: object
-      required: [repo_id, repo_owner, repo_name, findings_unresolved, transitive, versions, version_detail]
+      required: [repo_id, repo_owner, repo_name, findings_unresolved, transitive, versions, version_detail, flagged]
       properties:
         repo_id:
           type: integer
@@ -7880,6 +8277,9 @@ components:
           type: string
         findings_unresolved:
           type: integer
+        flagged:
+          type: boolean
+          description: The repository has a current finding of this package at a known version whose advisory is malicious or exploited (0.29.254).
         transitive:
           type: boolean
         versions:
@@ -8070,6 +8470,69 @@ components:
                 type: string
               description: API tokens, organization entities only. The organization's collected repositories, all added by `add_to_existing_group` in one call.
         - $ref: '#/components/schemas/TokenScopeInstructions'
+    TimeToClose:
+      type: object
+      description: |
+        Time to close (0.29.250), not "time to resolve": the median and mean
+        days from a finding's first detection in its repository to its
+        close, over closures with no `closed_reason` of findings that were
+        exposure while open, by severity. Everything else that ends a
+        finding is counted beside the measure, never inside it. Two answers
+        carry it: a repository's vulnerabilities, over that repository's
+        findings (absent when the repository's coverage record could not
+        be read), and a package's profile (0.29.254), over the package's
+        findings in every repository of the caller's scope, each finding's
+        first scan being its own repository's.
+      required: [start, by_severity, closed_before_reasons, by_reason, withdrawn, first_scan_is_proxy]
+      properties:
+        start:
+          type: string
+          enum: [first_detected_here]
+          description: Where the clock starts. It is not the advisory's publication date.
+        by_severity:
+          type: object
+          description: One entry for each of `critical`, `high`, `medium`, `low` and `unrated` (where a malicious package's closure falls, since its record carries no severity).
+          additionalProperties:
+            type: object
+            required: [median_days, mean_days, closures, detected_at_first_scan]
+            properties:
+              median_days:
+                type: [number, "null"]
+                description: '`null` when there is no closure, never 0.'
+              mean_days:
+                type: [number, "null"]
+              closures:
+                type: integer
+              detected_at_first_scan:
+                type: integer
+                description: Closures of findings first detected at their repository's first scan. Their true start is not known.
+        closed_before_reasons:
+          type: integer
+          description: Closures made before reasons were recorded. They cannot be told from reasoned closures and are not in the measure.
+        by_reason:
+          type: object
+          description: Closures with each `closed_reason`, over the measure's own population. None is in the measure.
+          additionalProperties:
+            type: integer
+        withdrawn:
+          type: integer
+          description: Findings whose advisory was withdrawn.
+        first_scan_is_proxy:
+          type: boolean
+          description: The repository's first-scan time was not stored, and its earliest detection stands in for it. On a package's profile, true when that was so for at least one repository in scope.
+    SourceStatement:
+      type: object
+      description: One source's statement about one identifier of an advisory.
+      required: [source, id, since]
+      properties:
+        source:
+          type: string
+        id:
+          type: string
+          description: The identifier the source speaks of (a CVE).
+        since:
+          type: string
+          format: date-time
     Vulnerability:
       type: object
       description: One vulnerability finding (`vulnJSON`).
@@ -8077,9 +8540,14 @@ components:
       properties:
         class:
           type: string
-          enum: [closed, self, version_not_determined, exposure]
+          enum: [withdrawn, closed, self, version_not_determined, exposure]
           description: |
             The finding's one class, decided by the server (0.29.196).
+            `withdrawn` (0.29.241): the advisory's source withdrew it, and
+            the finding is current or closed at or after the withdrawal; it
+            wins over every other class. A finding that closed first and
+            whose advisory was withdrawn later is `closed` and carries both
+            `resolved_at` and `withdrawn_at`.
             `closed`: no longer reported (see `closed_reason`). `self`: an
             advisory against a package the repository publishes.
             `version_not_determined`: the dependency declares no version, so
@@ -8097,6 +8565,88 @@ components:
             allows; the version in use may be a later one. `floating_ref`: a
             GitHub Actions ref that moves. `not_classified`: a row written
             before the resolution was stored.
+        tier:
+          type: string
+          enum: [malware, exploited, likely, fix_published, no_fix_published]
+          description: |
+            Present on `exposure` findings only (0.29.241). The first rule
+            met: `malware` (the advisory is a malicious-package record),
+            `exploited` (a catalogue lists it as exploited), `likely` (its
+            exploit probability is inside the configured band),
+            `fix_published` (the finding carries a fixed version: a fix is
+            published for the package, which is not a statement about the
+            version in use), `no_fix_published`.
+        malicious:
+          type: boolean
+          description: The advisory's identifier or one of its aliases is a malicious-package record. On every row, whatever its class.
+        exploited:
+          type: boolean
+          description: An exploitation catalogue lists the advisory. On every row, whatever its class.
+        exploited_sources:
+          type: array
+          items:
+            type: string
+          description: The catalogues that list the advisory as exploited. They are not independent confirmations of one another.
+        likely:
+          type: boolean
+          description: The advisory's exploit probability is inside the configured band. On every row.
+        cve_rejected:
+          type: boolean
+          description: A CVE record of the advisory is rejected. It is that source's statement and changes neither the class nor the tier.
+        withdrawn_at:
+          type: string
+          format: date-time
+          description: When the advisory's source withdrew it. Present whenever the advisory is withdrawn; `class` says whether that makes the finding withdrawn.
+        published:
+          type: string
+          format: date-time
+          description: When the advisory was published, where its record says.
+        source_values:
+          type: object
+          description: |
+            What each source says (0.29.247). `severity` names the source the
+            displayed severity comes from. `exploited` lists each catalogue
+            that lists the advisory, with the identifier it lists and the
+            time it began to; `cve_rejected` lists each rejected CVE record
+            the same way. The two lists are absent when no source says so.
+            `since` is when the statement began, never when the source was
+            last read.
+          required: [severity]
+          properties:
+            severity:
+              type: array
+              items:
+                type: object
+                required: [source, severity, cvss_score]
+                properties:
+                  source:
+                    type: string
+                  severity:
+                    type: string
+                  cvss_score:
+                    type: number
+                  cvss_vector:
+                    type: string
+            exploited:
+              type: array
+              items:
+                $ref: '#/components/schemas/SourceStatement'
+            cve_rejected:
+              type: array
+              items:
+                $ref: '#/components/schemas/SourceStatement'
+        libyear_status:
+          type: string
+          description: |
+            What the registry lookup of the finding's package found
+            (0.29.255): the dependency inventory's `libyear_status` for the
+            package, on a direct dependency. `not_on_registry` on a
+            malicious-package finding does not contradict the advisory:
+            registries delete malicious releases, so the package is either
+            removed as malicious or a private package that shares the name.
+            Absent for a transitive package (it has no lookup), when the
+            repository's declarations of the package carry different
+            statuses, and when the inventory could not be read.
         closed_reason:
           type: string
           description: |
@@ -8120,7 +8670,7 @@ components:
           type: string
         severity:
           type: string
-          description: The advisory's severity word as stored (`CRITICAL`, `HIGH`, `MEDIUM`/`MODERATE`, `LOW`), or empty.
+          description: The advisory's severity word as stored (`CRITICAL`, `HIGH`, `MEDIUM`/`MODERATE`, `LOW`), or `UNKNOWN` when the advisory carries no severity; never empty.
         cvss_score:
           type: number
         cvss_vector:
@@ -8292,29 +8842,61 @@ components:
             versions and transitive dependencies are as old as that time;
             with it null, no lockfile row is stored, so transitive
             dependencies are not checked. `last_read_at` is always sent
-            (null, never absent). Since 0.29.215 it is the date of the
-            lockfile rows that are stored, whichever reading stored them,
-            and null when none is. Absent on an older server: show nothing.
+            (null, never absent). Since 0.29.215 it is set only while
+            lockfile rows are stored, and null when none is: the date of the
+            last reading that completed, or, when none is recorded, of when
+            the stored rows were written. Absent on an older server: show
+            nothing.
             With the reason `lockfiles_too_large` (0.29.216) the analysis
             did replace the stored rows: every lockfile but the ones too
             large was read then, and those keep their previous rows. No one
             date is true of the rows, so show none when `last_read_at` is
             set. With `last_read_at` null no lockfile row is stored: show
             the "could not be read" sentence, as for any other reason
-            (0.29.217). The same reason is given when the repository's lockfiles
-            would store more rows than are kept for one repository
-            (4,000,000): that reading is refused whole and every stored row
-            is the previous reading's. While the object is set,
-            `clean_result` is false (0.29.216).
-          required: [reason, last_read_at]
+            (0.29.217). With the reason `lockfile_rows_over_limit`
+            (0.29.306; from 0.29.216 to 0.29.305 reported as
+            `lockfiles_too_large`) the reading's lockfiles would store more
+            rows than are kept for one repository (4,000,000): that reading
+            is refused whole and stores nothing (lockfiles too large for
+            memory may also have been skipped in it, and they are not
+            listed), so it is dated as for any other reason: by the last
+            reading that completed (or, when none is recorded, by when the
+            stored rows were written); after a `lockfiles_too_large` reading
+            some stored rows are newer than that date. While the object is
+            set, `clean_result` is false (0.29.216).
+          required: [reason, last_read_at, lockfiles]
           properties:
             reason:
               type: string
-              description: Why the latest reading did not finish. `lockfiles_not_reached` (0.29.215) means the reader was stopped before it reached the lockfiles. `lockfiles_too_large` (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read), or the repository's lockfiles would store more rows than are kept for one repository. A value a client does not know should be shown as written.
-              enum: [manifest_read_cpu_limit, manifest_read_memory_limit, manifest_read_timed_out, manifest_read_failed, root_unreadable, lockfiles_not_reached, lockfiles_too_large]
+              description: Why the latest reading did not finish. `lockfiles_not_reached` (0.29.215) means the reader was stopped before it reached the lockfiles. `lockfiles_too_large` (0.29.216) means some lockfiles would have taken more memory to read than allowed (the others were read). `lockfile_rows_over_limit` (0.29.306) means the reading's lockfiles would store more rows than are kept for one repository, so nothing of that reading was stored; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. A value a client does not know should be shown as written.
+              enum: [manifest_read_cpu_limit, manifest_read_memory_limit, manifest_read_timed_out, manifest_read_failed, root_unreadable, lockfiles_not_reached, lockfiles_too_large, lockfile_rows_over_limit]
             last_read_at:
               type: [string, "null"]
               format: date-time
+            lockfiles:
+              type: [array, "null"]
+              description: |
+                The lockfiles too large to read (0.29.306), in the order the
+                analysis met them. A list only with the reason
+                `lockfiles_too_large`, and only when the coverage record
+                says which lockfiles those were; null under every other
+                reason, and for a repository last analysed by an older
+                release. Null means not known, never "none". Always sent
+                since 0.29.306; absent on an older server, which means not
+                known, as null does.
+              items:
+                type: object
+                required: [path, size_bytes, limit_bytes]
+                properties:
+                  path:
+                    type: string
+                    description: The lockfile, relative to the repository's root.
+                  size_bytes:
+                    type: [integer, "null"]
+                    description: Its length in bytes; null when the reader did not know it (the file grew while it was read).
+                  limit_bytes:
+                    type: integer
+                    description: The largest lockfile of the same format the reader's memory then allowed (`collection.manifest_read_memory_mb`, less what the reader held, divided by the format's cost factor).
     LockfileCertainty:
       type: object
       description: How much of the repository's dependency set a lockfile pins (`db.LockfileCertainty`).
@@ -9110,11 +9692,13 @@ components:
           description: How the version was worked out when it was not simply declared (`locked`, `locked-several`, `managed`). Absent otherwise.
         version_reason:
           type: string
-          enum: [inherited_not_found, inherited_lookup_failed, inherited_repository_refused, profile_managed, platforms_disagree, value_not_read]
+          enum: [inherited_not_found, inherited_lookup_failed, inherited_repository_refused, profile_managed, profile_not_determined, platforms_disagree, value_not_read, not_a_project]
           description: |
             Why there is no version, when the build file names none that can
             be relied on. Absent otherwise. A value a client does not know
-            should be shown as written.
+            (one a newer release added) is best shown as a neutral "version
+            not determined" rather than as the raw code; aveloxis-gui shows
+            it that way.
             `inherited_not_found`, `inherited_lookup_failed`,
             `inherited_repository_refused`: a parent pom or BOM that might
             have supplied it could not be obtained.
@@ -9133,6 +9717,20 @@ components:
             profile that managed the dependency; since 0.29.216 only a
             default-active profile's own declaration does, and since
             0.29.217 only in the pom that holds the profile.)
+            `profile_not_determined` (0.29.286): Maven; the version depends
+            on a profile whose activation cannot be decided from the
+            repository: one activated by the JDK, the operating system, a
+            property of the machine that builds, or a file path that
+            cannot be followed inside the clone. It is given for what that
+            profile would change, and for what a default profile beside it
+            sets (Maven switches a default profile off when another
+            profile of the same pom is active).
+            `not_a_project` (0.29.294): Gradle; the build file is no
+            project's: the settings file of its build includes no project
+            there (no include names the directory, the project was moved
+            with projectDir, or buildFileName names another file), so
+            Gradle never evaluates it. Its declarations are kept, with no
+            version.
             `platforms_disagree` (0.29.215): Gradle; more than one platform
             (or a platform and Spring's dependency-management plugin) gives
             the dependency a version, and they do not agree in a way that

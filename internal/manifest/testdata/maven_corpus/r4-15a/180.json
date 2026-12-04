@@ -1,0 +1,22 @@
+{
+ "source": "r4-15a",
+ "index": 180,
+ "name": "b73 two aggregators list one module; module has an empty .mvn; root .mvn sets -D",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "dist/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>dist</artifactId><version>1</version><packaging>pom</packaging><modules><module>../app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "app/.mvn/": "",
+  ".mvn/maven.config": "-Dlib.version=8\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "8"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 179,
+ "name": "X X1 groovy dotted template on a string",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '2.0'\ndependencies {\n    implementation \"g:m:$v.Final\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not declared)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

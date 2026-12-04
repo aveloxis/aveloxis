@@ -50,7 +50,7 @@ var (
 )
 
 // packageKeyFillTablesChecked are the tables the package-key fill walks.
-var packageKeyFillTablesChecked = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile}
+var packageKeyFillTablesChecked = []PackageKeyFillTable{PackageKeyFillInventory, PackageKeyFillLockfile, PackageKeyFillFindings}
 
 // packageKeyFillSQL's statements are judged as the function's own results
 // for these tables (columnWriteSites runs it); this keeps the function to
@@ -437,11 +437,12 @@ func columnWriteEnv(t testing.TB) sqlscan.Env {
 		"bucketSQL": bucketSQL, "clientAddrVisibleSQL": clientAddrVisibleSQL, "backgroundBackendSQL": backgroundBackendSQL,
 		"appNamePrefixSQL": appNamePrefixSQL, "effectiveProviderSQL": effectiveProviderSQL, "resolvedRepoIDSQL": resolvedRepoIDSQL,
 		"itemRepoIDSQL": itemRepoIDSQL, "itemKeySQL": itemKeySQL, "ownerLinksURL": ownerLinksURL, "repoScopeSQL": repoScopeSQL,
-		"packageExposureSQL": packageExposureSQL, "packageAdvisorySQL": packageAdvisorySQL, "exposureSelectColumns": exposureSelectColumns,
+		"packageAdvisorySQL":  packageAdvisorySQL,
 		"stampLinkedOwnerSQL": stampLinkedOwnerSQL, "deleteSessionsSQL": deleteSessionsSQL, "deleteSessionTreeSQL": deleteSessionTreeSQL,
 		"backendOnThisHostSQL": backendOnThisHostSQL, "probingSessionSQL": probingSessionSQL,
 		"apiTokenDailyLimitColumnType": apiTokenDailyLimitColumnType,
 		"forgeIDChangesListSQL":        forgeIDChangesListSQL, "forgeIDChangesAdoptedSQL": forgeIDChangesAdoptedSQL,
+		"emailOnlyAliasHolderSQL": emailOnlyAliasHolderSQL,
 	}
 	env := sqlscan.Env{
 		Embedded: map[string]string{"schemaSQL": schemaSQL, "viewsSQL": viewsSQL, "matviewsSQL": matviewsSQL},
@@ -545,7 +546,23 @@ func TestNoProtectedWriteGoesUnread(t *testing.T) {
 // a change to it fails TestNoProtectedWriteGoesUnread with the new digest;
 // read how the variable is computed before recording it.
 var columnWriteFrozen = map[string]string{
-	"PostgresStore.ReplaceRepoLibyear": "542965e8c1f0c231/16",
+	// 935f08615d5638a9: summary/77 added the GitLab hint fields to the
+	// PostgresStore struct, one of the declarations the digest reads; the
+	// two statements are computed exactly as before.
+	// 89ecce64c93f76b8/17: review round 3 of 0.29.296 (R3A-1) added the
+	// caseVariantRead test seam to the struct, and its type caseVariantRows
+	// is the seventeenth declaration read; the two statements are computed
+	// exactly as before.
+	// 7530c0d7f3f50a7c/17: B5 (2026-12-02) added the link-lock slot fields
+	// (linkSlotsOnce, linkSlots) to the struct; the two statements are
+	// computed exactly as before.
+	// 5e8af551c5badac0/17: review round 1 of 0.29.301 (R7W-4) added the
+	// digestTrackingWarned field to the struct; the two statements are
+	// computed exactly as before.
+	// e9691a675a2bdd15/17: the narrow check over 0.29.304 (N4) added the
+	// idleOffRefusalSaid field to the struct; the two statements are
+	// computed exactly as before.
+	"PostgresStore.ReplaceRepoLibyear": "e9691a675a2bdd15/17",
 }
 
 // columnWriteSites registers the SQL arguments of the store that are a
@@ -1016,6 +1033,7 @@ func indexedBuilders() map[string]struct {
 		"supplyChainViewDropSQL":            {len(supplyChainViewDefs()), supplyChainViewDropSQL},
 		"supplyChainViewCreateSQL":          {len(supplyChainViewDefs()), supplyChainViewCreateSQL},
 		"supplyChainViewIndexSQL":           {len(supplyChainViewDefs()), supplyChainViewIndexSQL},
+		"supplyChainViewLookupIndexSQL":     {len(supplyChainLookupIndexes), supplyChainViewLookupIndexSQL},
 		"assignmentBackfillCountSQL":        {len(assignmentBackfillTables), assignmentBackfillCountSQL},
 		"assignmentBackfillMaxSQL":          {len(assignmentBackfillTables), assignmentBackfillMaxSQL},
 		"assignmentBackfillUpdateSQL":       {len(assignmentBackfillTables), assignmentBackfillUpdateSQL},
@@ -1096,11 +1114,21 @@ func keyedBuilders() map[string]keyedBuilder {
 			metricByBucket = append(metricByBucket, []string{m, b})
 		}
 	}
+	var exposureOne [][]string
+	for source := exposureFromView; source <= exposureFromLiveFleet; source++ {
+		for _, keyed := range bools {
+			exposureOne = append(exposureOne, []string{strconv.Itoa(source), keyed})
+		}
+	}
 	for _, sortKey := range keys(PackageExposureSorts) {
 		for source := exposureFromView; source <= exposureFromLiveFleet; source++ {
 			for _, eco := range bools {
 				for _, search := range bools {
-					exposure = append(exposure, []string{strconv.Itoa(source), eco, search, sortKey})
+					// keyed (0.29.253): with and without the join to the
+					// declarations, which adds a second half to the statement.
+					for _, keyed := range bools {
+						exposure = append(exposure, []string{strconv.Itoa(source), keyed, eco, search, sortKey})
+					}
 				}
 			}
 		}
@@ -1124,7 +1152,8 @@ func keyedBuilders() map[string]keyedBuilder {
 		"latestCountSQL":           {f: latestCountSQL, domain: one(keys(snapshotColumns)), bads: [][]string{{inject}}},
 		"retentionSeriesStatement": {f: retentionSeriesStatement, domain: one(keys(seriesBuckets)), bads: [][]string{{"week; DROP TABLE x"}}},
 		"metricSeriesStatement":    {f: metricSeriesStatement, domain: metricByBucket, bads: [][]string{{keys(metricSeriesSQL)[0], "day"}, {"no-such-metric", "week"}}},
-		"packageExposureListSQL":   {f: packageExposureListSQL, domain: exposure, bads: [][]string{{"3", "false", "false", "repos"}, {"-1", "false", "false", "repos"}, {"0", "false", "false", inject}}},
+		"packageExposureListSQL":   {f: packageExposureListSQL, domain: exposure, bads: [][]string{{"3", "false", "false", "false", "repos"}, {"-1", "true", "false", "false", "repos"}, {"0", "false", "false", "false", inject}}},
+		"packageExposureOneSQL":    {f: packageExposureOneSQL, domain: exposureOne, bads: [][]string{{"3", "false"}, {"-1", "true"}}},
 		"queuePageSQL":             {f: queuePageSQL, domain: queue, bads: [][]string{{"false", inject, "false"}}},
 		"repoListingStatement":     {f: repoListingStatement, domain: listing, bads: [][]string{{member, inject, "asc"}, {member, keys(collectionRepoSorts)[0], "sideways"}, {member, keys(collectionRepoSorts)[0], ""}}, callerCols: 1},
 	}
@@ -1198,16 +1227,20 @@ func openBuilders() map[string]struct {
 func boolBuilders() map[string]any {
 	return map[string]any{
 		// (bool builders are added here)
-		"packageVersionsInUseSQL":  packageVersionsInUseSQL,
-		"packageExposedReposSQL":   packageExposedReposSQL,
-		"topContributorsStatement": topContributorsStatement,
-		"gapHealCandidatesSQL":     gapHealCandidatesSQL,
-		"distributionClaimSQL":     distributionClaimSQL,
-		"weeklyCommitsSQL":         weeklyCommitsSQL,
-		"oauthUserByIDSQL":         oauthUserByIDSQL,
-		"cachedCountsProbeSQL":     cachedCountsProbeSQL,
-		"metadataDriftProbeSQL":    metadataDriftProbeSQL,
-		"mailingListStripBatchSQL": mailingListStripBatchSQL,
+		"packageVersionsInUseSQL": packageVersionsInUseSQL,
+		"packageExposedReposSQL":  packageExposedReposSQL,
+		// 0.29.254: the package profile's three reads.
+		"packageAdvisoryMarksStatement":     packageAdvisoryMarksStatement,
+		"packageUndeterminedReposStatement": packageUndeterminedReposStatement,
+		"packageCloseRowsStatement":         packageCloseRowsStatement,
+		"topContributorsStatement":          topContributorsStatement,
+		"gapHealCandidatesSQL":              gapHealCandidatesSQL,
+		"distributionClaimSQL":              distributionClaimSQL,
+		"weeklyCommitsSQL":                  weeklyCommitsSQL,
+		"oauthUserByIDSQL":                  oauthUserByIDSQL,
+		"cachedCountsProbeSQL":              cachedCountsProbeSQL,
+		"metadataDriftProbeSQL":             metadataDriftProbeSQL,
+		"mailingListStripBatchSQL":          mailingListStripBatchSQL,
 	}
 }
 
@@ -1305,7 +1338,7 @@ func columnWriteBuilders(t testing.TB) map[string]sqlBuilder {
 		keyTables = append(keyTables, []string{string(tbl)})
 	}
 	for name, f := range map[string]any{"packageKeyFillSQL": packageKeyFillSQL, "packageKeyFillMarkerSQL": packageKeyFillMarkerSQL} {
-		out[name] = sqlBuilder{Tuples: keyTables, Run: runSQLBuilder(f), Func: f, Domain: "the two tables the fill walks", RefusalTest: "TestPackageKeyFillTablesAreTheFilledOnes",
+		out[name] = sqlBuilder{Tuples: keyTables, Run: runSQLBuilder(f), Func: f, Domain: "the three tables the fill walks", RefusalTest: "TestPackageKeyFillTablesAreTheFilledOnes",
 			Reason: "the package-key fill's statements for one table"}
 	}
 	// Builders whose inputs are the constants their callers pass (the

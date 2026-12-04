@@ -1,0 +1,19 @@
+{
+ "source": "r4-15a",
+ "index": 153,
+ "name": "b46 settings-free -P of a profile whose dependency replaces the pom's (no version) managed",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>4</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1</version></dependency></dependencies><profiles><profile><id>p</id><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></profile></profiles></project>\n",
+  ".mvn/maven.config": "-Pp\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

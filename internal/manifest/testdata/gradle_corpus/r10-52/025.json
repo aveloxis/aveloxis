@@ -1,0 +1,30 @@
+{
+ "source": "r10-52",
+ "index": 25,
+ "name": "H H03 app/build.gradle a hard link of the root build.gradle",
+ "files": {
+  "app/gradle.properties": "v=2.0\n",
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "hard": {
+  "app/build.gradle": "build.gradle"
+ }
+}

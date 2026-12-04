@@ -78,6 +78,18 @@ func groupKilled(cmd *exec.Cmd) { groupSignalled(cmd, syscall.SIGKILL) }
 func groupTerminated(cmd *exec.Cmd) { groupSignalled(cmd, syscall.SIGTERM) }
 
 // groupSignalled is the one body of groupKilled and groupTerminated.
+//
+// What a group signal does not reach (measured 2026-11-29, ledger
+// 0.29.258): a process one of the group's members is forking at the
+// instant of the signal. It is not yet in the group's process list, so it
+// is not signalled, and it inherits no pending signal. It then runs on,
+// holding the pipes it inherited, until it exits by itself or until
+// sweptWaitDelay passes and the sweep kills the group with SIGKILL. A
+// stop can therefore take up to sweptWaitDelay longer than the signal
+// alone would, in that instant only; the scheduler's shutdown grace is
+// derived from the same constant and covers it. A second signal after a
+// pause would narrow the window and not close it (the survivor can fork
+// too), so none is sent.
 func groupSignalled(cmd *exec.Cmd, sig syscall.Signal) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

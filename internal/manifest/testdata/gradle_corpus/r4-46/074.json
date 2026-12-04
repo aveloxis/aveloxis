@@ -1,0 +1,19 @@
+{
+ "source": "r4-46",
+ "index": 74,
+ "name": "L53 ternary on a gradle property",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = release == 'true' ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "release=false\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

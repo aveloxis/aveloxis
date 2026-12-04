@@ -1,0 +1,23 @@
+{
+ "source": "r8-50",
+ "index": 3,
+ "name": "R R04 gradle dir a link to build-logic/gradle-real",
+ "files": {
+  "build-logic/gradle-real/libs.versions.toml": "[libraries]\nmm = \"g:m:2.0\"\n",
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.mm\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle": "build-logic/gradle-real"
+ }
+}

@@ -200,7 +200,8 @@ func (s *Scheduler) senderResolvePass(ctx context.Context) bool {
 	unanswered := 0
 	var firstUnanswered error
 	storeFailed := 0 // answered, but the contributor write failed (item 18)
-	noIdentity := 0  // a login with no row and no forge id: cooled down, not linked
+	noIdentity := 0  // no live row is the sender's (db.ErrNoStableIdentity): cooled down, not linked
+	mergedAway := 0  // the sender's row merged away during the link: retried next tick
 	var firstStoreFailure error
 	var stamps stampFailures // old problem O2: attempt stamps were discarded
 	for _, c := range cands {
@@ -296,12 +297,22 @@ func (s *Scheduler) senderResolvePass(ctx context.Context) bool {
 		if errors.Is(lerr, context.Canceled) {
 			return true // shutdown, not a failure: no attempt stamped
 		}
+		if errors.Is(lerr, db.ErrSenderRowMergedAway) {
+			// A merge took the sender's row while the link wrote it (review
+			// 31, R31-5): not stamped, so the next tick links the sender to
+			// the row the merge kept; counted in the pass line.
+			mergedAway++
+			continue
+		}
 		if errors.Is(lerr, db.ErrNoStableIdentity) {
-			// Not linked (review round 7 of items 16–19): the login
-			// has no contributor row and the forge gave no numeric id
-			// (an ID-less login@users.noreply.github.com address — the
-			// commit search returns a null author as a no-hit, which
-			// never reaches here), so nothing was written. Through v0.29.67
+			// Not linked (review round 7 of items 16–19): no live row is
+			// the sender's. As a rule the login has no contributor row and
+			// the forge gave no numeric id (an ID-less
+			// login@users.noreply.github.com address — the commit search
+			// returns a null author as a no-hit, which never reaches here),
+			// so nothing was written; it also covers an account whose only
+			// row is soft-deleted (that dead row was written by the upsert,
+			// review 34, R34-1). Through v0.29.67
 			// this came back as a nil error and was stamped resolved
 			// — terminal — with the login and no alias, and counted
 			// linked. The 30-day cooldown instead: the login may gain
@@ -338,9 +349,10 @@ func (s *Scheduler) senderResolvePass(ctx context.Context) bool {
 	if ctx.Err() == nil {
 		stamps.warn(s.logger, "mailing-list: sender", len(cands))
 	}
-	if linked > 0 || created > 0 || noIdentity > 0 {
+	if linked > 0 || created > 0 || noIdentity > 0 || mergedAway > 0 {
 		s.logger.Info("mailing-list: sender resolution pass",
-			"linked", linked, "email_only_created", created, "no_stable_identity", noIdentity, "candidates", len(cands))
+			"linked", linked, "email_only_created", created, "no_stable_identity", noIdentity,
+			"row_merged_away_retried_next_tick", mergedAway, "candidates", len(cands))
 	}
 	return false
 }

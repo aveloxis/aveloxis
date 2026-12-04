@@ -857,7 +857,10 @@ func TestAGradleLockfileVersionWinsOverAVariableAndAPlatform(t *testing.T) {
 	t.Cleanup(resetRegistryBreakers)
 	repo := newPomRepo(t, map[string]string{"org.remote:parent:5.0": remoteParentPom})
 	withMavenRepositories(t, repo.srv.URL)
+	// Locking activated (0.29.294: Gradle reads the lock state only for a
+	// configuration whose locking is on; DefaultDependencyLockingProvider).
 	f.write(t, "build.gradle", `
+dependencyLocking { lockAllConfigurations() }
 ext.varVersion = '1.0.0'
 dependencies {
     implementation platform('org.remote:parent:5.0')
@@ -887,7 +890,11 @@ dependencies {
 	if g := got["com.acme:by-variable"]; g[0] != "2.2.2" || g[1] != versionuse.SourceLocked {
 		t.Errorf("a variable's version that is locked = %v; want the locked 2.2.2 (the variable says 1.0.0)", g)
 	}
-	if g := got["com.acme:not-locked"]; g[0] != "3.3.3" || g[1] == versionuse.SourceLocked {
-		t.Errorf("a dependency the lockfile does not name = %v; want its written 3.3.3", g)
+	// With locking on, a dependency the lock state does not hold fails
+	// Gradle's build (DEFAULT mode's validation; TestLockStateDecidesWhere-
+	// GradleUsesIt): no version, never the written one (0.29.294; until
+	// then the written 3.3.3, read with locking not activated).
+	if g := got["com.acme:not-locked"]; g[0] != "" || g[1] == versionuse.SourceLocked {
+		t.Errorf("a dependency the lock state does not hold, locking on = %v; want no version", g)
 	}
 }

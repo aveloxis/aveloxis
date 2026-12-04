@@ -81,9 +81,11 @@ func TestLookupReadPathsFilterDeletedContributors(t *testing.T) {
 		hint    string
 	}{
 		{
-			file:    "commit_resolver_store.go",
-			funcSig: "func (s *PostgresStore) FindLoginByEmail(",
-			hint:    "FindLoginByEmail must skip deleted contributors when matching by email.",
+			file: "commit_resolver_store.go",
+			// FindLoginByEmail answers with FindContributorByEmail's row
+			// since review 17 (R17-3): the lookup is there.
+			funcSig: "func (s *PostgresStore) FindContributorByEmail(",
+			hint:    "FindContributorByEmail (and so FindLoginByEmail) must skip deleted contributors when matching by email.",
 		},
 		{
 			file:    "commit_resolver_store.go",

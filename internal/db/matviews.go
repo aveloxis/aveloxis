@@ -198,7 +198,7 @@ func RefreshMaterializedViews(ctx context.Context, pg *PostgresStore, logger *sl
 		return fmt.Errorf("checking for materialized views: %w", err)
 	}
 	if present == 0 {
-		logger.Info("no 8Knot materialized views in this database — nothing to refresh (collection.materialized_views is off, or no migrate has built them yet; the supply-chain pair refreshes on its own)")
+		logger.Info("no 8Knot materialized views in this database — nothing to refresh (collection.materialized_views is off, or no migrate has built them yet; the supply-chain views refresh on their own)")
 		return nil
 	}
 

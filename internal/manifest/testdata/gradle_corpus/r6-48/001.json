@@ -1,0 +1,43 @@
+{
+ "source": "r6-48",
+ "index": 1,
+ "name": "W O02 kotlin dsl library, multi-line named arguments",
+ "files": {
+  "app/build.gradle.kts": "plugins { `java-library` }\ndependencies {\n    implementation(\"${project.group}:lib:${project.version}\")\n    implementation(\n        group = \"com.squareup.okio\",\n        name = \"okio\",\n        version = \"3.7.0\"\n    )\n    testImplementation(\"org.junit.jupiter:junit-jupiter:5.10.1\")\n}\n",
+  "build.gradle.kts": "allprojects {\n    group = \"org.example.kt\"\n    version = \"0.9.1\"\n}\nsubprojects {\n    tasks.withType<JavaCompile>().configureEach {\n        options.compilerArgs.addAll(listOf(\"-Xlint:all\"))\n        options.compilerArgs.add(\"-parameters\")\n    }\n}\n",
+  "gradle.properties": "guavaVersion=33.0.0-jre\n",
+  "lib/build.gradle.kts": "plugins { `java-library` }\nval guavaVersion: String by project\ndependencies {\n    api(\"com.google.guava:guava:$guavaVersion\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"kt\"\ninclude(\"lib\", \"app\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "org.example.kt:lib",
+   "mode": "declared",
+   "tool": "0.9.1"
+  },
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "com.squareup.okio:okio",
+   "mode": "declared",
+   "tool": "3.7.0"
+  },
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "org.junit.jupiter:junit-jupiter",
+   "mode": "declared",
+   "tool": "5.10.1"
+  },
+  {
+   "manifest": "lib/build.gradle.kts",
+   "module": ":lib",
+   "dep": "com.google.guava:guava",
+   "mode": "declared",
+   "tool": "33.0.0-jre"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

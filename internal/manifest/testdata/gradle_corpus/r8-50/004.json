@@ -1,0 +1,27 @@
+{
+ "source": "r8-50",
+ "index": 4,
+ "name": "R R05 catalogue file -> ../catalogs/x/../libs.toml, catalogs/x -> deep/er",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.mm\n}\n",
+  "catalogs/deep/er/keep": "",
+  "catalogs/deep/libs.toml": "[libraries]\nmm = \"g:m:2.0\"\n",
+  "catalogs/libs.toml": "[libraries]\nmm = \"g:m:9.9\"\n",
+  "gradle/keep": "",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "catalogs/x": "deep/er",
+  "gradle/libs.versions.toml": "../catalogs/x/../libs.toml"
+ }
+}

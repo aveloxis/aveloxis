@@ -1,0 +1,22 @@
+{
+ "source": "r1-12c",
+ "index": 4,
+ "name": "G15 nested build below a build.gradle with no settings file",
+ "files": {
+  "build.gradle": "allprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "x/tool/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "x/tool/gradle.properties": "libVersion=3.0\n",
+  "x/tool/settings.gradle": "rootProject.name = 'tool'\n"
+ },
+ "in": "x/tool",
+ "subjects": [
+  {
+   "manifest": "x/tool/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

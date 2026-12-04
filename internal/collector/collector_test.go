@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -18,6 +19,39 @@ type fakeClient struct {
 }
 
 func (f *fakeClient) Platform() model.Platform { return f.plat }
+
+// defaultGitLab is the hint list of gitlab.base_url's default (gitlab.com),
+// as `aveloxis collect` passes it: the deployment's GitLab instance.
+var defaultGitLab = platform.GitLabHints(platform.PublicGitLabAPIBase)
+
+// The host guard (summary/77 §1 item 1) on the one-shot collection: a GitLab
+// URL off the configured instance is never handed the GitLab client (it is
+// another server's project, and the configured server's answer for its
+// path is another's), and the refusal is the guard's typed error.
+func TestClientForRepo_RefusesAGitLabURLOffTheConfiguredInstance(t *testing.T) {
+	gh := &fakeClient{plat: model.PlatformGitHub}
+	gl := &fakeClient{plat: model.PlatformGitLab}
+	selfHosted := platform.GitLabHints("https://gitlab.example.org" + platform.GitLabAPISuffix)
+	for _, c := range []struct {
+		url   string
+		hints []string
+		ok    bool
+	}{
+		{"https://gitlab.com/group/project", defaultGitLab, true},
+		{"https://gitlab.example.org/group/project", defaultGitLab, false},
+		{"https://gitlab.example.org/group/project", selfHosted, true},
+		{"https://gitlab.com/group/project", selfHosted, false},
+		{"https://gitlab.com/group/project", nil, false},
+	} {
+		client, _, _, err := ClientForRepo(c.url, c.hints, gh, gl)
+		if c.ok && (err != nil || client != gl) {
+			t.Errorf("%s with %v: (%v, %v), want the GitLab client", c.url, c.hints, client, err)
+		}
+		if !c.ok && (client != nil || !errors.Is(err, platform.ErrGitLabHostNotConfigured)) {
+			t.Errorf("%s with %v: (%v, %v), want no client and ErrGitLabHostNotConfigured", c.url, c.hints, client, err)
+		}
+	}
+}
 
 func TestClientForRepo_GitHub(t *testing.T) {
 	gh := &fakeClient{plat: model.PlatformGitHub}
@@ -42,7 +76,7 @@ func TestClientForRepo_GitLab(t *testing.T) {
 	gh := &fakeClient{plat: model.PlatformGitHub}
 	gl := &fakeClient{plat: model.PlatformGitLab}
 
-	client, owner, repo, err := ClientForRepo("https://gitlab.com/gnachman/iterm2", nil, gh, gl)
+	client, owner, repo, err := ClientForRepo("https://gitlab.com/gnachman/iterm2", defaultGitLab, gh, gl)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -61,7 +95,7 @@ func TestClientForRepo_GitLabNested(t *testing.T) {
 	gh := &fakeClient{plat: model.PlatformGitHub}
 	gl := &fakeClient{plat: model.PlatformGitLab}
 
-	client, owner, repo, err := ClientForRepo("https://gitlab.com/group/subgroup/project", nil, gh, gl)
+	client, owner, repo, err := ClientForRepo("https://gitlab.com/group/subgroup/project", defaultGitLab, gh, gl)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

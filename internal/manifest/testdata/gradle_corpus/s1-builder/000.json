@@ -1,0 +1,24 @@
+{
+ "source": "s1-builder",
+ "index": 0,
+ "name": "a build of its own inside a build that includes another directory; it sets its own ext",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "ext.libVersion = '2.0'\nallprojects {\n    ext.other = '1'\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "tool/build.gradle": "plugins { id 'java' }\next.libVersion = '3.0'\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "tool/settings.gradle": "rootProject.name = 'tool'\n"
+ },
+ "in": "tool",
+ "subjects": [
+  {
+   "manifest": "tool/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,28 @@
+{
+ "source": "s1-builder",
+ "index": 79,
+ "name": "the root's gradle.properties over the ext of a project between",
+ "files": {
+  "gradle.properties": "libVersion=1.0\n",
+  "libs/build.gradle": "plugins { id 'java' }\next.libVersion = '2.5'\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "libs/core/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'libs:core'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "libs/core/build.gradle",
+   "module": ":libs:core",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "libs/build.gradle",
+   "module": ":libs",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.5"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

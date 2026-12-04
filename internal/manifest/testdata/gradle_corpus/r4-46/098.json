@@ -1,0 +1,24 @@
+{
+ "source": "r4-46",
+ "index": 98,
+ "name": "Z2 a build file is a link inside the clone",
+ "files": {
+  "build.gradle": "ext.v = '1.0'\n",
+  "c/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'b', 'c'\n",
+  "shared/b.gradle": "rootProject.ext.v = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "c/build.gradle",
+   "module": ":c",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "b/build.gradle": "../shared/b.gradle"
+ }
+}

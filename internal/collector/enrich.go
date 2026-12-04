@@ -187,6 +187,19 @@ func (r *LookupRests) Resting(key string) bool {
 	return ok && r.now().Before(rest.until)
 }
 
+// RestingCount is how many keys are resting now. The tick asks the store
+// for that many rows beyond its batch, so that a page whose head rests
+// still reaches the rows behind it (0.29.309, review round 1, IC-1).
+func (r *LookupRests) RestingCount() int {
+	now, n := r.now(), 0
+	for _, rest := range r.rests {
+		if now.Before(rest.until) {
+			n++
+		}
+	}
+	return n
+}
+
 // Unanswered records one more lookup of key with no answer and returns how
 // long it now rests.
 func (r *LookupRests) Unanswered(key string) time.Duration {
@@ -212,6 +225,21 @@ func (r *LookupRests) Answered(key string) { delete(r.rests, key) }
 // the head of the order block everyone behind it at every tick).
 const gitLabUnansweredInARowEndsThePass = 2
 
+// notReachedAfter is how many of rest a pass that ended early would still
+// have asked: those not resting, up to the batch it had left.
+func notReachedAfter(rest []db.ThinGitLabContributor, rests *LookupRests, left int) int {
+	n := 0
+	for _, c := range rest {
+		if n == left {
+			break
+		}
+		if !rests.Resting(c.CntrbID) {
+			n++
+		}
+	}
+	return n
+}
+
 // EnrichThinGitLabContributors is the GitLab half of the periodic profile
 // enrichment (0.29.283; the operator's decision of 2026-11-29; worklist
 // item 62). A thin contributor with a GitLab user id, and no GitHub
@@ -229,8 +257,16 @@ const gitLabUnansweredInARowEndsThePass = 2
 // reached. An answer for ANOTHER id than the one asked is written nowhere
 // and is reported: the store would refuse it too (RecordGitLabProfile).
 // It returns how many contributors got a company or a location.
+//
+// The store is asked for the batch plus the rows resting now, and at most a
+// batch is looked up (0.29.309, review round 1, IC-1): the store's order
+// does not know the rests, so with a batch's worth of resting rows at its
+// head a tick of exactly a batch asked nobody, logged only how many it was
+// given, and was given the same rows at the next tick. When every row the
+// store gave rests, one INFO line says so.
 func EnrichThinGitLabContributors(ctx context.Context, store gitLabEnrichStore, client gitLabProfiles, rests *LookupRests, logger *slog.Logger) int {
-	thin, err := store.GetThinGitLabContributors(ctx, GitLabEnrichBatchSize)
+	resting := rests.RestingCount()
+	thin, err := store.GetThinGitLabContributors(ctx, GitLabEnrichBatchSize+resting)
 	if errors.Is(err, context.Canceled) {
 		return 0 // shutdown, not a failure
 	}
@@ -241,11 +277,11 @@ func EnrichThinGitLabContributors(ctx context.Context, store gitLabEnrichStore, 
 	if len(thin) == 0 {
 		return 0
 	}
-	logger.Info("enriching thin GitLab contributor profiles", "count", len(thin))
+	logger.Info("enriching thin GitLab contributor profiles", "count", len(thin), "resting", resting)
 	filled, unanswered, mismatched, unwritten, rested, notReached := 0, 0, 0, 0, 0, 0
 	var firstUnanswered, firstUnwritten error
-	inARow := 0
-	for asked, c := range thin {
+	inARow, asked := 0, 0
+	for at, c := range thin {
 		if ctx.Err() != nil {
 			return filled // shutdown: what was written stays, the rest waits
 		}
@@ -253,6 +289,10 @@ func EnrichThinGitLabContributors(ctx context.Context, store gitLabEnrichStore, 
 			rested++
 			continue
 		}
+		if asked == GitLabEnrichBatchSize {
+			break // the tick's batch is spent; the rest waits for the next tick
+		}
+		asked++
 		company, location := "", ""
 		profile, err := client.UserProfileByID(ctx, c.GitLabID)
 		if err != nil && !platform.IsDefinitiveAnswer(err) {
@@ -265,7 +305,7 @@ func EnrichThinGitLabContributors(ctx context.Context, store gitLabEnrichStore, 
 				firstUnanswered = err
 			}
 			if inARow++; inARow >= gitLabUnansweredInARowEndsThePass {
-				notReached = len(thin) - asked - 1
+				notReached = notReachedAfter(thin[at+1:], rests, GitLabEnrichBatchSize-asked)
 				break
 			}
 			continue
@@ -300,6 +340,10 @@ func EnrichThinGitLabContributors(ctx context.Context, store gitLabEnrichStore, 
 	}
 	if ctx.Err() != nil {
 		return filled
+	}
+	if asked == 0 && rested > 0 {
+		logger.Info("GitLab contributor enrichment: every contributor offered is resting after a lookup with no answer; none was asked this tick",
+			"resting", rested, "of", len(thin))
 	}
 	if unanswered > 0 {
 		logger.Warn("GitLab contributor enrichment: lookups failed without an answer about the user — not marked enriched; each rests before it is asked again, and a pass ends at two in a row",

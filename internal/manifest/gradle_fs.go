@@ -634,6 +634,12 @@ func gradleRuleRefusal(err error) bool {
 // resolver's own rule (gradleRefused: a descriptor limit, a permission) is
 // noted unread, so the build is not read (SR-5, review 52).
 func (t *gradleTree) gradleStat(path string) (os.FileInfo, bool) {
+	fi, err := t.gradleStatErr(path)
+	return fi, err == nil
+}
+
+// gradleStatErr is gradleStat, with the stat's error.
+func (t *gradleTree) gradleStatErr(path string) (os.FileInfo, error) {
 	var fi os.FileInfo
 	err := t.gradleAt(path, func(r *os.Root, name string) error {
 		var err error
@@ -643,7 +649,7 @@ func (t *gradleTree) gradleStat(path string) (os.FileInfo, bool) {
 	if gradleRefused(err) {
 		t.noteUnread(path, "could not be reached: "+err.Error())
 	}
-	return fi, err == nil
+	return fi, err
 }
 
 // gradleStatHook is os.Root.Stat; a test puts an error in its place.
@@ -827,15 +833,34 @@ func (t *gradleTree) gradleOpenRead(path string, max int64) ([]byte, error) {
 // manifest is (UTF-16, a UTF-8 byte-order mark): false when it is not a
 // regular file inside the clone or cannot be read (then noted unread).
 func (t *gradleTree) content(path string) (string, bool) {
+	s, err := t.contentOr(path)
+	return s, err == nil
+}
+
+// errGradleNotThere: contentOr's "no regular file inside the clone there".
+var errGradleNotThere = errors.New("not a regular file inside the clone")
+
+// contentOr is content, saying why a file was not read: errGradleNotThere
+// when it is not a regular file inside the clone; errGradleBuildTooCostly when
+// the work bound refuses it; otherwise the error of the stat (a refusal that
+// is not the resolver's own rule, gradleRefused: a descriptor limit, a
+// permission) or of the read (a *ManifestTooLargeError over
+// MaxBuildFileBytes), and the file is noted unread. A refused stat is not
+// "not there" (SR-5; whole-chunk review round 2, G2-5).
+func (t *gradleTree) contentOr(path string) (string, error) {
 	path = filepath.Clean(path)
-	if _, ok := t.gradleFile(path); !ok {
-		return "", false
+	fi, err := t.gradleStatErr(path)
+	switch {
+	case errors.Is(err, errGradleBuildTooCostly), gradleRefused(err):
+		return "", err // gradleStatErr noted a refusal unread
+	case err != nil || !fi.Mode().IsRegular():
+		return "", errGradleNotThere
 	}
 	data, err := t.gradleOpenRead(path, MaxBuildFileBytes)
 	if err != nil {
 		var tooLarge *ManifestTooLargeError
 		if errors.Is(err, errGradleBuildTooCostly) {
-			return "", false // the work bound refuses the build whole
+			return "", err // the work bound refuses the build whole
 		}
 		if errors.As(err, &tooLarge) {
 			t.noteUnread(path, "larger than a build file is (MaxBuildFileBytes)")
@@ -844,10 +869,10 @@ func (t *gradleTree) content(path string) (string, bool) {
 			// not being there (SR-5).
 			t.noteUnread(path, "could not be read: "+err.Error())
 		}
-		return "", false
+		return "", err
 	}
 	t.opens++
-	return string(decodeManifestBytes(data)), true
+	return string(decodeManifestBytes(data)), nil
 }
 
 // read reads one file of the build for the evaluation: "" and false when it

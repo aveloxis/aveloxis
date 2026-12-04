@@ -254,7 +254,8 @@ type repositoryLinkLock struct {
 	repoID int64
 	slots  chan struct{}
 	// linkErr is the link's context's Err (the context the lock was taken
-	// under): non-nil once the link was cancelled.
+	// under): non-nil once the link was cancelled. Read by Release only
+	// through heldAdvisoryLock.closedByCancel.
 	linkErr func() error
 	once    sync.Once
 	// released is set by Release before the connection goes back to the
@@ -278,23 +279,29 @@ func (l *repositoryLinkLock) Confirm(ctx context.Context) error {
 // Release unlocks, frees the process's slot, and says at WARN when the lock
 // was no longer held: its session was gone or answered that it did not hold
 // it, so whatever the link wrote after that was written without the lock.
-// A link that was cancelled (a shutdown) is not said at WARN (R3P-4, review
-// round 3 over 0.29.303): a statement its context interrupts on the lock's
-// session, the close's, ends that session (pgx closes a connection whose
-// statement was cut off), and the unlock then fails because of the
-// shutdown, not because the lock was lost while the link went on; the
-// link's own error says it was cancelled. That is said at DEBUG.
+// A link whose cancel (a shutdown) ended the lock's session is not said at
+// WARN (R3P-4, review round 3 over 0.29.303): a statement its context
+// interrupts on the lock's session, the close's, ends that session (pgx
+// closes a connection whose statement was cut off), and the unlock then
+// fails because of the shutdown, not because the lock was lost while the
+// link went on; the link's own error says it was cancelled. That is said
+// at DEBUG, and only that (N1, the narrow check over 0.29.304): the
+// connection was already closed before the unlock, by the cancel and not by
+// a session found gone first, and the link's context is done
+// (heldAdvisoryLock.closedByCancel). A lock lost first and cancelled after
+// is a WARN, as R3P-4 made it a DEBUG.
 func (l *repositoryLinkLock) Release() {
 	l.once.Do(func() {
 		l.released.Store(true)
+		byCancel := l.lock.closedByCancel(l.linkErr)
 		err := l.lock.releaseChecked()
 		<-l.slots
 		if err == nil || l.store.logger == nil {
 			return
 		}
-		if cerr := l.linkErr(); cerr != nil {
+		if byCancel {
 			l.store.logger.Debug("vulnerability link: the link was cancelled and its lock's session ended with it; the unlock was not confirmed",
-				"repo_id", l.repoID, "error", err, "cancelled", cerr)
+				"repo_id", l.repoID, "error", err, "cancelled", l.linkErr())
 			return
 		}
 		l.store.logger.Warn("vulnerability link: the repository's link lock was not held when the link ended (its session was terminated, timed out or lost its connection); what the link wrote after that was written without it, except the close, which runs on the lock's own session after confirming it there and is refused once the lock is lost",

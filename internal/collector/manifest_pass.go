@@ -457,16 +457,43 @@ func readCost(path string, size int64) int64 {
 // about a gigabyte a second for the densest). Resident memory is the heap
 // and what the Go runtime keeps beyond it.
 func cloneFileTooLarge(path string, size int64) bool {
-	limit := cloneReadHeapLimit.Load()
-	if limit <= 0 {
-		return false
+	_, refused := cloneFileRefusal(path, size)
+	return refused
+}
+
+// cloneFileRefusal is cloneFileTooLarge's decision with the number it was
+// made by (0.29.306): for a file refused, the largest file of its format
+// the room it was refused in is enough for (readableLength of that room),
+// so that the refusal can be recorded with the file's size and that limit.
+// The limit is of the room after the collection, the one the decision was
+// taken on; it is less than the file's size, since the file's cost is more
+// than the room (0 and 0 for an empty file refused with no room left).
+func cloneFileRefusal(path string, size int64) (limit int64, refused bool) {
+	heapLimit := cloneReadHeapLimit.Load()
+	if heapLimit <= 0 {
+		return 0, false
 	}
 	cost := readCost(path, size)
-	if cost <= limit-processHeapBytes() {
-		return false
+	if cost <= heapLimit-processHeapBytes() {
+		return 0, false
 	}
 	runtime.GC()
-	return cost > limit-processHeapBytes()
+	room := heapLimit - processHeapBytes()
+	if cost <= room {
+		return 0, false
+	}
+	return readableLength(path, room), true
+}
+
+// readableLength is the largest length of the file at path whose readCost
+// fits room: readCost's inverse, rounded down, and 0 when no room is left.
+// The one rule for "how large a file of this format may be read now", used
+// by the refusal's record and by the read bound (cloneReadRoom).
+func readableLength(path string, room int64) int64 {
+	if room <= 0 {
+		return 0
+	}
+	return room / readCostFactor(path)
 }
 
 // cloneReadRoom is how many bytes of the file at path one read may take in
@@ -495,7 +522,7 @@ func cloneReadRoom(path string, size int64) int64 {
 		return room
 	}
 	// The length whose cost is the room: readCost's inverse.
-	return room / readCostFactor(path)
+	return readableLength(path, room)
 }
 
 // manifestItemLimit is the most text one item of a result may hold: a

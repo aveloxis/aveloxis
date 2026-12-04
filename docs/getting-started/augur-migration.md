@@ -99,7 +99,7 @@ Aveloxis and Augur use completely separate schemas in the same PostgreSQL databa
 |---|---|---|
 | `augur_data` | Augur | Augur's collected data |
 | `augur_operations` | Augur | Augur's operational tables |
-| `aveloxis_data` | Aveloxis | Aveloxis collected data (120 tables + 22 matviews) |
+| `aveloxis_data` | Aveloxis | Aveloxis collected data (120 tables + 23 matviews) |
 | `aveloxis_ops` | Aveloxis | Aveloxis operational tables (62 tables) |
 | `aveloxis_scan` | Aveloxis | ScanCode per-file license/copyright results (4 tables) |
 | `aveloxis_augur_data` | Aveloxis | Augur-compatibility views (no base tables) |

@@ -763,8 +763,7 @@ func (r *manifestPending) add(p *manifestPart, body []byte) error {
 		d.Deps = append(d.Deps, p.Deps...)
 		d.Unused = append(d.Unused, p.Unused...)
 		for _, f := range p.Failed {
-			f.ManifestFailure.NoCarry, f.ManifestFailure.TooLarge = f.NoCarry, f.TooLarge
-			d.Failed = append(d.Failed, f.ManifestFailure)
+			d.Failed = append(d.Failed, failureFromWire(f))
 		}
 		d.TreeHosts = append(d.TreeHosts, p.TreeHosts...)
 		d.NotWhole = append(d.NotWhole, p.NotWhole...)
@@ -785,8 +784,7 @@ func (r *manifestPending) add(p *manifestPart, body []byte) error {
 			r.gotEdges[e.L]++
 		}
 		for _, f := range p.Failed {
-			f.ManifestFailure.NoCarry, f.ManifestFailure.TooLarge = f.NoCarry, f.TooLarge
-			r.locks.Failed = append(r.locks.Failed, f.ManifestFailure)
+			r.locks.Failed = append(r.locks.Failed, failureFromWire(f))
 			r.lockPaths[f.Path] = true
 		}
 		if len(p.Lockfiles)+len(p.Entries)+len(p.Edges) > 0 {
@@ -853,6 +851,13 @@ func cloneLockfileSize(dir, rel string) (int64, error) {
 	return info.Size(), nil
 }
 
+// tooLargeIsLengths reports whether a refusal's two numbers are lengths: a
+// limit of 0 or more (0 when no room was left) and a size of 0 or more, or
+// none.
+func tooLargeIsLengths(t *model.FileTooLarge) bool {
+	return t.LimitBytes >= 0 && (t.SizeBytes == nil || *t.SizeBytes >= 0)
+}
+
 // cloneRelative reports whether p is a path inside the clone, as the pass
 // writes one (wirePathOK): relative, '/'-clean, no step out, and text that
 // is stored as it is. Until 0.29.214 "a/./x", "a//x" and "." passed, and so
@@ -913,8 +918,11 @@ func (c *manifestCheck) part(pass string, p *manifestPart, pending *manifestPend
 	}
 	for _, f := range p.Failed {
 		// A failure's path may be a sanitized spelling (NoCarry): still a
-		// relative path with no step out.
-		if !cloneRelative(f.Path) || !c.kinds[f.Kind] || (f.Reason != model.ManifestFailedRead && f.Reason != model.ManifestFailedParse) || f.RowsCarried != 0 {
+		// relative path with no step out. No manifest is refused with a
+		// size (TooLarge is the lockfile pass's, 0.29.306): one would be
+		// stored in manifests_failed.
+		if !cloneRelative(f.Path) || !c.kinds[f.Kind] || (f.Reason != model.ManifestFailedRead && f.Reason != model.ManifestFailedParse) || f.RowsCarried != 0 ||
+			f.TooLarge != nil {
 			return fmt.Errorf("a failed manifest is not one the pass records (path %q, kind %q, reason %q)", f.Path, f.Kind, f.Reason)
 		}
 	}
@@ -1017,10 +1025,13 @@ func (c *manifestCheck) lockPart(p *manifestPart, pending *manifestPending) erro
 	for _, f := range p.Failed {
 		// NoCarry: a lockfile at a path that cannot be stored, failed under
 		// its sanitized path (0.29.215). TooLarge: one not read for its
-		// size; a file that was not read failed to be READ.
+		// size; a file that was not read failed to be READ. Its two numbers
+		// are stored as they are sent (0.29.306), so they must be lengths,
+		// and a path that cannot be stored was never measured.
 		if _, ok := lockfileKinds[f.Kind]; !ok || !lockPath(f.Path, f.Kind) || f.RowsCarried != 0 ||
 			(f.Reason != model.ManifestFailedRead && f.Reason != model.ManifestFailedParse) ||
-			((f.NoCarry || f.TooLarge) && f.Reason != model.ManifestFailedRead) {
+			((f.NoCarry || f.TooLarge != nil) && f.Reason != model.ManifestFailedRead) ||
+			(f.TooLarge != nil && (f.NoCarry || !tooLargeIsLengths(f.TooLarge))) {
 			return fmt.Errorf("a failed lockfile is not one the pass records (path %q, kind %q, reason %q)", f.Path, f.Kind, f.Reason)
 		}
 		seen[f.Path] = true

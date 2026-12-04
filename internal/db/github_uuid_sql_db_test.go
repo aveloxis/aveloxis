@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
@@ -20,13 +21,17 @@ import (
 // edges, B's range, a negative number) on GitHub, gitlab.com and GitLab
 // servers of the 0.30.0 range; and the reading (contributorRowIDIsDerivedSQL
 // and contributorRowIDForgeSQL) says of each id what its bytes say.
+//
+// A platform that is not a forge (a git-only host, a number no server has)
+// derives NO id: the twin is NULL there, as forgeUser.contributorID refuses
+// it in Go (0.29.310, review round 2, ID2-F1; one rule in Go and SQL).
 func TestTheSQLTwinOfTheLayoutIsTheGoLayout(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
 	r := rand.New(rand.NewPCG(77, 5))
 	var platforms []int16
 	var numbers []int64
-	for _, p := range []int16{1, 2, 3, 100, 198, 199, 255} {
+	for _, p := range []int16{1, 2, 3, 100, 198, 199, 255, 4, 99, 200, -1} {
 		for _, n := range []int64{0, 1, 1 << 31, math.MaxUint32, math.MaxUint32 + 1, 1<<32 + 1, 5 << 32, 363811124 << 32, math.MaxInt64, -1, math.MinInt64} {
 			platforms, numbers = append(platforms, p), append(numbers, n)
 		}
@@ -40,29 +45,38 @@ func TestTheSQLTwinOfTheLayoutIsTheGoLayout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	compared, bPrime := 0, 0
+	compared, bPrime, refused := 0, 0, 0
 	var ids []string
 	for rows.Next() {
 		var p int16
 		var n int64
-		var got string
+		var got *string
 		if err := rows.Scan(&p, &n, &got); err != nil {
 			t.Fatal(err)
 		}
+		if !model.Platform(p).IsForge() {
+			if got != nil {
+				t.Errorf("platform %d (not a forge), user %d: the SQL twin derives %s, want no id (NULL)", p, n, *got)
+			}
+			refused++
+			continue
+		}
 		want := platformUUIDInternal(byte(p), n)
-		if got != want.String() {
-			t.Errorf("platform %d, user %d: the SQL twin derives %s, platformUUIDInternal %s", p, n, got, want)
+		if got == nil || *got != want.String() {
+			t.Errorf("platform %d, user %d: the SQL twin derives %v, platformUUIDInternal %s", p, n, got, want)
+			continue
 		}
 		if want[15] == layoutBPrimeMarker {
 			bPrime++
 		}
-		ids = append(ids, got)
+		ids = append(ids, *got)
 		compared++
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	srctest.MinCount(t, "derivations compared", compared, len(numbers))
+	srctest.MinCount(t, "derivations compared", compared+refused, len(numbers))
+	srctest.MinCount(t, "platforms that are not a forge refused", refused, 2*(11+80))
 	srctest.MinCount(t, "layout B' derivations compared", bPrime, 200)
 
 	// The reading, over every derived id above and ids that only look

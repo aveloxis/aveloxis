@@ -689,11 +689,15 @@ func TestAdvisorySourceStateAndLock(t *testing.T) {
 	if err != nil || st.Stamp != "2026.11.27" || st.FileRows != 1808 || st.LoadedAt == nil {
 		t.Fatalf("after a recorded load: %+v, %v", st, err)
 	}
-	first, held, err := store.HoldAdvisorySourceLock(ctx, "kev")
+	// A lock a test of this package just ended can still be held a moment by
+	// its exiting backend; no other package can hold it, since each test
+	// binary has a database of its own (lockedSource).
+	waitSourceLockFree(t, store, lockedSource)
+	first, held, err := store.HoldAdvisorySourceLock(ctx, lockedSource)
 	if err != nil || !held {
 		t.Fatalf("first hold: held %v, err %v", held, err)
 	}
-	if _, again, err := store.HoldAdvisorySourceLock(ctx, "kev"); err != nil || again {
+	if _, again, err := store.HoldAdvisorySourceLock(ctx, lockedSource); err != nil || again {
 		t.Errorf("a second hold of the same source: held %v, err %v; want refused", again, err)
 	}
 	if other, ok, err := store.HoldAdvisorySourceLock(ctx, "epss"); err != nil || !ok {
@@ -702,7 +706,7 @@ func TestAdvisorySourceStateAndLock(t *testing.T) {
 		other.Release()
 	}
 	first.Release()
-	if rel, ok, err := store.HoldAdvisorySourceLock(ctx, "kev"); err != nil || !ok {
+	if rel, ok, err := store.HoldAdvisorySourceLock(ctx, lockedSource); err != nil || !ok {
 		t.Errorf("after the release: held %v, err %v", ok, err)
 	} else {
 		rel.Release()

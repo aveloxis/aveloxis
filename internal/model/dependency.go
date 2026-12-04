@@ -363,7 +363,7 @@ const (
 	// two builds of the repository, each started at its own root pom with
 	// its own .mvn, give a pom they both build differently.
 	VersionReasonValueNotRead = "value_not_read"
-	// VersionReasonNotAProject (0.29.294): Gradle. The build file is no
+	// VersionReasonNotAProject (0.29.295): Gradle. The build file is no
 	// project's: the settings file of its build includes no project there
 	// (no include names it, the project was moved away with projectDir, or
 	// another file name was set with buildFileName), so Gradle never

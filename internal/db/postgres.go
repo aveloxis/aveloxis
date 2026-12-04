@@ -62,6 +62,12 @@ type PostgresStore struct {
 	// session's transaction start is not in pg_stat_activity, and has not
 	// seen it since (noteDigestTracking, R7W-4).
 	digestTrackingWarned atomic.Bool
+	// idleOffRefusalSaid: keepLockSessionAlive has said, at WARN, that the
+	// server refused the SET that turns a lock session's
+	// idle_session_timeout off. A server that refuses it refuses it for
+	// every lock, so it is said once per store (N4, the narrow check over
+	// 0.29.304); later refusals are said at DEBUG.
+	idleOffRefusalSaid atomic.Bool
 	// signupEscrow seals each new account's address (v0.29.89; set by the
 	// web at start, SetSignupEscrowRecipient); nil seals nothing.
 	signupEscrow age.Recipient
@@ -2721,9 +2727,21 @@ func (s *PostgresStore) upsertOneContributor(ctx context.Context, tx pgx.Tx, log
 			if updErr := relabelRenamed(ctx, tx, home.id, contrib, obs, &rep); updErr != nil {
 				// Roll back to the savepoint so the tx is usable. A deadlock
 				// or serialization failure returns (the batch retries);
-				// anything else falls through to the ordinary path: the
-				// INSERT will trip contributors_pkey and the 23505
-				// backstop reports it with full context.
+				// anything else falls through to the ordinary path, which
+				// goes as the home is placed (0.29.310, review round 2,
+				// P2-I4: this said the pkey backstop always reports it).
+				// A home AT the derived id: the lean INSERT trips
+				// contributors_pkey, and the 23505 backstop tries the
+				// relabel again and, when that fails too, captures it and
+				// skips the contributor. A home ELSEWHERE (the live owner
+				// of the identity row, at another id): with no row at the
+				// derived id the INSERT makes one there, its identity
+				// INSERT finds the identity row on the home
+				// (errIdentityOwnerAppeared), and the batch is rolled back
+				// and written again; a relabel that keeps failing ends the
+				// batch with that error once its attempts are spent. (A
+				// row holding the new login sends the entry to the
+				// rule-carrying statement instead.)
 				if _, rbErr := tx.Exec(ctx, cntrbSavepointRollbackSQL(cntrbSP)); rbErr != nil {
 					return rbErr
 				}
@@ -3096,7 +3114,17 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 	// to be skipped for ALL subsequent identities of this
 	// contributor AND every later contributor in the batch.
 	for _, ident := range idents {
-		if ident.UserID > 0 && (int16(ident.Platform) != key.platform || ident.UserID != key.userID) {
+		// Attached: the key's own identity, compared on the FULL platform
+		// value (0.29.310, review round 2, P2-1: compared as int16, 65537
+		// was github.com's). A numbered identity of a platform that is not
+		// a forge is never the key (observationOf; an entry with no forge
+		// identity has the zero key, user 0), so it is left out here and
+		// counted, as another account's is: no identity row is written for
+		// it. A platform past the int16 range is left out even with no
+		// number: its login history would be written under the narrowed
+		// platform_id, another server's.
+		if ident.UserID > 0 && (ident.Platform != model.Platform(key.platform) || ident.UserID != key.userID) ||
+			model.Platform(int16(ident.Platform)) != ident.Platform {
 			tally.identitiesNotAttached++
 			continue
 		}

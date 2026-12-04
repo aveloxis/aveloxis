@@ -14,8 +14,8 @@ import (
 
 // The supply-chain package views (v0.29.60) are AVELOXIS-OWNED: the GUI's
 // dependencies page reads them through the API and nothing in 8Knot does,
-// and they are two aggregates of a few seconds, not the hours-long 8Knot
-// batch in matviews.sql. v0.29.61 (worklist 48) gave them their own
+// and they are aggregates of a few seconds each, not the hours-long 8Knot
+// batch in matviews.sql. v0.29.61 gave them their own
 // lifecycle, apart from the 8Knot set in every way that costs something:
 //
 //   - built from the Go SQL the API runs live for a cohort
@@ -32,7 +32,7 @@ import (
 //     (RefreshSupplyChainViews) and by `aveloxis refresh-views` (--set
 //     supply-chain or all), never by the weekly 8Knot rebuild.
 
-// supplyChainViewNames are the two Aveloxis-owned materialized views, bare
+// supplyChainViewNames are the Aveloxis-owned materialized views, bare
 // (schema aveloxis_data). The ONE list: the builder, the probe, the refresh,
 // the deploy checklist's count query (SupplyChainViewNamesSQLList) and the
 // tests that keep matviews.sql and matviewNames free of them all read it.
@@ -158,10 +158,10 @@ func createSupplyChainView(ctx context.Context, pg *PostgresStore, dropSQL, crea
 	return tx.Commit(ctx)
 }
 
-// CreateSupplyChainViews (re-)creates both views from their current
-// definition — the path that applies a CHANGED definition, and what
+// CreateSupplyChainViews (re-)creates every supply-chain view from its
+// current definition — the path that applies a CHANGED definition, and what
 // `aveloxis migrate` does on every run because it costs seconds. Every
-// failure is logged and returned; the other view is still attempted.
+// failure is logged and returned; the other views are still attempted.
 func CreateSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slog.Logger) error {
 	present, err := supplyChainViewsPresentSet(ctx, pg)
 	if err != nil {
@@ -218,13 +218,13 @@ func logCreateFailure(logger *slog.Logger, name string, existed bool, err error,
 		"view", name, "error", err, "duration", took.Truncate(time.Millisecond))
 }
 
-// CreateSupplyChainViewsIfMissing is serve's startup rule for the pair:
-// build whichever member is absent, leave the present ones alone (their
-// data refreshes on the scheduler's cadence). Reports whether the WHOLE
-// pair was built here: applySupplyChainViewMode records it on the store,
+// CreateSupplyChainViewsIfMissing is serve's startup rule for the supply-chain
+// views: build whichever is absent, leave the present ones alone (their
+// data refreshes on the scheduler's cadence). Reports whether ALL of
+// them were built here: applySupplyChainViewMode records it on the store,
 // and the scheduler skips its startup refresh only then — views built
-// seconds earlier are WITH DATA, but a pre-existing member of a partial
-// pair aged through the downtime and still needs that refresh (round 2
+// seconds earlier are WITH DATA, but a pre-existing view of a partial
+// set aged through the downtime and still needs that refresh (round 2
 // finding 3).
 func CreateSupplyChainViewsIfMissing(ctx context.Context, pg *PostgresStore, logger *slog.Logger) (bool, error) {
 	present, err := supplyChainViewsPresentSet(ctx, pg)
@@ -273,7 +273,7 @@ func CreateSupplyChainViewsIfMissing(ctx context.Context, pg *PostgresStore, log
 	return builtCount == len(supplyChainViewNames), errors.Join(failed...)
 }
 
-// supplyChainViewsPresentSet names the members of the pair that exist.
+// supplyChainViewsPresentSet names the supply-chain views that exist.
 func supplyChainViewsPresentSet(ctx context.Context, pg *PostgresStore) (map[string]bool, error) {
 	rows, err := pg.pool.Query(ctx,
 		`SELECT matviewname FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname = ANY($1)`, supplyChainViewNames)
@@ -292,11 +292,13 @@ func supplyChainViewsPresentSet(ctx context.Context, pg *PostgresStore) (map[str
 	return present, rows.Err()
 }
 
-// RefreshSupplyChainViews refreshes the data of whichever members of the
-// pair exist (CONCURRENTLY: the unique index is part of the build). It
+// RefreshSupplyChainViews refreshes the data of whichever supply-chain
+// views exist (CONCURRENTLY: the unique index is part of the build). It
 // asks the database, not the config, for the same reason
-// RefreshMaterializedViews does. A pair that is not built is a logged
-// no-op — serve or migrate builds it — not an error.
+// RefreshMaterializedViews does. A view that is not built is not an
+// error — serve or migrate builds it: with none built the refresh says so
+// and returns, and one missing among built ones is named in a warning and
+// skipped while the others are refreshed.
 func RefreshSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slog.Logger) error {
 	start := time.Now()
 	present, err := supplyChainViewsPresentSet(ctx, pg)
@@ -314,6 +316,7 @@ func RefreshSupplyChainViews(ctx context.Context, pg *PostgresStore, logger *slo
 	var failed []error
 	for i, name := range supplyChainViewNames {
 		if !present[name] {
+			logger.Warn("supply-chain view not built — not refreshed; `aveloxis migrate` or the next `aveloxis serve` start builds it", "view", name)
 			continue
 		}
 		if err := refreshMatview(ctx, pg, logger, "aveloxis_data."+name, supplyChainRefreshConcurrentlySQL(i), supplyChainRefreshSQL(i)); err != nil {

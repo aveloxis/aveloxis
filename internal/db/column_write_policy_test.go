@@ -559,7 +559,10 @@ var columnWriteFrozen = map[string]string{
 	// 5e8af551c5badac0/17: review round 1 of 0.29.301 (R7W-4) added the
 	// digestTrackingWarned field to the struct; the two statements are
 	// computed exactly as before.
-	"PostgresStore.ReplaceRepoLibyear": "5e8af551c5badac0/17",
+	// e9691a675a2bdd15/17: the narrow check over 0.29.304 (N4) added the
+	// idleOffRefusalSaid field to the struct; the two statements are
+	// computed exactly as before.
+	"PostgresStore.ReplaceRepoLibyear": "e9691a675a2bdd15/17",
 }
 
 // columnWriteSites registers the SQL arguments of the store that are a

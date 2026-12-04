@@ -203,11 +203,28 @@ type manifestWireEdge struct {
 
 // manifestWireFailure is a model.ManifestFailure with the field its own JSON
 // leaves out (NoCarry is an instruction to the writer, not part of the
-// stored record).
+// stored record). TooLarge, the size and the limit of a lockfile refused for
+// its size, is in the failure's own JSON ("too_large") since 0.29.306, so
+// the wire carries the stored record's field and nothing beside it: a field
+// of this type spelled "too_large" would hide it (encoding/json takes the
+// shallower of two fields with one name), and until 0.29.306 one did, as a
+// bool.
 type manifestWireFailure struct {
 	model.ManifestFailure
-	NoCarry  bool `json:"no_carry,omitempty"`
-	TooLarge bool `json:"too_large,omitempty"`
+	NoCarry bool `json:"no_carry,omitempty"`
+}
+
+// wireFailure is a failure as the child sends it; the parent takes it back
+// with failureFromWire.
+func wireFailure(f model.ManifestFailure) manifestWireFailure {
+	return manifestWireFailure{ManifestFailure: f, NoCarry: f.NoCarry}
+}
+
+// failureFromWire is a failure as the parent takes it from the wire.
+func failureFromWire(w manifestWireFailure) model.ManifestFailure {
+	f := w.ManifestFailure
+	f.NoCarry = w.NoCarry
+	return f
 }
 
 type manifestNameCount struct {

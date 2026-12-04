@@ -4,8 +4,10 @@
 package scheduler
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -140,6 +142,76 @@ func TestAdvisorySourcePass(t *testing.T) {
 	if !reflect.DeepEqual(ran, []string{"kev"}) || len(store.failed) != 0 {
 		t.Errorf("after a shutdown: ran %v, failures %v", ran, store.failed)
 	}
+}
+
+// A failed load is reported by the stage it stopped at (VA-3, round 1 of
+// the chunk-2 review): "nothing was cleared" only for a load that stopped
+// before its apply. The collector's half, that a lock lost after the apply
+// (lostAt 2) carries ErrEnrichApplied and a failed apply
+// ErrEnrichApplyStopped, is TestALoadStopsWhereItsSourceLockIsLost; here
+// each stage's error reaches the loop's line, and every one is still a
+// failure for the backoff.
+func TestAdvisorySourceFailuresAreWordedByTheirStage(t *testing.T) {
+	var buf bytes.Buffer
+	var mu sync.Mutex
+	logger := slog.New(slog.NewTextHandler(&lockedWriter{w: &buf, mu: &mu}, nil))
+	errs := map[string]error{
+		"kev":  &net.OpError{Op: "dial", Err: errors.New("refused")}, // before the apply
+		"epss": fmt.Errorf("loading source epss: its apply stopped before it completed: %w", collector.ErrEnrichApplyStopped),
+		"euvd": fmt.Errorf("source euvd: its lock could not be confirmed held after the apply: %w", collector.ErrEnrichApplied),
+	}
+	store := &fakeSourceStore{due: map[string]bool{"kev": true, "epss": true, "euvd": true}}
+	var plans []advisorySourcePlan
+	for _, source := range []string{"kev", "epss", "euvd"} {
+		err := errs[source]
+		plans = append(plans, advisorySourcePlan{source: source, every: time.Hour, load: func(context.Context) (collector.EnrichOutcome, error) {
+			return collector.EnrichOutcome{}, err
+		}})
+	}
+	if n := advisorySourcePass(context.Background(), store, logger, plans, time.Hour); n != 0 {
+		t.Errorf("the pass reports %d files applied; every load failed", n)
+	}
+	if want := []string{"kev", "epss", "euvd"}; !reflect.DeepEqual(store.failed, want) {
+		t.Errorf("failures noted for %v, want %v", store.failed, want)
+	}
+	mu.Lock()
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	mu.Unlock()
+	lineOf := func(source string) string {
+		for _, l := range lines {
+			if strings.Contains(l, "source="+source+" ") {
+				return l
+			}
+		}
+		t.Fatalf("no line for %s in:\n%s", source, strings.Join(lines, "\n"))
+		return ""
+	}
+	if l := lineOf("kev"); !strings.Contains(l, "nothing was cleared") {
+		t.Errorf("a load that stopped before its apply: %s; want it to say nothing was cleared", l)
+	}
+	for _, source := range []string{"epss", "euvd"} {
+		if l := lineOf(source); strings.Contains(l, "nothing was cleared") || !strings.Contains(l, "clears included") {
+			t.Errorf("%s stopped at or after its apply: %s; want the line to say what was applied stays, not that nothing was cleared", source, l)
+		}
+	}
+	if l := lineOf("euvd"); !strings.Contains(l, "was applied") {
+		t.Errorf("a load whose apply completed: %s; want it to say the file was applied", l)
+	}
+	if l := lineOf("epss"); !strings.Contains(l, "stopped before it completed") {
+		t.Errorf("a load whose apply stopped: %s; want it to say so", l)
+	}
+}
+
+// lockedWriter serialises a log handler's writes into one buffer.
+type lockedWriter struct {
+	w  *bytes.Buffer
+	mu *sync.Mutex
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // The knobs, from aveloxis.json to the plans the loop runs: which sources,

@@ -2513,9 +2513,16 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 		// dogtagpki/pki "${project.groupId}"). A coordinate that stays
 		// unresolved is not sent to Maven Central; an unresolved version
 		// is left for NormalizeParsedVersion's unpinned pathway.
-		groupID := props.resolve(extractXMLValue(block, "groupId"), blockAt)
-		artifactID := props.resolve(extractXMLValue(block, "artifactId"), blockAt)
-		written := extractXMLValue(block, "version")
+		// The dependency's own elements, its DIRECT children (0.29.309):
+		// the first <groupId> anywhere in the block was an <exclusion>'s
+		// when the exclusions are written first, which made a row of the
+		// excluded package (SR-6). One rule with the staged scanner
+		// (pomChildTexts, mvn_rows.go).
+		children := pomChildTexts(block)
+		child := func(tag string) string { return pomCharData(children[tag]) }
+		groupID := props.resolve(child("groupId"), blockAt)
+		artifactID := props.resolve(child("artifactId"), blockAt)
+		written := child("version")
 		version := props.resolve(written, blockAt)
 		// A coordinate written with a property that a profile whose state
 		// is not determined sets names nothing that is known, as an
@@ -2527,7 +2534,7 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 		// test → test; provided = compile-time-only, supplied by the
 		// runtime container → build. compile/runtime/absent → runtime.
 		depScope := "runtime"
-		switch extractXMLValue(block, "scope") {
+		switch child("scope") {
 		case "test":
 			depScope = model.ScopeTest
 		case "provided":
@@ -2540,10 +2547,10 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 		if groupID != "" && artifactID != "" {
 			name := groupID + ":" + artifactID
 			isManaged := managed.contains(blockAt)
-			kind := pomKindOf(extractXMLValue(block, "type"), extractXMLValue(block, "classifier"))
+			kind := pomKindOf(child("type"), child("classifier"))
 			dep := model.LibyearDep{Name: name, Version: version, Requirement: name + ":" + version, Type: depScope, Manager: "maven",
 				ManagedEntry: isManaged,
-				BOMImport:    isManaged && extractXMLValue(block, "scope") == "import" && extractXMLValue(block, "type") == "pom"}
+				BOMImport:    isManaged && child("scope") == "import" && child("type") == "pom"}
 			if pomUnsure(version) {
 				// The version is written with a property that a profile
 				// whose state is not determined sets: it is the building

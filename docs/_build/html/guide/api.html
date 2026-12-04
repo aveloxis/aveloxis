@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.304 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.309 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9142b26a"></script>
+      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -356,6 +356,7 @@
 </ul>
 </li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
@@ -771,6 +772,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#repeated-duplicate-key-value-violates-unique-constraint-contributors-pkey-in-postgres-logs">Repeated <code class="docutils literal notranslate"><span class="pre">duplicate</span> <span class="pre">key</span> <span class="pre">value</span> <span class="pre">violates</span> <span class="pre">unique</span> <span class="pre">constraint</span> <span class="pre">&quot;contributors_pkey&quot;</span></code> in Postgres logs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#case-variant-duplicate-repositories">Case-variant duplicate repositories</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#orphaned-postgres-backend-after-aveloxis-stop-serve">Orphaned postgres backend after <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">serve</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#advisory-lock-sessions-and-idle-session-timeout">Advisory lock sessions and <code class="docutils literal notranslate"><span class="pre">idle_session_timeout</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#serve-crashed-with-fatal-error-out-of-memory-allocating-heap-arena-metadata">serve crashed with <code class="docutils literal notranslate"><span class="pre">fatal</span> <span class="pre">error:</span> <span class="pre">out</span> <span class="pre">of</span> <span class="pre">memory</span> <span class="pre">allocating</span> <span class="pre">heap</span> <span class="pre">arena</span> <span class="pre">metadata</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
@@ -1927,6 +1929,13 @@
 </pre></div>
 </div>
 <p>The API runs as a separate process alongside <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> (collection) and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">web</span></code> (GUI). All three share the same PostgreSQL database. It refuses to start until <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> has brought the schema to its own version.</p>
+<section id="changes-for-api-clients-in-0-29-306">
+<h2>Changes for API clients in 0.29.306<a class="headerlink" href="#changes-for-api-clients-in-0-29-306" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">coverage.lockfiles_unread.lockfiles</span></code></strong>, a new key, always sent: the lockfiles that were too large to read, each with <code class="docutils literal notranslate"><span class="pre">path</span></code>, <code class="docutils literal notranslate"><span class="pre">size_bytes</span></code> (its length; <code class="docutils literal notranslate"><span class="pre">null</span></code> when the reader did not know it, for a file that grew while it was read) and <code class="docutils literal notranslate"><span class="pre">limit_bytes</span></code> (the largest lockfile of that format the reader’s memory then allowed). It is a list only for the reason <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>, and only when the coverage record says which lockfiles those were: it is <code class="docutils literal notranslate"><span class="pre">null</span></code> under every other reason, and for a repository whose last analysis ran on an older release, until its next analysis. <code class="docutils literal notranslate"><span class="pre">null</span></code> means not known, never “none”.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">coverage.lockfiles_unread.reason</span></code> gains <code class="docutils literal notranslate"><span class="pre">lockfile_rows_over_limit</span></code></strong>: the reading’s lockfiles would store more rows than are kept for one repository (4,000,000), so that reading was refused whole and stored nothing; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. From 0.29.216 to 0.29.305 this case was reported as <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>, which now means only that some lockfiles would take more memory to read than allowed. Unlike <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code>, it is dated as for any other reason: <code class="docutils literal notranslate"><span class="pre">last_read_at</span></code> is the last reading that completed (or, when none is recorded, when the stored rows were written); after a <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> reading some stored rows are newer than that date. Show it as for any other reason (“Lockfiles last read <date>; the latest read did not finish (they hold more rows than are kept for one repository). …”). A repository recorded with <code class="docutils literal notranslate"><span class="pre">lockfiles_too_large</span></code> for this case keeps that reason until its next analysis. A client that does not know the value shows it as written, as the spec has always said.</p></li>
+</ul>
+</section>
 <section id="changes-for-api-clients-in-0-29-266">
 <h2>Changes for API clients in 0.29.266<a class="headerlink" href="#changes-for-api-clients-in-0-29-266" title="Link to this heading"></a></h2>
 <ul class="simple">
@@ -2388,8 +2397,7 @@ branch or by <code class="docutils literal notranslate"><span class="pre">avelox
 per repository, UTC day and author email — and a day’s author is resolved by
 one rule, the one <code class="docutils literal notranslate"><span class="pre">/contributors/top</span></code> applies: the stored identity while it
 is live, else the forge’s numeric user id, the login, then the house email
-rule. A consequence, decided and kept (Copilot’s PR #249 review, comment 2,
-declined): a day on which two distinct live identities authored commits
+rule. A consequence, decided and kept: a day on which two distinct live identities authored commits
 under ONE email resolves to one person or to none, where the per-file commit
 rows counted two — crediting either would be fabricated identity, and the
 table is keyed by email by design. A repository whose picture is not
@@ -2472,8 +2480,7 @@ unchanged.</p></li>
 </section>
 <section id="changes-for-api-clients-in-0-29-100">
 <h2>Changes for API clients in 0.29.100<a class="headerlink" href="#changes-for-api-clients-in-0-29-100" title="Link to this heading"></a></h2>
-<p>Stage 1 of the admin-console program (release notes 0.29.100; the 58 §7
-handler fixes): the administrative rules moved into one service, and
+<p>Stage 1 of the admin-console program (release notes 0.29.100): the administrative rules moved into one service, and
 several answers changed with them. Each line gives the new answer and the
 reason; the per-route notes below carry the detail.</p>
 <ul class="simple">

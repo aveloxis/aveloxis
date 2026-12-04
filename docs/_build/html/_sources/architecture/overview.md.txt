@@ -44,7 +44,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
   │  ┌───────────────────┐  ┌────────────────────────┐ │
   │  │ aveloxis_data     │  │ aveloxis_ops           │ │
   │  │ 120 tables        │  │ 62 tables              │ │
-  │  │ 22 matviews       │  │ - collection_queue     │ │
+  │  │ 23 matviews       │  │ - collection_queue     │ │
   │  │ - repos           │  │ - staging (JSONB)      │ │
   │  │ - issues          │  │ - collection_status    │ │
   │  │ - pull_requests   │  │ - worker_oauth         │ │

@@ -49,6 +49,40 @@ func TestTheForgeUserKeyIsPerServerAndRefusesAnUnnumberedUser(t *testing.T) {
 	}
 }
 
+// The key names a forge user only on a FORGE (0.29.309, review round 1,
+// IS-2): github.com (1), the historical GitLab server (2) or another GitLab
+// server (100..199, model.Platform.IsForge). Before, any platform other than
+// 0 derived an id: a git-only host (3) or a number no server has, and the
+// derivation keeps the platform's low byte only, so -1 derived server 255's
+// id and 257 github.com's. Every one of them names no forge user now: no
+// id, ErrForgeUserNotIdentified, and the short obs sends no number and no
+// id; an observation of such a platform is not identified either.
+func TestTheForgeUserKeyRefusesAPlatformThatIsNotAForge(t *testing.T) {
+	const uid = 42
+	for _, p := range []int16{3, 4, 99, 200, 255, 256, 257, 258, 356, -1, -255, -32768, 32767} {
+		u := forgeUser{platform: p, userID: uid}
+		if u.identified() {
+			t.Errorf("platform %d: the key is identified, want not (no forge)", p)
+		}
+		if id, err := u.contributorID(); !errors.Is(err, ErrForgeUserNotIdentified) || id != "" {
+			t.Errorf("platform %d: contributorID = (%q, %v), want no id and ErrForgeUserNotIdentified", p, id, err)
+		}
+		if args := u.obsArgs(); args[1] != nil || args[4] != nil {
+			t.Errorf("platform %d: the short obs sends user id %v and id %v, want neither", p, args[1], args[4])
+		}
+		o := observation{platform: p, userID: uid, login: "someone", address: "someone@example.org"}
+		if o.identified() || o.deterministicID() != nil {
+			t.Errorf("platform %d: the observation is identified=%v with id %v, want neither", p, o.identified(), o.deterministicID())
+		}
+	}
+	// The forges still derive, at both ends of the GitLab servers' range.
+	for _, p := range []model.Platform{model.PlatformGitHub, model.PlatformGitLab, model.GitLabInstanceIDMin, model.GitLabInstanceIDMax} {
+		if id, err := (forgeUser{platform: int16(p), userID: uid}).contributorID(); err != nil || id != PlatformUUID(int(p), uid).String() {
+			t.Errorf("platform %d: contributorID = (%q, %v), want %s", p, id, err, PlatformUUID(int(p), uid))
+		}
+	}
+}
+
 // For every server the derived id is exactly PlatformUUID, in both of its
 // byte layouts: no existing id changes.
 func TestTheForgeUserKeyDerivesPlatformUUIDForEveryServer(t *testing.T) {

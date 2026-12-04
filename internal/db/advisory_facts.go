@@ -731,7 +731,7 @@ func (s *PostgresStore) HoldAdvisorySourceLock(ctx context.Context, source strin
 		if err != nil || !ok {
 			return nil, false, err
 		}
-		return &advisorySourceLock{store: s, lock: l, source: source}, true, nil
+		return &advisorySourceLock{store: s, lock: l, source: source, loadErr: ctx.Err}, true, nil
 	}
 	return nil, false, fmt.Errorf("%q is not an enrichment source (%v)", source, AdvisorySources)
 }
@@ -747,9 +747,13 @@ type SourceLock interface {
 
 // advisorySourceLock is a held source lock (SourceLock).
 type advisorySourceLock struct {
-	store    *PostgresStore
-	lock     *heldAdvisoryLock
-	source   string
+	store  *PostgresStore
+	lock   *heldAdvisoryLock
+	source string
+	// loadErr is the load's context's Err (the context the lock was taken
+	// under): non-nil once the load was cancelled. Read by Release only
+	// through heldAdvisoryLock.closedByCancel.
+	loadErr  func() error
 	once     sync.Once
 	released atomic.Bool
 }
@@ -765,14 +769,26 @@ func (l *advisorySourceLock) Confirm(ctx context.Context) error {
 }
 
 // Release unlocks and says at WARN when the lock was no longer held: what
-// the load wrote after it was lost was written without it.
+// the load wrote after it was lost was written without it. The link lock's
+// rule (N3, the narrow check over 0.29.304; repositoryLinkLock.Release): a
+// load whose cancel (a shutdown) cut off a statement on the lock's own
+// session, which ends that session, is said at DEBUG, and a lock lost
+// first and cancelled after is still a WARN (closedByCancel).
 func (l *advisorySourceLock) Release() {
 	l.once.Do(func() {
 		l.released.Store(true)
-		if err := l.lock.releaseChecked(); err != nil && l.store.logger != nil {
-			l.store.logger.Warn("enrichment source: the source's lock was not held when its load ended (its session was terminated, timed out or lost its connection); the load confirms it before its apply and before it records the file, and stops at the first that fails",
-				"source", l.source, "error", err)
+		byCancel := l.lock.closedByCancel(l.loadErr)
+		err := l.lock.releaseChecked()
+		if err == nil || l.store.logger == nil {
+			return
 		}
+		if byCancel {
+			l.store.logger.Debug("enrichment source: the load was cancelled and its lock's session ended with it; the unlock was not confirmed",
+				"source", l.source, "error", err, "cancelled", l.loadErr())
+			return
+		}
+		l.store.logger.Warn("enrichment source: the source's lock was not held when its load ended (its session was terminated, timed out or lost its connection); the load confirms it before its apply and before it records the file, and stops at the first that fails",
+			"source", l.source, "error", err)
 	})
 }
 

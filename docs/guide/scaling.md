@@ -100,7 +100,7 @@ first pass.
 
 ## Horizontal scaling
 
-Multiple `aveloxis serve` instances can share the same queue for horizontal scaling. The Postgres-backed queue uses `SELECT ... FOR UPDATE SKIP LOCKED` for atomic job claiming, so no two instances claim the same repo. One caveat (worklist item 63): a serve START reclaims every other worker's locked rows at once, whatever their age (except a running heal's fresh parked rows) — a restarting instance takes a live peer's in-flight rows, and the peer's completion later resets that row. Restart instances one at a time, when the others are idle, until that reclaim is liveness-aware.
+Multiple `aveloxis serve` instances can share the same queue for horizontal scaling. The Postgres-backed queue uses `SELECT ... FOR UPDATE SKIP LOCKED` for atomic job claiming, so no two instances claim the same repo. One caveat: a serve START reclaims every other worker's locked rows at once, whatever their age (except a running heal's fresh parked rows) — a restarting instance takes a live peer's in-flight rows, and the peer's completion later resets that row. Restart instances one at a time, when the others are idle, until that reclaim is liveness-aware.
 
 ### Setup
 
@@ -492,8 +492,7 @@ curl -X POST http://localhost:5555/api/prioritize/42
 ## Routine performance snapshot
 
 `scripts/perf_snapshot.sql` is the standing measurement ritual
-(summary/20-performance-review-plan.md Phase 5; first executed 2026-08-18 with
-findings in summary/21). Run it per release, or monthly, and diff against the
+(first executed 2026-08-18). Run it per release, or monthly, and diff against the
 previous snapshot — performance review becomes a diff, not archaeology:
 
 ```bash
@@ -508,7 +507,7 @@ psql -h "$DBHOST" -p "$DBPORT" -U aveloxis -d "$DBNAME" \
 diff "perf-$PREVIOUS.txt" perf-$(date +%Y%m%d).txt | less
 ```
 
-Prerequisites (one-time, superuser — full walkthrough in summary/20 Phase 0):
+Prerequisites (one-time, superuser):
 
 - `pg_stat_statements` in `shared_preload_libraries` AND
   `CREATE EXTENSION pg_stat_statements` **in the database you query**. If the

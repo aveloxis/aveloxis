@@ -44,7 +44,14 @@ func gitLabInstancePlatformPredicate(col string) string {
 //     server, the SQL twin of model.Platform.IsGitLab: 2 or
 //     gitLabInstancePlatformPredicate("obs.platform_id") (the test's
 //     gitLabFamilyPlatformPredicate, pinned id by id against IsGitLab).
+//   - identityPlatformIsAForgeSQL: the identity row named ci is of a forge:
+//     ForgePlatformPredicate("ci.platform_id"). The SQL twin of the layout
+//     derives an id only under it (identityDerivedIDSQL), as Go derives one
+//     only for a forge (forgeUser.identified), and the id migration and the
+//     collision merge take no other identity row (0.29.310, review round 2,
+//     ID2-F1: one rule for "a forge platform" in Go and SQL, SR-17).
 const (
 	rowIDForgeIsAForgeSQL         = `(` + contributorRowIDForgeSQL + ` IN (1, 2) OR ` + contributorRowIDForgeSQL + ` BETWEEN 100 AND 199)`
 	obsPlatformIsAGitLabServerSQL = `(obs.platform_id = 2 OR obs.platform_id BETWEEN 100 AND 199)`
+	identityPlatformIsAForgeSQL   = `(ci.platform_id IN (1, 2) OR ci.platform_id BETWEEN 100 AND 199)`
 )

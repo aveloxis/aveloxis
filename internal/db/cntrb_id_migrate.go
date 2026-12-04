@@ -39,6 +39,39 @@ type CntrbIDMigrationCounts struct {
 // non-zero (the old test left it out, this one takes it; odds of 2^-48),
 // and a B' id or a random id with that tail (this one leaves it out; no
 // stored row has one, summary/77 §8, Q21a).
+//
+// A row already at the derived id of one of its own identities (of the
+// numbers the set takes) is left out with ALL its identities (0.29.309,
+// review round 1, IS-1). Such a row is a GitLab account's own row (a
+// GitHub-derived one is left out above): its own identity's candidate has
+// new_id = old_id, and every batch "migrated" it again, writing
+// data_collection_date and counting a row, so the command's loop never
+// reached a batch of 0 and the plan never said "nothing to migrate". The
+// whole row is left out, not only that candidate: a row that also carries
+// another identity had two join rows in the UPDATE ... FROM, and which one
+// PostgreSQL takes is not defined (in the test, before this rule, it took
+// the no-op at every batch; TestMigrateCntrbIDsLeavesARowAtItsOwnDerivedIDOut). Dropping only
+// the no-op would make the move to the other identity's id certain; leaving
+// the row out keeps it where it is. Every other row's candidates are what
+// they were, and no candidate targets such a row's id but its own identity
+// (contributor_identities is unique on the platform and the number), so no
+// row can move because of this; the rows it changes are rows that now
+// never move. Restricting every forge-derived row is summary/75 item 10,
+// not this.
+//
+// An identity row of a platform that is not a forge is no candidate, and a
+// row that carries one (a number of layout A, the numbers the set takes) is
+// left out with ALL its identities (0.29.310, review round 2, ID2-F1). The
+// twin derives no id for such a platform (identityDerivedIDSQL is NULL), as
+// Go derives none: the row is not moved to one. The whole row is left out
+// so that no row moves that no release moved: a row at the "derived" id of
+// its own git-only number was left out by the rule above, and with that id
+// no longer derived, the row's GitHub identity would otherwise move it now.
+// The set only shrinks: every candidate it has, the set before had. A row
+// left out now never moves, and keeps its id, so in a database that holds
+// such a row another row whose derived id it sits at stays too. A database
+// with no identity row of a platform that is not a forge has the set it had
+// (production is to hold none: the operator's query before 0.29.310 ships).
 const candidateSetSQL = `
 WITH candidates AS (
   SELECT contributors.cntrb_id AS old_id,
@@ -53,6 +86,14 @@ WITH candidates AS (
     AND ci.platform_user_id > 0
     AND ci.platform_user_id <= 4294967295
     AND COALESCE(contributors.cntrb_deleted, 0) = 0
+    AND NOT EXISTS (
+      SELECT 1 FROM aveloxis_data.contributor_identities ci
+      WHERE ci.cntrb_id = contributors.cntrb_id
+        AND ci.platform_user_id > 0
+        AND ci.platform_user_id <= 4294967295
+        AND (` + identityDerivedIDSQL + ` = contributors.cntrb_id
+             OR NOT ` + identityPlatformIsAForgeSQL + `)
+    )
 )`
 
 // CountCntrbIDMigrationCandidates returns the count breakdown for

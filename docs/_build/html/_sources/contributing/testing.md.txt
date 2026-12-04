@@ -78,7 +78,7 @@ defers expects ESRCH; `Tx.Rollback` in error paths is the pgx idiom; JSON
 encoding to a ResponseWriter has no recovery once headers are sent). Adding
 an exclusion requires the same justification in a comment. Discarding an
 error WITHOUT an exclusion match requires an explicit `_ =` plus a comment
-saying why best-effort is correct there — the audit history (summary/18)
+saying why best-effort is correct there — the project's audit history
 shows silent error-dropping is this codebase's most repeated incident class.
 
 Related tripwire: `TestNoInlineScanNilConditionals` (internal/db) bans the
@@ -87,8 +87,8 @@ scan failure and is invisible to errcheck because the value IS used.
 
 ## The standing gate list (definition of done)
 
-Every release candidate passes, in order (v0.27.43, summary/18 Phase
-5d — each tier's CI home named):
+Every release candidate passes, in order (v0.27.43; each tier's CI home
+named):
 
 1. **Unit** — `go test ./...` (test.yml, with `-race`).
 2. **go vet** — lint.yml.
@@ -377,7 +377,7 @@ instead of ad-hoc regexes:
     test that demands an order between two rows must seed them unequal on
     some key the statement orders by, or the plan decides and not the
     statement. What those tests hold of the later keys of an order, found by
-    removing or redirecting each one (review round 12):
+    removing or redirecting each one:
 
     - The queue page's last key, the repository id: pinned.
     - The package leaderboard's last key, the package's name, for the keys
@@ -539,7 +539,7 @@ fixes.
 
 The SQL scanning helpers are regex/micro-parser based ON PURPOSE — every recorded
 fragility incident was in a *scattered, untested* copy, which centralization plus
-hostile fixtures addresses. **FLAGGED PILOT (operator, 2026-08-20)**: when the
+hostile fixtures addresses. **FLAGGED PILOT (2026-08-20)**: when the
 write-policy engine lands, a shadow implementation on pg_query_go (real Postgres
 AST) runs in an isolated nested module (`tools/sqlcheck-pilot/`, own go.mod so
 the CGo dep never touches the main module) and is diffed against the regex
@@ -550,7 +550,7 @@ that decision.
 
 ## Where expected values come from
 
-The 2026-07-21 audit (`summary/17-wrong-answer-tests-audit.md`) found a recurring failure shape across the suite: **both-sides-agree-on-the-wrong-answer tests** — tests whose expected values were derived from the implementation under test, so implementation and expectation could be wrong *together* and the test would pass forever. Three shipped bugs came from this shape: the v0.21.0 backfill column name, the purl non-canonical encodings (pinned as correct by their own tests), and the PEP 639 license drift (every mock fixture predated the ecosystem change).
+A 2026-07-21 audit of the test suite found a recurring failure shape across the suite: **both-sides-agree-on-the-wrong-answer tests** — tests whose expected values were derived from the implementation under test, so implementation and expectation could be wrong *together* and the test would pass forever. Three shipped bugs came from this shape: the v0.21.0 backfill column name, the purl non-canonical encodings (pinned as correct by their own tests), and the PEP 639 license drift (every mock fixture predated the ecosystem change).
 
 The rule: **every expected value in a test must trace to an authority that is not the code under test.** In descending order of strength:
 

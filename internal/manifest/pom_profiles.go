@@ -214,6 +214,11 @@ func pomTruthOf(b bool) pomTruth {
 // <file> activation is not known.
 type pomProfileEnv struct {
 	root, dir string
+	// rootDir is ${project.rootDirectory} for the pom being built
+	// (mvnRootDirectory), when rootDirKnown; with it not known, a path that
+	// starts with that reference is not known either.
+	rootDir      string
+	rootDirKnown bool
 }
 
 // pomBasedirReferences are the ways a <file> path names the directory of
@@ -266,6 +271,15 @@ func (env pomProfileEnv) existsAt(written string, literal bool) (exists, known b
 			base, p, based = filepath.ToSlash(env.dir), p[len(ref):], true
 			break
 		}
+	}
+	if rest, ok := strings.CutPrefix(p, "${"+mvnRootDirectoryName+"}"); ok && !based && literal {
+		// The root directory of the project being built, as text, the same
+		// way (fileState gives it; the file's own reader, literal false,
+		// does not, and such a path is not known there).
+		if !env.rootDirKnown {
+			return false, false
+		}
+		base, p, based = filepath.ToSlash(env.rootDir), rest, true
 	}
 	if (!literal && strings.Contains(p, "${")) || strings.ContainsRune(p, 0) {
 		return false, false

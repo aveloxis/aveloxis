@@ -836,6 +836,11 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.302": v029302DeployChecklist,
 	"0.29.303": v029303DeployChecklist,
 	"0.29.304": v029304DeployChecklist,
+	"0.29.305": v029305DeployChecklist,
+	"0.29.306": v029306DeployChecklist,
+	"0.29.307": v029307DeployChecklist,
+	"0.29.308": v029308DeployChecklist,
+	"0.29.309": v029309DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -2235,6 +2240,26 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // upgrade and the monthly update; repo_labor rows record their scc version;
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
+
+// v029309DeployChecklist — 0.29.309: 0.29.309: whole-chunk review round 1 fixed (Maven and Gradle readers against Maven 3.10.0 and Gradle 9.9.1, the rescore race,
+// migrate-cntrb-ids convergence, advisory and API corrections, public docs); one idempotent migrate step (dev databases).
+var v029309DeployChecklist = withStartNote(v029308DeployChecklist, "0.29.309: no new table or column and no configuration change; one new idempotent migrate step (advisory_settings' band columns made nullable, which only databases created by 0.29.240-0.29.243 need). Some Maven and Gradle rows change at the next analysis, where the readers now answer as Maven 3.10 and Gradle 9.9 do or withhold. `aveloxis migrate-cntrb-ids` now finishes. Deploy the backend before the web GUI.")
+
+// v029308DeployChecklist — 0.29.308: 0.29.308: the narrow check of 0.29.307 fixed (the docs script's version probe, env model, Ctrl-C and lock owner;
+// one portable env rule for macOS and Linux; the row cap's caution dated by the last completed reading); no schema change.
+var v029308DeployChecklist = withStartNote(v029307DeployChecklist, "0.29.308: no new table or column and no configuration change. scripts/build-docs.sh reads the Python's version from its pyversion= line, follows an env first line of more than one word only in the #!/usr/bin/env -S form (the one form macOS and Linux read alike; env's -P is refused), lets Ctrl-C stop a hung cleanup command, and removes only its own lock. The docs correct how lockfile_rows_over_limit's caution is dated: by the last reading that completed.")
+
+// v029307DeployChecklist — 0.29.307: 0.29.307: round 2 of 0.29.306 fixed (the docs script's cleanup, interpreter and lock owner; corrected
+// wording for lockfile_rows_over_limit); no schema change.
+var v029307DeployChecklist = withStartNote(v029306DeployChecklist, "0.29.307: no new table or column and no configuration change. scripts/build-docs.sh always finishes its cleanup, checks the pins in the Python that really runs Sphinx (env's choice for an env first line, with the first line's flags), refuses a Python older than 3.11, and records the lock's owner. The REST API reference corrects 0.29.306's description of lockfile_rows_over_limit.")
+
+// v029306DeployChecklist — 0.29.306: 0.29.306: round 1 of 0.29.305 fixed (the docs script one run at a time, in one Python environment), and the
+// per-lockfile detail with the row cap's own reason (lockfile_rows_over_limit); no schema change.
+var v029306DeployChecklist = withStartNote(v029305DeployChecklist, "0.29.306: no new table or column and no configuration change. A lockfile too large to read is recorded with its size and the limit the memory allowed, and the REST API lists such lockfiles (coverage.lockfiles_unread.lockfiles). A repository whose lockfiles would store more than 4,000,000 rows has its own reason, lockfile_rows_over_limit (lockfiles_too_large before), with a dated caution. scripts/build-docs.sh runs one build at a time and checks the pins in the Python that runs Sphinx. Deploy the backend before the web GUI.")
+
+// v029305DeployChecklist — 0.29.305: 0.29.305: the narrow check's items for 0.29.304 (a lost lock said at WARN even after a stop), the safe docs build
+// (scripts/build-docs.sh); no schema change.
+var v029305DeployChecklist = withStartNote(v029304DeployChecklist, "0.29.305: no new table or column and no configuration change. A lock lost before serve was stopped is logged at WARN; only a lock session ended by the stop itself is DEBUG (for repository links and enrichment sources). The idle_session_timeout refusal WARN names its real causes and is said once per pool. Lock sessions ignore a server idle_session_timeout, so set tcp_keepalives_idle to reap a crashed host's sessions. Docs are built with scripts/build-docs.sh.")
 
 // v029304DeployChecklist — 0.29.304: 0.29.304: the closing items of the review loop of 0.29.301-0.29.303: lock sessions turn idle_session_timeout off
 // while held; version labels; the source loader counted as two connections; no schema change.

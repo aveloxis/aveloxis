@@ -14,6 +14,9 @@
 # Live network canaries (AVELOXIS_TEST_NETWORK=1, or a forge token):
 internal/collector TestFacadeRealRepoEndToEnd
 internal/collector TestLiveCrandbForCommonmark
+# 0.29.242 (added to this section at 0.29.243's closing run, 2026-11-28; reviewed by the assistant,
+# NOT YET APPROVED by the operator): KEV, EPSS, EUVD and the CVE list's release entry through
+# the real request path; needs AVELOXIS_TEST_NETWORK=1, like the canaries around it.
 internal/collector TestLiveEnrichmentSources
 internal/collector TestLiveCratesIOForSerde
 internal/collector TestLiveGoProxyForCobra
@@ -157,11 +160,6 @@ internal/manifest TestTheMavenReaderAnswersAsMavenDoes
 # option table) and the Maven corpus's repository-backed cases (AVELOXIS_TEST_MAVEN_REPO: they
 # read the poms of a real Maven repository; the message names the variable).
 internal/manifest TestBuildToolMavenOptionsAreTheOnesTheReaderKnows
-# 0.29.294 (reviewed by the assistant 2026-12-01; approved by the operator, 2026-12-02): the Gradle
-# corpus RECORDER runs Gradle over a directory of cases to write testdata/gradle_corpus; it is a
-# tool, run by hand (AVELOXIS_GRADLE_CORPUS_FROM and AVELOXIS_TEST_BUILD_TOOLS=1). The corpus is
-# judged in every run by TestTheGradleCorpusAnswersAsGradleDid, which does not skip.
-internal/manifest TestRecordTheGradleCorpus
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_046
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_048
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_049
@@ -174,3 +172,13 @@ internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_058
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_060
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_061
 internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_063
+# 0.29.294 (reviewed by the assistant 2026-12-01; approved by the operator, 2026-12-02): the Gradle
+# corpus RECORDER runs Gradle over a directory of cases to write testdata/gradle_corpus; it is a
+# tool, run by hand (AVELOXIS_GRADLE_CORPUS_FROM and AVELOXIS_TEST_BUILD_TOOLS=1). The corpus is
+# judged in every run by TestTheGradleCorpusAnswersAsGradleDid, which does not skip.
+internal/manifest TestRecordTheGradleCorpus
+# 0.29.305 (approved by the operator, 2026-12-03): the docs-build script's happy path runs only where the
+# pinned Sphinx is installed (AVELOXIS_DOCS_VENV or ~/.cache/aveloxis/docsvenv; a developer Mac
+# has it, the Linux runner image does not), and its package check needs python3.
+scripts TestBuildDocsReplacesTheSiteOnlyAfterACleanBuild
+scripts TestBuildDocsRefusesAToolchainOffItsPins

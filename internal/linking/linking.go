@@ -409,11 +409,21 @@ func WithAnswers(ctx context.Context, store Store, repoID int64, u Universe, fin
 
 // splitUnchanged separates the findings a re-link reports into those to
 // write and those that are open and carry exactly what is stored, which
-// are returned by their SeenKey. "Unchanged" is the whole row a write
-// would carry about the finding itself: its fixed and introduced versions
-// (an advisory that gained a fix makes its findings changed), the
-// declaration, how the version was resolved, and the dependency's kind and
-// scope.
+// are returned by their SeenKey. "Unchanged" is what a write would carry
+// about the finding itself: its fixed and introduced versions (an advisory
+// that gained a fix makes its findings changed), the declaration, how the
+// version was resolved, and the dependency's kind and scope.
+//
+// Not compared: the advisory's text and scores the write would also copy
+// onto the row (severity, score, vector, summary, details, aliases, CVE,
+// references, source). Since 0.29.239 no reader takes those from the
+// finding: the finding list, the counts, the digest, the severity floors,
+// the SBOM annotations and the package views all read them from the
+// advisory store through the finding's reference (findingsWithAdvisorySQL).
+// The copies are to be dropped; finding_copies_verify.go is the proof for
+// that, and a copy a skipped write leaves older is the proof's concern, no
+// reader's (IC-3, round 1 of the chunk-2 review: this comment called the
+// compared fields the whole row a write would carry).
 func splitUnchanged(open []model.OpenFinding, findings []*model.VulnerabilityRow) (write []*model.VulnerabilityRow, confirm []string) {
 	stored := make(map[string]model.OpenFinding, len(open))
 	for _, f := range open {

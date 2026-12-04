@@ -261,9 +261,10 @@ const packageExposureMaxLimit = 500
 const notSelfFindingSQL = exposurePredicateSQLv
 
 // packageFindingsSQL is the per-finding base every package-level
-// aggregate reads: one row per finding with the scanned version pulled
-// out of the purl (the version is stored only inside package_purl) and
-// the "current" flag. %s is the repo filter — "" for the fleet, or
+// aggregate reads: one row per finding with its scanned version
+// (scannedVersionSQL: the stored scanned_version column since 0.29.256,
+// the purl's version for a row the fill has not reached) and the "current"
+// flag. %s is the repo filter — "" for the fleet, or
 // " AND v.repo_id = ANY($1)" for a cohort.
 //
 // v0.29.167: a closure with a reason is not a resolution (the finding was

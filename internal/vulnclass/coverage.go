@@ -158,9 +158,24 @@ type CoverageView struct {
 // LockfilesUnread is why the latest reading of a repository's lockfiles did
 // not finish, and when the lockfile rows that are stored were read: null
 // when none is stored. The key is always sent.
+//
+// Lockfiles (0.29.306) are the lockfiles that were too large to read, with
+// their sizes, for the reason model.LockfileUnreadTooLarge; null when that
+// is not known: under any other reason, and for a record written before
+// 0.29.306 (its failed lockfiles carry no size). The key is always sent.
 type LockfilesUnread struct {
-	Reason     string     `json:"reason"`
-	LastReadAt *time.Time `json:"last_read_at"`
+	Reason     string             `json:"reason"`
+	LastReadAt *time.Time         `json:"last_read_at"`
+	Lockfiles  []LockfileTooLarge `json:"lockfiles"`
+}
+
+// LockfileTooLarge is one lockfile left unread for its size: its path, its
+// length (null when the reader did not know it) and the largest lockfile of
+// its format the memory then left allowed.
+type LockfileTooLarge struct {
+	Path       string `json:"path"`
+	SizeBytes  *int64 `json:"size_bytes"`
+	LimitBytes int64  `json:"limit_bytes"`
 }
 
 // Coverage decides. The first row of the plan's table that applies wins.
@@ -230,7 +245,8 @@ func Coverage(in CoverageInputs) CoverageView {
 			v.DependenciesWithoutRow[kind] = n
 		}
 		if cov.LockfilesUnreadReason != "" {
-			v.LockfilesUnread = &LockfilesUnread{Reason: cov.LockfilesUnreadReason, LastReadAt: utcOrNil(cov.LockfilesLastRead)}
+			v.LockfilesUnread = &LockfilesUnread{Reason: cov.LockfilesUnreadReason, LastReadAt: utcOrNil(cov.LockfilesLastRead),
+				Lockfiles: lockfilesTooLarge(cov)}
 		}
 	}
 
@@ -275,6 +291,34 @@ func Coverage(in CoverageInputs) CoverageView {
 	return v
 }
 
+// lockfilesTooLarge is the list of lockfiles left unread for their size
+// (0.29.306), from the record's failed lockfiles, for the reason that says
+// some were; nil when it is not known. The record's failed lockfiles are
+// written by the reading that wrote this reason (one transaction,
+// db.ReplaceRepoLockfileSnapshotFrom), so they are that reading's. Under
+// every other reason they may be an earlier reading's (a reading that did
+// not finish, or whose snapshot was refused for its rows, leaves the list
+// as it was), so no list is given. A record written before 0.29.306 has no
+// size on any failure, and gives no list: not known, never "none".
+func lockfilesTooLarge(cov model.DependencyCoverage) []LockfileTooLarge {
+	if cov.LockfilesUnreadReason != model.LockfileUnreadTooLarge {
+		return nil
+	}
+	var out []LockfileTooLarge
+	for _, f := range cov.LockfilesFailed {
+		if f.TooLarge == nil {
+			continue
+		}
+		l := LockfileTooLarge{Path: f.Path, LimitBytes: f.TooLarge.LimitBytes}
+		if f.TooLarge.SizeBytes != nil {
+			size := *f.TooLarge.SizeBytes
+			l.SizeBytes = &size
+		}
+		out = append(out, l)
+	}
+	return out
+}
+
 var analysisAttemptReasonWordings = map[string]string{
 	model.InventoryAttemptCloneUnavailable: "no clone to analyse",
 	model.InventoryAttemptRootUnreadable:   "the clone could not be read",
@@ -311,6 +355,11 @@ var lockfileUnreadReasonWordings = map[string]string{
 	model.InventoryAttemptRootUnreadable: "the clone could not be read",
 	model.LockfileUnreadNotReached:       "the reader was stopped before it reached them",
 	model.LockfileUnreadTooLarge:         "reading them would take more memory than allowed",
+	// 0.29.306: the reading's lockfiles would store more rows than one
+	// repository may keep, so the snapshot was refused whole. Lockfiles too
+	// large for memory may also have been skipped in that reading; they are
+	// not listed.
+	model.LockfileUnreadRowsOverLimit: "they hold more rows than are kept for one repository",
 }
 
 // LockfileUnreadReasonWording is the wording of why the lockfiles went
@@ -346,6 +395,14 @@ func CoverageLockfileCaution(v *CoverageView) string {
 	// rows are stored: with none there is nothing to be out of date, and
 	// the "could not be read" sentence below is the true one (0.29.217,
 	// review round 10).
+	//
+	// Not for model.LockfileUnreadRowsOverLimit (0.29.306), which until
+	// then was recorded as lockfiles_too_large and so took this sentence:
+	// that reading stored nothing, so it is dated as for any other reason:
+	// by the last reading that completed (or, when none is recorded, by when
+	// the stored rows were written); after a lockfiles_too_large reading
+	// some stored rows are newer than that date. It takes the two sentences
+	// below.
 	if v.LockfilesUnread.Reason == model.LockfileUnreadTooLarge && v.LockfilesUnread.LastReadAt != nil {
 		return p["some_before_reason"] + reason + p["some_after_reason"]
 	}

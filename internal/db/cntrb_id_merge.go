@@ -25,10 +25,25 @@ type CntrbIDCollision struct {
 }
 
 // collisionsSQL is the candidate-pair query shared by the count
-// and the merge loop. Same exclusion semantics as the v0.22.2
-// migration's candidateSetSQL, but selects the PAIRED case
-// (winner_id already on a different row) instead of the safe-to-
-// migrate case.
+// and the merge loop. Its candidates are identity rows of the kind the
+// v0.22.2 migration's candidateSetSQL starts from (a live row with a login,
+// not at a GitHub-derived id, a number of layout A), and it selects
+// the PAIRED case (the derived id already a different live row, which the
+// count and the sample test) instead of the safe-to-migrate case. It does
+// NOT carry candidateSetSQL's other exclusions (0.29.310, review round 2,
+// ID2-I2: this comment said "same exclusion semantics", which stopped being
+// true with IS-1): a row at the derived id of one of its own identities is
+// not left out here (its own identity's candidate names itself as the
+// winner, which the count and the sample drop), and a row that carries a
+// number of a platform that is not a forge is not left out as a whole
+// either (such a number is another account's to isAnotherAccountsRowSQL, so
+// every pair of that row is a carries_another one).
+//
+// An identity row of a platform that is not a forge makes no pair: the twin
+// derives no winner id for it (identityDerivedIDSQL is NULL), and the count
+// and the sample both require the winner to be a row. It names no forge
+// user, mergeWinner names no winner for it, and its pair was sampled and
+// skipped at every batch before, so the command never ended (ID2-F1).
 //
 // carries_another says that the loser carries a numbered identity row of
 // another account than the pair's (isAnotherAccountsRowSQL, the link's
@@ -171,22 +186,25 @@ func SampleCntrbIDCollisions(ctx context.Context, store *PostgresStore, limit in
 //     — every child FK referencing loser.cntrb_id keeps working;
 //     read-path queries filter on COALESCE(cntrb_deleted, 0) = 0.
 //
-// Returns the number of pairs merged and the number skipped because the
-// pair had changed since it was sampled (ErrCollisionPairChanged). Zero of
-// both means the loop has drained — re-running is idempotent.
-func MergeCntrbIDCollisionsBatch(ctx context.Context, store *PostgresStore, batchSize int) (merged, skipped int, err error) {
+// Returns the number of pairs merged and the pairs skipped because the
+// pair had changed since it was sampled (ErrCollisionPairChanged). A batch
+// that merges nothing has drained what the sample can give: the next one
+// would sample the same pairs again (the command stops there and reports
+// the skipped pairs; 0.29.310, review round 2, ID2-F1). Re-running is
+// idempotent.
+func MergeCntrbIDCollisionsBatch(ctx context.Context, store *PostgresStore, batchSize int) (merged int, skipped []CntrbIDCollision, err error) {
 	if batchSize <= 0 {
-		return 0, 0, fmt.Errorf("batchSize must be > 0")
+		return 0, nil, fmt.Errorf("batchSize must be > 0")
 	}
 	rows, err := SampleCntrbIDCollisions(ctx, store, batchSize)
 	if err != nil {
-		return 0, 0, fmt.Errorf("sample collisions: %w", err)
+		return 0, nil, fmt.Errorf("sample collisions: %w", err)
 	}
 
 	for _, pair := range rows {
 		err := mergeOnePair(ctx, store, pair)
 		if errors.Is(err, ErrCollisionPairChanged) {
-			skipped++
+			skipped = append(skipped, pair)
 			continue
 		}
 		if err != nil {

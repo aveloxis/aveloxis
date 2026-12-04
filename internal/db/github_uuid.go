@@ -77,7 +77,13 @@ const layoutBPrimeMarker = 0x01
 // identityDerivedIDSQL is the id derived from the identity row named ci:
 // byte 0 the platform (its low byte, as byte() takes it in Go), then layout
 // A for a number 0 .. 2^32-1 and layout B' otherwise (to_hex of a negative
-// bigint is its two's complement, as uint64() is in Go).
+// bigint is its two's complement, as uint64() is in Go). It is NULL for a
+// platform that is not a forge (identityPlatformIsAForgeSQL, the twin of
+// model.Platform.IsForge): Go derives no id for one either
+// (forgeUser.contributorID), and with one rule in both the id migration and
+// the collision merge never take such a row (0.29.310, review round 2,
+// ID2-F1: the merge sampled the pair of a git-only host's number at every
+// batch and skipped it at every batch, mergeWinner naming no winner for it).
 //
 // contributorRowIDIsDerivedSQL says that the id of the row named
 // contributors has a derived tail: bytes 9..14 zero and byte 15 the marker
@@ -86,10 +92,11 @@ const layoutBPrimeMarker = 0x01
 // contributorRowIDForgeSQL, byte 0, which a reader asks to be a forge
 // (rowIDForgeIsAForgeSQL).
 const (
-	identityDerivedIDSQL = `(lpad(to_hex(ci.platform_id::int & 255), 2, '0') ||
+	identityDerivedIDSQL = `CASE WHEN ` + identityPlatformIsAForgeSQL + ` THEN
+	        (lpad(to_hex(ci.platform_id::int & 255), 2, '0') ||
 	         CASE WHEN ci.platform_user_id::bigint BETWEEN 0 AND 4294967295
 	              THEN lpad(to_hex(ci.platform_user_id::bigint), 8, '0') || '0000000000000000000000'
-	              ELSE lpad(to_hex(ci.platform_user_id::bigint), 16, '0') || '00000000000001' END)::uuid`
+	              ELSE lpad(to_hex(ci.platform_user_id::bigint), 16, '0') || '00000000000001' END)::uuid END`
 	contributorRowIDIsDerivedSQL = `right(contributors.cntrb_id::text, 15) IN ('00-000000000000', '00-000000000001')`
 	contributorRowIDForgeSQL     = `('x' || left(contributors.cntrb_id::text, 2))::bit(8)::int`
 )

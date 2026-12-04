@@ -41,8 +41,12 @@ import (
 )
 
 // unknownPlatformID is absent from aveloxis_data.platforms, so the
-// deferred FK on contributor_identities.platform_id fails at COMMIT.
-const unknownPlatformID = 99
+// deferred FK on contributor_identities.platform_id fails at COMMIT. It is
+// a GitLab server's id (a forge, model.Platform.IsForge) that no test
+// registers: the batch writes an identity row only for a forge (0.29.310,
+// review round 2, P2-2), and this fixture was 99 before, a platform that is
+// no forge, whose identity row the batch then wrote by mistake.
+const unknownPlatformID = 198
 
 func TestContributorBatchFailureLeavesStagedRowsForReplay(t *testing.T) {
 	dsn := os.Getenv("AVELOXIS_TEST_DB")

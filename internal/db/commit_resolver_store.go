@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -260,9 +261,33 @@ var ErrAccountOnADeletedRow = errors.New("the account's identity row is on a sof
 // call: no profile copy, no alias, no attribution.
 var ErrAccountOnTwoLiveRows = errors.New("the account's identity row is on another live row")
 
+// ErrContributorIDNotTheAccounts says UpsertContributorFull was given a
+// GitHub account's number and a contributor id that is not the one derived
+// from it (0.29.309, review round 1, IS-3). Nothing was written.
+var ErrContributorIDNotTheAccounts = errors.New("the contributor id is not the one derived from the GitHub account's number")
+
 // UpsertContributorFull creates or updates a contributor with the deterministic
 // GithubUUID and sets gh_login. Returns true if a new row was created.
+//
+// With a number (ghUserID > 0), cntrbID must be the account's derived id
+// (gitHubUser(ghUserID).contributorID(), the one derivation; compared as
+// ids, so its spelling does not matter); any other id is refused with
+// ErrContributorIDNotTheAccounts before anything is read or written (SR-18:
+// a caller that names another row cannot put the account on it, nor make a
+// row at an id that is not the account's). Both callers derive it already.
+// With no number, cntrbID is the row the caller found by login, as before.
 func (s *PostgresStore) UpsertContributorFull(ctx context.Context, cntrbID, login string, ghUserID int64, commitEmail string) (bool, string, error) {
+	if ghUserID > 0 {
+		own, err := gitHubUser(ghUserID).contributorID()
+		if err != nil {
+			return false, "", err
+		}
+		given, perr := uuid.Parse(cntrbID)
+		if perr != nil || given.String() != own {
+			return false, "", fmt.Errorf("%w: id %q, GitHub account %d's is %s", ErrContributorIDNotTheAccounts, cntrbID, ghUserID, own)
+		}
+		cntrbID = own
+	}
 	var created bool
 	actualID := cntrbID
 	// The forge's numeric ID as every arm below sends it: NULL when the

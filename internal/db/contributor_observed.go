@@ -105,8 +105,10 @@ func (o observation) user() forgeUser {
 }
 
 // identified: the observation names a forge user by number. One that does
-// not (a git author name, a login alone) keeps nothing.
-func (o observation) identified() bool { return o.platform != 0 && o.userID > 0 }
+// not (a git author name, a login alone, a platform that is not a forge)
+// keeps nothing. It is the key's own test (forgeUser.identified), not a
+// second spelling of it (0.29.309, review round 1, IS-2).
+func (o observation) identified() bool { return o.user().identified() }
 
 // deterministicID is the cntrb_id a contributors row gets when it is made
 // FOR the observed forge user (forgeUser.contributorID, the one derivation),
@@ -137,9 +139,19 @@ func (o observation) usableAddress() string {
 // first identity with a forge user id (the one its deterministic cntrb_id
 // comes from, desiredCntrbIDFor) and the address that came with it. A
 // contributor with no such identity gives the zero observation.
+//
+// "A forge" is model.Platform.IsForge read on the identity's FULL platform
+// value, before it is narrowed to the int16 of a platform_id (0.29.310,
+// review round 2, P2-1, P2-2): narrowed first, 65537 was github.com (1),
+// 65538 gitlab.com (2) and 65636 GitLab server 100. An identity of a
+// platform that is not a forge is passed over, numbered or not: it names no
+// forge user, so it is not the entry's key, and the forge identity after it
+// is (it was the key before, the forge identity was then "another account"
+// and was dropped, and the non-forge number's identity row went onto the row
+// the login found; SR-6).
 func observationOf(c *model.Contributor, idents []model.ContributorIdentity) observation {
 	for _, ident := range idents {
-		if ident.UserID <= 0 {
+		if ident.UserID <= 0 || !ident.Platform.IsForge() {
 			continue
 		}
 		o := observation{platform: int16(ident.Platform), userID: ident.UserID, login: ident.Login}

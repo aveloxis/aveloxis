@@ -561,7 +561,7 @@ Safe to run repeatedly. Does not touch Augur schemas if sharing a database. Also
 aveloxis refresh-views
 ```
 
-Manually refreshes the materialized views: `--set all` (default), `--set 8knot` (the 20 views used by [8Knot](https://github.com/oss-aspen/8Knot) and other analytics tools) or `--set supply-chain` (the two views the GUI's dependencies page reads; seconds). Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist (doesn't block reads). `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, or `"disabled"`) and the supply-chain pair every `collection.supply_chain_refresh_hours` (default 24; `0` turns that schedule off). A refresh keeps each view's definition; a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set, while every migrate re-creates the supply-chain pair. A set the database does not have (no 8Knot views on a deployment with `collection.materialized_views` set to `false`) is said so and skipped.
+Manually refreshes the materialized views: `--set all` (default), `--set 8knot` (the 20 views used by [8Knot](https://github.com/oss-aspen/8Knot) and other analytics tools) or `--set supply-chain` (the three views the GUI's dependencies page reads; seconds). Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist (doesn't block reads). `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, or `"disabled"`) and the supply-chain views every `collection.supply_chain_refresh_hours` (default 24; `0` turns that schedule off). A refresh keeps each view's definition; a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set, while every migrate re-creates the supply-chain views. A set the database does not have (no 8Knot views on a deployment with `collection.materialized_views` set to `false`) is said so and skipped.
 
 ### `aveloxis install-tools` — Install all optional analysis tools
 
@@ -1144,7 +1144,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | API key source | Keyman service + Redis | Config file and/or Augur's `worker_oauth` table |
 | API efficiency | No conditional requests | ETag caching (304 = free), HTTP/2 multiplexing, 20 idle connections per host |
 | Commit author resolution | Separate Python scripts, long process with contention. | Built-in post-facade phase: noreply parse, DB lookup, Commits API, Search API |
-| Materialized views | 18 views, manual refresh or Celery task | 20 8Knot materialized views + 2 alias views on a weekly schedule (default Saturday), plus two Aveloxis-owned supply-chain views on their own cadence (default daily, plus once at startup); the 8Knot set is not refreshed on startup |
+| Materialized views | 18 views, manual refresh or Celery task | 20 8Knot materialized views + 2 alias views on a weekly schedule (default Saturday), plus three Aveloxis-owned supply-chain views on their own cadence (default daily, plus once at startup); the 8Knot set is not refreshed on startup |
 | Contributor breadth | Separate Celery worker, manual scheduling | Built-in 15-minute cycles with cooldown + circuit breaker; plus per-day contributor activity history and activity classification |
 | Contributor IDs | Deterministic GithubUUID from gh_user_id | Deterministic GithubUUID from gh_user_id (Augur byte-compatible) |
 | Facade aggregates | Post-processing in Python | SQL-based aggregate refresh per repo after git log |
@@ -1226,20 +1226,27 @@ The suite currently stands at **~2,960 test functions across ~670 test files** (
 
 # Build docs
 
-`docs/requirements.txt` pins the docs toolchain to the versions the tracked `docs/_build` was built with, so install from it, preferably in a virtualenv, with Python 3.12 or later (what CI and Read the Docs use; the pinned Sphinx needs it). The recipe deletes the search index and rebuilds every page (`-E`), so the index is rebuilt from nothing. Sphinx's cache, `docs/_build/html/.doctrees/`, and Python's `__pycache__` are not tracked: the first holds Python pickles, which a build without `-E` loads, the second bytecode, which every build reads when it imports `docs/_ext`; both run code when loaded, so a tracked one could carry code into the next build.
+`docs/requirements.txt` pins the docs toolchain to the versions the tracked `docs/_build` was built with, so install from it, in a virtualenv, with Python 3.12 or later (what CI and Read the Docs use; the pinned Sphinx needs it). `scripts/build-docs.sh` looks for `sphinx-build` in `$AVELOXIS_DOCS_VENV/bin` (by default `~/.cache/aveloxis/docsvenv/bin`), then on `PATH`, and does three things, stopping at the first that fails:
+
+1. It checks the toolchain: the `sphinx-build` version and every package `docs/requirements.txt` pins must be installed at the pinned version, in the Python that runs `sphinx-build`: the one its first line names, after following a link to it, with that line's own flags (`-E`, `-s`, `-I`); for `#!/usr/bin/env python3`, the `python3` env finds on `PATH` (more than one word after env is followed only as `#!/usr/bin/env -S …`, the one form macOS and Linux read alike, and in it env's `-u NAME`, `-i`, `-v`, `--` and `NAME=value` settings, as env follows them; any other such line, env's `-P` (GNU env has none), any other option, a word with quotes, `$`, `\` or a control character, or a cleared `PATH` with no `PATH=` setting, is refused, naming `AVELOXIS_DOCS_VENV`); only for a first line that names no Python (a `#!/bin/sh` launcher), the `python3` beside it. If one is missing or at another version, it refuses, says which, and changes nothing. A first line that names another program (`#!/usr/bin/env bash`) with no `python3` beside it, or a Python older than 3.11, is refused too. `PYTHONPATH`, `PYTHONHOME` and the user site are ignored for the check and the build alike, so both see the toolchain's own packages (a first line with `-E` puts the user site back, for both).
+2. It builds every page (`-E`) into a new directory beside `docs/_build/html`, with its own doctree cache, so nothing of an earlier build (the search index included) survives into the result, under the same warnings-as-errors gate as CI and Read the Docs (`-W --keep-going`).
+3. Only after a clean build, it replaces `docs/_build/html` with the result by two renames. A build that fails or warns leaves the tracked site as it was. If the second rename fails, or the script is stopped between the two, the previous site is put back; if it cannot be, the script says where it is (`docs/_build/.html-build.*/previous`).
+
+One run at a time: a run holds `docs/_build/.build-docs.lock` (a directory, with the run's process id and start time in `owner`) until it ends, and a second run refuses while it is there, naming that process. A run killed with `SIGKILL`, or one on a host that crashed, leaves the lock: when `ps -p <pid>` shows no such process (`kill -0 <pid>` fails then, and also for another user's process), remove it with `rm -rf docs/_build/.build-docs.lock`. A run removes only its own lock: one replaced by hand while it ran is left, and the run says so. If that run was stopped between its two renames, `docs/_build/html` may be missing and the previous site is in `docs/_build/.html-build.*/previous`; the refusal names it, so move it back before you remove the lock.
+
+Sphinx's cache (`.doctrees/`) and Python's `__pycache__` are not tracked: the first holds Python pickles, which a build without `-E` loads, the second bytecode, which every build reads when it imports `docs/_ext`; both run code when loaded, so a tracked one could carry code into the next build. The script builds the cache outside the tracked tree and neither writes nor reads bytecode in the checkout.
 
 ```bash
-cd docs
-pip install -r requirements.txt
-rm -f _build/html/searchindex.js
-sphinx-build -E -W --keep-going -b html . _build/html   # same warnings-as-errors gate as CI / Read the Docs
-open _build/html/index.html
+python3 -m venv ~/.cache/aveloxis/docsvenv
+~/.cache/aveloxis/docsvenv/bin/pip install -r docs/requirements.txt
+bash scripts/build-docs.sh
+open docs/_build/html/index.html
 ```
 
-Or if you prefer a one-liner from the repo root:
+With the toolchain installed, from the repo root:
 
 ```bash
-pip install -r docs/requirements.txt && rm -f docs/_build/html/searchindex.js && sphinx-build -E -W --keep-going -b html docs docs/_build/html && open docs/_build/html/index.html
+bash scripts/build-docs.sh && open docs/_build/html/index.html
 ```
 
 # Turning on Apache Mailing List Collection

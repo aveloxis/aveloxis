@@ -78,7 +78,7 @@ defers expects ESRCH; `Tx.Rollback` in error paths is the pgx idiom; JSON
 encoding to a ResponseWriter has no recovery once headers are sent). Adding
 an exclusion requires the same justification in a comment. Discarding an
 error WITHOUT an exclusion match requires an explicit `_ =` plus a comment
-saying why best-effort is correct there — the audit history (summary/18)
+saying why best-effort is correct there — the project's audit history
 shows silent error-dropping is this codebase's most repeated incident class.
 
 Related tripwire: `TestNoInlineScanNilConditionals` (internal/db) bans the
@@ -87,8 +87,8 @@ scan failure and is invisible to errcheck because the value IS used.
 
 ## The standing gate list (definition of done)
 
-Every release candidate passes, in order (v0.27.43, summary/18 Phase
-5d — each tier's CI home named):
+Every release candidate passes, in order (v0.27.43; each tier's CI home
+named):
 
 1. **Unit** — `go test ./...` (test.yml, with `-race`).
 2. **go vet** — lint.yml.
@@ -377,7 +377,7 @@ instead of ad-hoc regexes:
     test that demands an order between two rows must seed them unequal on
     some key the statement orders by, or the plan decides and not the
     statement. What those tests hold of the later keys of an order, found by
-    removing or redirecting each one (review round 12):
+    removing or redirecting each one:
 
     - The queue page's last key, the repository id: pinned.
     - The package leaderboard's last key, the package's name, for the keys
@@ -432,8 +432,8 @@ write policy in `writejudge.Policies`, which the static test
 (`FillEmptyOnly` / `PreferNonemptyIncoming` /
 `PreferNonNullIncoming` / `GreatestNonNull` / `AlwaysRefresh` / `InsertOnly`);
 the sqlscan policy engine verifies every UPDATE SET assignment in the store
-corpus conforms. Matchers are ORDER-SENSITIVE — the verbatim shipped round-11
-bug (`COALESCE(NULLIF(EXCLUDED.platform_repo_id, ''), repos.platform_repo_id)`,
+corpus conforms. Matchers are ORDER-SENSITIVE — a bug that shipped, verbatim
+(`COALESCE(NULLIF(EXCLUDED.platform_repo_id, ''), repos.platform_repo_id)`,
 incoming-first where fill-empty-only was intended) is a permanent canary
 fixture in the engine's suite, and re-red-verified against the live registry.
 **No SQL in the store goes unread (v0.29.203; every statement since v0.29.210).**
@@ -510,7 +510,8 @@ paired with a test that DRIVES its loop to done:
   row is reviewed and its count raised. Both rules exist so that a new
   contract can never be covered by an older contract's row.
 - Driving tests are verified as real test FuncDecls via `go/parser`
-  (never a source regex — the round-22 lesson).
+  (never a source regex, which a `func Test…` in a comment or a string
+  would satisfy).
 - Staleness both ways: a registered or exempt declaration that stops
   carrying a marker fails until the row is removed.
 
@@ -539,7 +540,7 @@ fixes.
 
 The SQL scanning helpers are regex/micro-parser based ON PURPOSE — every recorded
 fragility incident was in a *scattered, untested* copy, which centralization plus
-hostile fixtures addresses. **FLAGGED PILOT (operator, 2026-08-20)**: when the
+hostile fixtures addresses. **FLAGGED PILOT (2026-08-20)**: when the
 write-policy engine lands, a shadow implementation on pg_query_go (real Postgres
 AST) runs in an isolated nested module (`tools/sqlcheck-pilot/`, own go.mod so
 the CGo dep never touches the main module) and is diffed against the regex
@@ -550,7 +551,7 @@ that decision.
 
 ## Where expected values come from
 
-The 2026-07-21 audit (`summary/17-wrong-answer-tests-audit.md`) found a recurring failure shape across the suite: **both-sides-agree-on-the-wrong-answer tests** — tests whose expected values were derived from the implementation under test, so implementation and expectation could be wrong *together* and the test would pass forever. Three shipped bugs came from this shape: the v0.21.0 backfill column name, the purl non-canonical encodings (pinned as correct by their own tests), and the PEP 639 license drift (every mock fixture predated the ecosystem change).
+A 2026-07-21 audit of the test suite found a recurring failure shape across the suite: **both-sides-agree-on-the-wrong-answer tests** — tests whose expected values were derived from the implementation under test, so implementation and expectation could be wrong *together* and the test would pass forever. Three shipped bugs came from this shape: the v0.21.0 backfill column name, the purl non-canonical encodings (pinned as correct by their own tests), and the PEP 639 license drift (every mock fixture predated the ecosystem change).
 
 The rule: **every expected value in a test must trace to an authority that is not the code under test.** In descending order of strength:
 

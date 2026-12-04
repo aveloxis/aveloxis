@@ -1205,16 +1205,20 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 
 // accessor reads a name that stands where a coordinate would: a version
 // catalogue's accessor (libs.guava, libs.bundles.testing) or a constant that
-// holds a coordinate (Deps.guava). One that is neither declares nothing.
+// holds a coordinate (Deps.guava). One that is neither declares nothing. A
+// local or a project property named as the catalogue answers first, as in
+// Gradle (evHeadHeld; whole-chunk review round 1, G-F1): which properties
+// do is catalogueScope's (round 2, G2-1, G2-2).
 func (b *gradleBuild) accessor(config, name string, platform bool) {
-	if decls, ok := b.libs.get(strings.TrimSuffix(name, ".get")); ok {
+	head, _, _ := strings.Cut(name, ".")
+	if decls, ok := b.libs.get(strings.TrimSuffix(name, ".get")); ok && !b.evHeadHeld(head) {
 		for _, d := range decls {
 			d.config, d.platform, d.forSubprojects, d.subOnly = config, platform, b.inShared, b.inSubOnly
 			d.evSite = b.evSiteOf(d.group, d.artifact, config, platform)
 			if b.ev != nil && b.ev.deferred > 0 {
 				d.version, d.reason = "", model.VersionReasonValueNotRead
 			}
-			d.versionWritten = strings.Count(d.written, ":") >= 2
+			d.versionWritten = d.versionWritten || strings.Count(d.written, ":") >= 2
 			b.decls = append(b.decls, d)
 		}
 		return
@@ -1656,7 +1660,7 @@ func (b *gradleBuild) assignment(toks []gradleTok, i int, block, qual string) {
 			if !ok {
 				v = gVal{}
 			}
-			b.ev.locals.m[name] = v
+			b.ev.declare(name, v)
 			b.ev.sets++
 		}
 	case stmt[j].kind == 'p' && stmt[j].text == "=":

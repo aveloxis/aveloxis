@@ -84,6 +84,9 @@ type mvnBuild struct {
 	// gives a value that is no text (mvnArguments.unsure).
 	user       map[string]string
 	userUnsure map[string]bool
+	// userSetUnknown are the names maven.config sets to a value of the
+	// building machine: a session directory (resolveUserValues).
+	userSetUnknown map[string]bool
 	// systemUnsure are the names jvm.config gives a value of the building
 	// machine (mvnJVMConfig).
 	systemUnsure map[string]bool
@@ -201,7 +204,7 @@ func (b *mvnBuild) ciFriendly() *mvnCIValues {
 		return b.ci
 	}
 	for name := range mvnCIFriendlyNames {
-		if b.userUnsure[name] {
+		if b.userUnsure[name] || b.userSetUnknown[name] {
 			if b.ci.unsure == nil {
 				b.ci.unsure = map[string]bool{}
 			}
@@ -228,6 +231,9 @@ func (b *mvnBuild) userProperty(name string) mvnProperty {
 	}
 	if b.userUnsure[name] {
 		return mvnProperty{set: mvnUnknown, notRead: true}
+	}
+	if b.userSetUnknown[name] {
+		return mvnProperty{set: mvnOn}
 	}
 	if v, ok := b.user[name]; ok {
 		return mvnProperty{set: mvnOn, value: v, known: true}
@@ -279,25 +285,51 @@ var mvnOwnProperties = map[string]bool{"maven.build.version": true, "maven.conf"
 // resolveUserValues resolves the references in the values of the -D options
 // of maven.config as Maven 3.10.0 does when it starts, before any pom is
 // read (probes F2 of batch 19; review 26, F-2: -Dv=${w} with a jvm.config
-// -Dw=1.1 is 1.1 though the pom sets w): against the other -D options
-// first, then the JVM's properties, the values found resolved in turn. A
-// reference to neither is left as written, for the model (a pom's
-// property, ${project.version}). A reference to a value that is not known
-// (a -D or JVM property not known, a property of the building machine, the
-// environment) makes the -D not known. A JVM property's own value is not
-// resolved so (probe g).
-func (b *mvnBuild) resolveUserValues() {
-	for name, value := range b.user {
+// -Dw=1.1 is 1.1 though the pom sets w): ${session.topDirectory} and
+// ${session.rootDirectory} first (MavenCli's first value source: the
+// directory the build is started in, and the nearest above it with a
+// .mvn), then the other -D options, then the JVM's properties, the values
+// found resolved in turn. A reference to none of them is left as written,
+// for the model (a pom's property, ${project.version}). A reference to a
+// value that is not known (a -D or JVM property not known, a property of
+// the building machine, the environment) makes the -D not known. One to a
+// session directory, or to a -D that holds one, makes the -D set to a
+// value of the building machine (userSetUnknown: a directory of the
+// machine, which the reader does not write into a value; probes Z1 to Z5
+// of the whole-program review). A JVM property's own value is not resolved
+// so (probe g).
+//
+// A -D whose value refers back to itself, at once or through others, is
+// a cycle Maven does not start with ("Detected the following recursive
+// expression cycle"; probes U1, U2 and a self-reference of the
+// whole-program review): cycle is then its names, in the order they refer,
+// and nothing is resolved. The names are taken in byte order, so that the
+// same maven.config is read the same way every time.
+func (b *mvnBuild) resolveUserValues() (cycle []string) {
+	names := sortedKeys(b.user)
+	if cycle = mvnUserCycle(names, b.user); cycle != nil {
+		return cycle
+	}
+	for _, name := range names {
+		value := b.user[name]
 		if !strings.Contains(value, "${") {
 			continue
 		}
-		unknown := false
+		unknown, machine := false, false
 		resolved := pomSubstitute(value, func(ref string) (string, bool) {
+			if mvnSessionDirectories[ref] {
+				machine = true
+				return "", true
+			}
 			if ref == name {
 				return "", false
 			}
 			if b.userUnsure[ref] {
 				unknown = true
+				return "", true
+			}
+			if b.userSetUnknown[ref] {
+				machine = true
 				return "", true
 			}
 			if v, ok := b.user[ref]; ok {
@@ -316,16 +348,100 @@ func (b *mvnBuild) resolveUserValues() {
 			}
 			return "", false
 		})
-		if unknown {
+		switch {
+		case unknown:
 			delete(b.user, name)
 			if b.userUnsure == nil {
 				b.userUnsure = map[string]bool{}
 			}
 			b.userUnsure[name] = true
+		case machine && !b.userUnsure[name]:
+			delete(b.user, name)
+			if b.userSetUnknown == nil {
+				b.userSetUnknown = map[string]bool{}
+			}
+			b.userSetUnknown[name] = true
+		default:
+			b.user[name] = resolved
+		}
+	}
+	return nil
+}
+
+// mvnSessionDirectories are the names MavenCli resolves in a -D of the
+// command line before any property (its value source for the session).
+var mvnSessionDirectories = map[string]bool{"session.topDirectory": true, "session.rootDirectory": true}
+
+// mvnUserCycle is the first cycle of references among the -D options of
+// user, names in byte order: a name whose value refers, at once or through
+// the values of others, to itself. A reference to a session directory is
+// resolved before the -D options (resolveUserValues) and is no step of one.
+// nil: there is none.
+func mvnUserCycle(names []string, user map[string]string) []string {
+	const (
+		unseen = iota
+		open
+		done
+	)
+	state := make(map[string]int, len(names))
+	var path []string
+	var walk func(name string) []string
+	walk = func(name string) []string {
+		switch state[name] {
+		case open:
+			for i, n := range path {
+				if n == name {
+					return append(append([]string(nil), path[i:]...), name)
+				}
+			}
+		case done:
+			return nil
+		}
+		state[name] = open
+		path = append(path, name)
+		for _, ref := range pomReferenceNames(user[name]) {
+			if _, ok := user[ref]; !ok || mvnSessionDirectories[ref] {
+				continue
+			}
+			if c := walk(ref); c != nil {
+				return c
+			}
+		}
+		path = path[:len(path)-1]
+		state[name] = done
+		return nil
+	}
+	for _, name := range names {
+		if c := walk(name); c != nil {
+			return c
+		}
+	}
+	return nil
+}
+
+// pomReferenceNames are the names of the references a text holds, as
+// pomSubstitute finds them: "${name}", with no "$" or "{" in the name.
+func pomReferenceNames(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		at := strings.Index(s[i:], "${")
+		if at < 0 {
+			break
+		}
+		start := i + at
+		end := strings.IndexByte(s[start:], '}')
+		if end < 0 {
+			break
+		}
+		name := s[start+2 : start+end]
+		if name == "" || strings.ContainsAny(name, "${") {
+			i = start + 2
 			continue
 		}
-		b.user[name] = resolved
+		out = append(out, name)
+		i = start + end + 1
 	}
+	return out
 }
 
 // requested is whether the command line asks for the profile id: mvnOn it
@@ -403,7 +519,7 @@ func (s *mvnBuilds) merged(list []*mvnBuild, path string) *mvnBuild {
 		// digested again for every pair).
 		if c.restSig == "" {
 			d := *c
-			d.user, d.userUnsure, d.system, d.systemUnsure, d.systemSetUnknown = nil, nil, nil, nil, nil
+			d.user, d.userUnsure, d.userSetUnknown, d.system, d.systemUnsure, d.systemSetUnknown = nil, nil, nil, nil, nil, nil
 			d.on, d.off, d.idUnsure = nil, nil, nil
 			c.restSig = "\x01" + d.signature()
 			s.restsWorked++
@@ -499,8 +615,8 @@ func (s *mvnBuilds) merged(list []*mvnBuild, path string) *mvnBuild {
 		}
 	}
 	b.parts = list
-	b.user, b.userUnsure, _ = split(func(c *mvnBuild) (map[string]string, map[string]bool, map[string]bool) {
-		return c.user, c.userUnsure, nil
+	b.user, b.userUnsure, b.userSetUnknown = split(func(c *mvnBuild) (map[string]string, map[string]bool, map[string]bool) {
+		return c.user, c.userUnsure, c.userSetUnknown
 	})
 	b.system, b.systemUnsure, b.systemSetUnknown = split(func(c *mvnBuild) (map[string]string, map[string]bool, map[string]bool) {
 		return c.system, c.systemUnsure, c.systemSetUnknown
@@ -704,13 +820,16 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 		return refused(errEmptyPropertyName.Error()+" (by "+strconv.Quote(args.emptyName)+")", "maven.config")
 	}
 	b.user, b.userUnsure, b.on, b.off = args.user, args.unsure, args.on, args.off
-	b.resolveUserValues()
+	cycle := b.resolveUserValues()
 	// A file the config names is named against the start directory: -f,
 	// -s, -gs, and the toolchains files (review 19, H-1: c14). -l names a
 	// file Maven writes, which decides nothing read here. Marked before
 	// any refusal below, which is the start directory's too (review 20,
 	// M-A: a module's refused context was handed to the root).
 	b.startBound = b.startBound || len(args.files) > 0 || args.namesSettings != "" || len(args.toolchains) > 0
+	if cycle != nil {
+		return refused(errUserValueCycle.Error()+" ("+strings.Join(cycle, " -> ")+")", "maven.config")
+	}
 	for _, f := range args.toolchains {
 		// Named against the start directory, and looked at only inside the
 		// clone (cloneEntry): one that is not a file there is not one Maven
@@ -748,6 +867,11 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 // System.setProperty throw (key can't be empty), and Maven does not start
 // (review 44, L1); the note adds the option as written.
 var errEmptyPropertyName = errors.New("the build's maven.config sets a property whose name is empty, with which Maven does not start: what its command line says is not known")
+
+// errUserValueCycle: a -D of maven.config whose value refers back to itself
+// makes Maven stop before it reads a pom (resolveUserValues); the note adds
+// the cycle.
+var errUserValueCycle = errors.New("the build's maven.config gives a property a value that refers back to itself, with which Maven does not start: what its command line says is not known")
 
 // errSettingsNotRead: a build that names a settings file, or moves where
 // Maven looks for its own, is not read; the note adds the option that did
@@ -798,7 +922,7 @@ func (b *mvnBuild) fieldSignature() string {
 			w.str(m[k])
 		}
 	}
-	for _, m := range []map[string]bool{b.on, b.off, b.idUnsure, b.userUnsure, b.systemUnsure, b.systemSetUnknown} {
+	for _, m := range []map[string]bool{b.on, b.off, b.idUnsure, b.userUnsure, b.userSetUnknown, b.systemUnsure, b.systemSetUnknown} {
 		w.strs(sortedBoolKeys(m))
 	}
 	return w.sum()

@@ -346,7 +346,7 @@ aveloxis add-repo --from-augur
 
 - URLs on `github.com` are treated as GitHub
 - A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included; `https://gitlab.com` by default) is treated as GitLab, whatever its host name says; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
-- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing slash or the scheme's default port; another port is another server. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0's `gitlab.instances`
+- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing dot (`gitlab.example.org.`) or the scheme's default port (443 for `https`, 80 for `http`); another port is another server, the scheme itself is not compared, and a URL must also be under the instance's path prefix when it is installed under one. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0's `gitlab.instances`
 
 ---
 
@@ -476,8 +476,7 @@ then run `aveloxis migrate --skip-views`. Every ledgered step is idempotent, so 
 
 ## `aveloxis backfill-identities`
 
-One-off repair for missing identity attribution (v0.26.5 — see
-`summary/identity-attribution-audit-2026-07-09.md`). The 2026-07-09
+One-off repair for missing identity attribution (v0.26.5). A 2026-07-09
 audit found `cntrb_id` 0% populated on `issue_assignees`,
 `pull_request_assignees`, `pull_request_reviewers`, and
 `pull_request_meta`, and `issues.closed_by_id` at 0.015% — while the
@@ -653,8 +652,10 @@ and checks the pair again: a pair that changed since it was sampled (one
 row soft-deleted, the identity row no longer on the loser, or the loser
 now carrying another account) is skipped,
 counted in the batch line (`batch_skipped_changed_since_sampled`) and in the
-final line, and not sampled again. A deadlock with a collection writer is
-retried.
+final line. A batch that merges nothing ends the run: the pairs it skipped
+are named in a WARN and counted in the final line
+(`left_skipped_by_the_last_batch`), and a later run takes them again. A
+deadlock with a collection writer is retried.
 
 ```bash
 aveloxis merge-cntrb-collisions --dry-run
@@ -978,7 +979,7 @@ because PostgreSQL stores the `application_name` the client sent and
 never rewrites it.
 
 **The residual is the upgrade window.** A backend tagged by a
-pre-v0.29.4-round-12 binary carries no marker, so it falls back to the
+binary older than v0.29.4 carries no marker, so it falls back to the
 address rule — and behind a pooler that rule reads it as this host's.
 Until every host on the database runs a build with the marker, treat a
 "Persistent PIDs (this host)" entry on a **pooled** deployment as
@@ -1985,7 +1986,7 @@ binary, oldest first, without reading the database. It is exclusive: that releas
 ran. When no deploy was ever acknowledged, pass the schema stamp (`SELECT
 schema_version FROM aveloxis_ops.schema_meta`, read before the migrate
 moves it) with `--inclusive`, which prints the stamp release's own block as
-well: its steps were never acknowledged either (PR #218 fix review r1).
+well: its steps were never acknowledged either.
 `--inclusive` without `--since` is an error. Consecutive releases with identical steps print as one block
 labelled with the range it covers. When more than one release has steps, a
 header comes first: run `aveloxis stop all`, the migrate and `aveloxis start
@@ -2060,7 +2061,7 @@ migration still refuses beside another serve).
 
 Seeds `aveloxis_ops.jira_project_serve` from the synthetic Jira issues
 the mailing-list projection already minted — one registration per
-distinct project key (191 on the production `aveloxis` DB), each
+distinct project key, each
 mapped to its repo. Idempotent; re-running never clobbers an
 operator-fixed repo mapping. Makes no network calls: dead upstream
 keys are disabled by the collector on their first 400.

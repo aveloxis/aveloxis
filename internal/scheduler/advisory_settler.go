@@ -75,8 +75,18 @@ func advisoryRelinkAgeOut(ctx context.Context, store advisorySettlerStore, logge
 	}
 }
 
-// runAdvisorySettlerWith is runAdvisorySettler with its two sizes given.
+// runAdvisorySettlerWith is runAdvisorySettler with its two sizes given. It
+// rests with time.After (TestAdvisorySettleMinutesReachesTheSettlersRest
+// pins the call).
 func runAdvisorySettlerWith(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound, relinkAge time.Duration, take, repoBatch int, settled func()) {
+	advisorySettleLoop(ctx, store, logger, interval, holdBound, relinkAge, take, repoBatch, time.After, settled)
+}
+
+// advisorySettleLoop is the settler's loop. rest is how it waits out its
+// interval between passes: time.After in a serve, and in a test a function
+// that records the duration it was asked for (V2-2, round 2 of the chunk-2
+// review: a rest that ignored the interval passed the knob's test).
+func advisorySettleLoop(ctx context.Context, store advisorySettlerStore, logger *slog.Logger, interval, holdBound, relinkAge time.Duration, take, repoBatch int, rest func(time.Duration) <-chan time.Time, settled func()) {
 	for {
 		advisoryRelinkAgeOut(ctx, store, logger, relinkAge)
 		// A pass that filled its take is followed by the next at once: more
@@ -100,7 +110,7 @@ func runAdvisorySettlerWith(ctx context.Context, store advisorySettlerStore, log
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(interval):
+		case <-rest(interval):
 		}
 	}
 }

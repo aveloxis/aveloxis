@@ -281,6 +281,12 @@ type RemoteManaged struct {
 	// and its entries read as a jar's, as they did.
 	Type       string `json:"type,omitempty"`
 	Classifier string `json:"classifier,omitempty"`
+	// Scope is the entry's <scope>, kept only for an entry whose type or
+	// scope is written with a reference and which is an import where they
+	// interpolate to pom and import (pomManaged.maybeImport). An extract
+	// stored before has none, and such an entry reads as it did then: an
+	// entry, never an import.
+	Scope string `json:"scope,omitempty"`
 }
 
 // ParseRemotePom extracts a fetched pom: what it says AS WRITTEN (Raw), which
@@ -312,7 +318,7 @@ func ParseRemotePom(content string) (*RemotePom, error) {
 			kind = pomDepKind{} // an import is told by Import
 		}
 		out.Managed = append(out.Managed, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
-			Type: kind.typ, Classifier: kind.classifier})
+			Type: kind.typ, Classifier: kind.classifier, Scope: e.scope})
 	}
 	return out, nil
 }
@@ -336,7 +342,7 @@ func remoteRawOf(m *pomModel) *RemotePomRaw {
 		var out []RemoteManaged
 		for _, e := range list {
 			out = append(out, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
-				Type: e.typ, Classifier: e.classifier})
+				Type: e.typ, Classifier: e.classifier, Scope: e.scope})
 		}
 		return out
 	}
@@ -388,7 +394,7 @@ func (r *RemotePom) modelOf(key string) *pomModel {
 	managed := func(list []RemoteManaged) []pomManaged {
 		var out []pomManaged
 		for _, e := range list {
-			out = append(out, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import, typ: e.Type, classifier: e.Classifier})
+			out = append(out, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import, typ: e.Type, classifier: e.Classifier, scope: e.Scope})
 		}
 		return out
 	}
@@ -424,7 +430,7 @@ func (r *RemotePom) earlierModelOf(key string) *pomModel {
 	}
 	for _, e := range r.Managed {
 		m.managed = append(m.managed, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import,
-			typ: e.Type, classifier: e.Classifier})
+			typ: e.Type, classifier: e.Classifier, scope: e.Scope})
 	}
 	return m
 }
@@ -880,6 +886,13 @@ func (idx *pomIndex) add(i int, e pomManaged) {
 	switch {
 	case e.isImport:
 		idx.pomImports.add(i, e)
+	case e.maybeImport():
+		// An import in a model where its type and scope interpolate to pom
+		// and import, an entry where they do not: filed as both, and each
+		// question decides which it is in its model (importIs; firstRef
+		// passes it over where it is an import).
+		idx.pomImports.add(i, e)
+		idx.typedDynamic = append(idx.typedDynamic, i)
 	case strings.Contains(e.typ+e.classifier, "${"):
 		idx.typedDynamic = append(idx.typedDynamic, i)
 	case pomKindOf(e.typ, e.classifier) != (pomDepKind{}):
@@ -954,10 +967,7 @@ func (idx *pomIndex) typedAt(key string) (int, bool) {
 
 // add files the import e at place i.
 func (im *pomImports) add(i int, e pomManaged) {
-	key := ""
-	if !strings.Contains(e.group+e.artifact+e.version, "${") {
-		key = e.group + ":" + e.artifact + ":" + e.version
-	}
+	key := e.importKey()
 	if im.base != nil {
 		im.extra = append(im.extra, pomImportOver{i, key})
 		return
@@ -1022,7 +1032,7 @@ func (v *pomManagedView) place(key string) (int, bool) {
 
 // set puts e at place j of the view.
 func (v *pomManagedView) set(j int, e pomManaged) {
-	if e.isImport != v.entry(j).isImport {
+	if e.isImport != v.entry(j).isImport || e.maybeImport() != v.entry(j).maybeImport() {
 		// An import made an entry, or an entry an import: the place is
 		// filed under another kind (kindChanged).
 		v.kindChanged = true
@@ -1033,7 +1043,7 @@ func (v *pomManagedView) set(j int, e pomManaged) {
 		if v.replace == nil {
 			v.replace = map[int]pomManaged{}
 		}
-		if e.isImport || v.base.managed[j].isImport {
+		if e.importish() || v.base.managed[j].importish() {
 			v.importsTouched = true
 		}
 		v.replace[j] = e
@@ -1049,7 +1059,7 @@ func (v *pomManagedView) push(e pomManaged) int {
 		v.at = map[string]int{}
 	}
 	v.at[e.mergeKey()] = j
-	if e.isImport {
+	if e.importish() {
 		v.importsTouched = true
 	}
 	v.idx = nil
@@ -1094,18 +1104,14 @@ func (v *pomManagedView) index() *pomIndex {
 		// over them; the extra ones are filed after them (add).
 		over := &pomImports{base: b.pomImports}
 		for j, e := range v.replace {
-			if !e.isImport {
+			if !e.importish() {
 				continue
 			}
 			n := b.pomImports.numberAt(j)
 			if over.over == nil {
 				over.over = map[int]pomImportOver{}
 			}
-			key := ""
-			if !strings.Contains(e.group+e.artifact+e.version, "${") {
-				key = e.group + ":" + e.artifact + ":" + e.version
-			}
-			over.over[n] = pomImportOver{j, key}
+			over.over[n] = pomImportOver{j, e.importKey()}
 		}
 		idx.pomImports = over
 	}
@@ -1127,11 +1133,44 @@ type pomParentRef struct {
 
 type pomManaged struct {
 	group, artifact, version string
-	isImport                 bool
+	// isImport: the entry's type is written pom and its scope import, so it
+	// is a BOM import in every model.
+	isImport bool
 	// typ and classifier are the entry's <type> and <classifier> as
 	// written: with the group and the artifact they are what it manages
 	// (pomDepKind).
 	typ, classifier string
+	// scope is the entry's <scope> as written. It is kept only for an entry
+	// that may be an import (maybeImport), the one use the reader has for it.
+	scope string
+}
+
+// maybeImport reports an entry that is an import in a model where its type
+// and scope, one of them written with a reference, interpolate to pom and
+// import, and an entry of dependencyManagement where they do not. Maven
+// imports by the model as interpolated (probes O to O3 of the whole-program
+// review: a type ${bt} that is pom, with scope import, is followed); which
+// it is, is decided for each model (mvnEffective.importIs).
+func (e pomManaged) maybeImport() bool {
+	if e.isImport || !strings.Contains(e.typ+e.scope, "${") {
+		return false
+	}
+	return (e.typ == "pom" || strings.Contains(e.typ, "${")) && (e.scope == "import" || strings.Contains(e.scope, "${"))
+}
+
+// importish reports an entry that is, or may be, an import: what is filed
+// among a pom's imports.
+func (e pomManaged) importish() bool { return e.isImport || e.maybeImport() }
+
+// importKey is an import's coordinates written out, "group:artifact:version",
+// by which what is learnt of it is kept for every model; "" when they hold a
+// reference, or when the entry is an import only in some models
+// (maybeImport), whose fate is the model's.
+func (e pomManaged) importKey() string {
+	if e.maybeImport() || strings.Contains(e.group+e.artifact+e.version, "${") {
+		return ""
+	}
+	return e.group + ":" + e.artifact + ":" + e.version
 }
 
 type xmlPom struct {
@@ -1213,9 +1252,13 @@ type xmlPomDependency struct {
 
 // managed is the dependencyManagement entry d writes.
 func (d xmlPomDependency) managed() pomManaged {
-	return pomManaged{group: mvnTrim(d.GroupID), artifact: mvnTrim(d.ArtifactID), version: mvnTrim(d.Version),
+	e := pomManaged{group: mvnTrim(d.GroupID), artifact: mvnTrim(d.ArtifactID), version: mvnTrim(d.Version),
 		isImport: mvnTrim(d.Scope) == "import" && mvnTrim(d.Type) == "pom",
-		typ:      mvnTrim(d.Type), classifier: mvnTrim(d.Classifier)}
+		typ:      mvnTrim(d.Type), classifier: mvnTrim(d.Classifier), scope: mvnTrim(d.Scope)}
+	if !e.maybeImport() {
+		e.scope = ""
+	}
+	return e
 }
 
 // model reads and parses the pom at path once. nil: it is outside the

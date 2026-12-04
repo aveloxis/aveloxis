@@ -49,8 +49,9 @@ import (
 	"github.com/aveloxis/aveloxis/internal/model"
 )
 
-// ErrForgeUserNotIdentified is returned when the key names no forge user (no forge, or a
-// user number that is not positive), so no contributor id derives from it.
+// ErrForgeUserNotIdentified is returned when the key names no forge user (no
+// forge: a platform that is not github.com or a GitLab server; or a user
+// number that is not positive), so no contributor id derives from it.
 var ErrForgeUserNotIdentified = errors.New("the observation names no forge user by number")
 
 // forgeUser is one account as its forge names it: the server (its
@@ -65,8 +66,15 @@ func gitHubUser(userID int64) forgeUser {
 	return forgeUser{platform: int16(model.PlatformGitHub), userID: userID}
 }
 
-// identified: the key names a forge user by number.
-func (u forgeUser) identified() bool { return u.platform != 0 && u.userID > 0 }
+// identified: the key names a forge user by number. The platform must be a
+// forge (model.Platform.IsForge: github.com, or a GitLab server, 2 or
+// 100..199): a git-only host has no users, and a value outside that set is
+// no server at all (0.29.309, review round 1, IS-2). Before, any platform
+// other than 0 derived an id, and the id keeps the platform's low byte
+// only, so -1 derived server 255's id and 257 github.com's.
+func (u forgeUser) identified() bool {
+	return model.Platform(u.platform).IsForge() && u.userID > 0
+}
 
 // contributorID is the id of the contributors row made FOR this forge user:
 // the ONE derivation. Every write path takes the id from here.

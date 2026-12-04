@@ -255,12 +255,14 @@ func mvnCompareParts(a, b []int) int {
 // fileState is the truth of the <file> activator of a profile that holder
 // holds, for the pom being built in basedir.
 //
-// The path is interpolated with ${basedir}, then the properties holder
-// itself writes outside its profiles, then the user and the JVM properties
-// (probes A7 to A7l: not a parent's, not a child's, not another profile's,
-// not project.*); a reference none of them sets stays in the path as
-// written. An imported pom has no directory and no <file> activator of it
-// holds (probes F2f to F2l, P8g).
+// The path is interpolated with ${basedir}, then ${project.rootDirectory}
+// (mvnRootDirectory), then the properties holder itself writes outside its
+// profiles, then the user and the JVM properties (probes A7 to A7l: not a
+// parent's, not a child's, not another profile's, no other project.*;
+// Maven 3.10.0's ProfileActivationFilePathInterpolator, whose value
+// sources are in that order); a reference none of them sets stays in the
+// path as written. An imported pom has no directory and no <file>
+// activator of it holds (probes F2f to F2l, P8g).
 func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, root, basedir string) mvnTri {
 	if role == mvnRoleImport {
 		return mvnOff
@@ -278,7 +280,7 @@ func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, ro
 	unknown := false
 	path := pomSubstitute(written, func(name string) (string, bool) {
 		switch name {
-		case "basedir", "project.basedir":
+		case "basedir", "project.basedir", mvnRootDirectoryName:
 			return "", false // the directory: put in by exists
 		}
 		if v, ok := holder.props[name]; ok {
@@ -300,7 +302,11 @@ func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, ro
 	if unknown {
 		return mvnUnknown
 	}
-	exists, known := pomProfileEnv{root: root, dir: basedir}.existsAt(path, true)
+	env := pomProfileEnv{root: root, dir: basedir}
+	if strings.Contains(path, "${"+mvnRootDirectoryName+"}") {
+		env.rootDir, env.rootDirKnown = mvnRootDirectory(b, root, basedir)
+	}
+	exists, known := env.existsAt(path, true)
 	if !known {
 		return mvnUnknown
 	}
@@ -308,6 +314,44 @@ func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, ro
 		return mvnOn
 	}
 	return mvnOff
+}
+
+// mvnRootDirectoryName is the reference a <file> activation names the root
+// directory of the project being built with.
+const mvnRootDirectoryName = "project.rootDirectory"
+
+// mvnRootDirectory is ${project.rootDirectory} for the pom being built in
+// basedir, as Maven 3.10.0 gives it to a <file> activation (its
+// DefaultRootLocator.findMandatoryRoot, probes T1 to T4, S4, X1 to X9 of
+// the whole-program review): the nearest directory from basedir upwards
+// that has a .mvn directory (a file named .mvn is none: probe X6); with
+// none, maven.multiModuleProjectDirectory, which the mvn script sets to
+// the nearest such directory above the directory the build is started in,
+// and otherwise to that directory itself. Looked for no higher than the
+// clone, as the build's own .mvn is (mvnConfigDir). known is false where
+// it is the building machine's: a .mvn that is a link or cannot be looked
+// at, a command line that is not read, or one that sets
+// maven.multiModuleProjectDirectory itself.
+func mvnRootDirectory(b *mvnBuild, root, basedir string) (dir string, known bool) {
+	switch dir, state := mvnConfigDir(root, basedir); state {
+	case mvnOn:
+		return dir, true
+	case mvnUnknown:
+		return "", false
+	}
+	if b == nil || b.unread != "" || b.start == "" {
+		return "", false
+	}
+	if p := b.userProperty("maven.multiModuleProjectDirectory"); p.set != mvnOff {
+		return "", false
+	}
+	switch dir, state := mvnConfigDir(root, b.start); state {
+	case mvnOn:
+		return dir, true
+	case mvnUnknown:
+		return "", false
+	}
+	return filepath.Clean(b.start), true
 }
 
 // profileStates is STAGE 1, profile activation, for one pom in one role
@@ -629,7 +673,7 @@ func injectProfiles(raw *pomModel, states []mvnTri) *mvnInjected {
 						in.entryAlts = map[int][]pomManaged{}
 					}
 					in.entryAlts[place] = append(in.entryAlts[place], e)
-					if e.isImport && !mv.entry(place).isImport && (in.importMaybeAt < 0 || place < in.importMaybeAt) {
+					if e.importish() && !mv.entry(place).importish() && (in.importMaybeAt < 0 || place < in.importMaybeAt) {
 						// It may make an import of an entry (review 20, H-C).
 						in.importMaybeAt = place
 					}
@@ -810,6 +854,9 @@ func (t *pomTree) importSignature(m *pomModel, b *mvnBuild) string {
 		}
 		if b.userUnsure[name] {
 			ci += name + "\x03"
+		}
+		if b.userSetUnknown[name] {
+			ci += name + "\x05"
 		}
 	}
 	// Every name an activator of the import's chain asks, as this build
@@ -1245,6 +1292,10 @@ func (e *mvnEffective) fromUser(name string, res *mvnResolution) (string, bool) 
 		return e.unknown(res, model.VersionReasonValueNotRead)
 	case p.set == mvnUnknown:
 		return e.unknown(res, model.VersionReasonProfileNotDetermined)
+	case p.set == mvnOn && !p.known:
+		// Set to a value of the building machine (a session directory):
+		// no value of a model this reader writes.
+		return e.unknown(res, model.VersionReasonValueNotRead)
 	case p.set == mvnOn:
 		res.far = true
 		return p.value, true
@@ -1380,7 +1431,14 @@ func (e *mvnEffective) firstRef(rd *mvnReading, l *mvnInjected, list []int, at m
 			why = worseReason(why, v.why)
 			return v.text
 		}
-		k := pomKindOf(part(en.typ), part(en.classifier)).key(part(en.group), part(en.artifact))
+		typ := part(en.typ)
+		k := pomKindOf(typ, part(en.classifier)).key(part(en.group), part(en.artifact))
+		if en.maybeImport() && part(en.scope) == "import" && typ == "pom" && why == "" {
+			// An import in this model: Maven takes it out of the list it
+			// manages by (it is asked among the imports, askImports), and
+			// no question means the empty key.
+			return "", ""
+		}
 		return k, why
 	}
 	if rd == nil || len(list) <= pomRefListSmall {
@@ -1439,6 +1497,24 @@ func (e *mvnEffective) importAt(rd *mvnReading, l *mvnInjected, n int) *mvnImpor
 		rd.imports[at] = got
 	}
 	return got
+}
+
+// importIs reports whether the entry en is an import in e: one whose type
+// and scope are written out is one when they are pom and import; one that
+// writes either with a reference (pomManaged.maybeImport) is one when they
+// interpolate to pom and import, as Maven imports by the model as
+// interpolated. why is not "" when that is not known: a reference to a
+// value that is not known.
+func (e *mvnEffective) importIs(en pomManaged) (imports bool, why string) {
+	if !en.maybeImport() {
+		return en.isImport, ""
+	}
+	typ, _ := e.value(en.typ, nil)
+	scope, _ := e.value(en.scope, nil)
+	if why := worseReason(typ.why, scope.why); why != "" {
+		return false, why
+	}
+	return typ.text == "pom" && scope.text == "import", ""
 }
 
 // mvnAsk is one question put to an effective model: which version
@@ -1556,7 +1632,7 @@ func (e *mvnEffective) ask(q *mvnAsk, group, artifact string, kind pomDepKind, d
 		for _, alt := range l.entryAlts[best] {
 			// What such a profile would put in its place: the same version
 			// either way is a version.
-			if av, _ := e.value(alt.version, nil); av.why != "" || av.text != v.text || alt.isImport != l.entry(best).isImport {
+			if av, _ := e.value(alt.version, nil); av.why != "" || av.text != v.text || alt.importish() != l.entry(best).importish() {
 				return notKnown(model.VersionReasonProfileNotDetermined)
 			}
 		}
@@ -1722,7 +1798,7 @@ func (e *mvnEffective) askImports(q *mvnAsk, li int, l *mvnInjected, group, arti
 			own := l.entry(idx.pos(n))
 			given := []*pomManaged{nil, &own}
 			for _, alt := range l.entryAlts[idx.pos(n)] {
-				if alt.isImport {
+				if alt.importish() {
 					a := alt
 					given = append(given, &a)
 				} else {
@@ -1755,7 +1831,17 @@ func (e *mvnEffective) askImports(q *mvnAsk, li int, l *mvnInjected, group, arti
 		en := l.entry(at)
 		if fixed {
 			en = *f
-			plain = !strings.Contains(en.group+en.artifact+en.version, "${")
+			plain = en.importKey() != ""
+		}
+		switch imports, why := e.importIs(en); {
+		case why != "":
+			// Whether it is an import is not known: what comes after it is
+			// not known to be the answer (never a later import's version
+			// where Maven may take this one's).
+			q.pass(why, why)
+			continue
+		case !imports:
+			continue // an entry of the list in this model, asked above (ask)
 		}
 		bg, ba, bv := en.group, en.artifact, en.version
 		var c *mvnImportCoordinates
@@ -1864,7 +1950,7 @@ func (e *mvnEffective) importEachWay(q *mvnAsk, li int, l *mvnInjected, group, a
 		if given != nil {
 			break
 		}
-		if alt.isImport {
+		if alt.importish() {
 			a := alt
 			ways = append(ways, &a)
 		} else {

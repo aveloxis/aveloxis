@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -119,18 +120,53 @@ var gradleAccessorDots = strings.NewReplacer("-", ".", "_", ".")
 // readGradleCatalogue reads one version catalogue: its versions as
 // variables named <name>.versions.<alias>, its libraries and bundles as
 // accessors.
+//
+// Every alias is the alias as Gradle normalizes it (gradleAccessor,
+// AliasNormalizer), and so is every reference to one: a version.ref and a
+// bundle's members name the normalized alias (whole-chunk review round 1,
+// G-F2: they were matched as written, and foo_ver did not find foo-ver).
+// Two aliases of one section that normalize alike do not fail Gradle's
+// build: it keeps the first of two versions, and replaces a library or a
+// bundle with the later one, with a warning (DefaultVersionCatalogBuilder;
+// whole-chunk review round 2, G2-4). Which one it kept is not this
+// reader's to choose (G-F4: the map's order chose it): two versions that
+// disagree are left out; two libraries of one coordinate keep their row
+// with no version when they disagree (or when one has a version.ref:
+// Gradle 9.9.1 refuses that catalogue, "Undefined version reference"), and
+// two of different coordinates are left out, a bundle naming them not
+// refused for it; two bundles keep their rows when they name the same
+// libraries (in any order), and are left out otherwise. A reference to no
+// version, and a bundle with a member that is no library, fail Gradle's
+// build (InvalidUserDataException); what they declare has no version, and
+// says why.
 func readGradleCatalogue(name, content string) (vars map[string]string, libs map[string][]gradleDecl) {
 	vars, libs = map[string]string{}, map[string][]gradleDecl{}
 	sections := gradleTOMLSections(content)
-	versions := map[string]string{} // by alias as written
+	versions := map[string]string{} // by normalized alias
+	clash := map[string]bool{}
 	for alias, raw := range sections["versions"] {
+		key := gradleAccessor(alias)
 		v := gradleCatalogueVersion(gradleTOMLValue(raw, gradleCatalogueDepth))
-		versions[alias] = v
+		if prev, seen := versions[key]; seen && prev != v {
+			clash[key] = true
+		}
+		versions[key] = v
+	}
+	for key := range clash {
+		delete(versions, key)
+	}
+	for key, v := range versions {
 		if v != "" {
-			vars[name+".versions."+gradleAccessor(alias)] = v
+			vars[name+".versions."+key] = v
 		}
 	}
 	byAlias := map[string]gradleDecl{}
+	from := map[string]string{} // the alias as written that byAlias keeps
+	// clash: aliases that normalize alike and name two coordinates;
+	// disagree: one coordinate with versions that differ; twice: any two
+	// aliases that normalize alike; refd: an alias with a version.ref.
+	clash = map[string]bool{}
+	disagree, twice, refd := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for alias, raw := range sections["libraries"] {
 		f := gradleTOMLValue(raw, gradleCatalogueDepth)
 		var d gradleDecl
@@ -152,7 +188,10 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 			d.written = d.group + ":" + d.artifact
 			switch {
 			case f["version.ref"] != "":
-				d.version = versions[f["version.ref"]]
+				v, ok := versions[gradleAccessor(f["version.ref"])]
+				if d.version = v; !ok {
+					d.reason = model.VersionReasonValueNotRead
+				}
 				d.written += ":${" + name + ".versions." + f["version.ref"] + "}"
 			default:
 				sub := map[string]string{}
@@ -175,19 +214,102 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 		if !gradleIsVersion(d.version) {
 			d.version = ""
 		}
-		byAlias[alias] = d
-		libs[name+"."+gradleAccessor(alias)] = []gradleDecl{d}
-	}
-	for alias, raw := range sections["bundles"] {
-		var decls []gradleDecl
-		for _, member := range gradleTOMLArray(raw) {
-			if d, ok := byAlias[member]; ok {
-				decls = append(decls, d)
+		key := gradleAccessor(alias)
+		refd[key] = refd[key] || f["version.ref"] != ""
+		if prev, seen := byAlias[key]; seen {
+			twice[key] = true
+			switch {
+			case prev.group != d.group || prev.artifact != d.artifact:
+				clash[key] = true
+			case gradleCatalogueSays(prev) != gradleCatalogueSays(d):
+				disagree[key] = true
+			}
+			if from[key] < alias {
+				continue // the first alias as written is kept, whatever the map's order
 			}
 		}
-		libs[name+".bundles."+gradleAccessor(alias)] = decls
+		byAlias[key], from[key] = d, alias
+	}
+	for key := range clash {
+		delete(byAlias, key)
+	}
+	for key := range twice {
+		if d, ok := byAlias[key]; ok && (disagree[key] || refd[key]) {
+			// One coordinate, and which version Gradle kept is not known
+			// (or Gradle refuses the catalogue: a version.ref among them).
+			// The row stands, with no version, and no platform answers for
+			// it (versionWritten).
+			d.version, d.reason, d.versionWritten = "", model.VersionReasonValueNotRead, true
+			byAlias[key] = d
+		}
+	}
+	for key, d := range byAlias {
+		libs[name+"."+key] = []gradleDecl{d}
+	}
+	bundles := map[string][]gradleDecl{}
+	members := map[string]string{}    // what each bundle names, as a set, to see two that normalize alike
+	bundleFrom := map[string]string{} // the alias as written that bundles keeps
+	libClash := clash
+	clash = map[string]bool{}
+	for alias, raw := range sections["bundles"] {
+		var decls []gradleDecl
+		var named []string
+		missing := false
+		for _, member := range gradleTOMLArray(raw) {
+			m := gradleAccessor(member)
+			named = append(named, m)
+			switch d, ok := byAlias[m]; {
+			case ok:
+				decls = append(decls, d)
+			case libClash[m]:
+				// A library two aliases name with two coordinates: Gradle
+				// has one of them, and the bundle is not refused; which
+				// coordinate is not known, so it gives no row.
+			default:
+				missing = true
+			}
+		}
+		if missing {
+			// Gradle refuses the bundle (a member that is no library); what
+			// it names has no version, and no platform answers for it
+			// (versionWritten: a platform's version would stand beside the
+			// reason).
+			for i := range decls {
+				decls[i].version, decls[i].reason, decls[i].versionWritten = "", model.VersionReasonValueNotRead, true
+			}
+		}
+		sort.Strings(named)
+		uniq := named[:0]
+		for i, m := range named {
+			if i == 0 || m != named[i-1] {
+				uniq = append(uniq, m)
+			}
+		}
+		set := strings.Join(uniq, "\x00")
+		key := gradleAccessor(alias)
+		if prev, seen := members[key]; seen {
+			if prev != set {
+				clash[key] = true
+			}
+			if bundleFrom[key] < alias {
+				continue // the first alias as written is kept, whatever the map's order
+			}
+		}
+		bundles[key], members[key], bundleFrom[key] = decls, set, alias
+	}
+	for key, decls := range bundles {
+		if !clash[key] {
+			libs[name+".bundles."+key] = decls
+		}
 	}
 	return vars, libs
+}
+
+// gradleCatalogueSays is what a catalogue's library declares, for telling
+// two aliases that normalize alike apart: its coordinate, its version or why
+// it has none, and whether a version is written.
+func gradleCatalogueSays(d gradleDecl) string {
+	return d.group + ":" + d.artifact + ":" + d.version + ":" + d.reason + ":" + strconv.FormatBool(strings.Count(d.written, ":") >= 2)
 }
 
 // gradleCatalogueVersion is the one version a catalogue's version value

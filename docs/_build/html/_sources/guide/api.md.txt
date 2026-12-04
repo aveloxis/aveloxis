@@ -8,6 +8,11 @@ aveloxis api            # listens on api.addr, 127.0.0.1:8383 by default; --addr
 
 The API runs as a separate process alongside `aveloxis serve` (collection) and `aveloxis web` (GUI). All three share the same PostgreSQL database. It refuses to start until `aveloxis migrate` has brought the schema to its own version.
 
+## Changes for API clients in 0.29.306
+
+- **`coverage.lockfiles_unread.lockfiles`**, a new key, always sent: the lockfiles that were too large to read, each with `path`, `size_bytes` (its length; `null` when the reader did not know it, for a file that grew while it was read) and `limit_bytes` (the largest lockfile of that format the reader's memory then allowed). It is a list only for the reason `lockfiles_too_large`, and only when the coverage record says which lockfiles those were: it is `null` under every other reason, and for a repository whose last analysis ran on an older release, until its next analysis. `null` means not known, never "none".
+- **`coverage.lockfiles_unread.reason` gains `lockfile_rows_over_limit`**: the reading's lockfiles would store more rows than are kept for one repository (4,000,000), so that reading was refused whole and stored nothing; lockfiles too large for memory may also have been skipped in that reading, and they are not listed. From 0.29.216 to 0.29.305 this case was reported as `lockfiles_too_large`, which now means only that some lockfiles would take more memory to read than allowed. Unlike `lockfiles_too_large`, it is dated as for any other reason: `last_read_at` is the last reading that completed (or, when none is recorded, when the stored rows were written); after a `lockfiles_too_large` reading some stored rows are newer than that date. Show it as for any other reason ("Lockfiles last read <date>; the latest read did not finish (they hold more rows than are kept for one repository). ..."). A repository recorded with `lockfiles_too_large` for this case keeps that reason until its next analysis. A client that does not know the value shows it as written, as the spec has always said.
+
 ## Changes for API clients in 0.29.266
 
 - **`first_scan_is_proxy` on a package's `time_to_close` (since 0.29.264)** is true only when a closed or withdrawn finding was dated from a stand-in first scan. Before 0.29.264 it was also true when the only repository without a stored first-scan time had open findings alone, which no figure used. The medians and counts did not change.
@@ -458,8 +463,7 @@ branch or by `aveloxis heal-commit-daily`), the commit arms of the
 per repository, UTC day and author email — and a day's author is resolved by
 one rule, the one `/contributors/top` applies: the stored identity while it
 is live, else the forge's numeric user id, the login, then the house email
-rule. A consequence, decided and kept (Copilot's PR #249 review, comment 2,
-declined): a day on which two distinct live identities authored commits
+rule. A consequence, decided and kept: a day on which two distinct live identities authored commits
 under ONE email resolves to one person or to none, where the per-file commit
 rows counted two — crediting either would be fabricated identity, and the
 table is keyed by email by design. A repository whose picture is not
@@ -544,8 +548,7 @@ gives the new answer and the reason.
 
 ## Changes for API clients in 0.29.100
 
-Stage 1 of the admin-console program (release notes 0.29.100; the 58 §7
-handler fixes): the administrative rules moved into one service, and
+Stage 1 of the admin-console program (release notes 0.29.100): the administrative rules moved into one service, and
 several answers changed with them. Each line gives the new answer and the
 reason; the per-route notes below carry the detail.
 

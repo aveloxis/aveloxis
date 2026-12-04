@@ -34,6 +34,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
+	"github.com/aveloxis/aveloxis/internal/platform/gitlab"
 	"github.com/aveloxis/aveloxis/internal/safego"
 )
 
@@ -339,27 +340,7 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	sc.logger.Info("metadata processed", "commit_count", result.CommitCount, "releases", result.Releases)
 
 	// Phase 1: Contributors.
-	sc.logger.Info("collecting contributors", "owner", owner, "repo", repo)
-	for contrib, err := range sc.client.ListContributors(ctx, owner, repo) {
-		if err != nil {
-			if isOptionalEndpointSkip(err) {
-				sc.logger.Info("skipping contributors endpoint",
-					"owner", owner, "repo", repo, "reason", err)
-				break
-			}
-			result.Errors = append(result.Errors, fmt.Errorf("contributors: %w", err))
-			break
-		}
-		if err := sw.Stage(ctx, EntityContributor, contrib); err != nil {
-			result.Errors = append(result.Errors, err)
-		}
-		result.Contributors++
-		if result.Contributors%100 == 0 {
-			sc.logger.Info("contributors progress",
-				"owner", owner, "repo", repo, "staged", result.Contributors)
-		}
-	}
-	sc.logger.Info("contributors staged", "owner", owner, "repo", repo, "count", result.Contributors)
+	optionalUnlisted := sc.collectContributors(ctx, sw, owner, repo, result)
 
 	// Decide between parallel and sequential collection based on commit count.
 	// Large repos (>10K commits) typically have many issues, PRs, and events.
@@ -384,9 +365,68 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	sc.logger.Info("staged collection complete",
 		"repoID", repoID, "staged_issues", result.Issues,
 		"staged_prs", result.PullRequests, "staged_messages", result.Messages,
-		"staged_events", result.Events, "staged_releases", result.Releases)
+		"staged_events", result.Events, "staged_releases", result.Releases,
+		"optional_listings_failed", optionalUnlisted)
 
 	return result, nil
+}
+
+// collectContributors stages the repository's contributors (phase 1) and
+// returns how many optional listings failed: 1 when GitLab's git
+// contributors failed after the client's retries, else 0.
+//
+// A failure of the listing fails the job (result.Errors), with two
+// exceptions. The forge's answer about the project (the skip class) is
+// logged and the step ends. GitLab's git contributors, the second half of
+// its listing (gitlab.ErrGitContributorsUnlisted), failing after the
+// client's retries is RECORDED, not failed (0.29.310, review round 2,
+// ID2-F2): a WARN with the error's kind and the project, and the count this
+// returns, which the job's closing line reports. The members, the half with
+// user ids, were staged before it. 0.29.309 (IC-2) failed the job for it,
+// and last_collected then stalled on every project whose endpoint keeps
+// failing: GitLab computes the listing from the repository and it times out
+// on large ones.
+//
+// GitHub/GitLab parity: GitHub's listing is one listing, of accounts with
+// ids, and its failure still fails the job, as does a failure of GitLab's
+// members. GitLab's git contributors are authors known by an address
+// alone, which the facade's commits give as well, so the job is complete
+// enough without them; GitHub has no such optional half.
+//
+// A stop is silent: the client ends the listing quietly on a cancelled
+// context, and a failure that arrives with the context done is not logged.
+func (sc *StagedCollector) collectContributors(ctx context.Context, sw trafficStager, owner, repo string, result *CollectResult) (optionalUnlisted int) {
+	sc.logger.Info("collecting contributors", "owner", owner, "repo", repo)
+	for contrib, err := range sc.client.ListContributors(ctx, owner, repo) {
+		if err != nil {
+			if isOptionalEndpointSkip(err) {
+				sc.logger.Info("skipping contributors endpoint",
+					"owner", owner, "repo", repo, "reason", err)
+				break
+			}
+			if errors.Is(err, gitlab.ErrGitContributorsUnlisted) {
+				if ctx.Err() == nil {
+					optionalUnlisted++
+					sc.logger.Warn("git contributors not listed: the listing failed after the client's retries; the job goes on with the project members (the authors come from the commits)",
+						"owner", owner, "repo", repo,
+						"kind", platform.ClassifyError(err).String(), "error", err)
+				}
+				break
+			}
+			result.Errors = append(result.Errors, fmt.Errorf("contributors: %w", err))
+			break
+		}
+		if err := sw.Stage(ctx, EntityContributor, contrib); err != nil {
+			result.Errors = append(result.Errors, err)
+		}
+		result.Contributors++
+		if result.Contributors%100 == 0 {
+			sc.logger.Info("contributors progress",
+				"owner", owner, "repo", repo, "staged", result.Contributors)
+		}
+	}
+	sc.logger.Info("contributors staged", "owner", owner, "repo", repo, "count", result.Contributors)
+	return optionalUnlisted
 }
 
 // collectSequential runs issues, PRs, events, and messages one after another.

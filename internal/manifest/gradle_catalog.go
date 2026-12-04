@@ -77,12 +77,25 @@ func (e *gEval) addCatalogue(name, content string) {
 		return
 	}
 	vars, libs := readGradleCatalogue(name, content)
+	if e.catalogues == nil {
+		e.catalogues = map[string]bool{}
+	}
+	e.catalogues[name] = true
 	for k, v := range vars {
 		e.staticVars[k] = v
 	}
 	if len(libs) > 0 {
 		e.libs = &gradleLibs{own: libs, parent: e.libs}
 	}
+}
+
+// markImported notes that the catalogue name is one Gradle imports: an
+// extension of every project (gEval.imported).
+func (e *gEval) markImported(name string) {
+	if e.imported == nil {
+		e.imported = map[string]bool{}
+	}
+	e.imported[name] = true
 }
 
 // settingsCatalogues reads dependencyResolutionManagement { versionCatalogs
@@ -113,6 +126,9 @@ func (s *gSettingsEval) settingsCatalogues(lo, hi int) {
 			if open < 0 {
 				continue
 			}
+			// The settings create it: an extension of every project, read
+			// or not (gEval.imported).
+			s.e.markImported(name)
 			close := s.e.blockEnd(s.path, open)
 			if toml, ok := s.catalogueTOML(open+1, close-1); ok {
 				s.e.addCatalogue(name, toml)
@@ -228,6 +244,10 @@ func (e *gEval) loadStatic() {
 			}
 			if content, ok := e.read(filepath.Join(dir, en.Name())); ok {
 				e.addCatalogue(name, content)
+				if name == "libs" {
+					// Gradle imports libs.versions.toml by default.
+					e.markImported(name)
+				}
 			}
 		}
 	}
@@ -236,18 +256,36 @@ func (e *gEval) loadStatic() {
 		return
 	}
 	var files []string
+	skipped := 0
 	e.t.gradleWalk(src, func(p string, isDir bool, err error) error {
-		if err != nil || isDir {
+		if err != nil {
+			// A directory of buildSrc that could not be listed: its
+			// constants are not known, and neither is what names them
+			// (whole-chunk review round 1, G-I6: it was skipped in
+			// silence). The build is not read (run's mark).
+			e.t.noteUnread(p, "could not be listed: "+err.Error())
+			return nil
+		}
+		if isDir {
 			return nil
 		}
 		switch filepath.Ext(p) {
 		case ".kt", ".kts", ".groovy", ".java", ".gradle":
 			if len(files) < gradleBuildSrcFiles {
 				files = append(files, p)
+			} else {
+				skipped++
 			}
 		}
 		return nil
 	})
+	if skipped > 0 && e.t.logger != nil {
+		// The constants of the sources past the bound are not read: a
+		// version written with one has none (value_not_read). Said, once
+		// per build (G-I6).
+		e.t.logger.Warn("a Gradle build's buildSrc has more sources than are read for its constants; the rest are not read",
+			"dir", src, "read", gradleBuildSrcFiles, "not_read", skipped)
+	}
 	sort.Strings(files)
 	for round := 0; round < 2; round++ {
 		for _, p := range files {

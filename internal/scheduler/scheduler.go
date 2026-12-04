@@ -671,7 +671,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 	if supplyChainStartupRefresh(supplyChainC != nil, s.store.SupplyChainViewsBuiltThisRun()) {
 		s.singleFlight(&s.supplyChainRefreshActive, "supply-chain-refresh", func() { s.runSupplyChainRefresh(ctx) })
 	} else if supplyChainC != nil {
-		s.logger.Info("the whole supply-chain pair was built by this start (with data) — startup refresh skipped; the next one is on the cadence")
+		s.logger.Info("every supply-chain view was built by this start (with data) — startup refresh skipped; the next one is on the cadence")
 	}
 
 	// 0.29.246: refreshes asked for by the settler and the re-linker are

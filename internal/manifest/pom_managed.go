@@ -146,6 +146,13 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 				f.whole = false
 			}
 			for n := 0; n < l.index().count(); n++ {
+				switch imports, why := be.importIs(l.entry(l.index().pos(n))); {
+				case why != "":
+					f.whole = false
+					continue
+				case !imports:
+					continue // an entry of the list in this model
+				}
 				c := be.importAt(nil, l, n)
 				if c.why != "" {
 					f.whole = false
@@ -231,6 +238,18 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 			// EVERY import the pom declares: one that leads nowhere is what
 			// makes the tree not whole.
 			for n := 0; n < l.index().count(); n++ {
+				switch imports, why := e.importIs(l.entry(l.index().pos(n))); {
+				case why != "":
+					// Whether it imports is not known: told as an import
+					// whose coordinates are not known is (below).
+					gapOf[p] = "a profile's activation depends on the machine that builds"
+					if why != model.VersionReasonProfileNotDetermined {
+						gapOf[p] = "an imported BOM could not be obtained"
+					}
+					continue
+				case !imports:
+					continue // an entry of the list in this model
+				}
 				c := e.importAt(nil, l, n)
 				if c.why != "" {
 					gapOf[p] = "a profile's activation depends on the machine that builds"
@@ -321,10 +340,27 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 			treeHosts[find(p)] = mergeHosts(treeHosts[find(p)], hosts)
 		}
 	}
+	// Every extension the builds of a tree name, each once, its poms taken
+	// in byte order: a tree two builds with different extensions.xml build
+	// has both lists, the same ones every time (the first list met in the
+	// map's order was kept: whole-program review, M-I1).
 	treeExtensions := map[string][]string{}
-	for p, list := range extensionsOf {
-		if treeExtensions[find(p)] == nil {
-			treeExtensions[find(p)] = list
+	extensionSeen := map[string]map[string]bool{}
+	extensionPaths := make([]string, 0, len(extensionsOf))
+	for p := range extensionsOf {
+		extensionPaths = append(extensionPaths, p)
+	}
+	sort.Strings(extensionPaths)
+	for _, p := range extensionPaths {
+		root := find(p)
+		if extensionSeen[root] == nil {
+			extensionSeen[root] = map[string]bool{}
+		}
+		for _, ext := range extensionsOf[p] {
+			if !extensionSeen[root][ext] {
+				extensionSeen[root][ext] = true
+				treeExtensions[root] = append(treeExtensions[root], ext)
+			}
 		}
 	}
 	for root, list := range treeExtensions {

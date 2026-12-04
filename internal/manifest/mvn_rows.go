@@ -33,9 +33,25 @@ type pomRow struct {
 	at                       int
 	group, artifact, version string
 	typ, classifier          string
-	scope                    string
-	inPlugin, managed        bool
-	bomImport                bool
+	// scope is the row's scope by the scope written (mvnRowScope), and
+	// writtenScope that scope as written: a scope written with a
+	// reference is the one it interpolates to (valueRowsWith).
+	scope, writtenScope string
+	inPlugin, managed   bool
+	bomImport           bool
+}
+
+// mvnRowScope is a row's scope by the scope a declaration has: test is
+// test, provided is build tooling, every other is runtime; a plugin's own
+// dependency is build tooling whatever it writes.
+func mvnRowScope(scope string, inPlugin bool) string {
+	switch {
+	case inPlugin, scope == "provided":
+		return model.ScopeBuild
+	case scope == "test":
+		return model.ScopeTest
+	}
+	return "runtime"
 }
 
 // pomScanRows lists the <dependency> elements of a pom whose comments were
@@ -61,22 +77,18 @@ func pomScanRows(content string) []pomRow {
 		at := consumed + start
 		consumed += start + end + len("</dependency>")
 		rest = rest[start+end+len("</dependency>"):]
-		value := func(tag string) string { return pomCharData(pomElementText(block, tag)) }
+		// The dependency's own elements, its DIRECT children: an
+		// <exclusion> written before the coordinates holds a groupId and an
+		// artifactId of its own, and the first of the block's was the
+		// excluded package's (SR-6: a row for a package the pom excludes).
+		children := pomChildTexts(block)
+		value := func(tag string) string { return pomCharData(children[tag]) }
 		r := pomRow{at: at, group: value("groupId"), artifact: value("artifactId"),
 			version: value("version"), typ: value("type"), classifier: value("classifier"),
 			inPlugin: plugins.contains(at), managed: managed.contains(at)}
-		r.scope = "runtime"
-		written := value("scope")
-		switch written {
-		case "test":
-			r.scope = model.ScopeTest
-		case "provided":
-			r.scope = model.ScopeBuild
-		}
-		if r.inPlugin {
-			r.scope = model.ScopeBuild
-		}
-		r.bomImport = r.managed && written == "import" && r.typ == "pom"
+		r.writtenScope = value("scope")
+		r.scope = mvnRowScope(r.writtenScope, r.inPlugin)
+		r.bomImport = r.managed && r.writtenScope == "import" && r.typ == "pom"
 		rows = append(rows, r)
 	}
 	return rows
@@ -96,15 +108,79 @@ func mvnTrim(s string) string {
 	return strings.TrimFunc(s, func(r rune) bool { return r <= ' ' })
 }
 
-// pomElementText is the text between an element's opening and closing tag
-// in a block, as written; "" when the block has no such element in order.
-func pomElementText(block, tag string) string {
-	start := strings.Index(block, "<"+tag+">")
-	end := strings.Index(block, "</"+tag+">")
-	if start < 0 || end < start+len(tag)+2 {
-		return ""
+// pomChildTexts are the texts of the DIRECT children of the one element a
+// block is (a <dependency>, its comments taken out), by name, each as
+// written between its tags: of a name written twice, the first (Maven
+// refuses such a pom). A child written <name/> is "". An element inside a
+// child is no child of the block: an <exclusion>'s groupId and artifactId
+// are the excluded package's, and Maven reads the dependency's own
+// whatever order they are written in (probe W1 of the whole-program review:
+// exclusions first made a row of the excluded package). A tag is read as
+// Maven's parser reads one, with white space or attributes after its name
+// (probe W4: <groupId > is the groupId). A CDATA section is text, never a
+// tag.
+func pomChildTexts(block string) map[string]string {
+	out := map[string]string{}
+	depth := 0
+	child, childAt := "", 0
+	for i := 0; i < len(block); {
+		lt := strings.IndexByte(block[i:], '<')
+		if lt < 0 {
+			break
+		}
+		at := i + lt
+		rest := block[at:]
+		skip := ""
+		switch {
+		case strings.HasPrefix(rest, "<![CDATA["):
+			skip = "]]>"
+		case strings.HasPrefix(rest, "<!--"):
+			skip = "-->"
+		case strings.HasPrefix(rest, "<?"):
+			skip = "?>"
+		}
+		if skip != "" {
+			end := strings.Index(rest, skip)
+			if end < 0 {
+				break
+			}
+			i = at + end + len(skip)
+			continue
+		}
+		gt := strings.IndexByte(rest, '>')
+		if gt < 0 {
+			break
+		}
+		tag := rest[1:gt]
+		i = at + gt + 1
+		if closing, ok := strings.CutPrefix(tag, "/"); ok {
+			depth--
+			if depth == 1 && child != "" && mvnTrim(closing) == child {
+				if _, seen := out[child]; !seen {
+					out[child] = block[childAt:at]
+				}
+				child = ""
+			}
+			continue
+		}
+		empty := strings.HasSuffix(tag, "/")
+		name := strings.TrimSuffix(tag, "/")
+		if k := strings.IndexFunc(name, func(r rune) bool { return r <= ' ' }); k >= 0 {
+			name = name[:k]
+		}
+		switch {
+		case empty && depth == 1:
+			if _, seen := out[name]; !seen {
+				out[name] = ""
+			}
+		case !empty:
+			depth++
+			if depth == 2 {
+				child, childAt = name, i
+			}
+		}
 	}
-	return block[start+len(tag)+2 : end]
+	return out
 }
 
 // pomCharData is the text of an element as the pom's reader gives it: a
@@ -398,7 +474,20 @@ func valueRowsWith(e mvnValuer, states []mvnTri, m *pomModel, tailGap string, ch
 		p.version, p.far = e.value(r.version, overlay)
 		made[i] = p
 		name := g.text + ":" + a.text
-		out[i].dep = model.LibyearDep{Name: name, Requirement: name + ":", Type: r.scope, Manager: "maven", ManagedEntry: r.managed, BOMImport: r.bomImport}
+		scope, bomImport := r.scope, r.bomImport
+		if strings.Contains(r.typ+r.writtenScope, "${") {
+			// Maven decides on the model as interpolated: a scope or a type
+			// written with a reference is what it interpolates to (probes O
+			// to O3 of the whole-program review: ${bt} that is pom, with
+			// scope import, IS an import). One that is not known decides
+			// nothing here: the tree is then not whole (SettleMavenManaged).
+			sv, _ := e.value(r.writtenScope, overlay)
+			if sv.why == "" {
+				scope = mvnRowScope(sv.text, r.inPlugin)
+			}
+			bomImport = r.managed && typ.why == "" && sv.why == "" && typ.text == "pom" && sv.text == "import"
+		}
+		out[i].dep = model.LibyearDep{Name: name, Requirement: name + ":", Type: scope, Manager: "maven", ManagedEntry: r.managed, BOMImport: bomImport}
 		if r.managed || r.inPlugin || pi < 0 || pi >= len(states) {
 			continue
 		}

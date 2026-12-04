@@ -28,6 +28,7 @@ func TestTheConstantFamilyPredicatesAreThePredicateFunctions(t *testing.T) {
 	for _, c := range []struct{ name, constant, want string }{
 		{"rowIDForgeIsAForgeSQL", rowIDForgeIsAForgeSQL, ForgePlatformPredicate(contributorRowIDForgeSQL)},
 		{"obsPlatformIsAGitLabServerSQL", obsPlatformIsAGitLabServerSQL, gitLabFamilyPlatformPredicate("obs.platform_id")},
+		{"identityPlatformIsAForgeSQL", identityPlatformIsAForgeSQL, ForgePlatformPredicate("ci.platform_id")},
 	} {
 		if c.constant != c.want {
 			t.Errorf("%s =\n  %s\nwant the predicate function's output\n  %s", c.name, c.constant, c.want)

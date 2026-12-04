@@ -63,9 +63,12 @@ const (
 		FROM aveloxis_data.repo_deps_libyear
 		WHERE repo_deps_libyear_id > $1 AND repo_deps_libyear_id <= $2
 		ORDER BY repo_deps_libyear_id LIMIT $3`
+	// The inventory's write returns its repository: the step stamps it
+	// (FillPackageKeysStep).
 	fillInventoryWriteSQL = `
 		UPDATE aveloxis_data.repo_deps_libyear SET package_key = $2
-		WHERE repo_deps_libyear_id = $1 AND package_key IS NULL`
+		WHERE repo_deps_libyear_id = $1 AND package_key IS NULL
+		RETURNING repo_id`
 
 	fillLockfileBoundSQL = `SELECT COALESCE(MAX(lockfile_pkg_id), 0) FROM aveloxis_data.repo_lockfile_packages`
 	fillLockfilePageSQL  = `
@@ -186,6 +189,16 @@ func (s *PostgresStore) GetPackageKeyFillProgress(ctx context.Context, table Pac
 //
 // The marker's cursor is the resume state: the next step, in this process or
 // the next, begins where the last committed one ended.
+//
+// The inventory's key is read by a cached answer (the vulnerabilities
+// route's libyear_status, GetRepoLibyearStatuses, 0.29.255), so the step
+// stamps the repositories whose inventory rows it keyed, in its transaction
+// (VS-2, round 1 of the chunk-2 review). Only rows it wrote: the walk visits
+// every row below its bound, most of them keyed already, and stamping each
+// visited repository would replace every cached page of the fleet. The
+// lockfile's key and the findings' key and scanned version are read by no
+// repository-page answer (the supply-chain pages read them, and are not on
+// the page cache), so those steps stamp nothing.
 func (s *PostgresStore) FillPackageKeysStep(ctx context.Context, table PackageKeyFillTable, batch int) (done bool, err error) {
 	_, pageSQL, writeSQL, err := packageKeyFillSQL(table)
 	if err != nil {
@@ -226,71 +239,99 @@ func (s *PostgresStore) FillPackageKeysStep(ctx context.Context, table PackageKe
 			WHERE marker = $1 FOR UPDATE`, marker).Scan(&cursor, &bound, &completed); err != nil {
 			return err
 		}
-		if completed != nil {
-			// A shortcut, not the guarantee: a complete fill's cursor is
-			// at its bound, so the page below would be empty anyway.
-			done = true
-			return tx.Commit(ctx)
-		}
-		rows, err := tx.Query(ctx, pageSQL, cursor, bound, batch)
-		if err != nil {
-			return err
-		}
-		type item struct {
-			id      int64
-			key     string
-			version string
-		}
-		var page []item
-		for rows.Next() {
-			var id int64
-			var eco, name, purl string
-			if err := rows.Scan(&id, &eco, &name, &purl); err != nil {
-				rows.Close()
+		// A complete marker is a shortcut, not the guarantee: a complete
+		// fill's cursor is at its bound, so the page below would be empty
+		// anyway. Every path ends at the one Commit below.
+		done = completed != nil
+		if !done {
+			rows, err := tx.Query(ctx, pageSQL, cursor, bound, batch)
+			if err != nil {
 				return err
 			}
-			page = append(page, item{id, packageKeyOfFillRow(table, eco, name, purl), findingScannedVersion(purl)})
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-		if len(page) == 0 {
-			// The cursor reached the bound: complete.
-			done = true
-			if _, err := tx.Exec(ctx, `UPDATE aveloxis_ops.program_markers
-				SET completed_at = NOW(), updated_at = NOW() WHERE marker = $1`, marker); err != nil {
+			type item struct {
+				id      int64
+				key     string
+				version string
+			}
+			var page []item
+			for rows.Next() {
+				var id int64
+				var eco, name, purl string
+				if err := rows.Scan(&id, &eco, &name, &purl); err != nil {
+					rows.Close()
+					return err
+				}
+				page = append(page, item{id, packageKeyOfFillRow(table, eco, name, purl), findingScannedVersion(purl)})
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
 				return err
 			}
-			return tx.Commit(ctx)
-		}
-		b := &pgx.Batch{}
-		var keyed, unkeyable int64
-		for _, it := range page {
-			if it.key == "" {
-				unkeyable++
+			if len(page) == 0 {
+				// The cursor reached the bound: complete.
+				done = true
+				if _, err := tx.Exec(ctx, `UPDATE aveloxis_ops.program_markers
+					SET completed_at = NOW(), updated_at = NOW() WHERE marker = $1`, marker); err != nil {
+					return err
+				}
 			} else {
-				keyed++
+				b := &pgx.Batch{}
+				var keyed, unkeyable int64
+				for _, it := range page {
+					if it.key == "" {
+						unkeyable++
+					} else {
+						keyed++
+					}
+					args := []any{it.id, it.key}
+					if table == PackageKeyFillFindings {
+						// Every finding is written: one with no key still gets
+						// its scanned version.
+						args = []any{it.id, nullIfEmptyString(it.key), it.version}
+					} else if it.key == "" {
+						continue
+					}
+					b.Queue(writeSQL, args...)
+				}
+				// The repositories of the inventory rows written (the write
+				// returns the row's repository when its guard let it write).
+				var written []int64
+				if b.Len() > 0 {
+					br := tx.SendBatch(ctx, b)
+					for i := 0; i < b.Len(); i++ {
+						if table != PackageKeyFillInventory {
+							if _, err := br.Exec(); err != nil {
+								_ = br.Close()
+								return err
+							}
+							continue
+						}
+						var repoID int64
+						err := br.QueryRow().Scan(&repoID)
+						if errors.Is(err, pgx.ErrNoRows) {
+							continue // the row had its key already: not written
+						}
+						if err != nil {
+							_ = br.Close()
+							return err
+						}
+						written = append(written, repoID)
+					}
+					if err := br.Close(); err != nil {
+						return err
+					}
+				}
+				if len(written) > 0 {
+					if _, err := tx.Exec(ctx, stampRepoCacheStateSQL+` WHERE repo_id = ANY($1::bigint[])`, written); err != nil {
+						return err
+					}
+				}
+				if _, err := tx.Exec(ctx, `UPDATE aveloxis_ops.program_markers
+					SET cursor_id = $2, rows_done = rows_done + $3, rows_skipped = rows_skipped + $4, updated_at = NOW()
+					WHERE marker = $1`, marker, page[len(page)-1].id, keyed, unkeyable); err != nil {
+					return err
+				}
 			}
-			args := []any{it.id, it.key}
-			if table == PackageKeyFillFindings {
-				// Every finding is written: one with no key still gets
-				// its scanned version.
-				args = []any{it.id, nullIfEmptyString(it.key), it.version}
-			} else if it.key == "" {
-				continue
-			}
-			b.Queue(writeSQL, args...)
-		}
-		if b.Len() > 0 {
-			if err := tx.SendBatch(ctx, b).Close(); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `UPDATE aveloxis_ops.program_markers
-			SET cursor_id = $2, rows_done = rows_done + $3, rows_skipped = rows_skipped + $4, updated_at = NOW()
-			WHERE marker = $1`, marker, page[len(page)-1].id, keyed, unkeyable); err != nil {
-			return err
 		}
 		return tx.Commit(ctx)
 	})

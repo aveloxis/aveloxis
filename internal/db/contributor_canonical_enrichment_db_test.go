@@ -121,8 +121,12 @@ func TestTheProfilesAddressReplacesACommitAddressAsTheCanonical(t *testing.T) {
 	// round 13, C13-3): asked under an id no row has, with a login a row
 	// holds, it updates that row, and its canonical expression is its own
 	// text. Made incoming-first it passed everything above.
+	// Sent with no number (the mailing-list link by login alone): with a
+	// number the id must be the account's own (0.29.309, IS-3), and this
+	// row is at it, so only a call without one reaches this arm on it. The
+	// arm's canonical expression is the same text either way.
 	const loginArmCommit = "_av_canon_person@login-arm.example"
-	if created, got, err := store.UpsertContributorFull(ctx, otherID, login, uid, loginArmCommit); err != nil || created || got != id {
+	if created, got, err := store.UpsertContributorFull(ctx, otherID, login, 0, loginArmCommit); err != nil || created || got != id {
 		t.Fatalf("UpsertContributorFull under another id with the stored login = (%v, %q, %v), want the stored row %q found by its login", created, got, err, id)
 	}
 	if e, c := row(id); e != profile || c != profile {

@@ -791,8 +791,12 @@ func TestLoadEUVDAddsTheFileWhenTheWalkFails(t *testing.T) {
 			if got := sortedIDs(store.added[db.SourceEUVD]); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("added %v, want the file's identifiers with what the walk read: %v", got, tc.want)
 			}
-			if store.did() != "lock,hold,add,unlock" {
-				t.Errorf("calls %s; want one addition, no snapshot (nothing cleared), no recorded load", store.did())
+			// The addition is made under the lock's confirmation (VA-2).
+			if store.did() != "lock,hold,confirm,add,unlock" {
+				t.Errorf("calls %s; want one confirmed addition, no snapshot (nothing cleared), no recorded load", store.did())
+			}
+			if errors.Is(err, ErrEnrichApplyStopped) || errors.Is(err, ErrEnrichApplied) {
+				t.Errorf("a failed walk reported a stage at or after the apply: %v", err)
 			}
 			if out.Stamp != "" || out.Note != "" {
 				t.Errorf("a failed load reported the stamp %q and the note %q", out.Stamp, out.Note)
@@ -866,8 +870,8 @@ func TestLoadEUVDWithNeitherAddsWhatTheWalkRead(t *testing.T) {
 	if got, want := store.added[db.SourceEUVD], []string{"EUVD-1", "CVE-2026-0001"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("added %v, want the first page's identifiers %v", got, want)
 	}
-	if store.did() != "lock,hold,add,unlock" {
-		t.Errorf("calls %s; want one addition and no snapshot", store.did())
+	if store.did() != "lock,hold,confirm,add,unlock" {
+		t.Errorf("calls %s; want one confirmed addition and no snapshot", store.did())
 	}
 
 	// With nothing read at all, nothing is asked of the store.
@@ -983,10 +987,37 @@ func TestALoadWithHeldRemovalsSaysSoAndNamesTheCommand(t *testing.T) {
 	}
 }
 
+// An EUVD load whose source lock is already lost, and whose walk then
+// fails, writes nothing: what the file and the walk did read is added only
+// under the lock's confirmation, as a whole file is applied (VA-2, round 1
+// of the chunk-2 review: the reader added it before any confirmation).
+func TestAnEUVDLoadThatLostItsLockAddsNothingFromAFailedWalk(t *testing.T) {
+	f := newEUVDFixture(t)
+	f.failPage = "0"
+	store := newFakeEnrichStore()
+	store.lostAt = 1 // every confirmation fails: the lock is gone
+	_, err := LoadEUVD(context.Background(), store, quiet(), EnrichOptions{})
+	if err == nil {
+		t.Fatal("the load did not fail")
+	}
+	if len(store.added[db.SourceEUVD]) > 0 || strings.Contains(store.did(), "add") {
+		t.Fatalf("a load holding no lock wrote additions: calls %s, added %v", store.did(), store.added[db.SourceEUVD])
+	}
+	if store.did() != "lock,hold,confirm,unlock" {
+		t.Errorf("calls %s; want the confirmation refused and nothing written", store.did())
+	}
+	if !strings.Contains(err.Error(), "could not be confirmed held") {
+		t.Errorf("the error does not say the additions were left for the lock: %v", err)
+	}
+}
+
 // R2L-5: a load whose source lock cannot be confirmed held applies
 // nothing when that is before the apply, and records nothing when it is
 // after (the next load applies the file again); both fail the load, and the
-// lock is released either way.
+// lock is released either way. The error carries the stage (VA-3, round 1
+// of the chunk-2 review): before the apply, neither sentinel (nothing was
+// applied); after it, ErrEnrichApplied (the file was applied, clears
+// included); an apply that fails, ErrEnrichApplyStopped.
 func TestALoadStopsWhereItsSourceLockIsLost(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, kevBody)
@@ -994,23 +1025,36 @@ func TestALoadStopsWhereItsSourceLockIsLost(t *testing.T) {
 	t.Cleanup(srv.Close)
 	pointAt(t, &kevCatalogueURL, srv.URL)
 	for _, c := range []struct {
-		lostAt int
-		calls  string
+		lostAt   int
+		applyErr error
+		calls    string
+		stage    error // nil: neither sentinel
 	}{
-		{1, "lock,hold,confirm,unlock"},
-		{2, "lock,hold,confirm,snapshot,confirm,unlock"},
+		{1, nil, "lock,hold,confirm,unlock", nil},
+		{2, nil, "lock,hold,confirm,snapshot,confirm,unlock", ErrEnrichApplied},
+		{0, errors.New("the third batch failed"), "lock,hold,confirm,snapshot,unlock", ErrEnrichApplyStopped},
 	} {
 		store := newFakeEnrichStore()
-		store.lostAt = c.lostAt
+		store.lostAt, store.applyErr = c.lostAt, c.applyErr
 		_, err := LoadKEV(context.Background(), store, quiet(), EnrichOptions{})
 		if err == nil {
-			t.Errorf("the lock lost at confirmation %d: the load did not fail", c.lostAt)
+			t.Errorf("the lock lost at confirmation %d, apply error %v: the load did not fail", c.lostAt, c.applyErr)
+			continue
 		}
 		if store.did() != c.calls {
 			t.Errorf("the lock lost at confirmation %d: calls %s, want %s", c.lostAt, store.did(), c.calls)
 		}
 		if st := store.state[db.SourceKEV]; st.Stamp != "" {
 			t.Errorf("the lock lost at confirmation %d: the file %q was recorded as applied", c.lostAt, st.Stamp)
+		}
+		for _, sentinel := range []error{ErrEnrichApplied, ErrEnrichApplyStopped} {
+			if got, want := errors.Is(err, sentinel), sentinel == c.stage; got != want {
+				t.Errorf("the lock lost at confirmation %d, apply error %v: errors.Is(err, %q) = %v, want %v (err: %v)",
+					c.lostAt, c.applyErr, sentinel, got, want, err)
+			}
+		}
+		if c.applyErr != nil && !errors.Is(err, c.applyErr) {
+			t.Errorf("the apply's own error is lost: %v", err)
 		}
 	}
 }

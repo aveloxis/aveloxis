@@ -159,14 +159,48 @@ const EnrichEUVDFileNotRead = "the file of the whole exploited list was not read
 // errSameFile: the source's file is the one already applied.
 var errSameFile = errors.New("the source's file is the one already applied")
 
+// Where a failed load stopped, when that was at its apply or after it
+// (VA-3, round 1 of the chunk-2 review: the loop reported every failure as
+// "nothing was cleared", including a load whose apply had completed). A
+// load that fails with neither stopped before its apply: nothing was
+// applied and nothing cleared (a failed read may have added what it did
+// read; it never clears).
+var (
+	// ErrEnrichApplyStopped: the apply began and did not complete. It
+	// writes in batches, so what it wrote before it stopped stays, clears
+	// included; the file is not recorded as applied, and the next load
+	// applies the source's file again.
+	ErrEnrichApplyStopped = errors.New("the apply stopped before it completed")
+	// ErrEnrichApplied: the apply completed, clears included, and a step
+	// after it failed (the error names which).
+	ErrEnrichApplied = errors.New("the file was applied and a later step failed")
+)
+
+// loadStageError carries the stage a load stopped at beside its error,
+// without changing the error's text: errors.Is finds either.
+type loadStageError struct {
+	stage error
+	err   error
+}
+
+func (e *loadStageError) Error() string   { return e.err.Error() }
+func (e *loadStageError) Unwrap() []error { return []error{e.err, e.stage} }
+
 // sourceFile is a source's file after it was fetched and read whole: what
 // it calls itself, its rows, and how to apply it under a guard. note is
 // what the read went without, for the outcome (EnrichOutcome.Note).
+//
+// additions is what a read that FAILED may still apply, returned beside
+// its error: assertions to add, never a clear (EUVD's partial walk). The
+// load applies it under its lock's confirmation, as it applies a whole
+// file (VA-2, round 1 of the chunk-2 review: the reader added them itself,
+// before any confirmation, so a load that had lost its lock still wrote).
 type sourceFile struct {
-	stamp string
-	rows  int
-	note  string
-	apply func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
+	stamp     string
+	rows      int
+	note      string
+	apply     func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
+	additions func(ctx context.Context) (db.AdvisoryFactLoad, error)
 }
 
 // sourceReader fetches and reads a source's file. prev is the source's
@@ -182,10 +216,13 @@ type sourceReader func(ctx context.Context, store enrichStore, logger *slog.Logg
 //
 // The lock is a database session's (db.HoldAdvisorySourceLock), held idle
 // across the fetch, and can be lost while the load goes on (R2L-5). It is
-// confirmed on its session before the apply, so a load that lost it applies
-// nothing, and again before the file is recorded as applied: a lock lost
-// during the apply leaves the file unrecorded, and the next load applies it
-// again whole. What is left is the apply itself, on other connections: a
+// confirmed on its session before the apply (and before a failed read's
+// additions), so a load that lost it applies nothing, and again before the
+// file is recorded as applied: a lock lost during the apply leaves the file
+// unrecorded, and the next load applies it again whole. A failure at the
+// apply or after it carries its stage (ErrEnrichApplyStopped,
+// ErrEnrichApplied), so its caller does not report that nothing was
+// cleared. What is left is the apply itself, on other connections: a
 // second loader can take the lock lost during it and apply at the same
 // time; the stamp it records may then stand over a mixed result until the
 // source's file next changes.
@@ -219,6 +256,15 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		return out, nil
 	}
 	if err != nil {
+		// What the failed read did read is added, under the lock like
+		// any apply. A shutdown asks nothing more.
+		if file.additions != nil && ctx.Err() == nil {
+			if cerr := lock.Confirm(ctx); cerr != nil {
+				err = fmt.Errorf("%w (and its lock could not be confirmed held, so what was read was not added: %v)", err, cerr)
+			} else if _, aerr := file.additions(ctx); aerr != nil {
+				err = fmt.Errorf("%w (and adding what was read failed: %v)", err, aerr)
+			}
+		}
 		return out, fmt.Errorf("loading source %s: %w", source, err)
 	}
 	out.Stamp, out.Note = file.stamp, file.note
@@ -241,17 +287,17 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		return out, fmt.Errorf("source %s: its lock could not be confirmed held before the apply, so nothing was applied: %w", source, err)
 	}
 	if out.Load, err = file.apply(ctx, guard); err != nil {
-		return out, fmt.Errorf("loading source %s: %w", source, err)
+		return out, &loadStageError{ErrEnrichApplyStopped, fmt.Errorf("loading source %s: its apply stopped before it completed; what it wrote stays, and the file is not recorded as applied, so the next load applies it again: %w", source, err)}
 	}
 	if err := lock.Confirm(ctx); err != nil {
-		return out, fmt.Errorf("source %s: its lock could not be confirmed held after the apply, so the file is not recorded as applied and the next load applies it again: %w", source, err)
+		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("source %s: its lock could not be confirmed held after the apply, so the file is not recorded as applied and the next load applies it again: %w", source, err)}
 	}
 	if err := store.RecordAdvisorySourceLoad(ctx, source, file.stamp, file.rows); err != nil {
-		return out, fmt.Errorf("recording the load of source %s: %w", source, err)
+		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("recording the load of source %s: %w", source, err)}
 	}
 	// The first load is complete: its held stamps may settle.
 	if err := store.EndAdvisorySourceHold(ctx, source); err != nil {
-		return out, fmt.Errorf("ending the first-load hold of source %s: %w", source, err)
+		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("ending the first-load hold of source %s: %w", source, err)}
 	}
 	if out.Load.HeldClears > 0 {
 		logger.Error("an enrichment source's file would clear more advisory facts than the configured share; its additions were applied and its removals are HELD, so those facts may be stale. Review the source, then run: aveloxis advisory-sources confirm "+source,
@@ -517,12 +563,15 @@ func readEUVD(ctx context.Context, store enrichStore, logger *slog.Logger, _ db.
 		// What the walk read, then what only the file gave.
 		ids := unionIDs(walked, dump.IDs)
 		if walkErr != nil {
-			if len(ids) > 0 && ctx.Err() == nil {
-				if _, err := store.AddExploitedAssertions(ctx, db.SourceEUVD, ids); err != nil {
-					return sourceFile{}, fmt.Errorf("%w (and adding what the file and the walk did read failed: %v)", walkErr, err)
+			// What the file and the walk did read is added (never a
+			// clear) by the load, under its lock (loadSource).
+			var failed sourceFile
+			if len(ids) > 0 {
+				failed.additions = func(ctx context.Context) (db.AdvisoryFactLoad, error) {
+					return store.AddExploitedAssertions(ctx, db.SourceEUVD, ids)
 				}
 			}
-			return sourceFile{}, fmt.Errorf("the walk did not complete, so nothing was cleared: %w", walkErr)
+			return failed, fmt.Errorf("the walk did not complete, so nothing was cleared: %w", walkErr)
 		}
 		return sourceFile{stamp: strconv.Itoa(total) + " entries", rows: items, note: note, apply: func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
 			return store.ApplyExploitedSnapshot(ctx, db.SourceEUVD, ids, guard)

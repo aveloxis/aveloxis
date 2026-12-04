@@ -2994,6 +2994,13 @@ func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.L
 	// the table: a database that ran a build in between has the table
 	// without it (review round 5; SR-8).
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_settings", "relink_on", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// The band became nullable at the same release (a row can exist for
+	// the re-link switch before any band is stored); the same databases
+	// have it NOT NULL, and SetAdvisoryRelink's insert of a row with no band
+	// failed on every start there (C-F1, round 1 of the chunk-2 review).
+	// Idempotent: a nullable column stays so. One row, no rewrite.
+	execMigrationStep(ctx, pg, logger, errs, "v0.29.244 advisory_settings band DROP NOT NULL",
+		`ALTER TABLE aveloxis_ops.advisory_settings ALTER COLUMN likely_upper DROP NOT NULL, ALTER COLUMN likely_lower DROP NOT NULL`)
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited", "BOOLEAN NOT NULL DEFAULT FALSE")
 	// 0.29.238's two columns (review round 1, D3): they had no guard, so a
 	// database that ran exactly 0.29.237, which creates the table without

@@ -44,7 +44,7 @@ The key structural point: **the two email-bearing origins (commits, mailing-list
 
 ## Contract rules
 
-The thirteen rules below define what the system promises about contributor data. They are referenced by ID throughout the codebase (search for "R1", "R2", etc. in code comments) and in the private `summary/02-contract.md` design document.
+The thirteen rules below define what the system promises about contributor data. They are referenced by ID throughout the codebase (search for "R1", "R2", etc. in code comments).
 
 ### R1: Identity-key determinism
 
@@ -66,7 +66,7 @@ The partial unique index `idx_contributors_login` enforces that no two rows shar
 
 A numbered account whose login another account's row holds also has an empty `cntrb_login`, with its login in `gh_login` or `gl_username`: a login is not an identity, and the index does not make it one. See [Login is not identity](#login-is-not-identity).
 
-**What `cntrb_login` holds: a forge username, never a person's name (operator, 2026-11-29).** The column is the login a forge gave for the contributor when it was first observed. A person who is known only by an address has an empty `cntrb_login`: a mailing-list sender, and a git author from a forge listing that gives a name and an address but no username and no user id (GitLab's `/projects/:id/repository/contributors`). Such a git author is stored by `EnsureGitAuthorContributors` (`internal/db/git_author_contributors.go`) as an email-only contributor: `cntrb_login` empty, the address in `cntrb_email` and `cntrb_canonical`, the author name in `cntrb_full_name`, one `contributors_aliases` row for the address, no `contributor_identities` row. It is found again by the address, in any letter case, and never by the name. Two addresses with one author name are two rows. An entry with no usable address (none, a GitHub noreply address, an automated sender's) makes no row: a name alone identifies nobody. An address that is a registered mailing list's is not recognised by that rule (only the database function `is_automation_email` knows the registered lists), so a git author with a list's address gets a row, as it did before. An existing row the address finds is not written at all: no column of it changes, the author name included, and no alias is written for it. The name is written only on a row this path makes, when it makes it. A name longer than 1,344 bytes (`MaxGitAuthorNameBytes`: what still fits an entry of the index on the lower-cased name in the worst case) is left out and the author is stored without one.
+**What `cntrb_login` holds: a forge username, never a person's name.** The column is the login a forge gave for the contributor when it was first observed. A person who is known only by an address has an empty `cntrb_login`: a mailing-list sender, and a git author from a forge listing that gives a name and an address but no username and no user id (GitLab's `/projects/:id/repository/contributors`). Such a git author is stored by `EnsureGitAuthorContributors` (`internal/db/git_author_contributors.go`) as an email-only contributor: `cntrb_login` empty, the address in `cntrb_email` and `cntrb_canonical`, the author name in `cntrb_full_name`, one `contributors_aliases` row for the address, no `contributor_identities` row. It is found again by the address, in any letter case, and never by the name. Two addresses with one author name are two rows. An entry with no usable address (none, a GitHub noreply address, an automated sender's) makes no row: a name alone identifies nobody. An address that is a registered mailing list's is not recognised by that rule (only the database function `is_automation_email` knows the registered lists), so a git author with a list's address gets a row, as it did before. An existing row the address finds is not written at all: no column of it changes, the author name included, and no alias is written for it. The name is written only on a row this path makes, when it makes it. A name longer than 1,344 bytes (`MaxGitAuthorNameBytes`: what still fits an entry of the index on the lower-cased name in the worst case) is left out and the author is stored without one.
 
 Before that change the GitLab listing's author name was written to `cntrb_login`. Three things followed, and none can happen to a row made since: the name was looked up on GitHub as if it were a GitHub login; a forge user whose login equalled the name was matched to the author's row by login and its identity written onto it; and two people with one author name shared a row. **Rows written before the change are not corrected by it.** They keep the name in `cntrb_login`, and whatever was written onto them. When such a row holds the author's address as its `cntrb_email`, it is the row the address finds: the author observed again makes no second row and changes nothing on the old one. When it holds another address (a second person with the same author name, who was folded into the first person's row), the second address gets a row of its own from then on. A staged contributor payload that an earlier release wrote with the name as its login and that this release processes is stored by its address in the same way.
 
@@ -327,8 +327,8 @@ The pull-request owner references of GitHub's GraphQL path carry the owner's num
 - **The GitHub profile enrichment leaves a row whose login changed hands unfilled.** Its login answers for another account, so nothing is written, and it is asked again after each cooldown (one request every 30 days) for as long as it stays thin. Asking GitHub by the row's number instead would fill it; that is not built.
 - **A row with an empty `cntrb_login`** is not offered to the GitHub profile enrichment and is not a candidate of `migrate-cntrb-ids`.
 - **A login alone still decides when there is no number.** A reference with no user number goes to the row that holds its login, a soft-deleted one included.
-- **One GitLab server is collected.** A user number is an identity only on the server that issued it, and each server is its own `platform_id` (summary/77, the operator's decision): `contributor_identities` (unique on `platform_id` and the number), the login history and the derived id's byte 0 all carry it, and the rules read a user of another server as another forge (rule 2), never as "same number, same person". No code on this release observes a server other than github.com and the configured GitLab instance: registering servers and collecting from a second one are 0.30.0's. Until then a GitLab repository on any other host is stored as generic git at its add and collected git-only (the host guard, [collection pipeline](../guide/collection-pipeline.md)), so no other server's users are written.
-- **The per-forge mirror columns describe one account each.** `gh_*` mirror the row's github.com account. `gl_username`, `gl_web_url`, `gl_avatar_url`, `gl_full_name` and `gl_state` mirror the row's account on any GitLab server, and `gl_id` the account on server 2 only (0.30.0's rule, the operator's choice of 2026-12-02). A server-2 account's username is kept: a server other than 2 writes the `gl_*` mirror only on a row whose `gl_id` holds no number. A row with no server-2 account shows the most recently observed GitLab username. The identity rows keep each account apart. Each mirror column has a registered write policy.
+- **One GitLab server is collected.** A user number is an identity only on the server that issued it, and each server is its own `platform_id`: `contributor_identities` (unique on `platform_id` and the number), the login history and the derived id's byte 0 all carry it, and the rules read a user of another server as another forge (rule 2), never as "same number, same person". No code on this release observes a server other than github.com and the configured GitLab instance: registering servers and collecting from a second one are 0.30.0's. Until then a GitLab repository on any other host is stored as generic git at its add and collected git-only (the host guard, [collection pipeline](../guide/collection-pipeline.md)), so no other server's users are written.
+- **The per-forge mirror columns describe one account each.** `gh_*` mirror the row's github.com account. `gl_username`, `gl_web_url`, `gl_avatar_url`, `gl_full_name` and `gl_state` mirror the row's account on any GitLab server, and `gl_id` the account on server 2 only (0.30.0's rule). A server-2 account's username is kept: a server other than 2 writes the `gl_*` mirror only on a row whose `gl_id` holds no number. A row with no server-2 account shows the most recently observed GitLab username. The identity rows keep each account apart. Each mirror column has a registered write policy.
 
 ---
 
@@ -407,7 +407,7 @@ The two email-resolve tickers (`runSearchResolve` for contributor rows, `runMail
 
 ### Shared email→identity resolution
 
-Two origins carry a bare email rather than a platform login: **git commit authors** and **mailing-list senders**. Both resolve that email through ONE shared function so the two paths can never drift on what "resolve an email" means (operator directive, 2026-06-04: *"one shared piece of code for these two distinct but highly similar use cases"*). It lives in `internal/collector/email_identity_resolver.go`:
+Two origins carry a bare email rather than a platform login: **git commit authors** and **mailing-list senders**. Both resolve that email through ONE shared function so the two paths can never drift on what "resolve an email" means. It lives in `internal/collector/email_identity_resolver.go`:
 
 ```
 ResolveEmailToIdentity(store, client, email)
@@ -610,7 +610,7 @@ Most likely cause: a platform-user rename, where the old login still appears in 
 -- Two cntrb rows sharing a gh_user_id (definite duplicate)
 SELECT gh_user_id, count(*) AS rows, array_agg(cntrb_login)
 FROM aveloxis_data.contributors
-WHERE gh_user_id IS NOT NULL
+WHERE gh_user_id > 0
 GROUP BY gh_user_id
 HAVING count(*) > 1;
 ```
@@ -664,14 +664,14 @@ Contributors are created lazily from any UserRef — issue reporter, PR author, 
 
 ## Diagnostic queries
 
-Run these against the production DB (see operator-private docs for connection details). All are read-only.
+Run these against your database. All are read-only.
 
 ```sql
 -- 1. Counts by data quality bucket
 SELECT
-  count(*) FILTER (WHERE gh_user_id IS NOT NULL) AS with_gh_user_id,
-  count(*) FILTER (WHERE gl_id IS NOT NULL) AS with_gl_id,
-  count(*) FILTER (WHERE gh_user_id IS NULL AND gl_id IS NULL) AS email_only,
+  count(*) FILTER (WHERE gh_user_id > 0) AS with_gh_user_id,
+  count(*) FILTER (WHERE gl_id > 0) AS with_gl_id,
+  count(*) FILTER (WHERE COALESCE(gh_user_id, 0) = 0 AND COALESCE(gl_id, 0) = 0) AS email_only,
   count(*) FILTER (WHERE cntrb_canonical = '' AND gh_login != '') AS gh_login_no_canonical,
   count(*) FILTER (WHERE cntrb_company = '' AND cntrb_location = '') AS thin,
   count(*) AS total
@@ -682,7 +682,7 @@ FROM aveloxis_data.contributors;
 -- 2. Find duplicate-by-gh_user_id (R3 rename casualties or worse)
 SELECT gh_user_id, count(*) AS dup_count, array_agg(cntrb_login ORDER BY data_collection_date DESC)
 FROM aveloxis_data.contributors
-WHERE gh_user_id IS NOT NULL
+WHERE gh_user_id > 0
 GROUP BY gh_user_id
 HAVING count(*) > 1
 ORDER BY dup_count DESC
@@ -770,7 +770,7 @@ HAVING count(*) > 1;
 SELECT c.cntrb_id, c.cntrb_login, c.gh_login, c.gh_user_id
 FROM aveloxis_data.contributors c
 WHERE COALESCE(c.cntrb_deleted, 0) = 0
-  AND c.gh_user_id IS NOT NULL
+  AND c.gh_user_id > 0
   AND EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
               WHERE i.cntrb_id = c.cntrb_id AND i.platform_id = 1 AND i.platform_user_id > 0)
   AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributor_identities i
@@ -780,7 +780,7 @@ WHERE COALESCE(c.cntrb_deleted, 0) = 0
 SELECT c.cntrb_id, c.gh_login, c.gl_username, c.gh_user_id, c.gl_id
 FROM aveloxis_data.contributors c
 WHERE c.cntrb_login = '' AND COALESCE(c.cntrb_deleted, 0) = 0
-  AND (c.gh_user_id IS NOT NULL OR c.gl_id IS NOT NULL);
+  AND (c.gh_user_id > 0 OR c.gl_id > 0);
 ```
 
 ---
@@ -799,7 +799,7 @@ The remaining residual case: a duplicate where the loser's email never gets re-o
 -- Coalesce duplicate rows by gh_user_id, picking the most recently collected
 SELECT DISTINCT ON (gh_user_id) cntrb_id, gh_user_id, cntrb_login, ...
 FROM aveloxis_data.contributors
-WHERE gh_user_id IS NOT NULL
+WHERE gh_user_id > 0
 ORDER BY gh_user_id, data_collection_date DESC;
 ```
 
@@ -816,7 +816,7 @@ GitLab does not expose all the fields GitHub does. The accepted limitations (the
 - **Contributor identity URL fields** (`gh_followers_url`, `gh_starred_url`, etc.) — GitHub-specific denormalized fields with no GitLab equivalent.
 - **Search-by-email on GitLab** — admin-only on gitlab.com; `runSearchResolve` produces no GitLab hits in practice.
 - **GitLab profiles are enriched for members only, and only two fields (0.29.283).** A contributor with a GitLab user id (a project member, or the author of an issue, merge request or comment) and no GitHub evidence is looked up on the configured GitLab instance by that id, and the profile's company and location fill empty columns. Nothing else of the profile is written: not `public_email`, so `cntrb_canonical` has no GitLab source, and the commit resolver does not run for GitLab repositories. A GitLab git contributor, which GitLab lists by author name and address only, has no id and is looked up nowhere on GitLab; it is a contributor known by its address, with an empty `cntrb_login` ([R3](#r3-cntrb_login-partial-uniqueness)), and like every row with an address and no GitHub user id it is a candidate of the address search. `cntrb_email` holds what the GitLab listings carried (the `email` or `public_email` of a user object, or for the contributors listing the git author's address). The lookup asks only the GitLab instance it first asked for this database: a GitLab user id is a number of one instance, so after `gitlab.base_url` is pointed at another instance the lookup stays off (one warning in the log) and collection goes on. The instance is recorded as its web address without the scheme, in the row `gitlab-enrichment-instance` of `aveloxis_ops.program_markers`. When the same instance only changed its address (a new host name), record the new one with `UPDATE aveloxis_ops.program_markers SET cursor_text = '<host and path, lower case, no scheme, no trailing slash>' WHERE marker = 'gitlab-enrichment-instance';`. That row is also the switch for the lookup alone: a value that is not the configured instance keeps it off. A lookup that gets no answer is not stamped; that contributor rests (one hour, then four, then nine, up to a week, for the life of the process) before it is asked again, and two lookups in a row with no answer end the tick's pass (0.29.287). Before 0.29.283 the GitHub enrichment picked logins with no check of the forge, and a GitHub account with the same login as a GitLab contributor filled that contributor's company, location and `cntrb_canonical`.
-- **GitLab's git contributors have no username.** GitHub's `/repos/{owner}/{repo}/contributors` lists accounts (a login and a user id each; Aveloxis does not ask for the anonymous entries). GitLab's `/projects/:id/repository/contributors` lists git authors: a name, an address and commit counts. Aveloxis stores each one that has a usable address as a contributor known by that address (empty `cntrb_login`, the name in `cntrb_full_name`), and stores none for an entry without one. Nothing links the row to a project in `contributor_repo`, and the commit resolver, which stamps commits with a contributor, runs for GitHub repositories only. The row is read all the same: the daily commit table attributes a day's commits at read time to the one live contributor whose `cntrb_email` or `cntrb_canonical` is the commit's author address, then to the owner of an alias for it (`dailyAuthorIdentitySQL`), on every platform, and that feeds the commits column of the top contributors, the contributors and committers series and retention. What moves with this change: commits by an address that had no contributor row before (a person's second address, or the second of two people who shared an author name and so a row) are now attributed to that address's new row, and such a repository shows more contributors. Commits by an address that already had a row under the author's name were attributed to that row before and still are. A GitLab member and a git author with the same person behind them are two rows unless the member's row holds the author's address.
+- **GitLab's git contributors have no username.** GitHub's `/repos/{owner}/{repo}/contributors` lists accounts (a login and a user id each; Aveloxis does not ask for the anonymous entries). GitLab's `/projects/:id/repository/contributors` lists git authors: a name, an address and commit counts. Aveloxis stores each one that has a usable address as a contributor known by that address (empty `cntrb_login`, the name in `cntrb_full_name`), and stores none for an entry without one. Nothing links the row to a project in `contributor_repo`, and the commit resolver, which stamps commits with a contributor, runs for GitHub repositories only. The row is read all the same: the daily commit table attributes a day's commits at read time to the one live contributor whose `cntrb_email` or `cntrb_canonical` is the commit's author address, then to the owner of an alias for it (`dailyAuthorIdentitySQL`), on every platform, and that feeds the commits column of the top contributors, the contributors and committers series and retention. What moves with this change: commits by an address that had no contributor row before (a person's second address, or the second of two people who shared an author name and so a row) are now attributed to that address's new row, and such a repository shows more contributors. Commits by an address that already had a row under the author's name were attributed to that row before and still are. A GitLab member and a git author with the same person behind them are two rows unless the member's row holds the author's address. On GitLab, a failure of the repository-contributors listing (`/projects/:id/repository/contributors`, the git authors) after the client's retries is logged as a WARN with the error's kind and counted on the job's closing line (`optional_listings_failed`), and does not fail the collection: the project members, the listing with user ids, were collected before it, and the authors come from the commits as well. GitHub's contributors listing is one listing of accounts, and its failure still fails the job.
 - **A GitLab rename is not followed on the contributor row.** `contributors.gl_username` is filled once, when empty, and no path updates it when the user renames; `contributors.gh_login` follows a GitHub rename. The identity row's `login` and the login history do follow a GitLab rename. Not a GitLab API limitation: planned work.
 
 ### Cooldown windows are 30 days, not configurable

@@ -166,7 +166,7 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 	// failure degrades to no attribution, never a 500.
 	var chains *chainIndex
 	for _, v := range rows {
-		if v.DependencyKind == "transitive" && v.ResolvedAt == nil {
+		if servesChain(v) {
 			edges, eerr := s.store.GetRepoLockfileEdges(r.Context(), repoID)
 			if eerr != nil {
 				s.partialAnswer(r, eerr, "lockfile edge lookup failed — findings served without attribution", "repo_id", repoID, "error", eerr)
@@ -197,7 +197,7 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 		// graph to it could name a path that never produced the
 		// finding (and implies live exposure where none exists).
 		// Historical edge snapshots are not retained — honest absence.
-		if chains != nil && v.DependencyKind == "transitive" && v.ResolvedAt == nil {
+		if chains != nil && servesChain(v) {
 			out[len(out)-1].IntroducedBy, out[len(out)-1].IntroducedByTotalRoots = chains.chainsFor(v.Ecosystem, v.PackageName)
 		}
 	}
@@ -241,6 +241,20 @@ func (s *Server) handleRepoVulnerabilities(w http.ResponseWriter, r *http.Reques
 		resp["time_to_close"] = vulnclass.TimeToClose(rows, in.Coverage.FirstScanAt)
 	}
 	s.writeJSON(w, r, resp)
+}
+
+// servesChain says whether a finding is given the chains that introduce its
+// package (introduced_by): a transitive finding that is live. Round-19:
+// CURRENT findings only, since the chains are drawn from the current
+// lockfile edges. VS-1 (round 1 of the chunk-2 review): and not withdrawn,
+// the Go twin of liveFindingSQL; an open finding whose advisory was
+// withdrawn is no exposure, and naming the path that brought it in implied
+// one. The edges are read only when some finding qualifies.
+func servesChain(v *model.VulnerabilityRow) bool {
+	if v.DependencyKind == "transitive" && v.ResolvedAt == nil {
+		return vulnclass.Of(v) != vulnclass.Withdrawn
+	}
+	return false
 }
 
 // sourceValuesJSON is a row's values by source. Severity always names the

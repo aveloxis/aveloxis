@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/model"
 )
 
 // The Maven half of the build-tool harness (build_tools_harness_test.go).
@@ -480,6 +482,130 @@ func mavenToolCases() []toolCase {
 	}
 }
 
+// mavenWholeReviewCases are the trees of the whole-program review's first
+// round of the Maven reader (M-1 to M-4; mvn_whole_review1_test.go pins the
+// reader's answers to these without Maven). Each is one rule.
+func mavenWholeReviewCases() []toolCase {
+	rootMarker := "${project.rootDirectory}/rootmarker"
+	return []toolCase{
+		// M-4: a dependency's <exclusions> written before its coordinates.
+		// (That the excluded x:y is no row is pinned without Maven: the
+		// harness compares only a dependency one side has.)
+		{name: "exclusions written before the coordinates",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app")),
+				"app/pom.xml": hChild("root", "", "app", hDeps(wr1Excluding("m", "1.0"))),
+			}, subjects: hAppM},
+		{name: "a default profile's dependency with its exclusions first",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app")),
+				"app/pom.xml": hChild("root", "", "app", hProfiles(hProfile("d", hByDefault, hDeps(wr1Excluding("m", "1.0"))))),
+			}, subjects: hAppM},
+		{name: "a managed dependency with its exclusions first",
+			files: map[string]string{
+				"pom.xml": hRoot("root", hModules("app"), hManaged(r4dep("g", "m", "1.0"))),
+				"app/pom.xml": hChild("root", "", "app", hDeps("<dependency><exclusions><exclusion><groupId>x</groupId><artifactId>y</artifactId></exclusion></exclusions>"+
+					"<groupId>g</groupId><artifactId>m</artifactId><type>jar</type></dependency>")),
+			}, subjects: hAppM},
+		{name: "a coordinate's tag with white space before its >",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app")),
+				"app/pom.xml": hChild("root", "", "app", hDeps("<dependency><groupId >g</groupId><artifactId>m</artifactId><version>1.0</version></dependency>")),
+			}, subjects: hAppM},
+
+		// M-1: an import is decided on the type and scope as interpolated.
+		{name: "an import whose type is a property that is pom",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app", "bom"), hProps("bt", "pom")),
+				"app/pom.xml": hChild("root", "", "app", hManaged(wr1Import("${bt}", "import", "bom")), hDeps(r4dep("g", "m", ""))),
+				"bom/pom.xml": hBom(hManaged(r4dep("g", "m", "2.0"))),
+			}, subjects: hAppM},
+		{name: "an import by a property type, then a plain import", files: wr1TwoBoms(wr1Import("${bt}", "import", "bom"), hProps("bt", "pom")), subjects: hAppM},
+		{name: "an import by a property scope, then a plain import", files: wr1TwoBoms(wr1Import("pom", "${sc}", "bom"), hProps("sc", "import")), subjects: hAppM},
+		{name: "an import by a property type and scope, then a plain import", files: wr1TwoBoms(wr1Import("${bt}", "${sc}", "bom"), hProps("bt", "pom", "sc", "import")), subjects: hAppM},
+		{name: "a property type that is jar with scope import is no import", files: wr1TwoBoms(wr1Import("${bt}", "import", "bom"), hProps("bt", "jar")), subjects: hAppM},
+		{name: "a property scope that is compile with type pom is no import", files: wr1TwoBoms(wr1Import("pom", "${sc}", "bom"), hProps("sc", "compile")), subjects: hAppM},
+		{name: "a type a property nothing sets is no import", files: wr1TwoBoms(wr1Import("${nothing}", "import", "bom"), ""), subjects: hAppM},
+		{name: "a parent's import by a scope the child sets",
+			files: map[string]string{
+				"pom.xml":      hRoot("root", hModules("app", "bom", "bom2"), hManaged(wr1Import("pom", "${sc}", "bom"), r4import("t", "bom2", "1"))),
+				"app/pom.xml":  hChild("root", "", "app", hProps("sc", "import"), hDeps(r4dep("g", "m", ""))),
+				"bom/pom.xml":  hBom(hManaged(r4dep("g", "m", "2.0"))),
+				"bom2/pom.xml": hPom("<groupId>t</groupId><artifactId>bom2</artifactId><version>1</version><packaging>pom</packaging>", hManaged(r4dep("g", "m", "3.0"))),
+			}, subjects: hAppM},
+		{name: "an imported BOM's import by a scope it sets",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app", "bom", "bom2", "bom3")),
+				"app/pom.xml": hChild("root", "", "app", hManaged(r4import("t", "bom3", "1")), hDeps(r4dep("g", "m", ""))),
+				"bom3/pom.xml": hPom("<groupId>t</groupId><artifactId>bom3</artifactId><version>1</version><packaging>pom</packaging>",
+					hProps("sc", "import"), hManaged(wr1Import("pom", "${sc}", "bom"), r4import("t", "bom2", "1"))),
+				"bom/pom.xml":  hBom(hManaged(r4dep("g", "m", "2.0"))),
+				"bom2/pom.xml": hPom("<groupId>t</groupId><artifactId>bom2</artifactId><version>1</version><packaging>pom</packaging>", hManaged(r4dep("g", "m", "3.0"))),
+			}, subjects: hAppM},
+		{name: "a default profile makes an entry an import by its scope", files: wr1ProfileTree(wr1Import("${bt}", "compile", "bom"), wr1Import("${bt}", "import", "bom")), subjects: hAppM},
+		{name: "a default profile makes an import an entry by its scope", files: wr1ProfileTree(wr1Import("${bt}", "import", "bom"), wr1Import("${bt}", "compile", "bom")), subjects: hAppM},
+		{name: "a default profile makes a later entry an import by its scope", files: wr1ProfileTreeAfter(hByDefault), subjects: hAppM},
+		{name: "an import by a property type manages nothing itself",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app", "bom"), hProps("bt", "pom"), hManaged(wr1Import("${bt}", "import", "bom"))),
+				"app/pom.xml": hChild("root", "", "app", hDeps("<dependency><groupId>t</groupId><artifactId>bom</artifactId><type>pom</type></dependency>")),
+				"bom/pom.xml": hBom(hManaged(r4dep("g", "m", "2.0"))),
+			}, subjects: []toolSubject{{manifest: "app/pom.xml", module: "app", dep: "t:bom"}}},
+		{name: "a pom-typed entry by a scope that is compile manages the pom",
+			files: map[string]string{
+				"pom.xml":     hRoot("root", hModules("app", "bom"), hProps("sc", "compile"), hManaged(wr1Import("pom", "${sc}", "bom"))),
+				"app/pom.xml": hChild("root", "", "app", hDeps("<dependency><groupId>t</groupId><artifactId>bom</artifactId><type>pom</type></dependency>")),
+				"bom/pom.xml": hBom(hManaged(r4dep("g", "m", "2.0"))),
+			}, subjects: []toolSubject{{manifest: "app/pom.xml", module: "app", dep: "t:bom"}}},
+
+		// M-2: ${project.rootDirectory} in a <file> activation.
+		{name: "rootDirectory: no .mvn, the marker at the root", files: hWith(hFileProfile("exists", rootMarker), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: a .mvn at the root, the marker at the root", files: hWith(hFileProfile("exists", rootMarker), "rootmarker", "x", ".mvn/keep", ""), subjects: hAppM},
+		{name: "rootDirectory: a .mvn in the module, the marker at the root", files: hWith(hFileProfile("exists", rootMarker), "rootmarker", "x", "app/.mvn/keep", ""), subjects: hAppM},
+		{name: "rootDirectory: a .mvn in the module, the marker in the module", files: hWith(hFileProfile("exists", rootMarker), "app/rootmarker", "x", "app/.mvn/keep", ""), subjects: hAppM},
+		{name: "rootDirectory: no .mvn, the marker in the module only", files: hWith(hFileProfile("exists", rootMarker), "app/rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: the root's pom.xml", files: hFileProfile("exists", "${project.rootDirectory}/pom.xml"), subjects: hAppM},
+		{name: "rootDirectory: through a property of the pom", files: hWith(wr1RootTree(hProps("lib.version", "1.2.3", "rd", "${project.rootDirectory}"),
+			hProfiles(hProfile("f", hFile("exists", "${rd}/rootmarker"), hNineSet))), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: missing, the file there", files: hWith(hFileProfile("missing", rootMarker), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: missing, the file absent", files: hFileProfile("missing", rootMarker), subjects: hAppM},
+		{name: "rootDirectory: in the middle of the path", files: hWith(hFileProfile("exists", "x"+rootMarker), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: no separator after it", files: hWith(hFileProfile("exists", "${project.rootDirectory}rootmarker"), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: a file named .mvn in the module", files: hWith(hFileProfile("exists", rootMarker), "rootmarker", "x", "app/.mvn", "f"), subjects: hAppM},
+		{name: "rootDirectory: the root pom's own profile",
+			files: hWith(map[string]string{
+				"pom.xml": hRoot("app", hProps("lib.version", "1.2.3"), hDeps(r4dep("g", "m", "${lib.version}")), hProfiles(hProfile("f", hFile("exists", rootMarker), hNineSet))),
+			}, "rootmarker", "x"), subjects: []toolSubject{{manifest: "pom.xml", module: "app", dep: "g:m"}}},
+		{name: "rootDirectory: a property of the pom of that name", files: hWith(wr1RootTree(hProps("lib.version", "1.2.3", "project.rootDirectory", "nothere"),
+			hProfiles(hProfile("f", hFile("exists", rootMarker), hNineSet))), "rootmarker", "x"), subjects: hAppM},
+		{name: "rootDirectory: a -D of that name", files: hWith(hFileProfile("exists", rootMarker), "app/rootmarker", "x", ".mvn/maven.config", "-Dproject.rootDirectory=app\n"), subjects: hAppM},
+		{name: "rootDirectory: a -D of maven.multiModuleProjectDirectory", files: hWith(hFileProfile("exists", rootMarker), "rootmarker", "x", ".mvn/maven.config", "-Dmaven.multiModuleProjectDirectory=app\n"), subjects: hAppM},
+
+		// M-3: the session's directories in a -D of maven.config.
+		{name: "session.rootDirectory in a -D, a file activation by it", files: hWith(hFileProfile("exists", "${v}"), "rootmarker", "x", ".mvn/maven.config", "-Dv=${session.rootDirectory}/rootmarker\n"), subjects: hAppM},
+		{name: "maven.multiModuleProjectDirectory in a -D, a file activation by it", files: hWith(hFileProfile("exists", "${v}"), "rootmarker", "x", ".mvn/maven.config", "-Dv=${maven.multiModuleProjectDirectory}/rootmarker\n"), subjects: hAppM},
+		{name: "session.topDirectory in a -D, a file activation by it", files: hWith(hFileProfile("exists", "${v}"), "rootmarker", "x", ".mvn/maven.config", "-Dv=${session.topDirectory}/rootmarker\n"), subjects: hAppM},
+		{name: "session.rootDirectory through another -D", files: hWith(hFileProfile("exists", "${v}"), "rootmarker", "x", ".mvn/maven.config", "-Dv=${w}/rootmarker\n-Dw=${session.rootDirectory}\n"), subjects: hAppM},
+		{name: "session.rootDirectory in a -D, a property activation by it", files: hWith(hManagedTree(hProfiles(hProfile("f", hProperty("v", ""), hNineSet))), ".mvn/maven.config", "-Dv=${session.rootDirectory}\n"), subjects: hAppM},
+	}
+}
+
+// mavenWholeReviewKnownDifferences are the known differences of those
+// trees (knownBuildToolDifferences' rules; kept here, beside the trees).
+var mavenWholeReviewKnownDifferences = func() []knownDifference {
+	machine := "a <file> activation by a -D of maven.config that holds a directory of the building machine (a session directory, " +
+		"maven.multiModuleProjectDirectory): Maven decides it on that machine; the reader does not write the machine's directory into a value, and withholds"
+	var out []knownDifference
+	for _, c := range []string{"session.rootDirectory in a -D, a file activation by it", "maven.multiModuleProjectDirectory in a -D, a file activation by it",
+		"session.topDirectory in a -D, a file activation by it", "session.rootDirectory through another -D"} {
+		out = append(out, knownDifference{tool: "maven", caseName: c, manifest: "app/pom.xml", dep: "g:m",
+			toolSays: "9.9.9", readerSays: answerWithheldPrefix + model.VersionReasonProfileNotDetermined, class: classWithheld, rule: machine})
+	}
+	return append(out, knownDifference{tool: "maven", caseName: "rootDirectory: no separator after it", manifest: "app/pom.xml", dep: "g:m",
+		toolSays: "1.2.3", readerSays: answerWithheldPrefix + model.VersionReasonProfileNotDetermined, class: classWithheld,
+		rule: "the root directory's name with a name after it, at the top of the clone, is a directory beside the clone: the building machine's, and withheld"})
+}()
+
 // mavenModel is what one run of Maven said of one tree.
 type mavenModel struct {
 	// declared is, per module (artifactId), every version the effective
@@ -617,9 +743,9 @@ func TestTheMavenReaderAnswersAsMavenDoes(t *testing.T) {
 	requireBuildTool(t, "mvn")
 	localRepo := toolDir(t, "AVELOXIS_TEST_MAVEN_REPO")
 	logToolVersion(t, nil, "mvn")
-	known := newKnownDifferences(knownBuildToolDifferences)
+	known := newKnownDifferences(append(append([]knownDifference(nil), knownBuildToolDifferences...), mavenWholeReviewKnownDifferences...))
 	seen := map[string]bool{}
-	for _, c := range mavenToolCases() {
+	for _, c := range append(mavenToolCases(), mavenWholeReviewCases()...) {
 		if seen[c.name] {
 			t.Fatalf("two cases are named %q", c.name)
 		}

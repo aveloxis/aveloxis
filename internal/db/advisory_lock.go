@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,6 +24,11 @@ const advisoryUnlockTimeout = 10 * time.Second
 // session that has just taken a lock (keepLockSessionAlive). A variable only
 // so that a test can make it fail; nothing else assigns it.
 var lockSessionIdleTimeoutOffSQL = `SET idle_session_timeout = 0`
+
+// lockSessionIdleTimeoutResetSQL puts the session's own idle_session_timeout
+// back before a lock's connection returns to the pool (releaseChecked). A
+// variable only so that a test can make it fail; nothing else assigns it.
+var lockSessionIdleTimeoutResetSQL = `RESET idle_session_timeout`
 
 // heldAdvisoryLock is a session-level advisory lock and the pool connection
 // whose session holds it. The lock lives exactly as long as that session, so
@@ -38,7 +45,13 @@ type heldAdvisoryLock struct {
 	// lock was taken, and the release puts it back before the connection
 	// returns to the pool.
 	idleOff bool
-	logger  *slog.Logger
+	// lostLive: a statement on the lock's session found the session gone
+	// while the context it ran under was live, or the server said it had
+	// ended the session (sessionFailed). The lock was lost before any
+	// cancel, so the release says so at WARN whatever the holder's context
+	// is by then (closedByCancel).
+	lostLive atomic.Bool
+	logger   *slog.Logger
 }
 
 // name is how a log line names the lock.
@@ -59,23 +72,99 @@ func (l *heldAdvisoryLock) name() string {
 // release resets it before the connection goes back to the pool, so it
 // cannot reach a statement that is not a lock's (testdb's noIdleTimeout
 // turns it off for testdb's idle connections for the same reason; the
-// parameter exists from PostgreSQL 14, the documented minimum). A SET that
-// fails is said at WARN and the lock is kept: it is held as it was before
-// this, with the session exposed to the timeout.
+// parameter exists from PostgreSQL 14, the documented minimum).
+//
+// Every role may set it (it is a user-settable parameter), so a refused SET
+// means a server before PostgreSQL 14, which has no such setting (42704),
+// or a proxy between Aveloxis and the server that refuses SET. Either
+// refuses it for every lock, so the refusal is said at WARN once for the
+// store's connection pool and at DEBUG after (N4, the narrow check over 0.29.304; on a PostgreSQL 13
+// it was one WARN per repository scan). The lock is kept: it is held as it
+// was before 0.29.304, with the session exposed to the timeout. A SET that
+// finds the session already gone is not a refusal: it is a lock lost as it
+// was taken, which the release says (sessionFailed).
 func (s *PostgresStore) keepLockSessionAlive(ctx context.Context, l *heldAdvisoryLock) {
-	if _, err := l.conn.Exec(ctx, lockSessionIdleTimeoutOffSQL); err != nil {
-		if errors.Is(err, context.Canceled) {
-			// A shutdown, not a refused setting: the holder's next
-			// statement returns the context's error.
-			return
-		}
-		if s.logger != nil {
-			s.logger.Warn("advisory lock: could not turn idle_session_timeout off on the lock's session; the lock is held, and a server, role or database idle_session_timeout shorter than the time it is held idle ends the session and the lock with it",
-				"lock", l.name(), "error", err)
-		}
+	_, err := l.conn.Exec(ctx, lockSessionIdleTimeoutOffSQL)
+	if err == nil {
+		l.idleOff = true
 		return
 	}
-	l.idleOff = true
+	if l.conn.Conn().IsClosed() {
+		// The session ended under the SET: a shutdown that cut it off,
+		// or a session that was gone. Not a refused setting; the
+		// release says which it was.
+		l.sessionFailed(ctx, err)
+		return
+	}
+	if ctx.Err() != nil {
+		// A done context before the SET was sent: a shutdown, or a
+		// deadline that expired between the lock and the SET (L4, review
+		// of 0.29.305: errors.Is(err, context.Canceled) missed the
+		// deadline, which was then said as a refusal and spent the
+		// pool's one WARN). Not a refusal; the holder's next statement
+		// returns the context's error.
+		return
+	}
+	if s.logger == nil {
+		return
+	}
+	if s.idleOffRefusalSaid.CompareAndSwap(false, true) {
+		s.logger.Warn("advisory lock: could not turn idle_session_timeout off on a lock's session: the server refused the SET (a PostgreSQL before 14, which has no such setting, or a proxy that refuses SET). The lock is held, and a server, role or database idle_session_timeout shorter than the time a lock is held idle ends its session and the lock with it. Said once for this connection pool; later locks are said at DEBUG",
+			"lock", l.name(), "error", err)
+		return
+	}
+	s.logger.Debug("advisory lock: could not turn idle_session_timeout off on a lock's session: the server refused the SET again; the lock is held",
+		"lock", l.name(), "error", err)
+}
+
+// sessionFailed is told of every statement on the lock's own session that
+// failed (the SET, the confirm, a link's close). When the failure closed the
+// connection and the context the statement ran under was live, or the
+// server sent the error that ended the session (a FATAL: a terminated
+// backend, 57P01, an idle_session_timeout, 57P05), the session was lost
+// before any cancel, and lostLive records it. A failure under a cancelled
+// context that is not the server's FATAL is the cancel's own: pgx closes a
+// connection whose statement a context cut off.
+func (l *heldAdvisoryLock) sessionFailed(ctx context.Context, err error) {
+	if err == nil || !l.conn.Conn().IsClosed() {
+		return
+	}
+	if ctx.Err() == nil || serverEndedSession(err) {
+		l.lostLive.Store(true)
+	}
+}
+
+// serverEndedSession: err is the error the server sent as it ended the
+// session, severity FATAL or PANIC. The unlocalized severity (sent by every
+// supported server) is read, since the localized one follows lc_messages;
+// the localized one only when a server sent no other.
+func serverEndedSession(err error) bool {
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) {
+		return false
+	}
+	severity := pgErr.SeverityUnlocalized
+	if severity == "" {
+		severity = pgErr.Severity
+	}
+	return severity == "FATAL" || severity == "PANIC"
+}
+
+// closedByCancel says, read BEFORE the unlock, whether an unlock that fails
+// next fails because of the holder's cancel and not because the lock was
+// lost (N1, the narrow check over 0.29.304; R3P-4 read only the holder's
+// context, so a lock lost first and cancelled after was said at DEBUG). All
+// three must hold: the lock's connection is already closed (a cancel that
+// cut off a statement on the session closed it; a session the server ended
+// while nothing read it is not yet known to pgx, so its connection is still
+// open, the unlock is the first read and fails, and that is a lost lock),
+// no statement on the session found it gone first (lostLive), and the
+// holder's context is done (holderErr, the context the lock was taken
+// under). A lock lost while a cut-off statement was in flight on a session
+// nothing had read since, with no FATAL read back, cannot be told from the
+// cancel and is said at DEBUG.
+func (l *heldAdvisoryLock) closedByCancel(holderErr func() error) bool {
+	return l.conn.Conn().IsClosed() && !l.lostLive.Load() && holderErr != nil && holderErr() != nil
 }
 
 // tryHoldAdvisoryLock takes advisory lock id on a connection of its own,
@@ -145,6 +234,7 @@ func (l *heldAdvisoryLock) confirm(ctx context.Context) error {
 		                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
 		                 AND classid = $2::bigint::oid AND objid = $3::bigint::oid AND objsubid = $4)`,
 		int32(l.conn.Conn().PgConn().PID()), classID, objID, subID).Scan(&held); err != nil {
+		l.sessionFailed(ctx, err)
 		return fmt.Errorf("confirming the lock on its session: %w", err)
 	}
 	if !held {
@@ -188,7 +278,7 @@ func (l *heldAdvisoryLock) releaseChecked() error {
 		// Back to the session's own value (the server's, role's,
 		// database's or connection's) before the pool hands the
 		// connection to a statement that holds no lock.
-		if _, rerr := l.conn.Exec(ctx, `RESET idle_session_timeout`); rerr != nil {
+		if _, rerr := l.conn.Exec(ctx, lockSessionIdleTimeoutResetSQL); rerr != nil {
 			if l.logger != nil {
 				l.logger.Warn("advisory lock: could not reset idle_session_timeout on the lock's session after the unlock; the connection is closed instead of going back to the pool",
 					"lock", l.name(), "error", rerr)

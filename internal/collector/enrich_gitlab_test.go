@@ -141,6 +141,82 @@ func TestEnrichThinGitLabContributors(t *testing.T) {
 	}
 }
 
+// limitedGitLabEnrichStore answers GetThinGitLabContributors as the store
+// does: the first limit rows of a fixed order.
+type limitedGitLabEnrichStore struct {
+	fakeGitLabEnrichStore
+	all []db.ThinGitLabContributor
+}
+
+func (f *limitedGitLabEnrichStore) GetThinGitLabContributors(_ context.Context, limit int) ([]db.ThinGitLabContributor, error) {
+	f.limit = limit
+	return f.all[:min(limit, len(f.all))], nil
+}
+
+// A page the store serves whose rows all rest asks nobody, and the store
+// serves the same rows at every tick (0.29.309, review round 1, IC-1): with
+// a full batch of resting contributors at the head of the order, nobody
+// behind them was ever asked until the rests ran out. The tick asks the
+// store past the resting rows, asks at most the batch size, and says in
+// the log when every row it was given rested.
+func TestEnrichThinGitLabContributorsReadsPastTheRestingRows(t *testing.T) {
+	clock := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	rests := NewLookupRests(func() time.Time { return clock })
+	behind := 7
+	store := &limitedGitLabEnrichStore{}
+	client := &fakeGitLabProfiles{answers: map[int64]func() (*model.Contributor, error){}}
+	for i := 1; i <= GitLabEnrichBatchSize+behind; i++ {
+		id := int64(i)
+		store.all = append(store.all, db.ThinGitLabContributor{CntrbID: fmt.Sprintf("c%d", i), GitLabID: id})
+		client.answers[id] = gitLabProfile(id, "Co", "")
+		if i <= GitLabEnrichBatchSize {
+			rests.Unanswered(fmt.Sprintf("c%d", i)) // a whole batch at the head rests
+		}
+	}
+	var logged bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	filled := EnrichThinGitLabContributors(context.Background(), store, client, rests, logger)
+	if filled != behind || len(client.asked) != behind {
+		t.Errorf("asked %d and filled %d of the %d contributors behind a batch of resting ones, want all of them: the tick read only the resting batch", len(client.asked), filled, behind)
+	}
+	if want := GitLabEnrichBatchSize + GitLabEnrichBatchSize; store.limit != want {
+		t.Errorf("asked the store for %d rows, want the batch size plus the %d resting: %d", store.limit, GitLabEnrichBatchSize, want)
+	}
+
+	// No more than a batch is asked in one tick, however many the store
+	// gives past the resting rows: here the rests are of rows the store no
+	// longer offers, so every row it gives is asked for, up to a batch.
+	clock = clock.Add(db.AdvisoryFetchBackoffCap)
+	client.asked = nil
+	store.recorded = nil
+	for i := range behind {
+		rests.Unanswered(fmt.Sprintf("no-longer-thin-%d", i))
+	}
+	EnrichThinGitLabContributors(context.Background(), store, client, rests, logger)
+	if want := GitLabEnrichBatchSize + behind; store.limit != want {
+		t.Errorf("asked the store for %d rows, want %d: the batch plus the %d rests that have not run out (the first batch's have)", store.limit, want, behind)
+	}
+	if len(client.asked) != GitLabEnrichBatchSize {
+		t.Errorf("one tick asked %d lookups, want the batch size %d: the store had more than a batch past the resting rows, and a tick asks no more than one", len(client.asked), GitLabEnrichBatchSize)
+	}
+
+	// Every row the store has rests: nobody is asked, and the log says so.
+	only := &limitedGitLabEnrichStore{all: store.all[:3]}
+	all := NewLookupRests(func() time.Time { return clock })
+	for _, c := range only.all {
+		all.Unanswered(c.CntrbID)
+	}
+	logged.Reset()
+	client.asked = nil
+	EnrichThinGitLabContributors(context.Background(), only, client, all, logger)
+	if len(client.asked) != 0 {
+		t.Errorf("asked %v while every contributor rests", client.asked)
+	}
+	if out := logged.String(); !strings.Contains(out, "every contributor offered is resting") || !strings.Contains(out, "resting=3") {
+		t.Errorf("the log does not say that the whole page rested:\n%s", out)
+	}
+}
+
 // The rest grows with the failures in a row, by the program's backoff, and
 // is capped.
 func TestLookupRestsBackOff(t *testing.T) {

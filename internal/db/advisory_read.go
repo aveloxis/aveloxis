@@ -115,7 +115,9 @@ type AdvisoryText struct {
 	Details string `json:"details"`
 	// TextComplete: the text is a fetched record's. False for an advisory
 	// still held as a copy from a finding (cut at 2,000 bytes) or by its
-	// identifier alone, which the drain has not fetched yet.
+	// identifier alone, which the drain has not fetched yet. An advisory
+	// the source no longer serves keeps the text it had, and answers by the
+	// state it was entered from (advisoryEnteredStateSQL).
 	TextComplete bool            `json:"text_complete"`
 	References   json.RawMessage `json:"references"`
 	Aliases      []string        `json:"aliases"`
@@ -123,6 +125,14 @@ type AdvisoryText struct {
 	Modified     *time.Time      `json:"modified,omitempty"`
 	WithdrawnAt  *time.Time      `json:"withdrawn_at,omitempty"`
 }
+
+// advisoryEnteredStateSQL is an advisory row's (alias a) state with an
+// upstream-gone row read as the state it was entered from, 'stub' when that
+// was not recorded: the expression readAdvisoryForWriteSQL compares a write
+// against (VA-4, round 1 of the chunk-2 review: text_complete read the raw
+// state, so a full record the source stopped serving said its text was
+// cut).
+const advisoryEnteredStateSQL = `(CASE WHEN a.fill_state = 'upstream_gone' THEN COALESCE(a.gone_from_state, 'stub') ELSE a.fill_state END)`
 
 // ErrAdvisoryNotStored says the store holds no advisory by that identifier.
 var ErrAdvisoryNotStored = errors.New("no such advisory")
@@ -132,7 +142,7 @@ var ErrAdvisoryNotStored = errors.New("no such advisory")
 func (s *PostgresStore) GetAdvisoryText(ctx context.Context, vulnID string) (AdvisoryText, error) {
 	var t AdvisoryText
 	err := s.pool.QueryRow(ctx, `
-		SELECT a.vuln_id, a.source, a.summary, a.details, a.fill_state = 'full', a.vuln_references,
+		SELECT a.vuln_id, a.source, a.summary, a.details, `+advisoryEnteredStateSQL+` = 'full', a.vuln_references,
 		       COALESCE((SELECT array_agg(al.alias ORDER BY al.ordinal, al.alias)
 		                 FROM aveloxis_data.advisory_aliases al WHERE al.vuln_id = a.vuln_id), '{}'::text[]),
 		       a.published_at, a.modified_at, a.withdrawn_at

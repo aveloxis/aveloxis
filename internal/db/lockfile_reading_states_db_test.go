@@ -5,7 +5,11 @@ package db
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -361,7 +365,14 @@ func TestAReadingThatReplacedTheSnapshotWithALockfileUnreadSaysSoWithoutADate(t 
 			// The caller hands the unread lockfile's previous rows back in
 			// (the collector's carry), and the replace writes every row of
 			// the new snapshot as of now, carried or read.
-			failed := []model.ManifestFailure{{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: true, RowsCarried: 1}}
+			// 0.29.306: with the reader's numbers, the yarn.lock's size and
+			// the largest one the memory then left allowed; and a lockfile
+			// that failed to parse beside it, which is not too large.
+			size := int64(300 << 20)
+			failed := []model.ManifestFailure{
+				{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, RowsCarried: 1,
+					TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: 146 << 20}},
+				{Path: "api/Cargo.lock", Kind: "Cargo.lock", Reason: model.ManifestFailedParse}}
 			err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(LockfileRows) error) error {
 				return write(LockfileRows{Inventory: []*RepoLockfileInfo{
 					{Ecosystem: "npm", LockfilePath: "package-lock.json", LockfileKind: "package-lock.json", EntryCount: 1, DirectCount: 1},
@@ -400,8 +411,20 @@ func TestAReadingThatReplacedTheSnapshotWithALockfileUnreadSaysSoWithoutADate(t 
 			if readAt.Before(before) || carried != 1 || !carriedAt.Equal(readAt) {
 				t.Fatalf("the lockfile read is dated %v (want now); %d rows of the unread one are stored (want 1 carried), dated %v (want the snapshot's)", readAt, carried, carriedAt)
 			}
-			if got := cov.LockfilesFailed; len(got) != 1 || got[0].Path != "web/yarn.lock" || got[0].RowsCarried != 1 {
-				t.Errorf("the record's failed lockfiles: %+v; want web/yarn.lock with one row carried", got)
+			if got := cov.LockfilesFailed; len(got) != 2 || got[0].Path != "web/yarn.lock" || got[0].RowsCarried != 1 ||
+				got[0].TooLarge == nil || got[0].TooLarge.SizeBytes == nil || *got[0].TooLarge.SizeBytes != size || got[0].TooLarge.LimitBytes != 146<<20 ||
+				got[1].Path != "api/Cargo.lock" || got[1].TooLarge != nil {
+				t.Errorf("the record's failed lockfiles: %+v; want web/yarn.lock with one row carried, its size and limit, and api/Cargo.lock not too large", got)
+			}
+			// As stored: the entry's "too_large" object, and none on the
+			// other (the record's one writer replaces the value whole).
+			var stored string
+			if err := store.pool.QueryRow(ctx, `SELECT jsonb_path_query_array(lockfiles_failed, '$[*].too_large')::text
+				FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID).Scan(&stored); err != nil {
+				t.Fatal(err)
+			}
+			if want := `[{"size_bytes": 314572800, "limit_bytes": 153092096}]`; stored != want {
+				t.Errorf("lockfiles_failed's too_large, as stored: %s; want %s", stored, want)
 			}
 			scanned := time.Now()
 			for name, in := range map[string]func() vulnclass.CoverageInputs{
@@ -420,6 +443,16 @@ func TestAReadingThatReplacedTheSnapshotWithALockfileUnreadSaysSoWithoutADate(t 
 				if got := vulnclass.CoverageLockfileCaution(&view); got != want {
 					t.Errorf("%s read: caution:\n got %q\nwant %q", name, got, want)
 				}
+				// The API's list of the lockfiles too large (0.29.306):
+				// the one, with its size and limit; not the one that failed
+				// to parse.
+				body, err := json.Marshal(view.LockfilesUnread)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := string(body); !strings.Contains(got, `"lockfiles":[{"path":"web/yarn.lock","size_bytes":314572800,"limit_bytes":153092096}]`) {
+					t.Errorf("%s read: lockfiles_unread = %s; want the one lockfile too large, with its size and limit", name, got)
+				}
 			}
 			// The neighbour is as it was: its rows, and no record.
 			var n int
@@ -429,6 +462,258 @@ func TestAReadingThatReplacedTheSnapshotWithALockfileUnreadSaysSoWithoutADate(t 
 			}
 			if _, found, _ := store.GetRepoDependencyCoverage(ctx, neighbour); found || n != 2 || !oldest.Equal(lockfileStateD0) {
 				t.Errorf("the neighbour repository changed: %d rows dated %v, record %v", n, oldest, found)
+			}
+		})
+	}
+}
+
+// A record written before 0.29.306 has no "too_large" in its failed
+// lockfiles: that is read as not known, never as "none was too large", and
+// the API's list is then null. A "too_large" of null reads the same. And
+// the list is the reason's: under any other reason it is null although the
+// record names lockfiles too large (a later reading that did not finish
+// leaves the list of an earlier one standing).
+func TestARecordWithoutTheSizesOfItsLockfilesTooLargeSaysNoList(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	repoID := seedLibyearRotationRepo(t, store, ctx, "lockfile-too-large-old-record")
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_lockfiles WHERE repo_id = $1`, repoID)
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID)
+	})
+	mustExecRetry(ctx, t, store, `
+		INSERT INTO aveloxis_data.repo_lockfiles (repo_id, ecosystem, lockfile_path, lockfile_kind, data_collection_date)
+		VALUES ($1, 'npm', 'web/yarn.lock', 'yarn.lock', $2)`, repoID, lockfileStateD0)
+	scanned := time.Now()
+	for _, c := range []struct {
+		name, failed, reason string
+		wantList             string
+	}{
+		{"0.29.305's record", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1}]`, model.LockfileUnreadTooLarge, `null`},
+		{"a null too_large", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1, "too_large": null}]`, model.LockfileUnreadTooLarge, `null`},
+		{"no failed lockfile", `null`, model.LockfileUnreadTooLarge, `null`},
+		{"the sizes, under another reason", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1, "too_large": {"size_bytes": 9, "limit_bytes": 8}}]`, model.InventoryAttemptReadCPULimit, `null`},
+		{"the sizes, under the row limit", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1, "too_large": {"size_bytes": 9, "limit_bytes": 8}}]`, model.LockfileUnreadRowsOverLimit, `null`},
+		{"the sizes, under their reason", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1, "too_large": {"size_bytes": 9, "limit_bytes": 8}}]`, model.LockfileUnreadTooLarge,
+			`[{"path":"web/yarn.lock","size_bytes":9,"limit_bytes":8}]`},
+		{"no size known", `[{"path": "web/yarn.lock", "kind": "yarn.lock", "reason": "read", "rows_carried": 1, "too_large": {"size_bytes": null, "limit_bytes": 0}}]`, model.LockfileUnreadTooLarge,
+			`[{"path":"web/yarn.lock","size_bytes":null,"limit_bytes":0}]`},
+	} {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID)
+		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_dependency_coverage (repo_id, lockfiles_failed, lockfiles_unread_reason)
+			VALUES ($1, $2::jsonb, $3)`, repoID, c.failed, c.reason)
+		cov, found, err := store.GetRepoDependencyCoverage(ctx, repoID)
+		if err != nil || !found {
+			t.Fatalf("%s: found %v err %v", c.name, found, err)
+		}
+		all, err := store.GetRepoCoverageInputs(ctx, []int64{repoID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, in := range map[string]vulnclass.CoverageInputs{
+			"single": {HasRow: true, ScanStamp: &scanned, Coverage: cov},
+			"batch":  all[repoID],
+		} {
+			view := vulnclass.Coverage(in)
+			if view.LockfilesUnread == nil {
+				t.Fatalf("%s, %s read: no caution", c.name, name)
+			}
+			var keys map[string]json.RawMessage
+			body, _ := json.Marshal(view.LockfilesUnread)
+			if err := json.Unmarshal(body, &keys); err != nil {
+				t.Fatal(err)
+			}
+			if raw, has := keys["lockfiles"]; !has || string(raw) != c.wantList {
+				t.Errorf("%s, %s read: lockfiles = %s (sent %v); want %s", c.name, name, raw, has, c.wantList)
+			}
+		}
+	}
+}
+
+// A snapshot refused for its rows (LockfileSnapshotRows) changes nothing of
+// what is stored, the record's failed lockfiles included: they are the
+// previous reading's, with their sizes. The reading is then recorded with
+// its own reason (0.29.306, model.LockfileUnreadRowsOverLimit, by the
+// collector), and the API's list of lockfiles too large is null, since
+// those sizes are not this reading's.
+func TestASnapshotRefusedForItsRowsLeavesTheFailedLockfilesAndSendsNoList(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	repoID := seedLibyearRotationRepo(t, store, ctx, "lockfile-rows-over-limit")
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_lockfiles WHERE repo_id = $1`, repoID)
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID)
+	})
+	size := int64(300 << 20)
+	before := []model.ManifestFailure{{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, RowsCarried: 1,
+		TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: 146 << 20}}}
+	inventory := []*RepoLockfileInfo{
+		{Ecosystem: "npm", LockfilePath: "package-lock.json", LockfileKind: "package-lock.json", EntryCount: 1, DirectCount: 1},
+		{Ecosystem: "npm", LockfilePath: "web/yarn.lock", LockfileKind: "yarn.lock", EntryCount: 1, DirectCount: 1}}
+	if err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(LockfileRows) error) error {
+		return write(LockfileRows{Inventory: inventory})
+	}, before, func() model.LockfileReading {
+		return model.LockfileReading{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	storedBefore := lockfileSnapshotOf(t, store, repoID)
+	// The next reading: every lockfile read, nothing failed, and more rows
+	// than one repository may keep.
+	err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(LockfileRows) error) error {
+		return write(LockfileRows{Inventory: make([]*RepoLockfileInfo, LockfileSnapshotRows+1)})
+	}, nil, func() model.LockfileReading {
+		t.Error("a refused snapshot recorded a reading in its transaction")
+		return model.LockfileReading{Completed: true, Lockfiles: true}
+	})
+	if !errors.Is(err, ErrLockfileSnapshotTooLarge) {
+		t.Fatalf("the replace: %v; want ErrLockfileSnapshotTooLarge", err)
+	}
+	if after := lockfileSnapshotOf(t, store, repoID); !reflect.DeepEqual(after, storedBefore) {
+		t.Errorf("a refused snapshot changed what is stored:\n got %q\nwant %q", after, storedBefore)
+	}
+	if err := store.RecordLockfileReading(ctx, repoID, model.LockfileReading{NotCompleted: model.LockfileUnreadRowsOverLimit, Lockfiles: true}); err != nil {
+		t.Fatalf("the store refused the reason %q: %v", model.LockfileUnreadRowsOverLimit, err)
+	}
+	cov, _, err := store.GetRepoDependencyCoverage(ctx, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cov.LockfilesUnreadReason != model.LockfileUnreadRowsOverLimit || len(cov.LockfilesFailed) != 1 || cov.LockfilesFailed[0].TooLarge == nil {
+		t.Errorf("after the refusal: reason %q, failed lockfiles %+v; want the row limit's reason and the previous reading's list", cov.LockfilesUnreadReason, cov.LockfilesFailed)
+	}
+	scanned := time.Now()
+	view := vulnclass.Coverage(vulnclass.CoverageInputs{HasRow: true, ScanStamp: &scanned, Coverage: cov})
+	body, _ := json.Marshal(view.LockfilesUnread)
+	if want := `"lockfiles":null`; view.LockfilesUnread == nil || !strings.Contains(string(body), want) {
+		t.Errorf("lockfiles_unread after the refusal: %s; want the reason and %s", body, want)
+	}
+	// The refused reading stored nothing, so it is dated as for any other
+	// reason (by the last reading that completed, or, with none recorded,
+	// by when the stored rows were written): the dated sentence, with the
+	// row limit's words.
+	if got := vulnclass.CoverageLockfileCaution(&view); !strings.HasPrefix(got, "Lockfiles last read ") ||
+		!strings.Contains(got, "("+vulnclass.LockfileUnreadReasonWording(model.LockfileUnreadRowsOverLimit)+")") {
+		t.Errorf("the caution after the refusal: %q", got)
+	}
+}
+
+// What the row limit's caution is dated by (review of 0.29.307, N3): the
+// docs said "the latest of the stored rows' readings", which is not what the
+// store does. A reading that does not complete keeps lockfiles_read_at
+// (recordLockfileReadingOn), and the API's last_read_at is that column, or,
+// when no completed reading is recorded, when the stored rows were written
+// (lockfilesLastReadSQL). So after a lockfiles_too_large reading, which
+// replaced the rows, then a lockfile_rows_over_limit reading, the date is
+// the last COMPLETED reading's, and some stored rows are newer than it. This
+// pins the documented rule (docs/api/openapi.yaml, docs/architecture/
+// analysis.md): a change to it must change those words too.
+func TestTheRowLimitsCautionIsDatedByTheLastCompletedReading(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		// completed: a reading that completed at lockfileStateD1 is recorded
+		// (else the rows are from before the columns, dated D0, and no
+		// reading is recorded).
+		completed bool
+	}{
+		{"a completed reading recorded", true},
+		{"no completed reading recorded", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			repoID := seedLibyearRotationRepo(t, store, ctx, "lockfile-row-limit-date-"+strings.ReplaceAll(c.name, " ", "-"))
+			t.Cleanup(func() {
+				cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_lockfiles WHERE repo_id = $1`, repoID)
+				cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID)
+			})
+			stored := lockfileStateD0
+			if c.completed {
+				stored = lockfileStateD1
+				// The completed reading, through the one writer; then dated
+				// D1, as if it had run then.
+				if err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(LockfileRows) error) error {
+					return write(LockfileRows{Inventory: []*RepoLockfileInfo{
+						{Ecosystem: "npm", LockfilePath: "package-lock.json", LockfileKind: "package-lock.json", EntryCount: 1, DirectCount: 1},
+						{Ecosystem: "npm", LockfilePath: "web/yarn.lock", LockfileKind: "yarn.lock", EntryCount: 1, DirectCount: 1}}})
+				}, nil, func() model.LockfileReading {
+					return model.LockfileReading{Completed: true, Lockfiles: true}
+				}); err != nil {
+					t.Fatal(err)
+				}
+				mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_dependency_coverage SET lockfiles_read_at = $2 WHERE repo_id = $1`, repoID, lockfileStateD1)
+				mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_lockfiles SET data_collection_date = $2 WHERE repo_id = $1`, repoID, lockfileStateD1)
+			} else {
+				mustExecRetry(ctx, t, store, `
+					INSERT INTO aveloxis_data.repo_lockfiles (repo_id, ecosystem, lockfile_path, lockfile_kind, data_collection_date)
+					VALUES ($1, 'npm', 'package-lock.json', 'package-lock.json', $2), ($1, 'npm', 'web/yarn.lock', 'yarn.lock', $2)`, repoID, lockfileStateD0)
+			}
+			// A lockfiles_too_large reading: it replaces the rows (dated
+			// now), carries the unread one's, and keeps the date.
+			replaced := time.Now().Add(-2 * time.Second)
+			size := int64(300 << 20)
+			if err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(LockfileRows) error) error {
+				return write(LockfileRows{Inventory: []*RepoLockfileInfo{
+					{Ecosystem: "npm", LockfilePath: "package-lock.json", LockfileKind: "package-lock.json", EntryCount: 1, DirectCount: 1},
+					{Ecosystem: "npm", LockfilePath: "web/yarn.lock", LockfileKind: "yarn.lock", EntryCount: 1, DirectCount: 1}}})
+			}, []model.ManifestFailure{{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, RowsCarried: 1,
+				TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: 146 << 20}}}, func() model.LockfileReading {
+				return model.LockfileReading{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			// Then a reading refused for its rows, recorded with its reason.
+			if err := store.RecordLockfileReading(ctx, repoID, model.LockfileReading{NotCompleted: model.LockfileUnreadRowsOverLimit, Lockfiles: true}); err != nil {
+				t.Fatal(err)
+			}
+			var newest time.Time
+			if err := store.pool.QueryRow(ctx, `SELECT MAX(data_collection_date) FROM aveloxis_data.repo_lockfiles WHERE repo_id = $1`, repoID).Scan(&newest); err != nil {
+				t.Fatal(err)
+			}
+			// The premise: the stored rows are the too-large reading's,
+			// newer than the earlier reading (D1, or D0).
+			if newest.Before(replaced) || !newest.After(stored) {
+				t.Fatalf("the stored rows are dated %v; want the too-large reading's (after %v)", newest, replaced)
+			}
+			// Dated by the last completed reading (D1); with none recorded,
+			// by when the stored rows were written (the too-large reading's).
+			want := newest
+			if c.completed {
+				want = lockfileStateD1
+			}
+			cov, found, err := store.GetRepoDependencyCoverage(ctx, repoID)
+			if err != nil || !found {
+				t.Fatalf("found %v err %v", found, err)
+			}
+			if cov.LockfilesUnreadReason != model.LockfileUnreadRowsOverLimit {
+				t.Fatalf("reason column = %q, want %q", cov.LockfilesUnreadReason, model.LockfileUnreadRowsOverLimit)
+			}
+			scanned := time.Now()
+			all, err := store.GetRepoCoverageInputs(ctx, []int64{repoID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, in := range map[string]vulnclass.CoverageInputs{
+				"single": {HasRow: true, ScanStamp: &scanned, Coverage: cov},
+				"batch":  all[repoID],
+			} {
+				view := vulnclass.Coverage(in)
+				if view.LockfilesUnread == nil {
+					t.Fatalf("%s read: no caution", name)
+				}
+				var sent struct {
+					LastReadAt *time.Time `json:"last_read_at"`
+				}
+				body, _ := json.Marshal(view.LockfilesUnread)
+				if err := json.Unmarshal(body, &sent); err != nil {
+					t.Fatal(err)
+				}
+				if sent.LastReadAt == nil || !sent.LastReadAt.Equal(want) {
+					t.Errorf("%s read: last_read_at = %v (%s); want %v", name, sent.LastReadAt, body, want)
+				}
+				if got := vulnclass.CoverageLockfileCaution(&view); !strings.HasPrefix(got, "Lockfiles last read "+want.UTC().Format("2006-01-02")+";") {
+					t.Errorf("%s read: the caution %q is not dated %s", name, got, want.UTC().Format("2006-01-02"))
+				}
 			}
 		})
 	}

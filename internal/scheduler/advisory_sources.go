@@ -131,8 +131,10 @@ func advisorySourcePass(ctx context.Context, store advisorySourceStore, logger *
 		}
 		switch {
 		case err != nil:
-			logger.Warn("an enrichment source could not be loaded; nothing was cleared, and it is tried again after its backoff",
-				"source", p.source, "error", err)
+			// Worded by the stage the load stopped at (VA-3, round 1 of
+			// the chunk-2 review): "nothing was cleared" is true only of a
+			// load that stopped before its apply.
+			logger.Warn(advisorySourceFailureMessage(err), "source", p.source, "error", err)
 			if nerr := store.NoteAdvisorySourceFailure(ctx, p.source); nerr != nil && ctx.Err() == nil {
 				logger.Warn("advisory sources: could not record a failed load", "source", p.source, "error", nerr)
 			}
@@ -145,4 +147,17 @@ func advisorySourcePass(ctx context.Context, store advisorySourceStore, logger *
 		}
 	}
 	return applied
+}
+
+// advisorySourceFailureMessage is the loop's line for a failed load, by the
+// stage the load stopped at.
+func advisorySourceFailureMessage(err error) string {
+	switch {
+	case errors.Is(err, collector.ErrEnrichApplied):
+		return "an enrichment source's file was applied, clears included, and a step after the apply failed; it is tried again after its backoff"
+	case errors.Is(err, collector.ErrEnrichApplyStopped):
+		return "an enrichment source's apply stopped before it completed: what it applied stays, clears included, the file is not recorded as applied, and it is applied again after its backoff"
+	default:
+		return "an enrichment source could not be loaded; nothing was cleared, and it is tried again after its backoff"
+	}
 }

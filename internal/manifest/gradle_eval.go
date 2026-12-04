@@ -123,19 +123,15 @@ type gDeferred struct {
 }
 
 // gLocals are a script's local variables (def, val, var), visible in its
-// closures and nowhere else.
+// closures and nowhere else. A local declared inside a block (an if's, a
+// closure's) is the block's: level is the depth of blocks (evWalk's) its
+// scope was opened at, and the scope is left when that block closes
+// (whole-chunk review round 2, G2-3: a def in an earlier block hid a
+// catalogue after it).
 type gLocals struct {
 	m      map[string]gVal
 	parent *gLocals
-}
-
-func (l *gLocals) find(name string) (gVal, bool, *gLocals) {
-	for ; l != nil; l = l.parent {
-		if v, ok := l.m[name]; ok {
-			return v, true, l
-		}
-	}
-	return gVal{}, false, nil
+	level  int
 }
 
 // gManifest is what the evaluation gives one build file (the manifest the
@@ -151,6 +147,38 @@ type gManifest struct {
 	plugins map[string]string
 	// repoTarget runs beside repos: the project each was declared for.
 	repoTarget []string
+}
+
+// declare gives the local name the value v in the innermost block open
+// where it is declared: a scope for that block is opened at its first
+// local.
+func (ev *gEvalCtx) declare(name string, v gVal) {
+	if ev.locals.level != ev.level || ev.locals.m == nil {
+		ev.locals = &gLocals{m: map[string]gVal{}, parent: ev.locals, level: ev.level}
+	}
+	ev.locals.m[name] = v
+}
+
+// findLocal is the locals' find, each scope it looks in charged to the
+// work bound (nested blocks each with a local are a chain as long as the
+// nesting).
+func (ev *gEvalCtx) findLocal(name string) (gVal, bool, *gLocals) {
+	for l := ev.locals; l != nil; l = l.parent {
+		ev.e.charge(1)
+		if v, ok := l.m[name]; ok {
+			return v, true, l
+		}
+	}
+	return gVal{}, false, nil
+}
+
+// leaveBlocks closes the scopes of the blocks deeper than level (evWalk's
+// pop).
+func (ev *gEvalCtx) leaveBlocks(level int) {
+	ev.level = level
+	for ev.locals != nil && ev.locals.level > level {
+		ev.locals = ev.locals.parent
+	}
 }
 
 // gEval is one build: its settings, projects and rows.
@@ -171,6 +199,11 @@ type gEval struct {
 	hooks        []gDeferred
 	staticVars   map[string]string // buildSrc constants and catalogue versions
 	libs         *gradleLibs       // catalogue accessors
+	catalogues   map[string]bool   // the catalogues' names (libs), whose versions are in staticVars
+	// imported: the catalogues Gradle imports (libs.versions.toml, the
+	// ones the settings create), each an extension of every project; the
+	// others in catalogues are read by a known difference (loadStatic).
+	imported     map[string]bool
 	scripts      map[string]string
 	buildLogic   bool
 	toks         map[string]*gradleIndex
@@ -827,6 +860,7 @@ type gEvalCtx struct {
 	file      string
 	manifest  string
 	locals    *gLocals
+	level     int    // the depth of blocks open in evWalk (gLocals.level)
 	poison    int    // > 0: every name set is unknown (an unknown condition)
 	object    int    // > 0: inside a closure of another object
 	task      int    // > 0: inside a task's closure (its ext is the task's)
@@ -904,7 +938,7 @@ func (b *gradleBuild) evByProject(name, on string) {
 	if !ok {
 		v = gVal{}
 	}
-	b.ev.locals.m[name] = v
+	b.ev.declare(name, v)
 }
 
 // evSiteOf is a declaration's place for collect.
@@ -1803,6 +1837,7 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 			ev.inExt--
 		}
 		stack, quals, levels, marks = stack[:len(stack)-1], quals[:len(quals)-1], levels[:len(levels)-1], marks[:len(marks)-1]
+		ev.leaveBlocks(len(stack))
 	}
 	push := func(name string, mark byte) {
 		levels = append(levels, level().enter(name))
@@ -1820,6 +1855,7 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 			quals = append(quals, outer)
 		}
 		marks = append(marks, mark)
+		ev.level = len(stack)
 		switch mark {
 		case 'p':
 			ev.poison++
@@ -2715,28 +2751,146 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 		entry = gEntryKey(name[:dot], name[dot+1:])
 	}
 	on := r.owner
-	if on == ev.target && !r.explicitProject && !r.ext {
+	plain := on == ev.target && !r.explicitProject && !r.ext
+	if plain {
 		if entry != "" {
-			if v, ok, _ := ev.locals.find(entry); ok {
+			if v, ok, _ := ev.findLocal(entry); ok {
 				return v, true
 			}
 		}
-		if v, ok, _ := ev.locals.find(name); ok {
+		if v, ok, _ := ev.findLocal(name); ok {
 			return v, true
 		}
+	}
+	head, rest, dotted := strings.Cut(name, ".")
+	scope := gCatChain
+	if plain && dotted && e.catalogues[head] {
+		scope = b.catalogueScope(head)
+	}
+	lookup := func(n string) (gVal, bool) {
+		switch scope {
+		case gCatLocals:
+			return gVal{}, false
+		case gCatOwn:
+			return e.lookupOwn(on, n)
+		}
+		return e.lookupIn(on, n, r.ext)
 	}
 	if entry != "" {
-		if v, ok := e.lookupIn(on, entry, r.ext); ok {
+		if v, ok := lookup(entry); ok {
 			return v, true
 		}
 	}
-	if v, ok := e.lookupIn(on, name, r.ext); ok {
+	if v, ok := lookup(name); ok {
 		return v, true
 	}
-	if on != ev.target || r.ext || r.explicitProject {
+	if !plain {
 		return gVal{}, false
 	}
+	if dotted && e.catalogues[head] {
+		// A catalogue is an extension of the project, and Gradle looks a
+		// name up among the locals and the project's own extra properties
+		// first (catalogueScope): a head word one of them holds is
+		// answered by it, whatever the catalogue holds (whole-chunk review
+		// round 1, G-F1; round 2, G2-1, G2-2). The entry it names was not
+		// found above, so it is not known.
+		if b.evHeadHeld(head) {
+			return gVal{}, true
+		}
+		if strings.HasPrefix(rest, "versions.") && !strings.HasSuffix(raw, ".get()") {
+			// A catalogue version is a provider: turned into text it is
+			// "provider(?)", and only .get() is the version (G-F5).
+			return gVal{}, true
+		}
+	}
 	if v, ok := e.staticVars[name]; ok {
+		return gVal{s: v, known: true}, true
+	}
+	return gVal{}, false
+}
+
+// evHeadHeld: the evaluator is reading, and head is a local the site sees,
+// or a property that answers before the catalogue head names
+// (catalogueScope: in a Groovy script the project's own extra properties
+// and gradle.properties, and for a catalogue Gradle would not import an
+// ancestor's inherited ones too; in a Kotlin script none), its value known
+// or not. Such a name answers before a catalogue of the same name does
+// (evName, gradleBuild.accessor). A name that only MAY be held (a project
+// on the chain that code the reader does not run may have given any name,
+// reached before the name is found; a suspect name) is not held here: the
+// catalogue's accessor answers there as it did before, and evName's
+// lookups have already said such a name's entries are not known.
+func (b *gradleBuild) evHeadHeld(head string) bool {
+	if b.ev == nil {
+		return false
+	}
+	if _, ok, _ := b.ev.findLocal(head); ok {
+		return true
+	}
+	scope := b.catalogueScope(head)
+	if scope == gCatLocals {
+		return false
+	}
+	e := b.ev.e
+	for q := b.ev.target; q != nil && (scope == gCatChain || q == b.ev.target); q = q.parent {
+		e.charge(1)
+		if _, ok := q.ext[head]; ok {
+			return true
+		}
+		if q.wild {
+			return false
+		}
+		if _, ok := q.props[head]; ok && !gradleConsumedProperty[head] {
+			return true
+		}
+	}
+	return false
+}
+
+// gCatScope is how far a plain name whose head word is a catalogue's name
+// is looked up before the catalogue answers (catalogueScope).
+type gCatScope int
+
+const (
+	gCatChain  gCatScope = iota // the locals and the whole project chain
+	gCatOwn                     // the locals and the project's own properties
+	gCatLocals                  // the locals alone
+)
+
+// catalogueScope: Gradle looks a plain name up on the project in the order
+// its own extra properties (gradle.properties entries among them), its
+// extensions, then what it inherits from its parent (Gradle 9.9.1: an
+// ancestor's ext.libs does not hide the imported libs; whole-chunk review
+// round 2, G2-1). An imported catalogue is an extension, so only the
+// project's own properties come before it; a catalogue Gradle would not
+// import is no extension (the reader reads it by a known difference), and
+// whatever the chain holds answers first. In the Kotlin DSL the accessor is
+// a static extension property: no extra property or gradle.properties entry
+// hides it, only a Kotlin local (G2-2).
+func (b *gradleBuild) catalogueScope(head string) gCatScope {
+	switch {
+	case strings.HasSuffix(b.ev.file, ".kts"):
+		return gCatLocals
+	case b.ev.e.imported[head]:
+		return gCatOwn
+	}
+	return gCatChain
+}
+
+// lookupOwn is lookupOn on the project alone: its own extra properties and
+// gradle.properties entries, none it inherits.
+func (e *gEval) lookupOwn(p *gProject, name string) (gVal, bool) {
+	if e.suspectName(name) {
+		return gVal{}, true
+	}
+	e.charge(1)
+	if v, ok := p.ext[name]; ok {
+		return v, true
+	}
+	if p.wild {
+		return gVal{}, true
+	}
+	if v, ok := p.props[name]; ok && !gradleConsumedProperty[name] {
 		return gVal{s: v, known: true}, true
 	}
 	return gVal{}, false
@@ -2921,10 +3075,10 @@ func (b *gradleBuild) evSet(name string, v gVal) {
 		return
 	}
 	if ev.local {
-		ev.locals.m[name] = v
+		ev.declare(name, v)
 		return
 	}
-	if _, ok, l := ev.locals.find(name); ok && !ev.explicit {
+	if _, ok, l := ev.findLocal(name); ok && !ev.explicit {
 		l.m[name] = v
 		return
 	}
@@ -2959,7 +3113,7 @@ func (b *gradleBuild) evSet(name string, v gVal) {
 		// its entry. A map there gets the entry; with no such map the build
 		// fails (ExtraPropertiesExtension: no property x): unknown. A local
 		// map of the script (def x = [..]; x.version = ..) is the local's.
-		if hv, ok, l := ev.locals.find(name[:dot]); ok && hv.isMap && !ev.explicit {
+		if hv, ok, l := ev.findLocal(name[:dot]); ok && hv.isMap && !ev.explicit {
 			l.m[gEntryKey(name[:dot], name[dot+1:])] = gVal{s: v.s, known: v.known, entry: true}
 			return
 		}
@@ -3077,7 +3231,7 @@ func (b *gradleBuild) evResolve(written string) gRef {
 		break
 	}
 	if dot := strings.IndexByte(w, '.'); dot > 0 {
-		if lv, ok, _ := ev.locals.find(w[:dot]); ok {
+		if lv, ok, _ := ev.findLocal(w[:dot]); ok {
 			switch lv.alias {
 			case "project":
 				r.explicitProject, r.viaAlias = true, true
@@ -3427,9 +3581,26 @@ func (t *gradleTree) gradleEvalDeclared(path string) (rows []model.LibyearDep, e
 		// Not a project's build file (plan D2), or a directory whose
 		// status the settings evaluation could not decide (D3): its rows,
 		// with no version.
-		content, ok := t.content(path)
-		if !ok {
-			return nil, nil
+		content, err := t.contentOr(path)
+		if err != nil {
+			// Not read is not "declares nothing" (whole-chunk review round
+			// 1, G-F3: a file over the bound gave no rows and no failure,
+			// where before 0.29.294 it was errBuildFileTooLarge). The work
+			// bound's refusal is the deferred check's.
+			var tooLarge *ManifestTooLargeError
+			switch {
+			case errors.Is(err, errGradleNotThere):
+				return nil, nil
+			case errors.Is(err, errGradleBuildTooCostly):
+				return nil, err
+			case errors.As(err, &tooLarge):
+				return nil, errBuildFileTooLarge
+			}
+			rel, rerr := filepath.Rel(t.root, path)
+			if rerr != nil {
+				rel = filepath.Base(path)
+			}
+			return nil, fmt.Errorf("%w: %s", errGradleBuildPartUnread, filepath.ToSlash(rel))
 		}
 		b := readGradleBuild(content)
 		t.noteRepositories(path, b)

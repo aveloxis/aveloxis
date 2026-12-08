@@ -392,7 +392,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 		s.logger.Warn("matview_rebuild_day value not recognized — falling back to Saturday; use a weekday name or disabled/disable/none/off",
 			"configured_value", s.cfg.Collection.MatviewRebuildDay)
 	}
-	// The supply-chain pair's cadence is logged as the EFFECTIVE value
+	// The supply-chain views' cadence is logged as the EFFECTIVE value
 	// (SR-10), beside the 8Knot schedule it is independent of.
 	if interval, on := s.cfg.Collection.SupplyChainRefreshInterval(); on {
 		s.logger.Info("supply-chain view refresh schedule", "effective_interval", interval, "configured_hours", supplyChainConfiguredHours(s.cfg.Collection))

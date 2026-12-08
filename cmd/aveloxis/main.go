@@ -231,7 +231,7 @@ func runServe(cfgPath, monitorAddr string, workers int, useAugurKeys, allowSecon
 	if cfg.Collection.MaterializedViewsValue() {
 		store.SetMatviewMode(db.MatviewsIfMissing)
 	}
-	// The Aveloxis-owned supply-chain pair is built when missing on EVERY
+	// The Aveloxis-owned supply-chain set is built when missing on EVERY
 	// serve start, whatever materialized_views says (v0.29.61): the GUI's
 	// dependencies page reads it, and it costs seconds.
 	store.SetSupplyChainViewMode(db.MatviewsIfMissing)
@@ -1311,9 +1311,9 @@ running migrations.`,
 				mode = db.MatviewsOff
 			}
 			store.SetMatviewMode(mode)
-			// The supply-chain pair is re-created by EVERY migrate — with
+			// The supply-chain set is re-created by EVERY migrate — with
 			// or without --skip-views, with materialized_views on or off
-			// (v0.29.61): two statements of a few seconds each, and the
+			// (v0.29.61): a few seconds per view, and the
 			// only path that applies a changed definition of theirs.
 			store.SetSupplyChainViewMode(db.MatviewsRebuild)
 			store.SetMigrateNoWait(noWait)

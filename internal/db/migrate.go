@@ -161,9 +161,9 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 			// Two-process note (review round 1 finding 5): this runs
 			// BEFORE the migrate advisory lock below, like the 8Knot
 			// IfMissing block above it. A `migrate` (Rebuild) committing
-			// the pair while a fast-pathing serve probes it absent makes
-			// serve's CREATE fail "already exists" after the commit — one
-			// false ERROR, the view exists. Declined: the deploy ladder
+			// the supply-chain set while a fast-pathing serve probes it
+			// absent makes serve's CREATE fail "already exists" after the
+			// commit — one false ERROR, the view exists. Declined: the deploy ladder
 			// starts with `stop all`, and taking the lock here would
 			// serialize every serve start behind any running migrate.
 			_ = applySupplyChainViewMode(ctx, pg, logger) // IfMissing on the fast path: WARN only, never an error
@@ -373,11 +373,11 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 		logger.Info("8Knot materialized views not built by this migration (collection.materialized_views is off, or --skip-views was passed); `aveloxis migrate` with them enabled creates them, `aveloxis refresh-views` refreshes the data of existing ones")
 	}
 
-	// The Aveloxis-owned supply-chain pair has its own mode and never
+	// The Aveloxis-owned supply-chain set has its own mode and never
 	// rides the 8Knot switch (v0.29.61, worklist 48): --skip-views and
 	// materialized_views:false leave it alone, because it costs seconds.
 	// On the Rebuild path (`aveloxis migrate`) a failed re-create is a
-	// FAILED migrate (round 3 on v0.29.61): the pair's contract is "every
+	// FAILED migrate (round 3 on v0.29.61): the set's contract is "every
 	// migrate applies the current definition", so the exit tells the truth
 	// and the schema is not stamped over an unapplied one — unlike the
 	// 8Knot block, whose warn-only reason (hours-long batch, derived data
@@ -5199,9 +5199,9 @@ func consolidateRepoGroups(ctx context.Context, pg *PostgresStore, logger *slog.
 		 ON aveloxis_data.repo_groups (rg_name)`)
 }
 
-// applySupplyChainViewMode runs the supply-chain pair's block of a migrate
-// (both the full walk and serve's fast path): Rebuild re-creates both,
-// IfMissing completes the pair, the zero value builds none. IfMissing
+// applySupplyChainViewMode runs the supply-chain set's block of a migrate
+// (both the full walk and serve's fast path): Rebuild re-creates every view,
+// IfMissing completes the set, the zero value builds none. IfMissing
 // (serve) is warn-only, so derived data never blocks a start; Rebuild
 // (`aveloxis migrate`) returns the failure, so the migrate exits non-zero
 // rather than stamp over a definition it did not apply. The API aggregates

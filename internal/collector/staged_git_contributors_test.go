@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/build"
 	"iter"
 	"log/slog"
 	"net/http"
@@ -110,7 +111,7 @@ func TestAGitContributorsStopIsSilent(t *testing.T) {
 	// is not logged or counted either.
 	var logs bytes.Buffer
 	sc := &StagedCollector{client: &contributorsFakeClient{contributors: []model.Contributor{{Login: "a"}},
-		err: fmt.Errorf("%w: %w", gitlab.ErrGitContributorsUnlisted, platform.ErrTransient)},
+		err: fmt.Errorf("git contributors: %w: %w", platform.ErrOptionalListingFailed, platform.ErrTransient)},
 		logger: slog.New(slog.NewTextHandler(&logs, nil))}
 	done, stop := context.WithCancel(context.Background())
 	stop()
@@ -156,6 +157,28 @@ func TestAContributorsListingFailureStillFailsTheJob(t *testing.T) {
 		unlisted := sc.collectContributors(context.Background(), &recordingStager{t: t}, "o", "r", result)
 		if len(result.Errors) != 1 || !errors.Is(result.Errors[0], err) || unlisted != 0 {
 			t.Errorf("%v: errors %v, %d counted; want the error recorded and nothing counted", err, result.Errors, unlisted)
+		}
+	}
+}
+
+// The collector decides on the optional listing with the platform's
+// sentinel, not a client package's (0.29.311, review round 3, I3-F3, L18):
+// no non-test file of the collector imports internal/platform/gitlab (the
+// staged step was its one importer, for ErrGitContributorsUnlisted). The
+// runtime side is TestAGitContributorsFailureIsRecordedAndDoesNotFailTheJob,
+// which drives a real GitLab client.
+func TestTheCollectorNeedsNoGitLabClientPackageForTheOptionalListing(t *testing.T) {
+	pkg, err := build.ImportDir(".", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pkg.GoFiles) < 20 {
+		t.Fatalf("read %d non-test files of the collector, want its whole package", len(pkg.GoFiles))
+	}
+	const gitlabPkg = "github.com/aveloxis/aveloxis/internal/platform/gitlab"
+	for _, imp := range pkg.Imports {
+		if imp == gitlabPkg {
+			t.Errorf("a non-test file of the collector imports %s; decide on platform.ErrOptionalListingFailed (and any other need of it is a new dependency to review)", gitlabPkg)
 		}
 	}
 }

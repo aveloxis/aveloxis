@@ -207,7 +207,9 @@ func (s *PostgresStore) GetAdvisoryStates(ctx context.Context, ids []string) (ma
 //
 // It runs in its own short transactions, sorted by identifier, in bounded
 // batches, BEFORE the caller's finding batch: if that batch then fails, the
-// advisory rows are simply ahead.
+// advisory rows are simply ahead. The sort is Go's byte order, which every
+// statement that locks several advisories takes too (ORDER BY vuln_id
+// COLLATE "C"; TestEveryAdvisoryLockStatementLocksInByteOrder).
 func (s *PostgresStore) UpsertAdvisories(ctx context.Context, recs []model.AdvisoryRecord, named []string) (AdvisoryWriteCounts, error) {
 	var total AdvisoryWriteCounts
 	sorted := append([]model.AdvisoryRecord(nil), recs...)
@@ -487,18 +489,20 @@ func (s *PostgresStore) SetAdvisoryRelink(ctx context.Context, on bool) error {
 	})
 }
 
+// clearAdvisoryNotFoundSQL is clearAdvisoryNotFound's write over the
+// advisories $1, which the transaction has locked.
+const clearAdvisoryNotFoundSQL = `
+	UPDATE aveloxis_data.advisories
+	SET not_found_at = NULL,
+	    fill_state = CASE WHEN fill_state = 'upstream_gone' THEN COALESCE(gone_from_state, 'stub') ELSE fill_state END,
+	    gone_from_state = NULL, updated_at = NOW()
+	WHERE vuln_id = ANY($1::text[])
+	  AND (not_found_at IS NOT NULL OR fill_state = 'upstream_gone')`
+
 // clearAdvisoryNotFound: a query answer that names an identifier is proof
 // the source still has it. A first not-found is forgotten, and an
-// upstream-gone row returns to the state it was entered from.
+// upstream-gone row returns to the state it was entered from. The rows are
+// locked first, in the lockers' order (updateLockedAdvisories).
 func (s *PostgresStore) clearAdvisoryNotFound(ctx context.Context, named []string) error {
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `
-			UPDATE aveloxis_data.advisories
-			SET not_found_at = NULL,
-			    fill_state = CASE WHEN fill_state = 'upstream_gone' THEN COALESCE(gone_from_state, 'stub') ELSE fill_state END,
-			    gone_from_state = NULL, updated_at = NOW()
-			WHERE vuln_id = ANY($1::text[])
-			  AND (not_found_at IS NOT NULL OR fill_state = 'upstream_gone')`, named)
-		return err
-	})
+	return s.updateLockedAdvisories(ctx, named, clearAdvisoryNotFoundSQL)
 }

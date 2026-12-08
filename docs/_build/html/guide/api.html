@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2133,7 +2133,7 @@ another profile of the same pom is active.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">platforms_disagree</span></code>: Gradle; more than one platform (or a platform and Spring’s
 dependency-management plugin) gives the dependency a version and they do not agree in a
 way that can be settled.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no project’s. The settings file
+<li><p><code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.295): Gradle; the build file is no project’s. The settings file
 of its build includes no project in that directory (no <code class="docutils literal notranslate"><span class="pre">include</span></code> names it, the project
 was moved elsewhere with <code class="docutils literal notranslate"><span class="pre">projectDir</span></code>, or <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> names another file), so Gradle
 never evaluates it. The declarations are kept, with no version.</p></li>
@@ -4276,7 +4276,7 @@ response carries <code class="docutils literal notranslate"><span class="pre">su
 <code class="docutils literal notranslate"><span class="pre">{linked,</span> <span class="pre">enqueued,</span> <span class="pre">pending_approval?,</span> <span class="pre">request_id?,</span> <span class="pre">registered?}</span></code>.
 <code class="docutils literal notranslate"><span class="pre">linked</span></code> counts only repositories this request newly linked into the
 group: posting a repository that is already in the group again
-returns <code class="docutils literal notranslate"><span class="pre">linked:</span> <span class="pre">0</span></code> (PR #218 review C2).
+returns <code class="docutils literal notranslate"><span class="pre">linked:</span> <span class="pre">0</span></code>.
 When <code class="docutils literal notranslate"><span class="pre">web.auto_approve_add_limit</span></code> lets a batch through and some of its
 repositories cannot be added, the others are still added and the call
 fails with an error saying how many could not be; sending the same
@@ -4332,7 +4332,7 @@ and diverge from the next login onward.</p></li>
 <code class="docutils literal notranslate"><span class="pre">{&quot;admin&quot;:</span> <span class="pre">true|false}</span></code> — promote/demote; the field is required
 (0.29.100: <code class="docutils literal notranslate"><span class="pre">{}</span></code> used to demote the account). Self-demotion is refused
 (<code class="docutils literal notranslate"><span class="pre">400</span></code>). A demotion that would leave no admin at all is a
-<code class="docutils literal notranslate"><span class="pre">409</span></code> with <code class="docutils literal notranslate"><span class="pre">refusing</span> <span class="pre">to</span> <span class="pre">demote</span> <span class="pre">the</span> <span class="pre">last</span> <span class="pre">admin</span> <span class="pre">—</span> <span class="pre">promote</span> <span class="pre">another</span> <span class="pre">user</span> <span class="pre">first</span></code> (it was a <code class="docutils literal notranslate"><span class="pre">500</span></code> before PR #218 review); the count and the write
+<code class="docutils literal notranslate"><span class="pre">409</span></code> with <code class="docutils literal notranslate"><span class="pre">refusing</span> <span class="pre">to</span> <span class="pre">demote</span> <span class="pre">the</span> <span class="pre">last</span> <span class="pre">admin</span> <span class="pre">—</span> <span class="pre">promote</span> <span class="pre">another</span> <span class="pre">user</span> <span class="pre">first</span></code> (it was a <code class="docutils literal notranslate"><span class="pre">500</span></code> before 0.29.69); the count and the write
 are one locked transaction, so two demotions deciding at once cannot
 both pass. No such user is a <code class="docutils literal notranslate"><span class="pre">404</span></code>.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/v1/admin/users/{userID}/sessions/revoke</span></code> (0.29.113) — end

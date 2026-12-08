@@ -81,6 +81,16 @@ func TestTheBranchingBoundsHold(t *testing.T) {
 	}
 }
 
+// mvnRowsOfRoots is the fold of each root's reading (mvnRootsFold), given
+// at once.
+func mvnRowsOfRoots(merged []stagedRow, each [][]stagedRow) []stagedRow {
+	var fold mvnRootsFold
+	for _, rows := range each {
+		fold.add(rows)
+	}
+	return fold.rows(merged)
+}
+
 // Review 24, F5: where the roots' readings differ, a version the merged
 // context gives is withheld.
 func TestRowsTheRootsDisagreeOnAreWithheld(t *testing.T) {

@@ -34,7 +34,6 @@ import (
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
-	"github.com/aveloxis/aveloxis/internal/platform/gitlab"
 	"github.com/aveloxis/aveloxis/internal/safego"
 )
 
@@ -378,8 +377,10 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 // A failure of the listing fails the job (result.Errors), with two
 // exceptions. The forge's answer about the project (the skip class) is
 // logged and the step ends. GitLab's git contributors, the second half of
-// its listing (gitlab.ErrGitContributorsUnlisted), failing after the
-// client's retries is RECORDED, not failed (0.29.310, review round 2,
+// its listing, failing after the client's retries (marked
+// platform.ErrOptionalListingFailed by the client; 0.29.311, review round
+// 3, I3-F3: decided on the platform's sentinel, so this package needs no
+// client package for it) is RECORDED, not failed (0.29.310, review round 2,
 // ID2-F2): a WARN with the error's kind and the project, and the count this
 // returns, which the job's closing line reports. The members, the half with
 // user ids, were staged before it. 0.29.309 (IC-2) failed the job for it,
@@ -404,7 +405,7 @@ func (sc *StagedCollector) collectContributors(ctx context.Context, sw trafficSt
 					"owner", owner, "repo", repo, "reason", err)
 				break
 			}
-			if errors.Is(err, gitlab.ErrGitContributorsUnlisted) {
+			if errors.Is(err, platform.ErrOptionalListingFailed) {
 				if ctx.Err() == nil {
 					optionalUnlisted++
 					sc.logger.Warn("git contributors not listed: the listing failed after the client's retries; the job goes on with the project members (the authors come from the commits)",

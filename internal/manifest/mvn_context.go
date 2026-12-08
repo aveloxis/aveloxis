@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/xml"
@@ -12,9 +13,11 @@ import (
 	"hash"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,6 +112,10 @@ type mvnBuild struct {
 	extensions []string
 	// configDir is the directory whose .mvn applies; "" when none does.
 	configDir string
+	// rootUnknown: a merge of builds whose fallback root directories
+	// (fallbackRoot) differ, so ${project.rootDirectory} of a pom with no
+	// .mvn above it depends on which build is started (merged).
+	rootUnknown bool
 	// altFile are the poms a -f of this config names (absolute): each is
 	// also built from here.
 	altFile []string
@@ -116,9 +123,8 @@ type mvnBuild struct {
 	// number among the contexts of the walk. startBound: the config names a
 	// file, which is looked for from the start directory.
 	sig string
-	// fieldSig is a merged context's fieldSignature ("" for one that
-	// merges none: its sig is its fields').
-	fieldSig string
+	// readSig is readingSignature's answer ("" until worked out).
+	readSig string
 	// restSig is what merged compares of this context when it is a part:
 	// its signature without what a merge splits by name ("" until worked
 	// out).
@@ -153,10 +159,15 @@ const mvnExtensionsListed = pomChainLimit
 
 // mvnAlwaysSetProperties are the JVM system properties EVERY Java virtual
 // machine sets (the list System.getProperties documents as always present),
-// and the two Maven itself always sets. That one of them is SET is known on
-// every machine; its value is the machine's. (Probe J2: each was seen set;
-// java.compiler and java.ext.dirs, which only some JVMs set, were not, and
-// are not listed.)
+// and the four Maven itself always sets (maven.home by its mvn script;
+// maven.conf by its launcher, from m2.conf, whole-chunk review 6, RV6-I1:
+// M17, C01, C02; maven.version and maven.build.version by MavenCli,
+// mvnCLISetsAgain). That
+// one of them is SET is known on every machine; its value is the machine's.
+// (Probe J2: each was seen set; java.compiler and java.ext.dirs, which only
+// some JVMs set, were not, and are not listed. Whole-chunk review 5, fixM5's
+// A12 and A13: Maven 3.10.0 activates a profile by maven.build.version, and
+// not one by !maven.build.version.)
 var mvnAlwaysSetProperties = map[string]bool{
 	"java.version": true, "java.vendor": true, "java.vendor.url": true, "java.home": true,
 	"java.vm.specification.version": true, "java.vm.specification.vendor": true, "java.vm.specification.name": true,
@@ -166,7 +177,7 @@ var mvnAlwaysSetProperties = map[string]bool{
 	"os.name": true, "os.arch": true, "os.version": true,
 	"file.separator": true, "path.separator": true, "line.separator": true,
 	"user.name": true, "user.home": true, "user.dir": true,
-	"maven.version": true, "maven.home": true,
+	"maven.version": true, "maven.build.version": true, "maven.home": true, "maven.conf": true,
 }
 
 // mvnProperty is what a build context says of one property name.
@@ -262,6 +273,12 @@ func (b *mvnBuild) systemProperty(name string) mvnProperty {
 	if mvnAlwaysSetProperties[name] {
 		return mvnProperty{set: mvnOn}
 	}
+	if mvnSetAfterJVMConfig[name] {
+		// Set by the mvn script or the launcher to a value of the machine;
+		// whether a build is started so is not known (M4-3: the jline pipe
+		// mode was not set, where Maven gives native,reflection).
+		return mvnProperty{set: mvnUnknown}
+	}
 	if strings.HasPrefix(name, "maven.") {
 		// Maven sets a handful of its own; every other maven.* name is one
 		// only a command line sets, and the build read has none.
@@ -278,8 +295,8 @@ func (b *mvnBuild) systemProperty(name string) mvnProperty {
 
 // mvnOwnProperties are the maven.* system properties Maven or its launcher
 // sets on some machines and not on others, or to a value of the machine
-// (the two it always sets are in mvnAlwaysSetProperties).
-var mvnOwnProperties = map[string]bool{"maven.build.version": true, "maven.conf": true,
+// (the four it always sets are in mvnAlwaysSetProperties).
+var mvnOwnProperties = map[string]bool{
 	"maven.multiModuleProjectDirectory": true, "maven.repo.local": true, "maven.build.timestamp": true}
 
 // resolveUserValues resolves the references in the values of the -D options
@@ -299,15 +316,45 @@ var mvnOwnProperties = map[string]bool{"maven.build.version": true, "maven.conf"
 // of the whole-program review). A JVM property's own value is not resolved
 // so (probe g).
 //
-// A -D whose value refers back to itself, at once or through others, is
-// a cycle Maven does not start with ("Detected the following recursive
-// expression cycle"; probes U1, U2 and a self-reference of the
-// whole-program review): cycle is then its names, in the order they refer,
+// A -D whose value refers back to itself, at once or through others (other
+// -D options, or the JVM properties of jvm.config it reaches:
+// mvnUserCycle), or that reaches a cycle among those, is a cycle Maven does
+// not start with ("Detected the following recursive expression cycle";
+// probes U1, U2 and a self-reference of the whole-program review; j1, j4
+// and j7 of its round 2): cycle is then its names, in the order they refer,
 // and nothing is resolved. The names are taken in byte order, so that the
 // same maven.config is read the same way every time.
-func (b *mvnBuild) resolveUserValues() (cycle []string) {
+//
+// written are the jvm.config values the reader does not know, as the file
+// writes them (mvnJVMConfig): a pattern the shell expands, the build's
+// directory. Their references are steps of a cycle (whole-chunk review 3,
+// M3-2: Maven 3.10.0 refuses -Db=${a}*, -Db=x*${a}, -Db=*${a} and
+// -Db=${a}${MAVEN_PROJECTBASEDIR} of jvm.config with -Da=${b} of
+// maven.config, cases Jb, Je, Jf, Jd): the text around the build's
+// directory is in every machine's value, and the shell leaves a pattern no
+// file matches as written. A file of the start directory whose name matches
+// the whole word (-Db=... included) would change the value: the shell puts
+// the file's name in the word's place. The reader does not look for one,
+// and reads the word as written then too, a known residual (whole-chunk
+// review 4, M4-4: K02 and K02b, -Db=${a*} and -Db=${[a]} beside a file
+// named -Db=${a}, are a cycle Maven refuses, where the reader finds no
+// reference and gives the version). A name set again after jvm.config
+// (mvnSetAfterJVMConfig) is in none of written, system and setUnknown, and
+// is no step.
+func (b *mvnBuild) resolveUserValues(written map[string]string) (cycle []string) {
 	names := sortedKeys(b.user)
-	if cycle = mvnUserCycle(names, b.user); cycle != nil {
+	system := func(name string) (string, bool) {
+		// The same lookup the resolution below makes of a JVM property.
+		if p := b.systemProperty(name); p.set == mvnOn && p.known {
+			return p.value, true
+		}
+		// A value set but not known: its references as written.
+		if v, ok := written[name]; ok {
+			return v, true
+		}
+		return "", false
+	}
+	if cycle = mvnUserCycle(names, b.user, system); cycle != nil {
 		return cycle
 	}
 	for _, name := range names {
@@ -376,8 +423,16 @@ var mvnSessionDirectories = map[string]bool{"session.topDirectory": true, "sessi
 // user, names in byte order: a name whose value refers, at once or through
 // the values of others, to itself. A reference to a session directory is
 // resolved before the -D options (resolveUserValues) and is no step of one.
-// nil: there is none.
-func mvnUserCycle(names []string, user map[string]string) []string {
+// A reference to a name user does not set is a step through system, the
+// JVM's properties as resolveUserValues reads them (whole-chunk review 2,
+// M2-2: Maven 3.10.0 resolves the value of a jvm.config -D a maven.config
+// -D refers to, a -D of maven.config first again, and refuses a cycle
+// through them, probes j1, j4, j7, j10v; a cycle among JVM properties no
+// -D of maven.config reaches is none, j5): system gives a name's value
+// when it is set and known, and the value as written when jvm.config sets
+// it to one the reader does not know (resolveUserValues; whole-chunk review
+// 3, M3-2). nil: there is none.
+func mvnUserCycle(names []string, user map[string]string, system func(name string) (string, bool)) []string {
 	const (
 		unseen = iota
 		open
@@ -385,6 +440,18 @@ func mvnUserCycle(names []string, user map[string]string) []string {
 	)
 	state := make(map[string]int, len(names))
 	var path []string
+	// value is the value a step of the walk refers on from: the -D of
+	// maven.config, else the JVM's property; ok is false when neither gives
+	// one.
+	value := func(name string) (string, bool) {
+		if v, ok := user[name]; ok {
+			return v, true
+		}
+		if system == nil {
+			return "", false
+		}
+		return system(name)
+	}
 	var walk func(name string) []string
 	walk = func(name string) []string {
 		switch state[name] {
@@ -399,8 +466,9 @@ func mvnUserCycle(names []string, user map[string]string) []string {
 		}
 		state[name] = open
 		path = append(path, name)
-		for _, ref := range pomReferenceNames(user[name]) {
-			if _, ok := user[ref]; !ok || mvnSessionDirectories[ref] {
+		v, _ := value(name)
+		for _, ref := range pomReferenceNames(v) {
+			if _, ok := value(ref); !ok || mvnSessionDirectories[ref] {
 				continue
 			}
 			if c := walk(ref); c != nil {
@@ -513,14 +581,25 @@ func (s *mvnBuilds) merged(list []*mvnBuild, path string) *mvnBuild {
 	b := &mvnBuild{root: first.root, start: first.start, unread: first.unread,
 		systemUnread: first.systemUnread,
 		extensions:   first.extensions, configDir: first.configDir}
+	// The root directory a pom with no .mvn above it is built with is each
+	// build's own (fallbackRoot): where the builds' differ, it is not known
+	// for the merge (whole-chunk review 2, M2-1: R5, R6, R8, two builds
+	// listing one pom were read as the first). Each part keeps its own,
+	// which decides the pom's profiles for it (profileStates).
+	for _, c := range list[1:] {
+		if c.fallbackRoot() != first.fallbackRoot() {
+			b.rootUnknown = true
+		}
+	}
 	rest := func(c *mvnBuild) string {
 		// What the merge does not split by name, worked out once a build
 		// (review 35, H2: once a merge and part, a long value was
-		// digested again for every pair).
+		// digested again for every pair). The fallback root is split above.
 		if c.restSig == "" {
 			d := *c
 			d.user, d.userUnsure, d.userSetUnknown, d.system, d.systemUnsure, d.systemSetUnknown = nil, nil, nil, nil, nil, nil
 			d.on, d.off, d.idUnsure = nil, nil, nil
+			d.start, d.configDir, d.rootUnknown = "", "", false
 			c.restSig = "\x01" + d.signature()
 			s.restsWorked++
 		}
@@ -624,7 +703,6 @@ func (s *mvnBuilds) merged(list []*mvnBuild, path string) *mvnBuild {
 	if len(b.userUnsure)+len(b.systemUnsure)+len(b.idUnsure) > len(first.userUnsure)+len(first.systemUnsure)+len(first.idUnsure) || b.unread != first.unread {
 		s.note("the pom is built by builds started in different directories whose command lines differ: what depends on which build is started is not known", path)
 	}
-	b.fieldSig = b.fieldSignature()
 	b.sig = b.signature()
 	id, known := s.ids[b.sig]
 	if !known {
@@ -734,7 +812,9 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 	// it (mvnRefusedConfigIsNoConfig).
 	refused := func(why, file string) *mvnBuild {
 		if mvnRefusedConfigIsNoConfig {
-			return &mvnBuild{root: s.root, start: dir}
+			// The .mvn directory is there, and is the root directory's
+			// (fallbackRoot), whatever its files say.
+			return &mvnBuild{root: s.root, start: dir, configDir: configDir}
 		}
 		b.unread = model.VersionReasonValueNotRead
 		s.note(why, filepath.Join(mvn, file))
@@ -761,8 +841,14 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 			return refused("the build's .mvn/extensions.xml is not one Maven reads, or could not be read: Maven does not start, and what its command line says is not known", "extensions.xml")
 		}
 	}
+	// jvmWritten are the jvm.config values the reader does not know, as
+	// written, for the cycle resolveUserValues looks for.
+	var jvmWritten map[string]string
+	// jvmOpaque is what is known of the JVM's properties when they are not
+	// all known (mvnOpaqueStep).
+	var jvmOpaque *mvnJVMOpaque
 	if jvmState == mvnOn {
-		system, unsure, setUnknown, verdict := mvnJVMConfig(jvm, func(name string) (string, mvnTri) {
+		system, unsure, setUnknown, written, opaque, verdict := mvnJVMConfig(jvm, func(name string) (string, mvnTri) {
 			// The JVM opens it from its working directory, the start
 			// directory; MAVEN_PROJECTBASEDIR is the directory of the .mvn.
 			// Looked at only inside the clone, through no link, and no
@@ -793,7 +879,10 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 			// Only what the JVM's properties decide is not known (case v18
 			// of review 16: a pom's own property stands over them).
 			b.systemUnread = true
-			s.note("the build's .mvn/jvm.config reads options from a file outside the repository, through a link or with -XX:Flags, or holds a backslash the shell's echo reads on some machines: this reader does not model it, and the JVM's properties are not known", filepath.Join(mvn, "jvm.config"))
+			jvmOpaque = opaque
+			s.note("the build's .mvn/jvm.config reads options from a file outside the repository or through a link, or names properties by a pattern: this reader does not read them, and the JVM's properties are not known", filepath.Join(mvn, "jvm.config"))
+		} else if verdict == mvnConfigFlagsFile {
+			return refused(errJVMFlagsFile.Error(), "jvm.config")
 		} else if verdict == mvnConfigMovesUserHome || verdict == mvnConfigMovesMavenConf {
 			by := ""
 			for name, moves := range mvnDefaultSettingsMovers {
@@ -802,12 +891,15 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 				}
 			}
 			return refused(errSettingsNotRead.Error()+" (by jvm.config "+by+")", "jvm.config")
+		} else if verdict == mvnConfigJDKDependent {
+			return refused(errJVMDependsOnTheJDK.Error(), "jvm.config")
 		} else if verdict == mvnConfigShell {
 			return refused("the build's .mvn/jvm.config holds a backslash, which the mvn script's echo reads as an escape on some machines and not on others: what reaches the JVM from that word on depends on the machine's shell, and what its command line says is not known", "jvm.config")
 		} else if verdict != mvnConfigRead {
 			return refused("the build's .mvn/jvm.config is not a list of options the JVM starts with, or holds one this reader does not model: what its command line says is not known", "jvm.config")
 		}
 		b.system, b.systemUnsure, b.systemSetUnknown = system, unsure, setUnknown
+		jvmWritten = written
 	}
 	if configState != mvnOn {
 		return b
@@ -820,7 +912,18 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 		return refused(errEmptyPropertyName.Error()+" (by "+strconv.Quote(args.emptyName)+")", "maven.config")
 	}
 	b.user, b.userUnsure, b.on, b.off = args.user, args.unsure, args.on, args.off
-	cycle := b.resolveUserValues()
+	// Before the values are resolved (resolveUserValues drops a -D whose
+	// reference is not known from user).
+	var opaqueName, opaqueRef string
+	if b.systemUnread {
+		// What jvm.config sets after every source that may set the name
+		// is known as written, and a step of a cycle as such
+		// (resolveUserValues; P01, P08).
+		reach := jvmOpaque.reach(b.user)
+		jvmWritten = reach.known
+		opaqueName, opaqueRef = mvnOpaqueStep(b.user, b.userUnsure, reach)
+	}
+	cycle := b.resolveUserValues(jvmWritten)
 	// A file the config names is named against the start directory: -f,
 	// -s, -gs, and the toolchains files (review 19, H-1: c14). -l names a
 	// file Maven writes, which decides nothing read here. Marked before
@@ -828,7 +931,10 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 	// M-A: a module's refused context was handed to the root).
 	b.startBound = b.startBound || len(args.files) > 0 || args.namesSettings != "" || len(args.toolchains) > 0
 	if cycle != nil {
-		return refused(errUserValueCycle.Error()+" ("+strings.Join(cycle, " -> ")+")", "maven.config")
+		return refused(errUserValueCycle.Error()+" ("+mvnCycleText(cycle)+")", "maven.config")
+	}
+	if opaqueName != "" {
+		return refused(errUserValueMayCycle.Error()+" (-D"+opaqueName+" refers to ${"+opaqueRef+"})", "maven.config")
 	}
 	for _, f := range args.toolchains {
 		// Named against the start directory, and looked at only inside the
@@ -873,10 +979,216 @@ var errEmptyPropertyName = errors.New("the build's maven.config sets a property 
 // the cycle.
 var errUserValueCycle = errors.New("the build's maven.config gives a property a value that refers back to itself, with which Maven does not start: what its command line says is not known")
 
+// mvnCycleNamesListed bounds the names the cycle note lists: the figure is
+// pomChainLimit, the bound of the other short lists a build writes
+// (mvnExtensionsListed). A maven.config of 50,000 -D options in one cycle
+// was a note of 550 KB (whole-chunk review 2, M2-I6).
+const mvnCycleNamesListed = pomChainLimit
+
+// mvnCycleText is the cycle for the note: its names in the order they
+// refer, the first mvnCycleNamesListed of them, and how many more there are.
+func mvnCycleText(cycle []string) string {
+	if len(cycle) <= mvnCycleNamesListed {
+		return strings.Join(cycle, " -> ")
+	}
+	return strings.Join(cycle[:mvnCycleNamesListed], " -> ") + " -> and " + strconv.Itoa(len(cycle)-mvnCycleNamesListed) + " more"
+}
+
 // errSettingsNotRead: a build that names a settings file, or moves where
 // Maven looks for its own, is not read; the note adds the option that did
 // (review 43, L1).
 var errSettingsNotRead = errors.New("the build's command line names a settings file (-s, -gs) or moves where Maven looks for one (-Duser.home, -Dmaven.conf), which this reader does not read: what its command line says is not known")
+
+// errJVMDependsOnTheJDK: a jvm.config -D with which whether the JVM starts
+// depends on the JDK (mvnJVMPropertyDependsOnTheJDK; whole-chunk review 5,
+// R5-M3).
+var errJVMDependsOnTheJDK = errors.New("the build's .mvn/jvm.config sets java.security.manager, or java.ext.dirs or java.endorsed.dirs to a value, with which whether the JVM starts depends on the JDK the build runs on: what its command line says is not known")
+
+// errJVMFlagsFile: the flags file jvm.config names (-XX:Flags) is not
+// there, or holds a word the JVM does not take, and Maven does not start;
+// or the reader cannot tell (mvnFlagsFileVerdict).
+var errJVMFlagsFile = errors.New("the build's .mvn/jvm.config names a flags file (-XX:Flags) that is not a file of the repository, or that holds a word this reader does not know the JVM takes: Maven does not start with it, or whether it starts is not known, and what its command line says is not known")
+
+// errUserValueMayCycle: the JVM's properties are not all known (an options
+// file this reader does not read, a pattern in a -D name), and a -D of
+// maven.config refers, at once or through what jvm.config sets after them,
+// to a name they may set, to a value that may refer back (mvnOpaqueStep);
+// the note adds the -D and the name.
+var errUserValueMayCycle = errors.New("the build's maven.config gives a property a value that refers to a JVM property an options file or a pattern of jvm.config may set, which this reader does not read, and which may refer back to it, a cycle with which Maven does not start: what its command line says is not known")
+
+// mvnOpaqueSource is a place of jvm.config whose JVM properties the reader
+// does not read: an options file it does not read (any name: prefix ""), or
+// a -D word with a pattern in its name (the names that begin with the
+// word's literal start: -Dz* makes zb, never b). at is its place among the
+// options.
+type mvnOpaqueSource struct {
+	prefix string
+	at     int
+}
+
+// mvnJVMOpaque is what is known of the JVM's properties of a jvm.config
+// whose properties are not all known (mvnJVMConfig): the value of the last
+// -D of each name (value), the place of that -D, and the sources.
+type mvnJVMOpaque struct {
+	// system and asWritten are mvnJVMConfig's: the value of a name its last
+	// -D gives, else that -D's value as written.
+	system, asWritten map[string]string
+	last              map[string]int
+	sources           []mvnOpaqueSource
+}
+
+// value is the value of the last -D of name, as written.
+func (o *mvnJVMOpaque) value(name string) string {
+	if v, ok := o.system[name]; ok {
+		return v
+	}
+	return o.asWritten[name]
+}
+
+// mvnOpaqueReach is what reach worked out: the value as written of each
+// name jvm.config sets that no source may set after it (known), and the
+// names a source may set after jvm.config's last -D of them (may).
+type mvnOpaqueReach struct {
+	known map[string]string
+	may   map[string]bool
+	// all: nothing is known of the sources (a nil mvnJVMOpaque), and any
+	// name may be set.
+	all bool
+}
+
+// reach works out mvnOpaqueReach for the names jvm.config sets and the
+// names that its values and user's values refer to. A name is one a source
+// may set when a source whose prefix begins it stands after jvm.config's
+// last -D of it (or there is none): the JVM takes the last -D of a name,
+// and an options file's options and a pattern's expansion stand at their
+// word's place (O1 builds with -Db=1 after the file, O1c is refused with it
+// before). Computed once per context: the sources' prefixes and the names
+// are sorted together, once, and swept with a stack of the prefixes that
+// begin the name in hand (every string a prefix begins sorts after it,
+// before any other string, so a prefix leaves the stack only when no later
+// name begins with it), which gives each name the latest source that may
+// set it: O(n log n) comparisons of the n names and sources, each of at
+// most the length of the shorter, n bounded by the two files' words and
+// references (TestTheOpaqueReachIsBoundedInWork).
+func (o *mvnJVMOpaque) reach(user map[string]string) mvnOpaqueReach {
+	if o == nil {
+		return mvnOpaqueReach{all: true}
+	}
+	type item struct {
+		s     string
+		at    int32 // the places are counted in an int, of words of one file
+		query bool
+	}
+	// The names, each as often as it is written (the answer is the same
+	// for each time).
+	items := make([]item, 0, len(o.sources)+len(o.last))
+	for _, src := range o.sources {
+		items = append(items, item{s: src.prefix, at: int32(min(src.at, math.MaxInt32))})
+	}
+	for name := range o.last {
+		items = append(items, item{s: name, query: true})
+		for _, ref := range pomReferenceNames(o.value(name)) {
+			items = append(items, item{s: ref, query: true})
+		}
+	}
+	for _, value := range user {
+		for _, ref := range pomReferenceNames(value) {
+			items = append(items, item{s: ref, query: true})
+		}
+	}
+	// A source before a name of the same text: its prefix begins it.
+	slices.SortFunc(items, func(a, b item) int {
+		if c := strings.Compare(a.s, b.s); c != 0 {
+			return c
+		}
+		if a.query == b.query {
+			return 0
+		}
+		if a.query {
+			return 1
+		}
+		return -1
+	})
+	type open struct {
+		prefix string
+		latest int32
+	}
+	var stack []open
+	r := mvnOpaqueReach{known: map[string]string{}, may: map[string]bool{}}
+	for _, it := range items {
+		for len(stack) > 0 && !strings.HasPrefix(it.s, stack[len(stack)-1].prefix) {
+			stack = stack[:len(stack)-1]
+		}
+		latest := int32(0) // the places start at 1
+		if len(stack) > 0 {
+			latest = stack[len(stack)-1].latest
+		}
+		if !it.query {
+			stack = append(stack, open{prefix: it.s, latest: max(latest, it.at)})
+			continue
+		}
+		// A name jvm.config does not set has no place (0), before every
+		// source. A name written twice is answered alike both times.
+		if at, set := o.last[it.s]; int(latest) > at {
+			r.may[it.s] = true
+		} else if set {
+			r.known[it.s] = o.value(it.s)
+		}
+	}
+	return r
+}
+
+// mvnOpaqueStep is, for a build whose JVM properties are not all known
+// (systemUnread), the first -D of user, by name in byte order, whose value
+// refers, at once or through the values jvm.config sets after every source
+// that may set them (reach's known), to a name a source may set (reach's
+// may), and that name; "" when there is none (whole-chunk review 5, R5-M5:
+// Maven 3.10.0 refuses Jc, C7, C8, C9 and C13, where the reader gave 2.0).
+// A name is no such step when a -D of maven.config sets it (its own value is
+// followed by mvnUserCycle), when it is a session directory (resolved
+// first), when the machine sets it after jvm.config (mvnSetAfterJVMConfig:
+// C4, C10, built by Maven), when jvm.config sets it after every source that
+// may (its value is followed instead: O1, O1b, P04, P09, P10), and when no
+// source may set it (a pattern whose literal start does not begin it: O2,
+// O2b, O3, O10, P03); every other name is, an environment variable's (env.X:
+// a -D of the JVM stands over it, C7), a field of the model's
+// (project.version, C8), MavenCli's (C9) and a name the JDK may set again
+// (C11, as P08k) among them. A cycle among the values jvm.config sets is
+// mvnUserCycle's (P01, P08). Each value of jvm.config is walked once: O(n)
+// in the references.
+func mvnOpaqueStep(user map[string]string, userUnsure map[string]bool, reach mvnOpaqueReach) (name, ref string) {
+	// walked are the names of jvm.config whose values were walked (or are
+	// being walked: a cycle among them is mvnUserCycle's). The walk keeps
+	// its own stack of the references still to look at, in the order they
+	// are written (a chain of 300,000 values is no 300,000 calls deep).
+	walked := map[string]bool{}
+	var pending []string
+	push := func(value string) {
+		refs := pomReferenceNames(value)
+		for i := len(refs) - 1; i >= 0; i-- {
+			pending = append(pending, refs[i])
+		}
+	}
+	for _, name := range sortedKeys(user) {
+		pending = pending[:0]
+		push(user[name])
+		for len(pending) > 0 {
+			ref := pending[len(pending)-1]
+			pending = pending[:len(pending)-1]
+			if _, set := user[ref]; set || userUnsure[ref] || mvnSessionDirectories[ref] || mvnSetAfterJVMConfig[ref] {
+				continue
+			}
+			if reach.all || reach.may[ref] {
+				return name, ref
+			}
+			if v, ok := reach.known[ref]; ok && !walked[ref] {
+				walked[ref] = true
+				push(v)
+			}
+		}
+	}
+	return "", ""
+}
 
 func (s *mvnBuilds) note(msg, path string) {
 	if s.warn != nil {
@@ -909,12 +1221,40 @@ func (b *mvnBuild) signature() string {
 }
 
 // fieldSignature is signature without the parts: what a context says by
-// its own fields. readsByRoot counts the contexts a walk reads by it (review
-// 35, M1: a merge is read as one reading of its fields).
-func (b *mvnBuild) fieldSignature() string {
+// its own fields, its fallback root directory among them (whole-chunk
+// review 2, M2-1: two builds started in different directories with no
+// other difference were one context, and a pom both list was read as the
+// first's).
+func (b *mvnBuild) fieldSignature() string { return b.fields(true) }
+
+// readingSignature is fieldSignature without the fallback root directory,
+// worked out once: readsByRoot counts the contexts a walk reads by it
+// (review 35, M1: a merge is read as one reading of its fields). What it
+// bounds is the readings of imported poms, each in a context of its own
+// (importSignature), and the fallback root decides no imported pom's
+// reading (an imported pom has no <file> activation: fileState): builds
+// that differ only in it are one reading there (whole-chunk review 2,
+// M2-1: counted apart, 31 roots of two contexts, each with a .mvn of its
+// own, were 31 and past the bound). indexRoots does not count a pom's
+// contexts by it (mvnRootContexts counts contexts: whole-chunk review 4,
+// M4-1 reverted review 3's M3-1).
+func (b *mvnBuild) readingSignature() string {
+	if b.readSig == "" {
+		b.readSig = b.fields(false)
+	}
+	return b.readSig
+}
+
+// fields is the digest of what the context says by its own fields, the
+// fallback root directory with them when withRoot.
+func (b *mvnBuild) fields(withRoot bool) string {
 	w := newMvnSigWriter()
 	w.str(b.unread)
 	w.flag(b.systemUnread)
+	if withRoot {
+		w.flag(b.rootUnknown)
+		w.str(b.fallbackRoot())
+	}
 	for _, m := range []map[string]string{b.user, b.system} {
 		w.num(len(m))
 		for _, k := range sortedKeys(m) {
@@ -1036,6 +1376,13 @@ const (
 	// names which).
 	mvnConfigMovesUserHome
 	mvnConfigMovesMavenConf
+	// mvnConfigJDKDependent: whether the JVM starts with jvm.config depends
+	// on the JDK the build runs on (mvnJVMPropertyDependsOnTheJDK).
+	mvnConfigJDKDependent
+	// mvnConfigFlagsFile: the flags file jvm.config names is one the JVM
+	// does not start with, or one this reader does not know it starts with
+	// (mvnFlagsFileVerdict).
+	mvnConfigFlagsFile
 )
 
 // mvnArguments are the arguments of a maven.config that can change a model.
@@ -1387,17 +1734,170 @@ var mvnJVMOptionsNotModelled = map[string]bool{
 
 // mvnJVMOptionFiles are the options, by the start of the word, that make
 // the JVM read more options from a file, as @file does: -XX:VMOptionsFile
-// reads any option, -D included, and -XX:Flags reads -XX flags (the JVM's
-// argument parser, which java -X and java --help-extra do not list; the
-// other -XX options that name a file, from java -XX:+PrintFlagsFinal of
-// the JDK the harness runs, read compiler commands, class lists, archives
-// and logs, and no option). An options file of the clone is read as the
-// JVM reads it (mvnVMOptionsWords; cases v11, v12, v18 of review 16); one
-// elsewhere, and -XX:Flags, are not modelled.
-var mvnJVMOptionFiles = []string{mvnVMOptionsFile, "-XX:Flags="}
+// reads any option, -D included (the JVM's argument parser, which java -X
+// and java --help-extra do not list; the other -XX options that name a
+// file, from java -XX:+PrintFlagsFinal of the JDK the harness runs, read
+// compiler commands, class lists, archives and logs, and no option). An
+// options file of the clone is read as the JVM reads it
+// (mvnVMOptionsWords; cases v11, v12, v18 of review 16); one elsewhere is
+// not modelled. -XX:Flags reads flags and never an option (mvnFlagsFile).
+var mvnJVMOptionFiles = []string{mvnVMOptionsFile}
 
 // mvnVMOptionsFile is the option that names an options file.
 const mvnVMOptionsFile = "-XX:VMOptionsFile="
+
+// mvnFlagsFile is the option that names a flags file: the JVM's
+// settings-file reader takes each of its words for a -XX flag, without the
+// -XX: (a -D or any other option is no flag: F4, X04), and the JVM does not
+// start when the file is not there or holds a word it does not take (whole
+// chunk review 6, RV6-M2: F1, F2, F4). It sets no property (F3, O9: until
+// 0.29.314 it was read as a source of properties the reader does not know).
+const mvnFlagsFile = "-XX:Flags="
+
+// mvnFlagsFileFlags are the flags a flags file may hold that this reader
+// knows every JVM Maven 3.10.0 runs on takes, by name: the three collectors
+// every HotSpot from JDK 8 to 27 has (mvnGCSelectors), and six boolean
+// flags every HotSpot of those years declares on every platform, which
+// change nothing Maven reads. Each was taken by the JDK the harness runs
+// (X03, X14, X24, X28, X29, X30, X31, X38, X39, X44, X48, X49). The JDK has
+// hundreds more, and which it has (UseCompressedOops only on a 64-bit JVM,
+// X37), of which type, with which values (MaxHeapSize=64m, X18), and which
+// need another flag unlocked first, is the JDK's: a word that is not + or -
+// and one of these leaves whether Maven starts not known (X33: a flag the
+// JDK refuses beside -XX:+IgnoreUnrecognizedVMOptions, with which Maven
+// builds).
+var mvnFlagsFileFlags = map[string]bool{
+	"UseSerialGC": true, "UseParallelGC": true, "UseG1GC": true,
+	"HeapDumpOnOutOfMemoryError": true, "AlwaysPreTouch": true, "UseNUMA": true, "TieredCompilation": true,
+	"UnlockDiagnosticVMOptions": true, "UnlockExperimentalVMOptions": true,
+}
+
+// mvnGCSelectors are the flags that choose the collector, on any HotSpot
+// from JDK 8 to 27. The JVM does not start when more than one is on once
+// the flags file and then the command line are read (X07, X19; the
+// command line's stand over the file's, X20, X35, X50, X51), nor when one
+// the machine would choose by itself is switched off and none is on (X46:
+// G1 is this machine's choice, Serial a machine with one processor's), so
+// that a flags file that names one is read when exactly one is on.
+var mvnGCSelectors = map[string]bool{
+	"UseSerialGC": true, "UseParallelGC": true, "UseParallelOldGC": true, "UseG1GC": true,
+	"UseConcMarkSweepGC": true, "UseParNewGC": true, "UseZGC": true, "UseShenandoahGC": true, "UseEpsilonGC": true,
+}
+
+// mvnGCWord is the collector flag a command-line word switches, as "+Name"
+// or "-Name" (-XX:+UseG1GC is "+UseG1GC"); ok is false for any other word.
+func mvnGCWord(w string) (string, bool) {
+	flag, ok := strings.CutPrefix(w, "-XX:")
+	if ok && len(flag) > 1 && (flag[0] == '+' || flag[0] == '-') && mvnGCSelectors[flag[1:]] {
+		return flag, true
+	}
+	return "", false
+}
+
+// mvnFlagsWords splits a flags file into its words as the JVM's
+// settings-file reader does (Arguments::process_settings_file of HotSpot,
+// probes X01 to X51 on the JDK the harness runs): white space (C's isspace)
+// separates them; a # met in white space begins a comment to the end of the
+// line (X02, X22, X23); inside a word, a single or a double quote takes
+// everything to the next quote of its kind, white space included, and is
+// dropped (X41), and a line end ends the word all the same; a quote that
+// begins a word is a character of it (X08, X32); a NUL ends what the JVM
+// reads of a word. A word longer than the JVM's buffer ends its reading of
+// the file, and is no flag this reader knows either way. One pass, O(n) in
+// the file's bytes.
+func mvnFlagsWords(text string) []string {
+	var words []string
+	var w []byte
+	white, comment, inQuote := true, false, false
+	var quote byte
+	emit := func() {
+		if i := bytes.IndexByte(w, 0); i >= 0 {
+			w = w[:i]
+		}
+		words = append(words, string(w))
+		w = w[:0]
+	}
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case white && comment:
+			comment = c != '\n'
+		case white && c == '#':
+			comment = true
+		case white && !mvnCSpace(c):
+			white = false
+			w = append(w, c)
+		case white:
+		case c == '\n' || (!inQuote && mvnCSpace(c)):
+			emit()
+			white, inQuote = true, false
+		case !inQuote && (c == '\'' || c == '"'):
+			inQuote, quote = true, c
+		case inQuote && c == quote:
+			inQuote = false
+		default:
+			w = append(w, c)
+		}
+	}
+	if !white {
+		emit()
+	}
+	return words
+}
+
+// mvnCSpace is C's isspace in the C locale.
+func mvnCSpace(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r'
+}
+
+// mvnFlagsFileVerdict is mvnConfigRead for a flags file the JVM starts
+// with on every machine, and mvnConfigFlagsFile otherwise: name is as the
+// last -XX:Flags writes it, pattern whether its word holds a pattern, gc the
+// collector words of the command line in order (mvnGCWord), and optionsFile
+// the clone's lookup mvnJVMConfig was given. A file that is not there (F1,
+// F2, X10, X11) is one the JVM refuses; one outside the clone, behind a
+// link, larger than a build file, a directory (X12, which the JVM reads as
+// an empty file) or named by a pattern is not read, and what it holds
+// decides whether Maven starts (O9 builds, F5 is refused).
+func mvnFlagsFileVerdict(name string, pattern bool, gc []string, optionsFile func(name string) (string, mvnTri)) int {
+	if pattern || optionsFile == nil {
+		return mvnConfigFlagsFile
+	}
+	text, state := optionsFile(name)
+	if state != mvnOn {
+		return mvnConfigFlagsFile
+	}
+	// on is each collector's state once the file's words and then the
+	// command line's are read: a later word of a name stands over an
+	// earlier one, as in the JVM (X51; standing rule 2).
+	on := map[string]bool{}
+	selects := false
+	for _, w := range mvnFlagsWords(text) {
+		if len(w) < 2 || (w[0] != '+' && w[0] != '-') || !mvnFlagsFileFlags[w[1:]] {
+			return mvnConfigFlagsFile
+		}
+		if mvnGCSelectors[w[1:]] {
+			selects = true
+			on[w[1:]] = w[0] == '+'
+		}
+	}
+	if !selects {
+		return mvnConfigRead
+	}
+	for _, w := range gc {
+		on[w[1:]] = w[0] == '+'
+	}
+	chosen := 0
+	for _, isOn := range on {
+		if isOn {
+			chosen++
+		}
+	}
+	if chosen != 1 {
+		return mvnConfigFlagsFile
+	}
+	return mvnConfigRead
+}
 
 // mvnVMOptionsWords splits an options file into its options as the JVM
 // does (probes of the JDK the harness runs, java -XX:VMOptionsFile): white
@@ -1443,11 +1943,18 @@ func mvnVMOptionsWords(text string) (words []string, ok bool) {
 var mvnDefaultSettingsMovers = map[string]int{"user.home": mvnConfigMovesUserHome, "maven.conf": mvnConfigMovesMavenConf}
 
 // mvnJVMPropertyVerdict is the verdict on a jvm.config that sets the JVM
-// property name, and whether it ends the reading: a settings mover names
-// itself, the other properties not modelled refuse the file.
-func mvnJVMPropertyVerdict(name string) (int, bool) {
+// property name to value (as the file writes it), and whether it ends the
+// reading: a settings mover names itself, the other properties not modelled
+// refuse the file; a property whose effect depends on the JDK
+// (mvnJVMPropertyDependsOnTheJDK) is mvnConfigJDKDependent and does not end
+// it, so that a refusal that holds on every machine, later in the file, is
+// still found.
+func mvnJVMPropertyVerdict(name, value string) (int, bool) {
 	if verdict, moves := mvnDefaultSettingsMovers[name]; moves {
 		return verdict, true
+	}
+	if mvnJVMPropertyDependsOnTheJDK(name, value) {
+		return mvnConfigJDKDependent, false
 	}
 	return mvnConfigRefused, mvnJVMPropertiesNotModelled[name]
 }
@@ -1457,11 +1964,129 @@ func mvnJVMPropertyVerdict(name string) (int, bool) {
 // does not set again after it (probes L2 of batch 16: -Duser.dir names
 // another working directory, and Maven finds no pom there, case v19 of
 // review 16; -Dmaven.conf another configuration; -Duser.home another
-// ~/.m2, whose settings.xml Maven then reads: review 42, F2).
-// The script's own -Dmaven.home, -Dclassworlds.conf and
-// -Dmaven.multiModuleProjectDirectory come after the file's options, and
-// stand.
-var mvnJVMPropertiesNotModelled = map[string]bool{"user.dir": true, "maven.conf": true, "user.home": true}
+// ~/.m2, whose settings.xml Maven then reads: review 42, F2), and those with
+// which the JVM or Maven does not start, whatever their value, empty
+// included (whole-chunk review 5, R5-M3: -Djava.home and
+// -Djava.system.class.loader, cases R01v, R31, B4, B6, B12, B14;
+// -Djava.nio.file.spi.DefaultFileSystemProvider, R36, B13; -Djdk.module.main,
+// R37, B11; Maven 3.10.0 on JDK 27 does not start with any of them).
+// The script's own -D options come after the file's, and stand
+// (mvnSetAfterJVMConfig).
+var mvnJVMPropertiesNotModelled = map[string]bool{"user.dir": true, "maven.conf": true, "user.home": true,
+	"java.home": true, "java.system.class.loader": true, "java.nio.file.spi.DefaultFileSystemProvider": true, "jdk.module.main": true}
+
+// mvnJVMPropertyDependsOnTheJDK reports a -D of jvm.config with which
+// whether the JVM starts depends on the JDK the build runs on, which is the
+// building machine's (whole-chunk review 5, R5-M3). Maven 3.10.0's classes
+// are Java 8's (class file version 52), so it runs on JDK 8 and later:
+//   - java.security.manager, with any value or none: JDK 8 and 11 install
+//     the default security manager for "" and "default" and load any other
+//     value as a class ("allow" and "disallow" among them), JDK 12 to 23
+//     also take "allow" and "disallow", JDK 24 and later refuse every value
+//     but "disallow" (cases R30, B1, B2, B8, B20, B22 refused on JDK 27; R35
+//     and B9, whose last -D is disallow, built there);
+//   - java.ext.dirs and java.endorsed.dirs with a value that is not empty:
+//     JDK 8 takes them, JDK 9 and later refuse them wherever they stand,
+//     even when a later -D of the name is empty (R32, R33, B3, B16, B17);
+//     one written empty, or with no value, is taken (B10, B15, B21), and so
+//     is one of two double quotes, which the JVM takes for empty (whole-chunk
+//     review 6, RV6-L1: Q1, E01, E07, E14, E15; two single quotes, and
+//     every other value, are refused, E02 to E13: mvnJVMQuotedEmptyDirs).
+func mvnJVMPropertyDependsOnTheJDK(name, value string) bool {
+	switch name {
+	case "java.security.manager":
+		return true
+	case "java.ext.dirs", "java.endorsed.dirs":
+		return value != "" && value != mvnJVMEmptyQuoted
+	}
+	return false
+}
+
+// mvnJVMEmptyQuoted is the value of java.ext.dirs and java.endorsed.dirs
+// that HotSpot takes for an empty one: two double quotes, as the JVM is
+// given them (jvm.config's words keep their quotes; an options file's
+// '""').
+const mvnJVMEmptyQuoted = `""`
+
+// mvnJVMQuotedEmptyDirs reports a -D of java.ext.dirs or java.endorsed.dirs
+// whose value is two double quotes: the JVM starts, and the property is set
+// to the two quotes (E19, E21), which Maven refuses in a version (E17, E18,
+// E21). The reader does not check a version's characters, so the name is
+// set and its value withheld, never written into a version.
+func mvnJVMQuotedEmptyDirs(name, value string) bool {
+	return (name == "java.ext.dirs" || name == "java.endorsed.dirs") && value == mvnJVMEmptyQuoted
+}
+
+// mvnSetAfterJVMConfig are the JVM properties that are set after
+// jvm.config's options on every machine that starts Maven 3.10.0 by its mvn
+// script, so that what the file writes for one of them never reaches
+// Maven: a -D of one in jvm.config, or in an options file it names, sets
+// nothing, is no step of a cycle (resolveUserValues), and its value is the
+// building machine's (whole-chunk review 4, M4-2 and M4-3: Maven 3.10.0
+// builds K30k, K30p, K31p, K32p, K35p, P01k, P01p, P06k, P06p, P07k and
+// P07p, where the reader refused a cycle through one; it gives 27.0.1.0.3
+// for Q1's -Djava.version=1.0, and native,reflection for K34k's
+// redirectPipeCreationMode=1.0, where the reader stored 1.0). The mvn
+// script (libexec/bin/mvn) execs the JVM with $MAVEN_OPTS, which begins
+// with jvm.config's text, and then its own -Dclassworlds.conf,
+// -Dmaven.home, -Dlibrary.jline.path,
+// -Dorg.jline.terminal.exec.redirectPipeCreationMode and
+// -Dmaven.multiModuleProjectDirectory, and the JVM takes the last -D of a
+// name; the java launcher sets java.class.path from the script's -classpath
+// and sun.java.command from the class it runs, both after the options it
+// is given; and the class library sets java.version (VersionProps since
+// Java 9, sun.misc.Version before) after the command line's properties.
+// Each is shown by fixM4's harness on the JDK it runs (a -D of the name
+// before -classpath, read back from System.getProperties).
+var mvnSetAfterJVMConfig = map[string]bool{
+	"classworlds.conf": true, "maven.home": true, "library.jline.path": true,
+	"org.jline.terminal.exec.redirectPipeCreationMode": true, "maven.multiModuleProjectDirectory": true,
+	"java.class.path": true, "sun.java.command": true, "java.version": true,
+}
+
+// mvnJDKMaySetAgain are the JVM properties the JDK the harness runs
+// (HotSpot, 27) also sets after the command line's (the same harness as
+// mvnSetAfterJVMConfig's), but that no source shows set again on EVERY
+// virtual machine Maven runs on: the virtual machine's own (java.vm.*,
+// java.vm.specification.*, jdk.debug), what the class library fills from
+// the build of the JDK (java.runtime.*, java.specification.*, java.vendor*,
+// java.version.date, java.class.version, native.encoding, sun.jnu.encoding,
+// sun.management.compiler), the launcher's sun.java.launcher, and
+// sun.boot.library.path, which it keeps behind the JDK's own directory. A
+// -D of one in jvm.config sets it to a value that is not known (the file's
+// or the machine's): never the value, and still a step of a cycle, as
+// written. What rests on it is withheld, where Maven on that JDK gives a
+// value (P08k, P08p, T01k, T02k): honest, never jvm.config's value (Q2,
+// T01v, T02v).
+var mvnJDKMaySetAgain = map[string]bool{
+	"java.vm.version": true, "java.vm.name": true, "java.vm.vendor": true, "java.vm.info": true,
+	"java.vm.compressedOopsMode": true, "java.vm.specification.version": true, "java.vm.specification.vendor": true,
+	"java.vm.specification.name": true, "jdk.debug": true,
+	"java.runtime.version": true, "java.runtime.name": true, "java.version.date": true, "java.class.version": true,
+	"java.specification.version": true, "java.specification.vendor": true, "java.specification.name": true,
+	"java.vendor": true, "java.vendor.version": true, "java.vendor.url": true, "java.vendor.url.bug": true,
+	"native.encoding": true, "sun.jnu.encoding": true, "sun.management.compiler": true,
+	"sun.java.launcher": true, "sun.boot.library.path": true,
+}
+
+// mvnCLISetsAgain are the JVM properties MavenCli sets to the running
+// Maven's own after it has resolved maven.config's -D options and before it
+// builds a model (whole-chunk review 5, R5-M1): a -D of one in jvm.config is
+// read as one of mvnJDKMaySetAgain is, set to a value that is not known and
+// still a step of a cycle as written, and set whether or not it is written
+// empty (MavenCli sets it on every machine). Maven 3.10.0 gives its own for
+// R60, R61, A5, A8 and decides R63, R69 by it; it activates by A1 and A2,
+// not by A9; it refuses the cycles A3, A4, A10 and A11. R64, a maven.config
+// -D that refers to it, takes jvm.config's value in Maven (1.0), which the
+// reader withholds (decided: the brief's R5-M1).
+var mvnCLISetsAgain = map[string]bool{"maven.version": true, "maven.build.version": true}
+
+// mvnMaySetAgain reports a name whose jvm.config value may be replaced
+// before the model is built: by the JDK (mvnJDKMaySetAgain) or by MavenCli
+// (mvnCLISetsAgain).
+func mvnMaySetAgain(name string) bool {
+	return mvnJDKMaySetAgain[name] || mvnCLISetsAgain[name]
+}
 
 // mvnBaseDirMark stands, in the name of an options file a jvm.config
 // names, for the directory of the build (MAVEN_PROJECTBASEDIR).
@@ -1505,17 +2130,22 @@ func mvnGlobLiteral(w string) (string, bool) {
 // dash (the JVM refuses -cp -version: review 23, M2); and a pattern in an
 // option whose value the JVM refuses as written (mvnJVMPatternOptions; case g06 of review 19:
 // --add-opens=*). A pattern in the value of a -D leaves the name set to a
-// value that is the machine's.
+// value that is the machine's. It is mvnConfigJDKDependent when a -D, in any
+// of those forms, is one with which whether the JVM starts depends on the
+// JDK (mvnJVMPropertyDependsOnTheJDK) and no word refuses the file.
 //
-// unsure are the -D names that may or may not be set; known are those set
-// on every machine to a value of the machine that is never empty
+// unsure are the -D names that may or may not be set; setUnknown are those
+// set on every machine to a value of the machine that is never empty
 // (MAVEN_PROJECTBASEDIR, a directory; a pattern after a value's first
 // character), which a <property> activator without a value finds set
-// (case v13 of review 16).
-func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)) (system map[string]string, unsure map[string]bool, setUnknown map[string]bool, verdict int) {
+// (case v13 of review 16). written is the value of each of those two as the
+// file writes it (the build's directory as mvnBaseDirMark): what the mvn
+// script hands the JVM when no file matches the pattern, whose references
+// Maven resolves (mvnUserCycle; whole-chunk review 3, M3-2).
+func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)) (system map[string]string, unsure map[string]bool, setUnknown map[string]bool, written map[string]string, opaqueAt *mvnJVMOpaque, verdict int) {
 	system = map[string]string{}
 	if strings.ContainsRune(content, 0) || !utf8.ValidString(content) {
-		return nil, nil, nil, mvnConfigRefused
+		return nil, nil, nil, nil, nil, mvnConfigRefused
 	}
 	const machine = mvnBaseDirMark
 	content = strings.NewReplacer("${MAVEN_PROJECTBASEDIR}", machine, "$MAVEN_PROJECTBASEDIR", machine).Replace(content)
@@ -1525,14 +2155,58 @@ func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)
 	// shell made of the word before (review 20, M-B).
 	opaque := false
 	readFile := false
+	// at is the place of the option being read, in the order the JVM takes
+	// them (an options file's options at its word's place: O1, O1c); last
+	// is the place of the last -D of each name, which the JVM takes
+	// (overwritten on purpose: a later -D of a name stands over an earlier
+	// one, standing rule 2), and sources the places whose properties the
+	// reader does not read (mvnJVMOpaque).
+	at := 0
+	last := map[string]int{}
+	var sources []mvnOpaqueSource
+	// flags is the flags file the last -XX:Flags names, as written (the JVM
+	// reads that one alone: X09, X10; overwritten on purpose), named whether
+	// one is, and flagsPattern whether its word holds a pattern the shell may
+	// expand; gc the collector flags of the command line, in order
+	// (mvnFlagsFileVerdict).
+	flags, flagsNamed, flagsPattern := "", false, false
+	var gc []string
+	// asWritten is the value of the last -D of each name, as the file writes
+	// it; written keeps those of the names left unsure or setUnknown.
+	asWritten := map[string]string{}
 	mark := func(m *map[string]bool, name string) {
 		if *m == nil {
 			*m = map[string]bool{}
 		}
 		(*m)[name] = true
 	}
+	// markMaySetAgain records a -D of a name the JDK or MavenCli may set
+	// again (mvnMaySetAgain): set to a value that is not known, kept as
+	// written for the cycle; one of the JDK's written empty may be empty or
+	// the machine's, so whether it is set at all is not known (MavenCli sets
+	// its own on every machine).
+	markMaySetAgain := func(name, value string) {
+		if value == "" && !mvnCLISetsAgain[name] {
+			mark(&unsure, name)
+		} else {
+			mark(&setUnknown, name)
+		}
+		asWritten[name] = value
+	}
+	// jdkDependent: a -D with which whether the JVM starts depends on the
+	// JDK (mvnJVMPropertyDependsOnTheJDK); the words after it are still
+	// read, for a refusal that holds on every machine.
+	jdkDependent := false
+	judge := func(name, value string) (int, bool) {
+		verdict, ends := mvnJVMPropertyVerdict(name, value)
+		if verdict == mvnConfigJDKDependent {
+			jdkDependent = true
+		}
+		return verdict, ends
+	}
 	for i := 0; i < len(words); i++ {
 		w := words[i]
+		at++
 		if strings.Contains(w, "\\") {
 			// The mvn script writes the file with the shell's echo, which
 			// reads a backslash as an escape on some machines (dash; macOS's
@@ -1541,34 +2215,45 @@ func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)
 			// the JVM is the machine's (review 23, H1: four rounds of
 			// modelling echo each left a defect). The words before it have
 			// been read.
-			return nil, nil, nil, mvnConfigShell
+			return nil, nil, nil, nil, nil, mvnConfigShell
 		}
 		literal, pattern := mvnGlobLiteral(w)
 		if pattern {
 			name, value, valued := strings.Cut(strings.TrimPrefix(literal, "-D"), "=")
 			switch {
 			case literal == "-" || literal == "--" || literal == "":
-				return nil, nil, nil, mvnConfigRefused // it may expand to any option
+				return nil, nil, nil, nil, nil, mvnConfigRefused // it may expand to any option
 			case strings.HasPrefix(literal, "-D") && strings.Contains(name, machine):
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			case strings.HasPrefix(literal, "-D") && (!valued || name == ""):
 				// It expands to -D options of other names, each one word:
 				// what it sets is the JVM's properties only, and none is
 				// known (review 19, as L-2); the words after it are read.
+				// Every name it makes begins with the literal start of its
+				// name ("" for -D*: any name; O2, O3).
 				opaque = true
+				sources = append(sources, mvnOpaqueSource{prefix: name, at: at})
 				continue
 			case strings.HasPrefix(literal, "-D"):
-				if verdict, ends := mvnJVMPropertyVerdict(name); ends {
-					return nil, nil, nil, verdict
+				// The name holds no pattern (that case is above): the value
+				// as written is the word's after the first "=".
+				_, written, _ := strings.Cut(w, "=")
+				if verdict, ends := judge(name, written); ends {
+					return nil, nil, nil, nil, nil, verdict
+				}
+				if mvnSetAfterJVMConfig[name] {
+					continue // set again after the file (M4-2)
 				}
 				delete(system, name)
 				delete(unsure, name)
 				delete(setUnknown, name)
-				if value == "" {
+				last[name] = at
+				if value == "" && !mvnCLISetsAgain[name] {
 					mark(&unsure, name) // a file may make the value empty, or not
 				} else {
 					mark(&setUnknown, name)
 				}
+				asWritten[name] = written
 				continue
 			case mvnJVMTakesAPattern(literal):
 				// What it expands to starts as this word does: no -D, and
@@ -1577,49 +2262,80 @@ func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)
 				// Another option the JVM parses the value of may refuse the
 				// pattern left as written (review 19, L-1: case g06,
 				// --add-opens=*, "Unable to parse").
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 		}
 		if strings.HasPrefix(w, mvnVMOptionsFile) && optionsFile != nil {
 			// The JVM reads one, and refuses a second.
 			if readFile {
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 			readFile = true
 			if _, pattern := mvnGlobLiteral(w); pattern {
 				opaque = true // the shell may name another file
+				sources = append(sources, mvnOpaqueSource{at: at})
 				continue
 			}
 			text, state := optionsFile(w[len(mvnVMOptionsFile):])
 			switch state {
 			case mvnOff:
-				return nil, nil, nil, mvnConfigRefused // the JVM does not start
+				return nil, nil, nil, nil, nil, mvnConfigRefused // the JVM does not start
 			case mvnUnknown:
 				opaque = true
+				sources = append(sources, mvnOpaqueSource{at: at})
 				continue
 			}
 			options, ok := mvnVMOptionsWords(text)
 			if !ok {
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 			for _, o := range options {
+				at++
+				if c, ok := mvnGCWord(o); ok {
+					gc = append(gc, c)
+				}
 				switch {
 				case !strings.HasPrefix(o, "-"), strings.HasPrefix(o, mvnVMOptionsFile),
 					strings.HasPrefix(o, "-javaagent") || strings.HasPrefix(o, "-agentlib") || strings.HasPrefix(o, "-agentpath"):
-					return nil, nil, nil, mvnConfigRefused
-				case strings.HasPrefix(o, "-XX:Flags="):
-					opaque = true
+					return nil, nil, nil, nil, nil, mvnConfigRefused
+				case strings.HasPrefix(o, mvnFlagsFile):
+					// Named as written: the JVM replaces nothing in an
+					// options file (X16).
+					flags, flagsNamed, flagsPattern = o[len(mvnFlagsFile):], true, false
 				case strings.HasPrefix(o, "-D") && o != "-D":
 					name, value, _ := strings.Cut(o[2:], "=")
-					if verdict, ends := mvnJVMPropertyVerdict(name); ends {
-						return nil, nil, nil, verdict
+					if verdict, ends := judge(name, value); ends {
+						return nil, nil, nil, nil, nil, verdict
 					}
+					if mvnSetAfterJVMConfig[name] {
+						continue // set again after the file (M4-2)
+					}
+					delete(system, name)
 					delete(unsure, name)
 					delete(setUnknown, name)
+					last[name] = at
+					if mvnMaySetAgain(name) {
+						markMaySetAgain(name, value)
+						continue
+					}
+					if mvnJVMQuotedEmptyDirs(name, value) {
+						mark(&setUnknown, name)
+						asWritten[name] = value
+						continue
+					}
 					system[name] = value
 				}
 			}
 			continue
+		}
+		if strings.HasPrefix(w, mvnFlagsFile) {
+			// The JVM reads the flags file it names before it starts; a
+			// pattern may name another file (or none: X42).
+			flags, flagsNamed, flagsPattern = w[len(mvnFlagsFile):], true, pattern
+			continue
+		}
+		if c, ok := mvnGCWord(w); ok {
+			gc = append(gc, c)
 		}
 		notModelled := false
 		for _, f := range mvnJVMOptionFiles {
@@ -1628,17 +2344,18 @@ func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)
 		if notModelled {
 			// The JVM's properties are not known; the build's own are.
 			opaque = true
+			sources = append(sources, mvnOpaqueSource{at: at})
 			continue
 		}
 		switch {
 		case !strings.HasPrefix(w, "-"), mvnJVMOptionsNotModelled[w]:
-			return nil, nil, nil, mvnConfigRefused
+			return nil, nil, nil, nil, nil, mvnConfigRefused
 		case strings.HasPrefix(w, "-javaagent") || strings.HasPrefix(w, "-agentlib") || strings.HasPrefix(w, "-agentpath"):
-			return nil, nil, nil, mvnConfigRefused
+			return nil, nil, nil, nil, nil, mvnConfigRefused
 		case w == "--source" || strings.HasPrefix(w, "--source="):
 			// The JVM then runs the class Maven names as a source file,
 			// which it is not: Maven does not start (review 24, F7).
-			return nil, nil, nil, mvnConfigRefused
+			return nil, nil, nil, nil, nil, mvnConfigRefused
 		case strings.Contains(w, "=") && mvnJVMOptionsWithAValue[w[:strings.Index(w, "=")]]:
 			// The option with its value after an equals sign (java
 			// OPTION=-x -version by exit status; review 24, F7): -cp, -p
@@ -1647,49 +2364,77 @@ func mvnJVMConfig(content string, optionsFile func(name string) (string, mvnTri)
 			head, value, _ := strings.Cut(w, "=")
 			switch {
 			case !strings.HasPrefix(head, "--"):
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			case mvnJVMModuleLists[head] && strings.HasPrefix(value, "-"):
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 		case mvnJVMOptionsWithAValue[w]:
 			if i+1 >= len(words) {
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 			if next := words[i+1]; strings.Contains(next, "\\") {
-				return nil, nil, nil, mvnConfigShell // its value is the echo's
+				return nil, nil, nil, nil, nil, mvnConfigShell // its value is the echo's
 			} else if strings.HasPrefix(next, "-") {
 				// The JVM takes no value that starts with a dash for any of
 				// these: -cp -version is refused (review 23, M2).
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 			if _, pattern := mvnGlobLiteral(words[i+1]); pattern {
 				// More than one file would make the words after the first
 				// no option: the JVM takes one for the class to run.
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
 			i++
 		case strings.HasPrefix(w, "-D") && w != "-D":
 			name, value, _ := strings.Cut(w[2:], "=")
 			if strings.Contains(name, machine) {
-				return nil, nil, nil, mvnConfigRefused
+				return nil, nil, nil, nil, nil, mvnConfigRefused
 			}
-			if verdict, ends := mvnJVMPropertyVerdict(name); ends {
-				return nil, nil, nil, verdict
+			if verdict, ends := judge(name, value); ends {
+				return nil, nil, nil, nil, nil, verdict
+			}
+			if mvnSetAfterJVMConfig[name] {
+				continue // set again after the file (M4-2)
 			}
 			delete(system, name)
 			delete(unsure, name)
 			delete(setUnknown, name)
-			if strings.Contains(value, machine) {
+			last[name] = at
+			if mvnMaySetAgain(name) {
+				markMaySetAgain(name, value)
+				continue
+			}
+			if strings.Contains(value, machine) || mvnJVMQuotedEmptyDirs(name, value) {
 				mark(&setUnknown, name)
+				asWritten[name] = value
 				continue
 			}
 			system[name] = value
 		}
 	}
-	if opaque {
-		return nil, nil, nil, mvnConfigNotModelled
+	if flagsNamed {
+		if verdict := mvnFlagsFileVerdict(flags, flagsPattern, gc, optionsFile); verdict != mvnConfigRead {
+			return nil, nil, nil, nil, nil, verdict
+		}
 	}
-	return system, unsure, setUnknown, mvnConfigRead
+	if jdkDependent {
+		return nil, nil, nil, nil, nil, mvnConfigJDKDependent
+	}
+	if opaque {
+		// What the reader knows of the JVM's properties all the same: each
+		// name's last -D, as written, and where it stands among the sources
+		// it does not read (mvnOpaqueStep).
+		return nil, nil, nil, nil, &mvnJVMOpaque{system: system, asWritten: asWritten, last: last, sources: sources}, mvnConfigNotModelled
+	}
+	for _, names := range []map[string]bool{unsure, setUnknown} {
+		for name := range names {
+			if written == nil {
+				written = map[string]string{}
+			}
+			written[name] = asWritten[name]
+		}
+	}
+	return system, unsure, setUnknown, written, nil, mvnConfigRead
 }
 
 // mvnJVMPatternOptions are the starts of the options whose value the JVM

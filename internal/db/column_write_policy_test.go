@@ -30,9 +30,11 @@ import (
 	"reflect"
 	"regexp"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -480,13 +482,101 @@ func storeTestNames(t testing.TB) map[string]bool {
 
 // columnWriteReading is the reading of the store: every SQL argument of
 // internal/db, classified, joined with the registrations of those that
-// were not read. Its statements are what the policy check judges.
+// were not read. Its statements are what the policy check judges. It is
+// made once per module root, by the first test that asks for it
+// (columnWriteReadings).
 func columnWriteReading(t testing.TB) sqlscan.SiteReport {
 	t.Helper()
-	return columnWriteReadingOf(t, srctest.PackageFiles(t, "internal/db", 30), columnWriteSites(t))
+	m := columnWriteReadingAt(t)
+	m.once.Do(func() {
+		m.runs++
+		files := srctest.PackageFiles(t, "internal/db", 30)
+		args, rep := columnWriteArgsReadingOf(t, files, columnWriteSites(t))
+		m.reading = columnWriteStoreReading{files: files, args: args, rep: rep}
+		m.ok = true
+	})
+	return m.copyOf(t).rep
+}
+
+// columnWriteStoreReading is the reading of the store's non-test files
+// (files), their SQL arguments (args) and the report (rep) that
+// columnWriteReading gives.
+type columnWriteStoreReading struct {
+	files map[string]string
+	args  []sqlscan.StrictArg
+	rep   sqlscan.SiteReport
+}
+
+// columnWriteStore is columnWriteReading with the files and the SQL
+// arguments it read: the advisory lock census reads the same.
+func columnWriteStore(t testing.TB) columnWriteStoreReading {
+	t.Helper()
+	columnWriteReading(t)
+	return columnWriteReadingAt(t).copyOf(t)
+}
+
+// columnWriteReadings holds the reading of the store once per module root
+// (V6-2, round 6 of the chunk-2 review): the census and the policy tests
+// each read it, and each reading ran sqlscan's whole pass again (under
+// the race detector the census took 9 s in the suite, 3 s before it read
+// it). runs counts the readings made, for TestTheStoreIsReadOnce.
+var columnWriteReadings struct {
+	mu     sync.Mutex
+	byRoot map[string]*columnWriteReadingOnce
+}
+
+type columnWriteReadingOnce struct {
+	once    sync.Once
+	reading columnWriteStoreReading
+	ok      bool
+	runs    int
+}
+
+// columnWriteReadingAt is the module root's entry of columnWriteReadings.
+func columnWriteReadingAt(t testing.TB) *columnWriteReadingOnce {
+	t.Helper()
+	root := srctest.Root(t)
+	columnWriteReadings.mu.Lock()
+	defer columnWriteReadings.mu.Unlock()
+	if columnWriteReadings.byRoot == nil {
+		columnWriteReadings.byRoot = map[string]*columnWriteReadingOnce{}
+	}
+	m := columnWriteReadings.byRoot[root]
+	if m == nil {
+		m = &columnWriteReadingOnce{}
+		columnWriteReadings.byRoot[root] = m
+	}
+	return m
+}
+
+// copyOf hands out the reading with a copy of each slice and map, so a
+// test that appends to one cannot change another's. A reading that failed
+// fails every later caller (its cause is reported in the test that made
+// it).
+func (m *columnWriteReadingOnce) copyOf(t testing.TB) columnWriteStoreReading {
+	t.Helper()
+	if !m.ok {
+		t.Fatal("the reading of the store failed in the test that made it (its failure is reported there)")
+	}
+	r := m.reading
+	files := make(map[string]string, len(r.files))
+	for k, v := range r.files {
+		files[k] = v
+	}
+	r.files, r.args = files, slices.Clone(r.args)
+	r.rep.Statements, r.rep.Problems = slices.Clone(r.rep.Statements), slices.Clone(r.rep.Problems)
+	return r
 }
 
 func columnWriteReadingOf(t testing.TB, files map[string]string, sites []sqlscan.Site) sqlscan.SiteReport {
+	t.Helper()
+	_, rep := columnWriteArgsReadingOf(t, files, sites)
+	return rep
+}
+
+// columnWriteArgsReadingOf is columnWriteReadingOf with the SQL arguments
+// it read.
+func columnWriteArgsReadingOf(t testing.TB, files map[string]string, sites []sqlscan.Site) ([]sqlscan.StrictArg, sqlscan.SiteReport) {
 	t.Helper()
 	root, env := srctest.Root(t), columnWriteEnv(t)
 	args, err := sqlscan.StrictArguments(root, files, env)
@@ -515,7 +605,7 @@ func columnWriteReadingOf(t testing.TB, files map[string]string, sites []sqlscan
 			Run:    func(in []string) (string, error) { return b.Run(result, in) },
 			Domain: b.Domain, Open: b.Open, RefusalTest: b.RefusalTest, Quoters: columnWriteQuoters, Raw: b.Raw, Reason: b.Reason})
 	}
-	return sqlscan.CheckSites(args, sites, pins, storeTestNames(t))
+	return args, sqlscan.CheckSites(args, sites, pins, storeTestNames(t))
 }
 
 // No SQL argument of the store goes unread: each is a compiler constant,

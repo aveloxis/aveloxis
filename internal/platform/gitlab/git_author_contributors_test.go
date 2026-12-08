@@ -141,9 +141,10 @@ func TestListContributorsYieldsTheGitContributorsFailure(t *testing.T) {
 		if asked < 2 {
 			t.Errorf("the git contributors were asked %d times, want the client's retries first", asked)
 		}
-		// Marked as this listing's (0.29.310, review round 2, ID2-F2): the
+		// Marked as an optional listing's (0.29.310, review round 2,
+		// ID2-F2; the platform's sentinel since 0.29.311, I3-F3): the
 		// staged collector records it and does not fail the job for it.
-		if !errors.Is(errs[0], ErrGitContributorsUnlisted) || !strings.HasPrefix(errs[0].Error(), "git contributors: ") {
+		if !errors.Is(errs[0], platform.ErrOptionalListingFailed) || !strings.HasPrefix(errs[0].Error(), "git contributors: ") {
 			t.Errorf("the failure %v is not marked as the git contributors'", errs[0])
 		}
 	})
@@ -153,7 +154,7 @@ func TestListContributorsYieldsTheGitContributorsFailure(t *testing.T) {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}))
 		logins, errs := listing(t, context.Background(), client)
-		if len(logins) != 0 || len(errs) != 1 || errors.Is(errs[0], ErrGitContributorsUnlisted) {
+		if len(logins) != 0 || len(errs) != 1 || errors.Is(errs[0], platform.ErrOptionalListingFailed) {
 			t.Errorf("the members failing: yielded %v and errors %v, want one error that is not the git contributors'", logins, errs)
 		}
 	})

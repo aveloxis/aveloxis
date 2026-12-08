@@ -49,7 +49,7 @@ func TestSupplyChainRefreshTickerFollowsTheConfig(t *testing.T) {
 }
 
 // The startup decision at runtime (round 2 finding 4): off → never; the
-// whole pair built this start → skip; otherwise refresh.
+// whole supply-chain set built this start → skip; otherwise refresh.
 func TestSupplyChainStartupRefreshDecision(t *testing.T) {
 	for _, tc := range []struct{ scheduled, built, want bool }{
 		{false, false, false}, {false, true, false}, {true, true, false}, {true, false, true},

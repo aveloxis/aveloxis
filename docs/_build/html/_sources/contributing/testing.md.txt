@@ -432,8 +432,8 @@ write policy in `writejudge.Policies`, which the static test
 (`FillEmptyOnly` / `PreferNonemptyIncoming` /
 `PreferNonNullIncoming` / `GreatestNonNull` / `AlwaysRefresh` / `InsertOnly`);
 the sqlscan policy engine verifies every UPDATE SET assignment in the store
-corpus conforms. Matchers are ORDER-SENSITIVE — the verbatim shipped round-11
-bug (`COALESCE(NULLIF(EXCLUDED.platform_repo_id, ''), repos.platform_repo_id)`,
+corpus conforms. Matchers are ORDER-SENSITIVE — a bug that shipped, verbatim
+(`COALESCE(NULLIF(EXCLUDED.platform_repo_id, ''), repos.platform_repo_id)`,
 incoming-first where fill-empty-only was intended) is a permanent canary
 fixture in the engine's suite, and re-red-verified against the live registry.
 **No SQL in the store goes unread (v0.29.203; every statement since v0.29.210).**
@@ -510,7 +510,8 @@ paired with a test that DRIVES its loop to done:
   row is reviewed and its count raised. Both rules exist so that a new
   contract can never be covered by an older contract's row.
 - Driving tests are verified as real test FuncDecls via `go/parser`
-  (never a source regex — the round-22 lesson).
+  (never a source regex, which a `func Test…` in a comment or a string
+  would satisfy).
 - Staleness both ways: a registered or exempt declaration that stops
   carrying a marker fails until the row is removed.
 

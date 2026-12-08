@@ -263,7 +263,7 @@ host as this host and offer a termination recipe, so assign unique hostnames
 (or connect directly to PostgreSQL) before relying on this verdict.
 
 But the marker only helps when **both** sides carry one. A primary
-still running a pre-round-12 binary tags un-suffixed, and an un-marked
+still running a binary older than v0.29.4 tags un-suffixed, and an un-marked
 backend falls back to the address rule — which behind a pooler places
 it here.
 

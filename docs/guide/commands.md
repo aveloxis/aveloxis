@@ -652,9 +652,9 @@ and checks the pair again: a pair that changed since it was sampled (one
 row soft-deleted, the identity row no longer on the loser, or the loser
 now carrying another account) is skipped,
 counted in the batch line (`batch_skipped_changed_since_sampled`) and in the
-final line. A batch that merges nothing ends the run: the pairs it skipped
-are named in a WARN and counted in the final line
-(`left_skipped_by_the_last_batch`), and a later run takes them again. A
+final line. A batch that merges nothing ends the run: a WARN names the
+first 20 pairs it skipped and counts them all, the final line counts them
+too (`left_skipped_by_the_last_batch`), and a later run takes them again. A
 deadlock with a collection writer is retried.
 
 ```bash

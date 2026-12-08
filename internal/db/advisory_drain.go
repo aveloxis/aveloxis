@@ -236,15 +236,17 @@ func (s *PostgresStore) AdvisoriesDueForRefetch(ctx context.Context, limit int) 
 // ClearAdvisoryFetchFailures forgets the failed refreshes of advisories
 // whose record was read again. A stored record resets the count itself;
 // this is for a record the guard left out because the stored one is as
-// new, which is a successful refresh all the same.
+// new, which is a successful refresh all the same. The rows are locked
+// first, in the lockers' order (updateLockedAdvisories).
 func (s *PostgresStore) ClearAdvisoryFetchFailures(ctx context.Context, vulnIDs []string) error {
 	if len(vulnIDs) == 0 {
 		return nil
 	}
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `
-			UPDATE aveloxis_data.advisories SET fetch_failures = 0, fetch_retry_at = NULL
-			WHERE vuln_id = ANY($1::text[]) AND fetch_failures > 0`, vulnIDs)
-		return err
-	})
+	return s.updateLockedAdvisories(ctx, vulnIDs, clearAdvisoryFetchFailuresSQL)
 }
+
+// clearAdvisoryFetchFailuresSQL is ClearAdvisoryFetchFailures' write over
+// the advisories $1, which the transaction has locked.
+const clearAdvisoryFetchFailuresSQL = `
+	UPDATE aveloxis_data.advisories SET fetch_failures = 0, fetch_retry_at = NULL
+	WHERE vuln_id = ANY($1::text[]) AND fetch_failures > 0`

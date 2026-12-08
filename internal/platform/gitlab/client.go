@@ -1139,20 +1139,6 @@ func (c *Client) ListReleases(ctx context.Context, owner, repo string) iter.Seq2
 
 // --- ContributorCollector ---
 
-// ErrGitContributorsUnlisted marks the failure of the second half of
-// ListContributors, the git contributors (/repository/contributors), after
-// the client's retries: the project members, the half that carries user
-// ids, were listed in full before it. The staged collector records such a
-// failure (a WARN with the error's kind and the project, and a count) and
-// does NOT fail the job for it (0.29.310, review round 2, ID2-F2). A
-// difference from GitHub on purpose: GitHub's ListContributors is one
-// listing, of accounts with ids, and its failure fails the job as before.
-// GitLab's git contributors are authors known by an address alone, which
-// the facade's commits give too; GitLab computes the listing from the
-// repository, it times out on large ones, and failing the job for it held
-// last_collected back for good on every such project (0.29.309, IC-2).
-var ErrGitContributorsUnlisted = errors.New("git contributors")
-
 func (c *Client) ListContributors(ctx context.Context, owner, repo string) iter.Seq2[model.Contributor, error] {
 	pp := projectPath(owner, repo)
 
@@ -1217,11 +1203,21 @@ func (c *Client) ListContributors(ctx context.Context, owner, repo string) iter.
 				// Any other failure survived the client's retries: it is
 				// the caller's, as GitHub's ListContributors yields every
 				// error (before, it was logged and swallowed, and the
-				// listing looked complete). It is marked as this listing's
-				// (ErrGitContributorsUnlisted): the staged collector
-				// records it and does not fail the job for it (0.29.310,
-				// review round 2, ID2-F2).
-				yield(model.Contributor{}, fmt.Errorf("%w: %w", ErrGitContributorsUnlisted, err))
+				// listing looked complete). It is marked as an optional
+				// listing's (platform.ErrOptionalListingFailed; 0.29.311,
+				// review round 3, I3-F3, the sentinel moved there from
+				// this package): the staged collector records it and does
+				// not fail the job for it (0.29.310, review round 2,
+				// ID2-F2). A difference from GitHub on purpose: GitHub's
+				// ListContributors is one listing, of accounts with ids,
+				// and its failure fails the job. GitLab's git contributors
+				// are authors known by an address alone, which the
+				// facade's commits give too; GitLab computes the listing
+				// from the repository, it times out on large ones, and
+				// failing the job for it held last_collected back for good
+				// on every such project (0.29.309, IC-2). The members, the
+				// half with user ids, were listed in full before it.
+				yield(model.Contributor{}, fmt.Errorf("git contributors: %w: %w", platform.ErrOptionalListingFailed, err))
 				return
 			}
 			author, ok := gitAuthorContributor(raw)

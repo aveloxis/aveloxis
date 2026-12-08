@@ -270,7 +270,7 @@ func TestJVMConfigIsAListOfOptions(t *testing.T) {
 		"-Da=1 -Da=\n":                                                                          "a=",
 		"":                                                                                      "",
 	} {
-		system, _, _, verdict := mvnJVMConfig(text, nil)
+		system, _, _, _, _, verdict := mvnJVMConfig(text, nil)
 		ok := verdict == mvnConfigRead
 		got := "(refused)"
 		if ok {

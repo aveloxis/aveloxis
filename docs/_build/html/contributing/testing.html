@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Testing &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Testing &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2349,8 +2349,8 @@ write policy in <code class="docutils literal notranslate"><span class="pre">wri
 (<code class="docutils literal notranslate"><span class="pre">FillEmptyOnly</span></code> / <code class="docutils literal notranslate"><span class="pre">PreferNonemptyIncoming</span></code> /
 <code class="docutils literal notranslate"><span class="pre">PreferNonNullIncoming</span></code> / <code class="docutils literal notranslate"><span class="pre">GreatestNonNull</span></code> / <code class="docutils literal notranslate"><span class="pre">AlwaysRefresh</span></code> / <code class="docutils literal notranslate"><span class="pre">InsertOnly</span></code>);
 the sqlscan policy engine verifies every UPDATE SET assignment in the store
-corpus conforms. Matchers are ORDER-SENSITIVE — the verbatim shipped round-11
-bug (<code class="docutils literal notranslate"><span class="pre">COALESCE(NULLIF(EXCLUDED.platform_repo_id,</span> <span class="pre">''),</span> <span class="pre">repos.platform_repo_id)</span></code>,
+corpus conforms. Matchers are ORDER-SENSITIVE — a bug that shipped, verbatim
+(<code class="docutils literal notranslate"><span class="pre">COALESCE(NULLIF(EXCLUDED.platform_repo_id,</span> <span class="pre">''),</span> <span class="pre">repos.platform_repo_id)</span></code>,
 incoming-first where fill-empty-only was intended) is a permanent canary
 fixture in the engine’s suite, and re-red-verified against the live registry.
 <strong>No SQL in the store goes unread (v0.29.203; every statement since v0.29.210).</strong>
@@ -2424,7 +2424,8 @@ platforms); a second file carrying the phrase on that name fails until the
 row is reviewed and its count raised. Both rules exist so that a new
 contract can never be covered by an older contract’s row.</p></li>
 <li><p>Driving tests are verified as real test FuncDecls via <code class="docutils literal notranslate"><span class="pre">go/parser</span></code>
-(never a source regex — the round-22 lesson).</p></li>
+(never a source regex, which a <code class="docutils literal notranslate"><span class="pre">func</span> <span class="pre">Test…</span></code> in a comment or a string
+would satisfy).</p></li>
 <li><p>Staleness both ways: a registered or exempt declaration that stops
 carrying a marker fails until the row is removed.</p></li>
 </ul>

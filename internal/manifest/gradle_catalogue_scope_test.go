@@ -161,14 +161,21 @@ func TestAKotlinCatalogueAccessorIsHiddenOnlyByALocal(t *testing.T) {
 	}
 	// A Kotlin local named as the catalogue does hide it: the accessor
 	// is not the catalogue's, and what the local holds is not read here.
+	// Since round 4 (G4-5) the file is not read for that, rather than the
+	// accessor naming nothing in silence (Gradle 9.9.1 does not compile
+	// libs.kx on a String).
 	files := map[string]string{
 		"settings.gradle.kts": "rootProject.name = \"r\"\n", "gradle/libs.versions.toml": gScopeTOML,
 		"build.gradle.kts": build("val libs = \"x\"\n"),
 	}
-	for _, row := range gScopeRows(t, files, "build.gradle.kts") {
+	rows, err := gR3Read(t, files, "build.gradle.kts")
+	for _, row := range rows {
 		if strings.HasSuffix(row, ":1.0/") {
 			t.Errorf("a Kotlin local named libs: row %s took the catalogue's version", row)
 		}
+	}
+	if !errors.Is(err, errGradleCatalogueUnresolved) || len(rows) != 0 {
+		t.Errorf("a Kotlin local named libs: rows %v, err %v; want none and %v", rows, err, errGradleCatalogueUnresolved)
 	}
 }
 
@@ -226,9 +233,9 @@ func TestALocalOfAnEarlierBlockDoesNotHideTheCatalogue(t *testing.T) {
 }
 
 // G2-4. Two aliases Gradle normalizes alike do not fail its build: it
-// keeps the first of two versions and replaces a library or a bundle with
-// the later one, with a warning (DefaultVersionCatalogBuilder). Which one
-// it kept is not this reader's to say. M1: DEPS=[g:a:1.0] and the bundle
+// keeps one of them, with a warning (DefaultVersionCatalogBuilder), by an
+// order of its own and not the file's (round 3, G3-F1). Which one it kept
+// is not this reader's to say. M1: DEPS=[g:a:1.0] and the bundle
 // [g:a:1.0, g:o:4.0]; M2: DEPS=[g:b:1.0, g:a:1.0].
 func TestCatalogueAliasClashesThatGradleAcceptsKeepTheirRows(t *testing.T) {
 	t.Run("M1: one coordinate, two versions; a bundle that names it", func(t *testing.T) {
@@ -270,7 +277,10 @@ func TestCatalogueAliasClashesThatGradleAcceptsKeepTheirRows(t *testing.T) {
 	t.Run("one coordinate, one of them with a version.ref", func(t *testing.T) {
 		// Gradle 9.9.1 refuses this catalogue, the version agreeing or not
 		// ("Undefined version reference in version catalog", whichever
-		// alias comes first): no version, and why.
+		// alias comes first in the file: it drops foo_bar, which has the
+		// ref). Where it drops the alias without the ref it builds it
+		// (G3-F1: the V10 pin in gradle_scope_r3_test.go): no version, and
+		// why, either way.
 		for _, lib := range []string{
 			"foo-bar = \"g:a:1.0\"\nfoo_bar = { module = \"g:a\", version.ref = \"vv\" }\n",
 			"foo_bar = { module = \"g:a\", version.ref = \"vv\" }\nfoo-bar = \"g:a:1.0\"\n",

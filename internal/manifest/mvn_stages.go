@@ -331,7 +331,8 @@ const mvnRootDirectoryName = "project.rootDirectory"
 // clone, as the build's own .mvn is (mvnConfigDir). known is false where
 // it is the building machine's: a .mvn that is a link or cannot be looked
 // at, a command line that is not read, or one that sets
-// maven.multiModuleProjectDirectory itself.
+// maven.multiModuleProjectDirectory itself; and for a merge of builds whose
+// fallbacks differ (mvnBuild.fallbackRoot).
 func mvnRootDirectory(b *mvnBuild, root, basedir string) (dir string, known bool) {
 	switch dir, state := mvnConfigDir(root, basedir); state {
 	case mvnOn:
@@ -339,19 +340,37 @@ func mvnRootDirectory(b *mvnBuild, root, basedir string) (dir string, known bool
 	case mvnUnknown:
 		return "", false
 	}
-	if b == nil || b.unread != "" || b.start == "" {
+	if b == nil || b.unread != "" {
 		return "", false
 	}
 	if p := b.userProperty("maven.multiModuleProjectDirectory"); p.set != mvnOff {
 		return "", false
 	}
-	switch dir, state := mvnConfigDir(root, b.start); state {
-	case mvnOn:
+	if dir := b.fallbackRoot(); dir != "" {
 		return dir, true
-	case mvnUnknown:
-		return "", false
 	}
-	return filepath.Clean(b.start), true
+	return "", false
+}
+
+// fallbackRoot is the root directory of a pom with no .mvn from its own
+// directory upwards, as the build sets maven.multiModuleProjectDirectory
+// (mvnRootDirectory): the directory of the .mvn that applies to the build
+// (configDir, which read finds from the start with mvnConfigDir), else the
+// start directory. "" when it is not known: a merge of builds whose
+// fallbacks differ (rootUnknown), or a build with no start. It is part of
+// the build's fieldSignature: two builds that differ only in it answer a
+// <file> activation by ${project.rootDirectory} differently (whole-chunk
+// review 2, M2-1).
+func (b *mvnBuild) fallbackRoot() string {
+	switch {
+	case b.rootUnknown:
+		return ""
+	case b.configDir != "":
+		return filepath.Clean(b.configDir)
+	case b.start == "":
+		return ""
+	}
+	return filepath.Clean(b.start)
 }
 
 // profileStates is STAGE 1, profile activation, for one pom in one role
@@ -2328,6 +2347,16 @@ func (t *pomTree) indexRoots() {
 			}
 			return
 		}
+		// The bound counts contexts, each one a part a pom is read in
+		// (valueRowsByRoot reads the pom once for each; until whole-chunk
+		// review 5, R5-M2, it held every part's rows at once). Whole-chunk
+		// review 3 (M3-1) counted readings instead, so that tops with no
+		// .mvn, each its own context by its start alone, stayed under it;
+		// review 4 (M4-1) found that bound the parts only by mvnRootEntries:
+		// 16,384 such tops over a pom of 1,000 dependencies held 6.4 GB.
+		// Reverted: such a pom past mvnRootContexts tops is withheld (where
+		// Maven gives a value: a known over-withholding), never read per
+		// part beyond the bound.
 		if len(entries[pi]) >= mvnRootContexts || total >= mvnRootEntries {
 			t.rootsPast[poms[pi]] = true
 			return

@@ -16,7 +16,7 @@ import (
 )
 
 // TestSupplyChainViewsAreAveloxisOwned pins the split (worklist 48): the
-// supply-chain pair is built from the Go SQL the API runs live, never from
+// supply-chain set is built from the Go SQL the API runs live, never from
 // matviews.sql (the 8Knot batch), and is absent from the 8Knot registry, so
 // the weekly rebuild, serve's whole-set probe and `refresh-views --set
 // 8knot` leave it alone.
@@ -30,11 +30,11 @@ func TestSupplyChainViewsAreAveloxisOwned(t *testing.T) {
 	}
 	for _, v := range supplyChainViewNames {
 		if strings.Contains(string(src), v) {
-			t.Errorf("matviews.sql mentions %s — the supply-chain views are Go-owned; a copy in the 8Knot batch is a second definition (SR-17) and ties the pair to the hours-long rebuild", v)
+			t.Errorf("matviews.sql mentions %s — the supply-chain views are Go-owned; a copy in the 8Knot batch is a second definition (SR-17) and ties the set to the hours-long rebuild", v)
 		}
 		for _, n := range matviewNames {
 			if strings.TrimPrefix(n, "aveloxis_data.") == v {
-				t.Errorf("%s is in matviewNames — the 8Knot registry; the pair has its own lifecycle", v)
+				t.Errorf("%s is in matviewNames — the 8Knot registry; the supply-chain set has its own lifecycle", v)
 			}
 		}
 	}
@@ -43,7 +43,7 @@ func TestSupplyChainViewsAreAveloxisOwned(t *testing.T) {
 	}
 }
 
-// TestSupplyChainViewsBuildRefreshAndProbe (AVELOXIS_TEST_DB): the pair
+// TestSupplyChainViewsBuildRefreshAndProbe (AVELOXIS_TEST_DB): the set
 // builds from nothing, is left alone when complete, rebuilds a missing
 // member on its own (no whole-set rule — each view is one statement), and
 // refreshes CONCURRENTLY (the unique index exists). The 8Knot set is never
@@ -71,14 +71,14 @@ func TestSupplyChainViewsBuildRefreshAndProbe(t *testing.T) {
 		t.Fatalf("build from nothing: %v", err)
 	}
 	if !built {
-		t.Error("an empty pair must report built=true")
+		t.Error("an empty set must report built=true")
 	}
 	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
 		t.Fatalf("after the build %d present, want %d", n, len(supplyChainViewNames))
 	}
 	built, err = CreateSupplyChainViewsIfMissing(ctx, store, logger)
 	if err != nil || built {
-		t.Errorf("a complete pair must be left alone: built=%v err=%v", built, err)
+		t.Errorf("a complete set must be left alone: built=%v err=%v", built, err)
 	}
 
 	// The unique index is what lets REFRESH run CONCURRENTLY.
@@ -96,18 +96,18 @@ func TestSupplyChainViewsBuildRefreshAndProbe(t *testing.T) {
 	}
 
 	// One member dropped by hand: the next IfMissing rebuilds THAT one —
-	// and reports built=false, because the other member is pre-existing
+	// and reports built=false, because the other members are pre-existing
 	// and still owed the startup refresh (round 2 finding 3).
 	mustExecRetry(ctx, t, store, `DROP MATERIALIZED VIEW aveloxis_data.`+supplyChainViewNames[1])
 	built, err = CreateSupplyChainViewsIfMissing(ctx, store, logger)
 	if err != nil || built {
-		t.Errorf("completing a partial pair must not claim the whole pair was built: built=%v err=%v", built, err)
+		t.Errorf("completing a partial set must not claim the whole set was built: built=%v err=%v", built, err)
 	}
 	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
 		t.Errorf("after completing the set %d present, want %d", n, len(supplyChainViewNames))
 	}
 
-	// Rebuild re-creates both (a changed definition lands here).
+	// Rebuild re-creates all of them (a changed definition lands here).
 	if err := CreateSupplyChainViews(ctx, store, logger); err != nil {
 		t.Errorf("rebuild: %v", err)
 	}
@@ -121,13 +121,13 @@ func TestSupplyChainViewsBuildRefreshAndProbe(t *testing.T) {
 		t.Errorf("refresh with no views: %v", err)
 	}
 	if after := eightKnot(); after != before {
-		t.Errorf("the 8Knot set changed from %d to %d views — the pair's lifecycle must not touch it", before, after)
+		t.Errorf("the 8Knot set changed from %d to %d views — the supply-chain set's lifecycle must not touch it", before, after)
 	}
 }
 
 // TestMigrateBuildsTheSupplyChainPairByItsOwnMode (AVELOXIS_TEST_DB): the
-// pair's mode is independent of the 8Knot mode — a deployment with
-// collection.materialized_views off (this test store) still gets the pair
+// supply-chain set's mode is independent of the 8Knot mode — a deployment with
+// collection.materialized_views off (this test store) still gets the set
 // when it asks, and the zero value still builds nothing.
 func TestMigrateBuildsTheSupplyChainPairByItsOwnMode(t *testing.T) {
 	store := openTestStore(t)
@@ -168,7 +168,7 @@ func TestMigrateBuildsTheSupplyChainPairByItsOwnMode(t *testing.T) {
 
 // TestEightKnotRefreshIgnoresTheSupplyChainPair (AVELOXIS_TEST_DB) — review
 // round 1 finding 1: the 8Knot refresh asked "any matview in aveloxis_data?"
-// so, with the pair now built on every deployment, a database WITHOUT the
+// so, with the supply-chain set now built on every deployment, a database WITHOUT the
 // 8Knot set answered "present" and got twenty REFRESHes of absent views
 // (20 WARNs + an ERROR, nonzero exit, every rebuild day under the claims
 // gate) — the v0.29.57 symptom back. The probe must count the 8Knot set
@@ -186,7 +186,7 @@ func TestEightKnotRefreshIgnoresTheSupplyChainPair(t *testing.T) {
 	var log strings.Builder
 	logger := slog.New(slog.NewTextHandler(&log, nil))
 	if err := RefreshMaterializedViews(ctx, store, logger); err != nil {
-		t.Errorf("8Knot refresh with only the pair present must be a no-op, got %v", err)
+		t.Errorf("8Knot refresh with only the supply-chain set present must be a no-op, got %v", err)
 	}
 	if strings.Contains(log.String(), "refreshing materialized views") || strings.Contains(log.String(), "failed to refresh") {
 		t.Errorf("the 8Knot refresh issued REFRESHes for absent views:\n%s", log.String())
@@ -194,9 +194,9 @@ func TestEightKnotRefreshIgnoresTheSupplyChainPair(t *testing.T) {
 	if !strings.Contains(log.String(), "no 8Knot materialized views") {
 		t.Errorf("the no-op must be said out loud:\n%s", log.String())
 	}
-	// And the pair's own refresh still works beside an absent 8Knot set.
+	// And the supply-chain set's own refresh still works beside an absent 8Knot set.
 	if err := RefreshSupplyChainViews(ctx, store, logger); err != nil {
-		t.Errorf("pair refresh: %v", err)
+		t.Errorf("supply-chain refresh: %v", err)
 	}
 }
 
@@ -210,7 +210,7 @@ func eightKnotViewsPresentForTest(t *testing.T, store *PostgresStore) int {
 }
 
 // TestServeSkipsTheStartupRefreshItJustBuilt (AVELOXIS_TEST_DB) — review
-// round 1 finding 4: a start that BUILT the pair (WITH DATA) must not
+// round 1 finding 4: a start that BUILT the supply-chain set (WITH DATA) must not
 // refresh it seconds later; a start that found it must.
 func TestServeSkipsTheStartupRefreshItJustBuilt(t *testing.T) {
 	store := openTestStore(t)
@@ -222,25 +222,25 @@ func TestServeSkipsTheStartupRefreshItJustBuilt(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !store.SupplyChainViewsBuiltThisRun() {
-		t.Error("the migrate that built the pair must say so")
+		t.Error("the migrate that built the supply-chain set must say so")
 	}
 	if err := RunMigrations(ctx, store, logger); err != nil {
 		t.Fatal(err)
 	}
 	if store.SupplyChainViewsBuiltThisRun() {
-		t.Error("a migrate that found the pair complete must not claim to have built it")
+		t.Error("a migrate that found the supply-chain set complete must not claim to have built it")
 	}
-	// A partial pair: the pre-existing member aged through the downtime,
+	// A partial set: the pre-existing members aged through the downtime,
 	// so the startup refresh must still run (round 2 finding 3).
 	mustExecRetry(ctx, t, store, `DROP MATERIALIZED VIEW aveloxis_data.`+supplyChainViewNames[1])
 	if err := RunMigrations(ctx, store, logger); err != nil {
 		t.Fatal(err)
 	}
 	if store.SupplyChainViewsBuiltThisRun() {
-		t.Error("completing a partial pair must not skip the startup refresh — the other member is stale")
+		t.Error("completing a partial set must not skip the startup refresh — the other members are stale")
 	}
 	if n := mustPresent(t, store); n != len(supplyChainViewNames) {
-		t.Errorf("the partial pair was not completed: %d present", n)
+		t.Errorf("the partial set was not completed: %d present", n)
 	}
 }
 
@@ -323,7 +323,7 @@ func dropSupplyChainViews(t *testing.T, store *PostgresStore) {
 }
 
 // Test-only (PR #212 review: production code uses supplyChainViewsPresentSet).
-// supplyChainViewsPresent counts the members of the pair that exist.
+// supplyChainViewsPresent counts the members of the supply-chain set that exist.
 func supplyChainViewsPresent(ctx context.Context, pg *PostgresStore) (int, error) {
 	present, err := supplyChainViewsPresentSet(ctx, pg)
 	if err != nil {

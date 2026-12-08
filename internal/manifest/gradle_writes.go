@@ -348,7 +348,7 @@ func (s *gwScan) addChainFrom(k int) {
 // boundaryBefore: the token before b ends a statement, so a statement
 // begins at b.
 func (s *gwScan) boundaryBefore(b int) bool {
-	j := b - 1
+	j := s.typeBefore(b - 1)
 	for j >= 0 && gwDeclWords[s.toks[j].text] && s.toks[j].kind == 'i' {
 		j--
 	}
@@ -373,6 +373,54 @@ func (s *gwScan) boundaryBefore(b int) bool {
 		return s.closureArrow(j)
 	}
 	return false
+}
+
+// typeBefore: in a Groovy script, the tokens that end at j are a type
+// written before a declared name (Map libs = .., List<String> v = ..,
+// String[] a = .., java.util.Map m = ..; gradleTypedName): the index
+// before the type, or j when they are not one. The evaluator declares
+// such a name a local (whole-chunk review round 4, G4-6), as it does a
+// def's, so the write is one it models.
+func (s *gwScan) typeBefore(j int) int {
+	if s.kotlin {
+		return j
+	}
+	k := j
+	for k >= 1 && s.is(k, "]") && s.is(k-1, "[") {
+		k -= 2
+	}
+	if s.is(k, ">") {
+		depth := 0
+	args:
+		for n := 0; ; k, n = k-1, n+1 {
+			s.steps++
+			if k < 0 || n > gradleParamTokens {
+				return j
+			}
+			t := s.toks[k]
+			switch {
+			case s.is(k, ">"):
+				depth++
+			case s.is(k, "<"):
+				depth--
+				if depth == 0 {
+					break args
+				}
+			case t.kind == 'i', s.is(k, ","), s.is(k, "?"), s.is(k, "."), s.is(k, "["), s.is(k, "]"):
+			default:
+				return j
+			}
+		}
+		k-- // the token before "<"
+	}
+	if k < 0 || s.toks[k].kind != 'i' || !gradleTypeWord(s.toks[k].text) {
+		return j
+	}
+	k--
+	for k >= 1 && s.is(k, ".") && s.toks[k-1].kind == 'i' {
+		k -= 2
+	}
+	return k
 }
 
 // continues: the statement whose last token is p goes on past its line,
@@ -573,7 +621,8 @@ func (s *gwScan) copyOfProperties(lo, hi int) bool {
 // alias records def x = a.b (a plain chain as the whole value): a write
 // through x writes a.b.
 func (s *gwScan) alias(start, k int) {
-	if k-start != 1 || s.toks[start].kind != 'i' || start == 0 || s.toks[start-1].kind != 'i' || !gwDeclWords[s.toks[start-1].text] {
+	declared := start > 0 && ((s.toks[start-1].kind == 'i' && gwDeclWords[s.toks[start-1].text]) || s.typeBefore(start-1) != start-1)
+	if k-start != 1 || s.toks[start].kind != 'i' || !declared {
 		return
 	}
 	var chain []string

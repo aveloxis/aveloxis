@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Augur Migration &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Augur Migration &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -1963,7 +1963,7 @@
 </div>
 <p>This creates:</p>
 <ul class="simple">
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> – 120 tables + 23 materialized views (20 for 8Knot when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled, the default; three supply-chain views always) for collected data</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> – 120 tables + 23 materialized views (the 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled, the default; the three supply-chain views always) for collected data</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code></strong> — 4 tables (ScanCode per-file license/copyright results + history)</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code></strong> – 62 tables for operational state (queue, staging, credentials, etc.)</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code></strong> — the Augur-compatibility schema: no base tables of its own, just 6 views over <code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> for the columns whose names differ from Augur’s (<code class="docutils literal notranslate"><span class="pre">repo</span></code>, <code class="docutils literal notranslate"><span class="pre">repo_info</span></code>, <code class="docutils literal notranslate"><span class="pre">issues</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_requests</span></code>, <code class="docutils literal notranslate"><span class="pre">releases</span></code>, <code class="docutils literal notranslate"><span class="pre">message</span></code>). 8Knot reads through it with <code class="docutils literal notranslate"><span class="pre">search_path</span> <span class="pre">=</span> <span class="pre">aveloxis_augur_data,aveloxis_data</span></code>.</p></li>

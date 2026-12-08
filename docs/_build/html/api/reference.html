@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API reference &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>API reference &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -3538,7 +3538,7 @@ first scan being its own repository’s.</p></li>
 <li><p><strong>time_to_close.by_reason</strong> (<em>object, required</em>) – Closures with each <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code>, over the measure’s own population. None is in the measure.</p></li>
 <li><p><strong>time_to_close.by_reason.{key}</strong> (<em>integer</em>) – One entry per {key}.</p></li>
 <li><p><strong>time_to_close.withdrawn</strong> (<em>integer, required</em>) – Findings whose advisory was withdrawn.</p></li>
-<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope.</p></li>
+<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope that has a closed finding of the package, or one whose advisory was withdrawn; a repository with only open findings of it is not counted.</p></li>
 <li><p><strong>counts</strong> (<em>object, required</em>)</p></li>
 <li><p><strong>counts.current</strong> (<em>integer, required</em>)</p></li>
 <li><p><strong>counts.resolved</strong> (<em>integer, required</em>)</p></li>
@@ -4657,11 +4657,18 @@ Answers are cached for 60 seconds.</p>
 <p>The scope rules of <code class="docutils literal notranslate"><span class="pre">supplyChainPackages</span></code>. <code class="docutils literal notranslate"><span class="pre">name</span></code> is the rest of the
 path and may contain slashes (Maven and Go names). Answers are
 cached for 60 seconds.</p>
-<p>Cost: seven queries on a cache miss, over the scope’s findings and
-its lockfile rows: the package’s row, its advisories, its versions
-in use, its exposed repositories, their lockfile counts (not run
-when no repository is exposed), the repositories with no
-determined version, and the findings for the time to close.</p>
+<p>Cost: eight queries on a cache miss (seven when no repository is
+exposed), over the scope’s findings and its lockfile rows: the
+package’s row, its advisories, the advisories’ marks (malicious,
+exploited, withdrawn, and the repositories flagged only where no
+version is determined), its versions in use, its exposed
+repositories, their lockfile counts (not run when no repository is
+exposed), the repositories with no determined version, and the
+findings for the time to close; plus one or two reads of the
+key-fill markers. At fleet scope the package’s row and its
+advisories each read their supply-chain view first; when that view
+is not built or is an earlier definition, the read is run again
+live (the package’s row with up to two more marker reads).</p>
 <p>Handler: <code class="docutils literal notranslate"><span class="pre">handleSupplyChainPackage</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -4790,7 +4797,7 @@ first scan being its own repository’s.</p></li>
 <li><p><strong>time_to_close.by_reason</strong> (<em>object, required</em>) – Closures with each <code class="docutils literal notranslate"><span class="pre">closed_reason</span></code>, over the measure’s own population. None is in the measure.</p></li>
 <li><p><strong>time_to_close.by_reason.{key}</strong> (<em>integer</em>) – One entry per {key}.</p></li>
 <li><p><strong>time_to_close.withdrawn</strong> (<em>integer, required</em>) – Findings whose advisory was withdrawn.</p></li>
-<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope.</p></li>
+<li><p><strong>time_to_close.first_scan_is_proxy</strong> (<em>boolean, required</em>) – The repository’s first-scan time was not stored, and its earliest detection stands in for it. On a package’s profile, true when that was so for at least one repository in scope that has a closed finding of the package, or one whose advisory was withdrawn; a repository with only open findings of it is not counted.</p></li>
 <li><p><strong>generated_at</strong> (<em>string:date-time, required</em>)</p></li>
 </ul>
 </dd>
@@ -9346,7 +9353,7 @@ cannot be followed inside the clone. It is given for what that
 profile would change, and for what a default profile beside it
 sets (Maven switches a default profile off when another
 profile of the same pom is active).
-<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no
+<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.295): Gradle; the build file is no
 project’s: the settings file of its build includes no project
 there (no include names the directory, the project was moved
 with projectDir, or buildFileName names another file), so
@@ -9487,7 +9494,7 @@ cannot be followed inside the clone. It is given for what that
 profile would change, and for what a default profile beside it
 sets (Maven switches a default profile off when another
 profile of the same pom is active).
-<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.294): Gradle; the build file is no
+<code class="docutils literal notranslate"><span class="pre">not_a_project</span></code> (0.29.295): Gradle; the build file is no
 project’s: the settings file of its build includes no project
 there (no include names the directory, the project was moved
 with projectDir, or buildFileName names another file), so

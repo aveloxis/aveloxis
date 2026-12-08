@@ -1838,7 +1838,7 @@ WHERE datname = current_database()
 ORDER BY host NULLS LAST, component, query_start;
 ```
 
-A row whose `host` is NULL was tagged by a pre-round-12 binary, or by a
+A row whose `host` is NULL was tagged by a binary older than v0.29.4, or by a
 host whose kernel would not name itself; those fall back to the
 client-address rule.
 ```
@@ -1855,7 +1855,7 @@ serve on another machine. The `@host` marker is immune — PostgreSQL
 stores the `application_name` the client sent and never rewrites it.
 
 **The residual is the upgrade window.** A backend with no marker (a
-pre-round-12 binary) still falls back to the address rule, and behind a
+binary older than v0.29.4) still falls back to the address rule, and behind a
 pooler that rule places it here. Until every host on the database runs a
 build with the marker, confirm with `ps` on **every** host that runs the
 component before running `pg_terminate_backend` on a "this host" entry

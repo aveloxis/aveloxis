@@ -63,15 +63,22 @@ type CntrbIDMigrationCounts struct {
 // row that carries one (a number of layout A, the numbers the set takes) is
 // left out with ALL its identities (0.29.310, review round 2, ID2-F1). The
 // twin derives no id for such a platform (identityDerivedIDSQL is NULL), as
-// Go derives none: the row is not moved to one. The whole row is left out
-// so that no row moves that no release moved: a row at the "derived" id of
-// its own git-only number was left out by the rule above, and with that id
-// no longer derived, the row's GitHub identity would otherwise move it now.
-// The set only shrinks: every candidate it has, the set before had. A row
-// left out now never moves, and keeps its id, so in a database that holds
-// such a row another row whose derived id it sits at stays too. A database
-// with no identity row of a platform that is not a forge has the set it had
-// (production is to hold none: the operator's query before 0.29.310 ships).
+// Go derives none: the row is not moved to one. The whole row is left out,
+// its forge identities with it: a row that carries a numbered identity of a
+// platform that is not a forge is held back whole and moved by no command
+// (0.29.311, review round 3, I3-F1; the operator's decision). That is a
+// choice, not a property of earlier releases: 0.29.309 moved such a row
+// when it sat at a random id, and only a row at the "derived" id of its
+// own git-only number was left out (the rule above). Whether any such row
+// exists is the operator's query before 0.29.310 ships (production is to
+// hold none). If some do, a narrower rule is the follow-up, with the
+// operator's approval (recorded in the ledger): 0.29.309's set with the
+// non-forge identity itself no candidate, and a row at its own git-only
+// number's id still left out. The set only shrinks: every candidate it
+// has, the set before had. A row left out now never moves, and keeps its
+// id, so in a database that holds such a row another row whose derived id
+// it sits at stays too. A database with no identity row of a platform that
+// is not a forge has the set it had.
 const candidateSetSQL = `
 WITH candidates AS (
   SELECT contributors.cntrb_id AS old_id,

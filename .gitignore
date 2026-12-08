@@ -134,3 +134,7 @@ __pycache__/
 
 # Production logs copied in for a review session (0.29.140); never committed.
 *-logs/
+
+# patch(1) backups and rejects: never committed (0.29.310: one sat in docs/)
+*.orig
+*.rej

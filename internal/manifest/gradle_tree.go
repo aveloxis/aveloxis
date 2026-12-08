@@ -126,16 +126,22 @@ var gradleAccessorDots = strings.NewReplacer("-", ".", "_", ".")
 // bundle's members name the normalized alias (whole-chunk review round 1,
 // G-F2: they were matched as written, and foo_ver did not find foo-ver).
 // Two aliases of one section that normalize alike do not fail Gradle's
-// build: it keeps the first of two versions, and replaces a library or a
-// bundle with the later one, with a warning (DefaultVersionCatalogBuilder;
-// whole-chunk review round 2, G2-4). Which one it kept is not this
+// build: it keeps one of the two, with a warning (DefaultVersionCatalogBuilder;
+// whole-chunk review round 2, G2-4), by an order of its own and not the
+// file's (round 3, G3-F1: Gradle 9.9.1 keeps foo-bar over foo_bar, and
+// v-x over v_x, whichever comes first). Which one it kept is not this
 // reader's to choose (G-F4: the map's order chose it): two versions that
 // disagree are left out; two libraries of one coordinate keep their row
-// with no version when they disagree (or when one has a version.ref:
-// Gradle 9.9.1 refuses that catalogue, "Undefined version reference"), and
-// two of different coordinates are left out, a bundle naming them not
-// refused for it; two bundles keep their rows when they name the same
-// libraries (in any order), and are left out otherwise. A reference to no
+// with no version when they disagree, or when either has a version.ref:
+// Gradle refuses that catalogue ("Undefined version reference") when the
+// alias it drops has the ref, and builds it when the alias it keeps has it
+// (V10, V10b, Y3, X2 build; X1, Y2 are refused). Declined (G3-F1): taking
+// the ref's version, right when the kept alias has it, would be wrong
+// where Gradle refuses, and which alias it drops is the order not
+// modelled; the row stays without a version, and says why. Two libraries
+// of different coordinates are left out, a bundle naming them not refused
+// for it; two bundles keep their rows when they name the same libraries
+// (in any order), and are left out otherwise. A reference to no
 // version, and a bundle with a member that is no library, fail Gradle's
 // build (InvalidUserDataException); what they declare has no version, and
 // says why.
@@ -235,10 +241,11 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 	}
 	for key := range twice {
 		if d, ok := byAlias[key]; ok && (disagree[key] || refd[key]) {
-			// One coordinate, and which version Gradle kept is not known
-			// (or Gradle refuses the catalogue: a version.ref among them).
-			// The row stands, with no version, and no platform answers for
-			// it (versionWritten).
+			// One coordinate, and which version Gradle kept is not known;
+			// with a version.ref among them, whether Gradle builds the
+			// catalogue at all is not known either (it refuses it when the
+			// alias it drops has the ref, G3-F1). The row stands, with no
+			// version, and no platform answers for it (versionWritten).
 			d.version, d.reason, d.versionWritten = "", model.VersionReasonValueNotRead, true
 			byAlias[key] = d
 		}
@@ -337,7 +344,20 @@ func gradleCatalogueVersion(f map[string]string) string {
 // line that closes it). It reads the catalogue's grammar, which is a small
 // part of TOML: bare or quoted keys, strings, inline tables, arrays.
 func gradleTOMLSections(content string) map[string]map[string]string {
+	out, _ := gradleTOMLRead(content)
+	return out
+}
+
+// gradleTOMLRead is gradleTOMLSections, and whether a table or a key of one
+// is declared twice, which TOML refuses (Gradle 9.9.1: "Version catalog
+// TOML syntax error ... previously defined"; whole-chunk review round 6,
+// Q5 and Q17: the second silently replaced the first). The value kept is
+// then the last one; a caller that reads a catalogue refuses it
+// (gradleCatalogueAccepted).
+func gradleTOMLRead(content string) (map[string]map[string]string, bool) {
 	out := map[string]map[string]string{}
+	twice := false
+	tables := map[string]bool{}
 	section := ""
 	lines := strings.Split(content, "\n")
 	for i := 0; i < len(lines); i++ {
@@ -347,6 +367,8 @@ func gradleTOMLSections(content string) map[string]map[string]string {
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") && !strings.Contains(line, "=") {
 			section = strings.TrimSpace(strings.Trim(line, "[]"))
+			twice = twice || tables[section]
+			tables[section] = true
 			continue
 		}
 		eq := strings.IndexByte(line, '=')
@@ -375,9 +397,12 @@ func gradleTOMLSections(content string) map[string]map[string]string {
 		if out[section] == nil {
 			out[section] = map[string]string{}
 		}
+		if _, seen := out[section][key]; seen {
+			twice = true
+		}
 		out[section][key] = value
 	}
-	return out
+	return out, twice
 }
 
 // gradleTOMLStripComment removes a # comment that is outside a string.

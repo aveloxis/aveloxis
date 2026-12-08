@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -3517,7 +3517,7 @@ with the marker in view:</p>
 </pre></div>
 </div>
 </div>
-<p>A row whose <code class="docutils literal notranslate"><span class="pre">host</span></code> is NULL was tagged by a pre-round-12 binary, or by a
+<p>A row whose <code class="docutils literal notranslate"><span class="pre">host</span></code> is NULL was tagged by a binary older than v0.29.4, or by a
 host whose kernel would not name itself; those fall back to the
 client-address rule.</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>
@@ -3533,7 +3533,7 @@ serve on another machine. The `@host` marker is immune — PostgreSQL
 stores the `application_name` the client sent and never rewrites it.
 
 **The residual is the upgrade window.** A backend with no marker (a
-pre-round-12 binary) still falls back to the address rule, and behind a
+binary older than v0.29.4) still falls back to the address rule, and behind a
 pooler that rule places it here. Until every host on the database runs a
 build with the marker, confirm with `ps` on **every** host that runs the
 component before running `pg_terminate_backend` on a &quot;this host&quot; entry

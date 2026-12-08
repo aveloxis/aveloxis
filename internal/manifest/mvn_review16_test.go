@@ -246,9 +246,10 @@ func TestTheManagedOverlayAnswersAsTheList(t *testing.T) {
 }
 
 // Review 16, M3: an options file of the clone that jvm.config names is read
-// as the JVM reads it; one elsewhere, and -XX:Flags, are not modelled (the
-// JVM's properties are not known, the build's own are); one the JVM refuses
-// leaves the build not read (cases v11, v12, v18).
+// as the JVM reads it; one elsewhere is not modelled (the JVM's properties
+// are not known, the build's own are); one the JVM refuses leaves the build
+// not read (cases v11, v12, v18). A flags file (-XX:Flags) holds flags, and
+// one that holds a -D is refused (whole-chunk review 6, RV6-M2: X04).
 func TestAnOptionsFileOfTheCloneIsReadAsTheJVMReadsIt(t *testing.T) {
 	notRead, notDetermined := "g:m=|"+model.VersionReasonValueNotRead, "g:m=|"+model.VersionReasonProfileNotDetermined
 	for _, c := range []struct {
@@ -265,7 +266,7 @@ func TestAnOptionsFileOfTheCloneIsReadAsTheJVMReadsIt(t *testing.T) {
 		{"not an option", "-XX:VMOptionsFile=.mvn/vm.opts\n", "x\n", hProperty("x", ""), notRead},
 		{"two", "-XX:VMOptionsFile=.mvn/vm.opts -XX:VMOptionsFile=.mvn/vm.opts\n", "-Dx=1\n", hProperty("x", ""), notRead},
 		{"outside the clone", "-XX:VMOptionsFile=/etc/vm.opts\n", "", hProperty("x", ""), notDetermined},
-		{"flags", "-XX:Flags=.mvn/vm.opts\n", "-Dx=1\n", hProperty("x", ""), notDetermined},
+		{"flags", "-XX:Flags=.mvn/vm.opts\n", "-Dx=1\n", hProperty("x", ""), notRead},
 		// What a pom's own property decides is not the JVM's (v18).
 		{"outside, no profile asks", "-XX:VMOptionsFile=/etc/vm.opts\n", "", hProperty("never", "x") + "<file><exists>none</exists></file>", "g:m=1|"},
 	} {

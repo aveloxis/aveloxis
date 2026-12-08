@@ -117,8 +117,8 @@ func mvnTrim(s string) string {
 // whatever order they are written in (probe W1 of the whole-program review:
 // exclusions first made a row of the excluded package). A tag is read as
 // Maven's parser reads one, with white space or attributes after its name
-// (probe W4: <groupId > is the groupId). A CDATA section is text, never a
-// tag.
+// (probe W4: <groupId > is the groupId), and a > inside a quoted attribute
+// value does not end it (pomTagEnd). A CDATA section is text, never a tag.
 func pomChildTexts(block string) map[string]string {
 	out := map[string]string{}
 	depth := 0
@@ -147,7 +147,7 @@ func pomChildTexts(block string) map[string]string {
 			i = at + end + len(skip)
 			continue
 		}
-		gt := strings.IndexByte(rest, '>')
+		gt := pomTagEnd(rest)
 		if gt < 0 {
 			break
 		}
@@ -181,6 +181,27 @@ func pomChildTexts(block string) map[string]string {
 		}
 	}
 	return out
+}
+
+// pomTagEnd is the index of the > that ends the tag tag starts with (its
+// "<"), as XML reads one: a > inside an attribute value, quoted with " or
+// ', is the value's (whole-chunk review 2, M2-3: <version note="a>b">1.0
+// was the version b">1.0 in all three readers). -1: the tag, or a value in
+// it, is not closed.
+func pomTagEnd(tag string) int {
+	for i := 1; i < len(tag); i++ {
+		switch tag[i] {
+		case '>':
+			return i
+		case '"', '\'':
+			end := strings.IndexByte(tag[i+1:], tag[i])
+			if end < 0 {
+				return -1
+			}
+			i += end + 1
+		}
+	}
+	return -1
 }
 
 // pomCharData is the text of an element as the pom's reader gives it: a
@@ -335,13 +356,11 @@ func (t *pomTree) readsByRoot() bool {
 			switch {
 			case b.unread != "":
 				sigs["\x00"+b.unread] = true
-			case b.fieldSig != "":
-				sigs[b.fieldSig] = true
 			default:
-				sigs[b.sig] = true
+				sigs[b.readingSignature()] = true
 			}
 			for _, part := range b.parts {
-				sigs[part.sig] = true
+				sigs[part.readingSignature()] = true
 			}
 		}
 		t.byRoot = 1
@@ -356,8 +375,16 @@ func (t *pomTree) readsByRoot() bool {
 // different roots build, with contexts that differ, is read with each of
 // those builds whole (once for builds whose whole contexts are the same:
 // review 26, F-1, a key naming the inputs of Maven's evaluation missed one),
-// and a row is the one every build gives (mvnRowsOfRoots; review 23, M4
-// and M5).
+// and a row is the one every build gives (mvnRootsFold; review 23, M4 and
+// M5).
+//
+// What is held while that is decided is the merged context's rows, the
+// first build's and the one being read, whatever the number of builds
+// (whole-chunk review 5, R5-M2: every build's rows were held at once, up to
+// mvnRootContexts of them, 14.3 GB for 1,024 tops over a pom of 32,000
+// dependencies): each build's reading is folded into the decision as it is
+// made, and the pom's effective model in that build is not kept past it.
+// The work stays the builds times the rows.
 func (t *pomTree) valueRowsByRoot(m *pomModel, rows []pomRow, spans pomSpans) []stagedRow {
 	b := t.buildOfPom(m)
 	merged := t.valueRows(m, b, rows, spans, &mvnReading{})
@@ -367,31 +394,64 @@ func (t *pomTree) valueRowsByRoot(m *pomModel, rows []pomRow, spans pomSpans) []
 	if len(b.parts) < 2 || !t.readsByRoot() {
 		return merged
 	}
-	read := map[string][]stagedRow{}
-	each := make([][]stagedRow, len(b.parts))
-	for k, part := range b.parts {
-		key := part.sig
-		if _, done := read[key]; !done {
-			read[key] = t.valueRows(m, part, rows, spans, &mvnReading{})
+	var fold mvnRootsFold
+	read := map[string]bool{}
+	for _, part := range b.parts {
+		// Builds whose whole contexts are the same give the same rows.
+		if read[part.sig] {
+			continue
 		}
-		each[k] = read[key]
+		read[part.sig] = true
+		key := mvnEffectiveKey{m: m, role: mvnRoleBuild, build: part.id}
+		_, kept := t.effs[key]
+		fold.add(t.valueRows(m, part, rows, spans, &mvnReading{}))
+		if !kept {
+			// Made for this reading alone; another reading makes it again.
+			delete(t.effs, key)
+		}
 	}
-	return mvnRowsOfRoots(merged, each)
+	if mvnRootsTakenInHook != nil {
+		mvnRootsTakenInHook()
+	}
+	return fold.rows(merged)
 }
 
-// mvnRowsOfRoots is, row by row, the row every root's reading gives; where
-// they differ, the merged context's row, withheld when it has a version
-// (the merged context cannot give a version the builds do not all give).
-func mvnRowsOfRoots(merged []stagedRow, each [][]stagedRow) []stagedRow {
+// mvnRootsTakenInHook, when set, is called once every root's reading of a
+// pom has been taken in, before its rows are decided: a test measures what
+// is held then.
+var mvnRootsTakenInHook func()
+
+// mvnRootsFold decides, row by row, the row every root's reading gives,
+// taking the readings one at a time: it keeps the first reading and the
+// rows a later one gave otherwise.
+type mvnRootsFold struct {
+	first   []stagedRow
+	differ  []bool
+	started bool
+}
+
+// add takes in one root's reading.
+func (f *mvnRootsFold) add(rows []stagedRow) {
+	if !f.started {
+		f.first, f.differ, f.started = rows, make([]bool, len(rows)), true
+		return
+	}
+	for i := range rows {
+		if !f.differ[i] && !reflect.DeepEqual(rows[i], f.first[i]) {
+			f.differ[i] = true
+		}
+	}
+}
+
+// rows is, row by row, the row every root's reading gives; where they
+// differ, the merged context's row, withheld when it has a version (the
+// merged context cannot give a version the builds do not all give).
+func (f *mvnRootsFold) rows(merged []stagedRow) []stagedRow {
 	out := make([]stagedRow, len(merged))
 	for i := range merged {
-		same := true
-		for k := 1; k < len(each); k++ {
-			same = same && reflect.DeepEqual(each[k][i], each[0][i])
-		}
 		switch {
-		case same:
-			out[i] = each[0][i]
+		case f.started && !f.differ[i]:
+			out[i] = f.first[i]
 		case merged[i].dep.Version != "":
 			out[i] = merged[i]
 			out[i].dep.Version, out[i].dep.VersionSource, out[i].dep.VersionHosts = "", "", nil

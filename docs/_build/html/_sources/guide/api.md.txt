@@ -195,7 +195,7 @@ be relied on:
 - `platforms_disagree`: Gradle; more than one platform (or a platform and Spring's
   dependency-management plugin) gives the dependency a version and they do not agree in a
   way that can be settled.
-- `not_a_project` (0.29.294): Gradle; the build file is no project's. The settings file
+- `not_a_project` (0.29.295): Gradle; the build file is no project's. The settings file
   of its build includes no project in that directory (no `include` names it, the project
   was moved elsewhere with `projectDir`, or `buildFileName` names another file), so Gradle
   never evaluates it. The declarations are kept, with no version.
@@ -2218,7 +2218,7 @@ Per-user:
   `{linked, enqueued, pending_approval?, request_id?, registered?}`.
   `linked` counts only repositories this request newly linked into the
   group: posting a repository that is already in the group again
-  returns `linked: 0` (PR #218 review C2).
+  returns `linked: 0`.
   When `web.auto_approve_add_limit` lets a batch through and some of its
   repositories cannot be added, the others are still added and the call
   fails with an error saying how many could not be; sending the same
@@ -2277,7 +2277,7 @@ Admin-only:
   (0.29.100: `{}` used to demote the account). Self-demotion is refused
   (`400`). A demotion that would leave no admin at all is a
   `409` with `refusing to demote the last admin — promote another user
-  first` (it was a `500` before PR #218 review); the count and the write
+  first` (it was a `500` before 0.29.69); the count and the write
   are one locked transaction, so two demotions deciding at once cannot
   both pass. No such user is a `404`.
 - `POST /api/v1/admin/users/{userID}/sessions/revoke` (0.29.113) — end

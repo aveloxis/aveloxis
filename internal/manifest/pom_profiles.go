@@ -158,10 +158,11 @@ func pomActivationOf(element string) pomActivation {
 // pomMachinePropertyPrefixes begin the names of the properties a build has
 // without anyone giving them: the Java system properties of the JVM that
 // runs Maven, Maven's own, and the environment (env.NAME). Whether one is
-// set, and to what, is the building machine's.
+// set, and to what, is the building machine's (whole-chunk review 5, R5-M4:
+// stdin.encoding, which JDK 25 and later set, R21a and R21x).
 var pomMachinePropertyPrefixes = []string{
 	"env.", "java.", "os.", "user.", "sun.", "jdk.", "maven.", "file.", "path.", "line.", "awt.", "apple.",
-	"http.", "https.", "ftp.", "socks", "native.", "stdout.", "stderr.", "classworlds.", "library.", "gopher",
+	"http.", "https.", "ftp.", "socks", "native.", "stdin.", "stdout.", "stderr.", "classworlds.", "library.", "gopher",
 }
 
 // pomMachineProperty reports a property name that the building machine may

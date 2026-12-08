@@ -52,6 +52,12 @@ type gVal struct {
 	// isBool: a Boolean (true, false, a comparison), not a String: Groovy
 	// truth differs (castToBoolean).
 	isBool bool
+	// noCoord: the name holds the repository's own project or files
+	// (project(..), files(..), fileTree(..)): its value is not known, and
+	// it is no external coordinate (whole-chunk review round 6, G6-1).
+	// isList: the name holds a Groovy list ([..]; isMap too, as before),
+	// s its length, each element the entry #i (gEntryKey; G6-6).
+	noCoord, isList bool
 	// alias: a local holding the project ("project"), the root project
 	// ("root") or an extra-properties object ("ext", "rootext"): def p =
 	// project; p.version = ..  writes the project's version.
@@ -120,6 +126,17 @@ type gDeferred struct {
 	manifest string
 	poison   bool
 	onlyRoot bool // gradle.rootProject { }: the root project alone
+	// notProject: the closure's parameter (and its it) is not the project
+	// it runs for: gradle.projectsLoaded { g -> } is given the Gradle
+	// object (whole-chunk review round 6, G6-I8: it was read as the
+	// project, and g.ext.v = .. set the project's v).
+	notProject bool
+	// cut: the declarations' sequence number when the closure was read
+	// (gLocals.cut); 0: none (a settings hook sees no script's locals).
+	cut int
+	// later, configured: it was read inside a closure Gradle runs later
+	// (gEvalCtx.later, configured), which its run keeps.
+	later, configured bool
 }
 
 // gLocals are a script's local variables (def, val, var), visible in its
@@ -128,10 +145,28 @@ type gDeferred struct {
 // scope was opened at, and the scope is left when that block closes
 // (whole-chunk review round 2, G2-3: a def in an earlier block hid a
 // catalogue after it).
+//
+// A closure Gradle runs later (afterEvaluate) sees the locals declared
+// before it, not the ones declared after it in the same blocks (round 3,
+// G3-F6). Every declaration is stamped with the build's next sequence
+// number (gEval.declSeq), and the closure keeps the scopes themselves and
+// the number reached when it was read (gDeferred.cut): the scope its run
+// opens carries the cut, and past it a name stamped at or after the cut is
+// not seen, while the values are shared (an assignment made later is seen,
+// as Groovy's closure sees it). The closure costs one number, whatever the
+// depth of its scopes (whole-chunk review round 4, G4-2: a copy of every
+// scope per afterEvaluate held 10 GB for 12,000 of them under 12,000
+// nested blocks).
 type gLocals struct {
 	m      map[string]gVal
 	parent *gLocals
 	level  int
+	// at is each name's stamp (declare): the build's sequence number when
+	// it was first declared in this scope.
+	at map[string]int
+	// cut > 0: the scope a deferred run opened; in the scopes past it a
+	// name stamped at or after cut was declared after the closure was read.
+	cut int
 }
 
 // gManifest is what the evaluation gives one build file (the manifest the
@@ -156,21 +191,42 @@ func (ev *gEvalCtx) declare(name string, v gVal) {
 	if ev.locals.level != ev.level || ev.locals.m == nil {
 		ev.locals = &gLocals{m: map[string]gVal{}, parent: ev.locals, level: ev.level}
 	}
-	ev.locals.m[name] = v
+	l := ev.locals
+	if _, ok := l.m[name]; !ok {
+		if l.at == nil {
+			l.at = map[string]int{}
+		}
+		ev.e.declSeq++
+		l.at[name] = ev.e.declSeq
+	}
+	l.m[name] = v
 }
 
 // findLocal is the locals' find, each scope it looks in charged to the
 // work bound (nested blocks each with a local are a chain as long as the
-// nesting).
+// nesting). Past a deferred run's scope (cut), a name declared after the
+// closure was read is not seen, and the look goes on outward.
 func (ev *gEvalCtx) findLocal(name string) (gVal, bool, *gLocals) {
+	limit := 0 // > 0: names stamped at or after it are not seen
 	for l := ev.locals; l != nil; l = l.parent {
 		ev.e.charge(1)
 		if v, ok := l.m[name]; ok {
-			return v, true, l
+			if k, declared := l.at[name]; !(limit > 0 && declared && k >= limit) {
+				return v, true, l
+			}
+		}
+		if l.cut > 0 && (limit == 0 || l.cut < limit) {
+			limit = l.cut
 		}
 	}
 	return gVal{}, false, nil
 }
+
+// inLater: what is read now runs inside a closure Gradle runs later
+// (gradleDeferredBlock), or in a block run from one; inConfigured: inside
+// one that runs once every project is configured (gradleConfiguredBlock).
+func (ev *gEvalCtx) inLater() bool      { return ev.later || ev.deferred > 0 }
+func (ev *gEvalCtx) inConfigured() bool { return ev.configured || ev.afterConf > 0 }
 
 // leaveBlocks closes the scopes of the blocks deeper than level (evWalk's
 // pop).
@@ -203,7 +259,47 @@ type gEval struct {
 	// imported: the catalogues Gradle imports (libs.versions.toml, the
 	// ones the settings create), each an extension of every project; the
 	// others in catalogues are read by a known difference (loadStatic).
-	imported     map[string]bool
+	imported map[string]bool
+	// catUnread: the catalogues Gradle imports that this reader did not
+	// read (a settings block it does not read, or a name it holds that is
+	// not Gradle's), by name, with the settings file that makes each;
+	// catUnreadBy: the build files that name one, which are not read
+	// (evCatalogueUnread). defaultCatalogue is gradle/libs.versions.toml,
+	// read (the catalogue defaultLibrariesExtensionName renames).
+	catUnread   map[string]string
+	catUnreadBy map[string]string
+	// catWhy: why each of catUnread is not read; catUnreadWhy: why each
+	// of catUnreadBy is not (one of errGradleCatalogueUnread's; whole-chunk
+	// review round 6, R6-D5).
+	catWhy           map[string]error
+	catUnreadWhy     map[string]error
+	defaultCatalogue string
+	defaultRead      bool
+	// defaultUnknown: the settings give the default catalogue a name the
+	// reader cannot read (applyDefaultName), with the settings file that
+	// does: any name of a catalogue's form may be it (catalogueMaybe).
+	defaultUnknown string
+	// maybeDefault: the catalogues the settings create, read, that may be
+	// the default one when its name is not known (addCreated): a name only
+	// the default file has is theirs if so.
+	maybeDefault map[string]bool
+	// defaultEntries: the default file's entries (defaultEntry), once.
+	defaultEntries map[string]bool
+	// held: the build files not read because what a catalogue's name in
+	// them names is not known (evHold): the error each is answered with,
+	// errGradleCatalogueLate or errGradleCatalogueUnresolved (whole-chunk
+	// review round 4, G4-1, G4-5).
+	held map[string]error
+	// listTouched: the names a statement of the build may have changed a
+	// list through (deps << .., deps.add(..): gradleListMutator), whose
+	// elements are then not known (evListArgument; whole-chunk review
+	// round 6, G6-6).
+	listTouched map[string]bool
+	// unrolled: the rows read through loops and lists so far
+	// (gradleUnrolledRowsMax).
+	unrolled int
+	// declSeq numbers the locals' declarations (gLocals.at, gDeferred.cut).
+	declSeq      int
 	scripts      map[string]string
 	buildLogic   bool
 	toks         map[string]*gradleIndex
@@ -605,7 +701,7 @@ func (e *gEval) run() {
 			if h.onlyRoot && p.path != ":" {
 				continue
 			}
-			e.runRange(h.file, h.lo, h.hi, p, h.locals, "", h.poison)
+			e.runRange(h, p) // a hook's manifest is none ("")
 		}
 	}
 	for _, p := range e.order {
@@ -791,7 +887,7 @@ func (e *gEval) evaluate(p *gProject) {
 	p.after = nil
 	p.evaluated = true
 	for _, d := range after {
-		e.runRange(d.file, d.lo, d.hi, p, d.locals, d.manifest, d.poison)
+		e.runRange(d, p)
 	}
 }
 
@@ -838,19 +934,51 @@ func (e *gEval) runScript(path, content string, target *gProject, manifest strin
 	e.collect(b)
 }
 
-// runRange runs a closure's body (lo..hi of a file already indexed) on a
-// target.
-func (e *gEval) runRange(path string, lo, hi int, target *gProject, locals *gLocals, manifest string, poison bool) {
-	x, ok := e.toks[path]
+// runRange runs a closure's body (d.lo..d.hi of a file already indexed) on
+// a target: its scope carries the closure's cut (gLocals), and the run is
+// inside a closure Gradle runs later when the closure was read in one.
+func (e *gEval) runRange(d gDeferred, target *gProject) {
+	x, ok := e.toks[d.file]
 	if !ok || e.over {
 		return
 	}
-	b := e.builder(path, x, target, manifest, &gLocals{m: map[string]gVal{}, parent: locals})
-	if poison {
+	b := e.builder(d.file, x, target, d.manifest, &gLocals{m: map[string]gVal{}, parent: d.locals, cut: d.cut})
+	if d.poison {
 		b.ev.poison++
 	}
-	b.evWalk(x.toks, lo, hi, false)
+	b.ev.later, b.ev.configured = d.later, d.configured
+	// { p -> ... }: p is the project the closure runs on (afterEvaluate's
+	// Action<Project>), as for a block run on a project (evRunBody;
+	// whole-chunk review round 5, G5-6: p.dependencies { } was another
+	// object's closure, and its rows were dropped in silence).
+	lo := d.lo
+	b.ev.param, lo = gradleClosureParam(x.toks, lo, d.hi)
+	if d.notProject {
+		// The parameter is another object (G6-I8): a local of no value
+		// known, and the body a closure of that object (its it is not the
+		// project either).
+		if b.ev.param != "" {
+			b.ev.locals.m[b.ev.param] = gVal{}
+		}
+		b.ev.param = ""
+		b.ev.object++
+	}
+	b.evWalk(x.toks, lo, d.hi, false)
 	e.collect(b)
+}
+
+// gradleClosureParam reads a closure's one parameter, { p -> ... }, at the
+// start of its body lo..hi: the parameter and where the body goes on, or
+// "" and lo.
+func gradleClosureParam(toks []gradleTok, lo, hi int) (string, int) {
+	k := lo
+	for k < hi && toks[k].kind == 'n' {
+		k++
+	}
+	if k+2 < hi && toks[k].kind == 'i' && toks[k+1].text == "-" && toks[k+2].text == ">" {
+		return toks[k].text, k + 3
+	}
+	return "", lo
 }
 
 // gEvalCtx is what a gradleBuild knows while it is read by the evaluator.
@@ -868,18 +996,23 @@ type gEvalCtx struct {
 	objBlock  bool   // the assignment being read stands in a closure of another object
 	aliasName string // the name an assignment writes, when it was written through an alias (def e = ext; e.v)
 	deferred  int    // > 0: inside a closure that runs later, or never (plugins.withId, tasks.register, a stored closure)
-	rootExt   int    // > 0: inside rootProject.ext { } (its plain names are the root's extra properties)
-	inExt     int    // > 0: inside ext { }, ext.with { } (its plain names are extra properties, never version/group)
-	projQual  bool
-	owner     string
-	ownerP    *gProject // the project "root" means (evOwner)
-	extNS     bool      // the name is written on the extra properties (ext.x), never a project's own
-	param     string    // the closure's parameter that names the target ({ p -> })
-	explicit  bool
-	local     bool
-	site      int
-	depth     int
-	sets      int // names set so far (evSet), for the safety net in evWalk
+	afterConf int    // > 0: inside one of them that runs once every project is configured (gradleConfiguredBlock)
+	// later, configured: the block this run reads was read inside such a
+	// closure (a block run from one, evRunBody; an afterEvaluate registered
+	// in one), and inside one that runs once every project is configured.
+	later, configured bool
+	rootExt           int // > 0: inside rootProject.ext { } (its plain names are the root's extra properties)
+	inExt             int // > 0: inside ext { }, ext.with { } (its plain names are extra properties, never version/group)
+	projQual          bool
+	owner             string
+	ownerP            *gProject // the project "root" means (evOwner)
+	extNS             bool      // the name is written on the extra properties (ext.x), never a project's own
+	param             string    // the closure's parameter that names the target ({ p -> })
+	explicit          bool
+	local             bool
+	site              int
+	depth             int
+	sets              int // names set so far (evSet), for the safety net in evWalk
 }
 
 // evBegin notes, for the assignment about to be read, whose name its written
@@ -1089,6 +1222,7 @@ func (e *gEval) settings(root *gProject) {
 	e.settingsRepo = sb.repos
 	s := &gSettingsEval{e: e, x: x, path: path, vars: map[string]gVal{}}
 	s.walk(0, len(x.toks), nil, false)
+	s.applyDefaultName()
 	e.includedBuildLogic(x.toks)
 }
 
@@ -1140,6 +1274,17 @@ type gSettingsEval struct {
 	x    *gradleIndex
 	path string
 	vars map[string]gVal // settings ext and locals
+	// created: the catalogues the settings create by name, each read or
+	// not (gCreatedCatalogue); defaultSet, defaultName:
+	// defaultLibrariesExtensionName was set, to that name ("" when not
+	// known). applyDefaultName reads them.
+	created     map[string]*gCreatedCatalogue
+	defaultSet  bool
+	defaultName string
+	// conventionSet, conventionName: its .convention(..), the name when
+	// none is set.
+	conventionSet  bool
+	conventionName string
 }
 
 // gradleSettingsPluginsKnown are the settings plugins the plan's decision D4
@@ -1175,6 +1320,11 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 		head := ""
 		if len(stmt) > 0 && stmt[0].kind == 'i' {
 			head = stmt[0].text
+			if h, ok := strings.CutPrefix(head, "settings."); ok && strings.HasPrefix(h, "dependencyResolutionManagement") {
+				// settings.dependencyResolutionManagement { }: the same
+				// block (whole-chunk review round 5, G5-6: X6).
+				head = h
+			}
 		}
 		body := func() (int, int) { return end + 1, next - 1 }
 		hasBody := next > end
@@ -1249,7 +1399,8 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			s.assignment(stmt, bind, poison)
 		case (head == "gradle.allprojects" || head == "gradle.beforeProject" || head == "gradle.projectsLoaded") && hasBody:
 			lo2, hi2 := body()
-			s.e.hooks = append(s.e.hooks, gDeferred{file: s.path, lo: lo2, hi: hi2, poison: poison || head != "gradle.allprojects"})
+			s.e.hooks = append(s.e.hooks, gDeferred{file: s.path, lo: lo2, hi: hi2, poison: poison || head != "gradle.allprojects",
+				notProject: head == "gradle.projectsLoaded"})
 		case head == "gradle.rootProject" && hasBody:
 			lo2, hi2 := body()
 			// Gradle.rootProject(Action): run on the root project when it is
@@ -1273,7 +1424,12 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			}
 		case hasBody && head == "dependencyResolutionManagement":
 			lo2, hi2 := body()
-			s.settingsCatalogues(lo2, hi2)
+			s.settingsCatalogues(lo2, hi2, poison)
+		case strings.HasPrefix(head, "dependencyResolutionManagement."):
+			// dependencyResolutionManagement.versionCatalogs { }, its
+			// .create('x') { }, its .defaultLibrariesExtensionName (G3-F2,
+			// G3-F5).
+			s.settingsCatalogues(i, next, poison)
 		case hasBody && (head == "pluginManagement" || head == "buildCache" ||
 			head == "develocity" || head == "gradleEnterprise" || head == "toolchainManagement" || head == "buildscript"):
 			// Catalogues, repositories, caches: no project is added here.
@@ -1828,6 +1984,10 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 		case 'd':
 			ev.object--
 			ev.deferred--
+		case 'A':
+			ev.object--
+			ev.deferred--
+			ev.afterConf--
 		case 'D':
 			ev.task--
 			ev.deferred--
@@ -1869,6 +2029,10 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 		case 'd':
 			ev.object++
 			ev.deferred++
+		case 'A':
+			ev.object++
+			ev.deferred++
+			ev.afterConf++
 		case 'D':
 			ev.task++
 			ev.deferred++
@@ -1905,6 +2069,7 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 				// A closure passed as an argument (findAll { }, a filter):
 				// code the reader does not run.
 				push(head, 'o')
+				i = b.evParams(toks, i, hi)
 				atStart, head = true, ""
 				continue
 			}
@@ -1913,6 +2078,7 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 				// is called, which the reader does not follow; what it does
 				// is deferred (review 47, O5).
 				push(head, 'd')
+				i = b.evParams(toks, i, hi)
 				atStart, head = true, ""
 				continue
 			}
@@ -1931,6 +2097,12 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 				atStart, head = true, ""
 				continue
 			}
+			// The block was entered (evBlock pushed it): a loop's variable
+			// and a closure's parameters are its locals (round 3, G3-F6).
+			if head == "for" {
+				b.evLoopVariable(toks[stmtStart+1 : i])
+			}
+			i = b.evParams(toks, i, end)
 			atStart, head = true, ""
 			continue
 		case t.kind == 'p' && t.text == "}":
@@ -1960,6 +2132,13 @@ func (b *gradleBuild) evWalk(toks []gradleTok, lo, hi int, phase2 bool) {
 		b.inShared, b.inSubOnly, b.forConfig = false, false, at.forConfig
 		ev.site = i
 		switch {
+		case (inDeps || at.inRepos || at.inManagement) && b.evIsDeclaration(toks, i):
+			// def v = .. (val, var, a type) inside dependencies { },
+			// repositories { } or a management block: a local of that
+			// block, as it is anywhere else (whole-chunk review round 3,
+			// G3-F4: it was read as a declaration of the block, never
+			// declared, and the name read after it was another's).
+			b.assignment(toks, i, top(), "")
 		case at.inManagement && (inDeps || top() == "dependencySet"):
 			b.managedEntry(toks, i, head, top())
 		case (inDeps || at.inRepos) && t.kind == 'i' && b.evIsAssignment(toks, i):
@@ -2129,6 +2308,7 @@ func gradleLockBlock(head string) bool {
 // root's; any other receiver the reader does not know, every project's.
 func (b *gradleBuild) evUnread(toks []gradleTok, i int) {
 	stmt, end := b.statement(toks, i)
+	b.ev.e.noteListTouched(stmt)
 	if end < len(toks) && toks[end].kind == 'p' && toks[end].text == "{" {
 		// The statement opens a block: evBlock decides what its body is
 		// (ext { }, rootProject.ext { }, a closure of another object).
@@ -2192,6 +2372,17 @@ func (b *gradleBuild) evUnread(toks []gradleTok, i int) {
 		for _, p := range e.order {
 			e.setWild(p)
 		}
+	}
+}
+
+// noteListTouched notes the name a statement may change a list through
+// (gradleListMutator): one look at its first tokens, no lookup.
+func (e *gEval) noteListTouched(stmt []gradleTok) {
+	if name := gradleListMutator(stmt); name != "" {
+		if e.listTouched == nil {
+			e.listTouched = map[string]bool{}
+		}
+		e.listTouched[name] = true
 	}
 }
 
@@ -2264,14 +2455,33 @@ func (b *gradleBuild) evBlock(toks []gradleTok, open, end, stmtStart int, head s
 	case gradleDeferredBlock(head):
 		// Runs later or never (review 46): what it sets is not known from
 		// here, and what it declares is not read at its definition.
-		if strings.HasPrefix(head, "tasks.") {
+		switch {
+		case strings.HasPrefix(head, "tasks."):
 			push(head, 'D')
-		} else {
+		case gradleConfiguredBlock(head):
+			push(head, 'A')
+		default:
 			push(head, 'd')
 		}
 		return false
 	case head == "task" || head == "tasks.create" || head == "project.task":
 		push(head, 'T')
+		return false
+	case ev.param != "" && ev.param != "it" && !inert && strings.HasPrefix(head, "it."):
+		// { p -> it.x { .. } }: a closure that names its parameter has no
+		// it of its own, and Gradle 9.9.1 fails where no enclosing closure
+		// gives one ("Could not get unknown property 'it' for project";
+		// whole-chunk review round 6, R6-I1: C8 gave the block's rows). The
+		// reader does not know whether one does: the file is not read.
+		b.evHold(errGradleDependencyUnread, head)
+		return true
+	case b.evProjectDependencies(head):
+		// project.dependencies { }, and the same through the closure's
+		// parameter (a block's or afterEvaluate's): the project's own
+		// dependencies block (whole-chunk review round 5,
+		// G5-6: afterEvaluate { p -> p.dependencies { .. p.libs.kx } } was
+		// another object's closure, where p.libs.kx was not known).
+		push(head, 'n')
 		return false
 	case head == "buildscript" || head == "dependencies" ||
 		head == "repositories" || head == "plugins" || head == "dependencyLocking" || head == "constraints" ||
@@ -2293,11 +2503,15 @@ func (b *gradleBuild) evBlock(toks []gradleTok, open, end, stmtStart int, head s
 		return true
 	case head == "afterEvaluate" || head == "project.afterEvaluate":
 		lo, hi := body()
-		d := gDeferred{file: ev.file, lo: lo, hi: hi, locals: ev.locals, manifest: ev.manifest, poison: inert || ev.poison > 0}
 		if ev.target.evaluated {
 			b.evRunBody(lo, hi, ev.target, true)
 			return true
 		}
+		// It runs after the script: it sees the locals declared before
+		// it, not the ones declared after it (G3-F6; gLocals: the scopes
+		// and the number reached, never a copy of them, G4-2).
+		d := gDeferred{file: ev.file, lo: lo, hi: hi, locals: ev.locals, cut: e.declSeq + 1, manifest: ev.manifest, poison: inert || ev.poison > 0,
+			later: ev.inLater(), configured: ev.inConfigured()}
 		ev.target.after = append(ev.target.after, d)
 		return true
 	case strings.HasPrefix(head, "tasks.") || head == "tasks":
@@ -2309,10 +2523,129 @@ func (b *gradleBuild) evBlock(toks []gradleTok, open, end, stmtStart int, head s
 	}
 }
 
+// gradleParamTokens bounds how far a block's start is read for its
+// parameters (evParams): a list of a few names and types.
+const gradleParamTokens = 64
+
+// evLoopVariable declares the variable of a for loop whose head (the
+// tokens between for and the block) is head: for (x in ..), for (def x
+// in ..), for (String x : ..), for (int i = 0; ..), Kotlin's for (x: T in
+// ..) and for ((a, b) in ..). Its value is not known (the element is not
+// read): what names it is not known either, and it hides the project's
+// names and a catalogue of its name (Groovy and Kotlin both scope it to
+// the loop).
+func (b *gradleBuild) evLoopVariable(head []gradleTok) {
+	if len(head) > gradleParamTokens {
+		head = head[:gradleParamTokens]
+	}
+	if len(head) < 2 || head[0].kind != 'p' || head[0].text != "(" {
+		return
+	}
+	if head[1].kind == 'p' && head[1].text == "(" {
+		// Kotlin's destructuring: every name up to the closing paren.
+		for _, t := range head[2:] {
+			if t.kind == 'p' && t.text == ")" {
+				return
+			}
+			if t.kind == 'i' {
+				b.ev.declare(t.text, gVal{})
+			}
+		}
+		return
+	}
+	name := ""
+	for _, t := range head[1:] {
+		switch {
+		case t.kind == 'i' && t.text != "in":
+			name = t.text
+			continue
+		case t.kind == 'i' || (t.kind == 'p' && (t.text == ":" || t.text == "=" || t.text == ";")):
+			if name != "" && !strings.Contains(name, ".") {
+				b.ev.declare(name, gVal{})
+			}
+		}
+		return
+	}
+}
+
+// evParams declares the parameters of the closure whose brace is at open
+// ({ a, b -> }, { String a -> }, Kotlin's { a: T -> } and { (k, v) -> })
+// as locals of its block, their values not known. It answers the index
+// of the arrow's last token, or open when the block has no parameter list
+// the reader reads (it is then read as before, statement by statement).
+func (b *gradleBuild) evParams(toks []gradleTok, open, hi int) int {
+	k := open + 1
+	for k < hi && toks[k].kind == 'n' {
+		k++
+	}
+	var names []string
+	last, typed, inParen := "", false, false
+	for n := 0; k+1 < hi && n < gradleParamTokens; k, n = k+1, n+1 {
+		t := toks[k]
+		switch {
+		case t.kind == 'p' && t.text == "-" && toks[k+1].kind == 'p' && toks[k+1].text == ">":
+			if inParen {
+				return open
+			}
+			if last != "" {
+				names = append(names, last)
+			}
+			for _, name := range names {
+				if !strings.Contains(name, ".") {
+					b.ev.declare(name, gVal{})
+				}
+			}
+			return k + 1
+		case t.kind == 'i':
+			if !typed {
+				last = t.text
+			}
+		case t.kind == 'p' && t.text == ",":
+			if last == "" {
+				return open
+			}
+			names, last, typed = append(names, last), "", false
+		case t.kind == 'p' && t.text == ":" && last != "":
+			typed = true // a Kotlin type follows the name
+		case t.kind == 'p' && t.text == "(" && !inParen && last == "" && len(names) == 0:
+			inParen = true
+		case t.kind == 'p' && t.text == ")" && inParen:
+			inParen = false
+		default:
+			return open
+		}
+	}
+	return open
+}
+
 // evIsAssignment: the statement at i is name = value.
 func (b *gradleBuild) evIsAssignment(toks []gradleTok, i int) bool {
 	stmt, _ := b.statement(toks, i)
 	return len(stmt) >= 3 && stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "=" && !(stmt[2].kind == 'p' && stmt[2].text == "=")
+}
+
+// evIsDeclaration: the statement at i declares a local: modifiers (def,
+// val, var, a type word), a name, then = or by (assignment's form).
+func (b *gradleBuild) evIsDeclaration(toks []gradleTok, i int) bool {
+	if toks[i].kind != 'i' || !(gradleModifiers[toks[i].text] || gradleTypeWord(toks[i].text)) {
+		return false
+	}
+	stmt, _ := b.statement(toks, i)
+	j := 0
+	for j < len(stmt) && stmt[j].kind == 'i' && gradleModifiers[stmt[j].text] {
+		j++
+	}
+	if gradleTypedName(stmt, j) >= 0 {
+		return true // Map libs = .. (G4-6)
+	}
+	if j == 0 || j >= len(stmt) || stmt[j].kind != 'i' {
+		return false
+	}
+	j++
+	if j+1 < len(stmt) && stmt[j].kind == 'p' && stmt[j].text == ":" && stmt[j+1].kind == 'i' {
+		j += 2 // a Kotlin type
+	}
+	return j < len(stmt) && ((stmt[j].kind == 'p' && stmt[j].text == "=") || (stmt[j].kind == 'i' && stmt[j].text == "by"))
 }
 
 // gradleDeferredBlock: a closure Gradle keeps and runs later, or when
@@ -2333,6 +2666,19 @@ func gradleDeferredBlock(head string) bool {
 	return false
 }
 
+// gradleConfiguredBlock: a deferred block (gradleDeferredBlock) Gradle runs
+// once every project is configured: the build's listeners of the end of
+// configuration and of the build, and a task's actions (run when the task
+// is). What a block run from it reads on a project is what that project
+// holds once evaluated (catalogueScope).
+func gradleConfiguredBlock(head string) bool {
+	switch strings.TrimPrefix(head, "project.") {
+	case "gradle.projectsEvaluated", "gradle.taskGraph.whenReady", "gradle.buildFinished", "doFirst", "doLast":
+		return true
+	}
+	return false
+}
+
 // evRunBody runs a block's body on one project (a closure with the project
 // as its delegate, ConfigureUtil DELEGATE_FIRST): the same file, the same
 // manifest, the script's locals in reach.
@@ -2344,17 +2690,26 @@ func (b *gradleBuild) evRunBody(lo, hi int, p *gProject, poison bool) {
 		nb.ev.poison = 1
 	}
 	nb.ev.depth = ev.depth
+	// A block run from a closure Gradle runs later runs then too.
+	nb.ev.later, nb.ev.configured = ev.inLater(), ev.inConfigured()
 	// { p -> ... }: p is the project the block runs on.
-	k := lo
-	for k < hi && b.idx.toks[k].kind == 'n' {
-		k++
-	}
-	if k+2 < hi && b.idx.toks[k].kind == 'i' && b.idx.toks[k+1].text == "-" && b.idx.toks[k+2].text == ">" {
-		nb.ev.param = b.idx.toks[k].text
-		lo = k + 3
-	}
+	nb.ev.param, lo = gradleClosureParam(b.idx.toks, lo, hi)
 	nb.evWalk(b.idx.toks, lo, hi, false)
 	ev.e.collect(nb)
+}
+
+// evProjectDependencies: head names the target project's dependencies
+// block through a receiver: project., or the parameter the closure names
+// the project by ({ p -> p.dependencies { } }). Not it.dependencies: in
+// the closure that block runs, it is that closure's own parameter (the
+// DependencyHandler; Gradle 9.9.1 fails on it.libs.kx there, V13 of round
+// 5), which the walk reads as an object's closure, as before.
+func (b *gradleBuild) evProjectDependencies(head string) bool {
+	if head == "project.dependencies" {
+		return true
+	}
+	ev := b.ev
+	return ev.param != "" && ev.object == 0 && ev.task == 0 && head == ev.param+".dependencies"
 }
 
 // evReceiver is a written name with the closure's own project receiver
@@ -2763,18 +3118,25 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 		}
 	}
 	head, rest, dotted := strings.Cut(name, ".")
-	scope := gCatChain
-	if plain && dotted && e.catalogues[head] {
-		scope = b.catalogueScope(head)
+	// A name whose head word is a catalogue's, read on a project (plain,
+	// or through project., it., a block's parameter, rootProject.): the
+	// catalogue answers where that project's lookup reaches it
+	// (catalogueScope), whatever the receiver is written as (whole-chunk
+	// review round 3, G3-F3: project.libs.kx walked the whole chain, and an
+	// ancestor's ext.libs answered for it).
+	cat := dotted && !r.ext && on != nil && (e.catalogues[head] || e.catUnread[head] != "")
+	var scope gCatScope
+	if cat {
+		scope = b.catalogueScope(head, on)
 	}
 	lookup := func(n string) (gVal, bool) {
-		switch scope {
-		case gCatLocals:
+		switch {
+		case !cat:
+			return e.lookupIn(on, n, r.ext)
+		case scope.localsOnly:
 			return gVal{}, false
-		case gCatOwn:
-			return e.lookupOwn(on, n)
 		}
-		return e.lookupIn(on, n, r.ext)
+		return e.lookupUpTo(on, scope.stop, n)
 	}
 	if entry != "" {
 		if v, ok := lookup(entry); ok {
@@ -2784,17 +3146,30 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 	if v, ok := lookup(name); ok {
 		return v, true
 	}
-	if !plain {
+	if !plain && !cat {
 		return gVal{}, false
 	}
-	if dotted && e.catalogues[head] {
+	if cat {
 		// A catalogue is an extension of the project, and Gradle looks a
 		// name up among the locals and the project's own extra properties
 		// first (catalogueScope): a head word one of them holds is
 		// answered by it, whatever the catalogue holds (whole-chunk review
 		// round 1, G-F1; round 2, G2-1, G2-2). The entry it names was not
 		// found above, so it is not known.
-		if b.evHeadHeld(head) {
+		if b.evHeadHeld(head, on, plain) {
+			return gVal{}, true
+		}
+		if scope.clash != nil {
+			// In a closure Gradle runs at a time the reader cannot place,
+			// an ancestor's property may answer instead (G4-1): the file is
+			// not read.
+			b.evHold(scope.clash, head)
+			return gVal{}, true
+		}
+		if e.catUnread[head] != "" {
+			// A catalogue Gradle has and this reader did not read: what it
+			// names is not known, and the file is not read (G3-F5, SR-5).
+			b.evCatalogueUnread(head, e.catUnread[head], e.catWhy[head])
 			return gVal{}, true
 		}
 		if strings.HasPrefix(rest, "versions.") && !strings.HasSuffix(raw, ".get()") {
@@ -2806,33 +3181,92 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 	if v, ok := e.staticVars[name]; ok {
 		return gVal{s: v, known: true}, true
 	}
+	if cat && e.maybeDefaultEntry(name) {
+		// A version only the default file has, of a catalogue that may be
+		// the default one (G5-5): not known.
+		b.evCatalogueUnread(head, e.defaultUnknown, errGradleCatalogueNameUnknown)
+		return gVal{}, true
+	}
 	return gVal{}, false
 }
 
-// evHeadHeld: the evaluator is reading, and head is a local the site sees,
-// or a property that answers before the catalogue head names
+// evCatalogueUnread notes that the file the evaluator reads for names a
+// catalogue Gradle has that this reader did not read (gEval.catUnread), or
+// a name the default catalogue may have (gEval.defaultUnknown), made by the
+// settings file settings, for the reason why: nothing is taken from it
+// (gradleEvalDeclared), and the log says so, once per file.
+func (b *gradleBuild) evCatalogueUnread(head, settings string, why error) {
+	ev := b.ev
+	e := ev.e
+	if ev.manifest == "" {
+		return // a settings hook or a script plugin: its rows are no file's
+	}
+	if _, noted := e.catUnreadBy[ev.manifest]; noted {
+		return
+	}
+	if e.catUnreadBy == nil {
+		e.catUnreadBy, e.catUnreadWhy = map[string]string{}, map[string]error{}
+	}
+	if why == nil {
+		why = errGradleCatalogueUnread
+	}
+	e.catUnreadBy[ev.manifest], e.catUnreadWhy[ev.manifest] = settings, why
+	if e.t.logger != nil {
+		e.t.logger.Warn("a Gradle build file names a version catalogue that was not read; nothing is taken from the file",
+			"path", ev.manifest, "catalogue", head, "settings", settings)
+	}
+}
+
+// evHold notes that the file the evaluator reads for is not read, for the
+// reason why, naming the catalogue head (gradleEvalDeclared answers it
+// with why), and the log says so, once per file.
+func (b *gradleBuild) evHold(why error, head string) {
+	ev := b.ev
+	e := ev.e
+	if ev.manifest == "" {
+		return // a settings hook or a script plugin: its rows are no file's
+	}
+	if _, noted := e.held[ev.manifest]; noted {
+		return
+	}
+	if e.held == nil {
+		e.held = map[string]error{}
+	}
+	e.held[ev.manifest] = why
+	if e.t.logger != nil {
+		e.t.logger.Warn("a Gradle build file names a version catalogue where what it names is not known; nothing is taken from the file",
+			"path", ev.manifest, "catalogue", head, "why", why.Error())
+	}
+}
+
+// evHeadHeld: the evaluator is reading, and head is a local the site sees
+// (locals: the name is read plain, with no receiver), or a property that
+// answers before the catalogue head names on the project on
 // (catalogueScope: in a Groovy script the project's own extra properties
-// and gradle.properties, and for a catalogue Gradle would not import an
-// ancestor's inherited ones too; in a Kotlin script none), its value known
-// or not. Such a name answers before a catalogue of the same name does
+// and gradle.properties, then those of each ancestor up to the first
+// project whose evaluation has begun; for a catalogue Gradle would not
+// import every ancestor's; in a Kotlin script none), its value known or
+// not. Such a name answers before a catalogue of the same name does
 // (evName, gradleBuild.accessor). A name that only MAY be held (a project
 // on the chain that code the reader does not run may have given any name,
 // reached before the name is found; a suspect name) is not held here: the
 // catalogue's accessor answers there as it did before, and evName's
 // lookups have already said such a name's entries are not known.
-func (b *gradleBuild) evHeadHeld(head string) bool {
+func (b *gradleBuild) evHeadHeld(head string, on *gProject, locals bool) bool {
 	if b.ev == nil {
 		return false
 	}
-	if _, ok, _ := b.ev.findLocal(head); ok {
-		return true
+	if locals {
+		if _, ok, _ := b.ev.findLocal(head); ok {
+			return true
+		}
 	}
-	scope := b.catalogueScope(head)
-	if scope == gCatLocals {
+	scope := b.catalogueScope(head, on)
+	if scope.localsOnly {
 		return false
 	}
 	e := b.ev.e
-	for q := b.ev.target; q != nil && (scope == gCatChain || q == b.ev.target); q = q.parent {
+	for q := on; q != nil; q = q.parent {
 		e.charge(1)
 		if _, ok := q.ext[head]; ok {
 			return true
@@ -2843,55 +3277,244 @@ func (b *gradleBuild) evHeadHeld(head string) bool {
 		if _, ok := q.props[head]; ok && !gradleConsumedProperty[head] {
 			return true
 		}
+		if q == scope.stop {
+			break
+		}
 	}
 	return false
 }
 
-// gCatScope is how far a plain name whose head word is a catalogue's name
-// is looked up before the catalogue answers (catalogueScope).
-type gCatScope int
-
-const (
-	gCatChain  gCatScope = iota // the locals and the whole project chain
-	gCatOwn                     // the locals and the project's own properties
-	gCatLocals                  // the locals alone
-)
-
-// catalogueScope: Gradle looks a plain name up on the project in the order
-// its own extra properties (gradle.properties entries among them), its
-// extensions, then what it inherits from its parent (Gradle 9.9.1: an
-// ancestor's ext.libs does not hide the imported libs; whole-chunk review
-// round 2, G2-1). An imported catalogue is an extension, so only the
-// project's own properties come before it; a catalogue Gradle would not
-// import is no extension (the reader reads it by a known difference), and
-// whatever the chain holds answers first. In the Kotlin DSL the accessor is
-// a static extension property: no extra property or gradle.properties entry
-// hides it, only a Kotlin local (G2-2).
-func (b *gradleBuild) catalogueScope(head string) gCatScope {
-	switch {
-	case strings.HasSuffix(b.ev.file, ".kts"):
-		return gCatLocals
-	case b.ev.e.imported[head]:
-		return gCatOwn
-	}
-	return gCatChain
+// gCatScope is how far a name whose head word is a catalogue's name is
+// looked up on a project before the catalogue answers (catalogueScope):
+// the project chain up to stop and no further (nil: the whole chain), or
+// the locals alone (localsOnly). clash: the name is read in a closure
+// Gradle runs at a time the reader cannot place, on a project not yet
+// evaluated, and an ancestor of the project holds a property of the name
+// (errGradleCatalogueLate), or a write the reader does not model may set
+// one there (errGradleCatalogueLateUnmodelled), which answers instead of
+// the catalogue if the closure runs before the project is evaluated: what
+// the name names is not known, and clash is why.
+type gCatScope struct {
+	stop       *gProject
+	localsOnly bool
+	clash      error
 }
 
-// lookupOwn is lookupOn on the project alone: its own extra properties and
-// gradle.properties entries, none it inherits.
-func (e *gEval) lookupOwn(p *gProject, name string) (gVal, bool) {
+// catalogueScope: Gradle looks a name up on the project in the order its
+// own extra properties (gradle.properties entries among them), its
+// extensions, then what it inherits from its parent: the parent's extra
+// properties and extensions, and so up (Gradle 9.9.1: an ancestor's
+// ext.libs does not hide the imported libs; whole-chunk review round 2,
+// G2-1). An imported catalogue is an extension of a project from its
+// evaluation on (round 3, G3-F3: a block the root runs on a child before
+// the child is evaluated finds no catalogue on the child, and the root's
+// ext.libs answers there; in the child's own script the catalogue
+// answers): the properties of the project and of each ancestor not yet
+// evaluated come before it, up to the first project whose evaluation has
+// begun, and that project's own. A catalogue Gradle would not import is no
+// extension (the reader reads it by a known difference), and whatever the
+// chain holds answers first. In the Kotlin DSL the accessor is a static
+// extension property: no extra property or gradle.properties entry hides
+// it, only a Kotlin local (G2-2).
+//
+// Which projects are evaluated is known when the name is read, not when a
+// closure Gradle runs later is (whole-chunk review round 4, G4-1: the
+// reading time's answer was taken for plugins.withId and the like, and
+// gave the root's property where Gradle gives the catalogue). In a closure
+// run once every project is configured (gradleConfiguredBlock), and a
+// block run from one, every project is evaluated: the project's own
+// properties come before the catalogue, as in 0.29.310. In another (the
+// plugin listeners, lazy task configuration, gradle.afterProject, a stored
+// closure) the project may or may not be evaluated when it runs: its own
+// properties come first all the same, and an ancestor that holds the name
+// makes the answer depend on that time (clash). That is so only for a
+// closure read on a project whose evaluation had not begun (a block the
+// root runs on a child): one read while the project is evaluated, or
+// after (the project's own script, an afterEvaluate, a closure registered
+// in either), runs then or later, when the project's catalogue answers
+// before any ancestor's property, and the walk is as at reading time, the
+// project its own stop (whole-chunk review round 5, G5-1, G5-2: such a
+// closure was judged by the clash rule, and a file Gradle reads the
+// catalogue for was not read; N2, N4, N6, N7, Y1, Z1, Z4, Z5, Q1, Q2, Q4).
+// A task's configuration closure (tasks.register, named, withType,
+// configureEach) keeps the clash rule wherever it is read: when, and
+// whether, Gradle runs it is not modelled, and Gradle 9.9.1 declared
+// nothing from one (Y3, N8 of round 5), where the reader keeps the row
+// with no version; an ancestor's property of the name leaves the file
+// unread there, as in 0.29.312. A name the default catalogue may have
+// (catalogueMaybe) is looked up as an imported one.
+func (b *gradleBuild) catalogueScope(head string, on *gProject) gCatScope {
+	ev := b.ev
+	e := ev.e
+	switch {
+	case strings.HasSuffix(ev.file, ".kts"):
+		return gCatScope{localsOnly: true}
+	case !e.imported[head] && !e.catalogueMaybe(head):
+	case ev.inConfigured():
+		return gCatScope{stop: on}
+	case ev.inLater() && on != nil && (ev.task > 0 || (!on.evaluating && !on.evaluated)):
+		return gCatScope{stop: on, clash: e.ancestorHolds(on, head)}
+	default:
+		for q := on; q != nil; q = q.parent {
+			e.charge(1)
+			if q.evaluating || q.evaluated {
+				return gCatScope{stop: q}
+			}
+		}
+	}
+	return gCatScope{}
+}
+
+// ancestorHolds: an ancestor of p holds a property name, an extra
+// property or a gradle.properties entry the reader read
+// (errGradleCatalogueLate); or a write the reader does not model may have
+// set one: a write that names this very name (gEval.suspect), one whose
+// name is computed (suspectAll: ext["${k}"] = v), or an ancestor any of
+// whose names may be set (wild: props.each { k, v -> ext[k] = v })
+// (errGradleCatalogueLateUnmodelled: whole-chunk review round 5, G5-2,
+// said in its own words, where it was said to be a property a parent
+// project holds). nil: none does. It is asked only for a closure read on a
+// project whose evaluation had not begun (catalogueScope), where such a
+// property answers in Gradle when the closure runs before the project is
+// evaluated: what the name names then depends on code the reader does not
+// run.
+func (e *gEval) ancestorHolds(p *gProject, name string) error {
+	unmodelled := e.suspectAll || e.suspect[name]
+	for q := p.parent; q != nil; q = q.parent {
+		e.charge(1)
+		if _, ok := q.ext[name]; ok {
+			return errGradleCatalogueLate
+		}
+		if _, ok := q.props[name]; ok && !gradleConsumedProperty[name] {
+			return errGradleCatalogueLate
+		}
+		unmodelled = unmodelled || q.wild
+	}
+	if p.parent != nil && unmodelled {
+		return errGradleCatalogueLateUnmodelled
+	}
+	return nil
+}
+
+// catalogueHead: the dotted name's head word is a catalogue's name: one
+// the reader holds, one Gradle has that it did not read, or one the
+// default catalogue may have (catalogueMaybe).
+func (e *gEval) catalogueHead(name string) bool {
+	head, _, dotted := strings.Cut(name, ".")
+	return dotted && (e.catalogues[head] || e.catUnread[head] != "" || e.catalogueMaybe(name))
+}
+
+// catalogueMaybe: the settings give the default catalogue a name the
+// reader cannot read (defaultUnknown), and name's head word could be it: a
+// catalogue's form (DefaultVersionCatalogBuilderContainer's
+// [a-z]([a-zA-Z0-9])+), and no catalogue or buildSrc constant the reader
+// holds (whole-chunk review round 4, G4-8: such a name named nothing, in
+// silence, or an ancestor's property where Gradle gives the catalogue).
+// A dotted name's rest must be an entry of the default file too
+// (defaultEntry): where the file has none, the build fails if the head is
+// the default catalogue, and the head is no catalogue where it builds
+// (whole-chunk review round 5, G5-5: coords.w beside a file with no w was
+// not read; U8, U8d, Y6). A head word alone (catalogueScope) is asked of
+// the form only.
+func (e *gEval) catalogueMaybe(name string) bool {
+	head, rest, dotted := strings.Cut(name, ".")
+	if e.defaultUnknown == "" || e.catalogues[head] || e.catUnread[head] != "" || !gradleCatalogueName.MatchString(head) {
+		return false
+	}
+	if _, isConst := e.staticVars[head]; isConst {
+		return false
+	}
+	return !dotted || e.defaultEntry(rest)
+}
+
+// defaultEntry: rest (a name after a catalogue's head word) names an entry
+// of the default file, read (gEval.defaultCatalogue): a library or a
+// bundle (bundles.x), a version (versions.x) or a plugin (plugins.x), a
+// group of them (androidx of androidx.core), or something read from one
+// (kx.get). Each alias normalized (gradleAccessor).
+func (e *gEval) defaultEntry(rest string) bool {
+	if !e.defaultRead {
+		return false
+	}
+	entries := e.defaultEntrySet()
+	rest = gradleAccessor(rest)
+	e.charge(1 + len(rest))
+	if _, ok := entries[rest]; ok {
+		return true // an entry, or a group of them
+	}
+	for i := strings.LastIndexByte(rest, '.'); i > 0; i = strings.LastIndexByte(rest[:i], '.') {
+		if entries[rest[:i]] {
+			return true // read from an entry (kx.get)
+		}
+	}
+	return false
+}
+
+// defaultEntrySet is the default file's entries, read once for the build
+// and each charged to the work bound: a library by its alias, a bundle, a
+// version or a plugin as bundles.x, versions.x or plugins.x (each alias
+// normalized, gradleAccessor), true; each group above one (androidx of
+// androidx.core), false. Empty when there is no default file (defaultRead).
+func (e *gEval) defaultEntrySet() map[string]bool {
+	if e.defaultEntries != nil {
+		return e.defaultEntries
+	}
+	// Each entry (true) and each group above one (false), once.
+	e.defaultEntries = map[string]bool{}
+	if !e.defaultRead {
+		return e.defaultEntries
+	}
+	sections := gradleTOMLSections(e.defaultCatalogue)
+	for _, kind := range []string{"libraries", "bundles", "versions", "plugins"} {
+		prefix := kind + "."
+		if kind == "libraries" {
+			prefix = ""
+		}
+		for alias := range sections[kind] {
+			k := prefix + gradleAccessor(alias)
+			e.charge(1 + len(k))
+			e.defaultEntries[k] = true
+			for i := strings.LastIndexByte(k, '.'); i > 0; i = strings.LastIndexByte(k[:i], '.') {
+				if _, seen := e.defaultEntries[k[:i]]; !seen {
+					e.defaultEntries[k[:i]] = false
+				}
+			}
+		}
+	}
+	return e.defaultEntries
+}
+
+// maybeDefaultEntry: name is c.rest, c a catalogue the settings create
+// that may be the default one (maybeDefault), and rest an entry of the
+// default file c does not hold itself (the caller looked it up first): c's
+// if c is the default catalogue, and Gradle fails otherwise, so what it
+// names is not known (whole-chunk review round 5, G5-5).
+func (e *gEval) maybeDefaultEntry(name string) bool {
+	head, rest, dotted := strings.Cut(name, ".")
+	return dotted && e.maybeDefault[head] && e.defaultEntry(rest)
+}
+
+// lookupUpTo is lookupOn's walk from p up to stop and no further (nil:
+// the whole chain): each project's own extra properties and
+// gradle.properties entries.
+func (e *gEval) lookupUpTo(p, stop *gProject, name string) (gVal, bool) {
 	if e.suspectName(name) {
 		return gVal{}, true
 	}
-	e.charge(1)
-	if v, ok := p.ext[name]; ok {
-		return v, true
-	}
-	if p.wild {
-		return gVal{}, true
-	}
-	if v, ok := p.props[name]; ok && !gradleConsumedProperty[name] {
-		return gVal{s: v, known: true}, true
+	for q := p; q != nil; q = q.parent {
+		e.charge(1)
+		if v, ok := q.ext[name]; ok {
+			return v, true
+		}
+		if q.wild {
+			return gVal{}, true
+		}
+		if v, ok := q.props[name]; ok && !gradleConsumedProperty[name] {
+			return gVal{s: v, known: true}, true
+		}
+		if q == stop {
+			break
+		}
 	}
 	return gVal{}, false
 }
@@ -3328,6 +3951,8 @@ func gTruth(v gVal) bool {
 		return false
 	case v.isBool:
 		return v.s == "true"
+	case v.isList:
+		return v.s != "0" // a list is true when it is not empty
 	}
 	return v.s != ""
 }
@@ -3609,6 +4234,20 @@ func (t *gradleTree) gradleEvalDeclared(path string) (rows []model.LibyearDep, e
 			deps[i].Version, deps[i].VersionReason, deps[i].VersionSource, deps[i].VersionHosts = "", why, "", nil
 		}
 		return deps, nil
+	}
+	if settings := e.catUnreadBy[p.buildFile]; settings != "" {
+		// It names a catalogue Gradle has that this reader did not read
+		// (evCatalogueUnread; G3-F5): not read is not "declares nothing".
+		rel, err := filepath.Rel(t.root, settings)
+		if err != nil {
+			rel = filepath.Base(settings)
+		}
+		return nil, fmt.Errorf("%w: %s", e.catUnreadWhy[p.buildFile], filepath.ToSlash(rel))
+	}
+	if why := e.held[p.buildFile]; why != nil {
+		// It names a catalogue where what answers is not known (evHold;
+		// G4-1, G4-5): not read is not "declares nothing".
+		return nil, why
 	}
 	m := e.manifests[p.buildFile]
 	if m == nil {

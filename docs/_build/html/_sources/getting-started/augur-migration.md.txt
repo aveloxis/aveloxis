@@ -46,7 +46,7 @@ aveloxis migrate
 
 This creates:
 
-- **`aveloxis_data`** -- 120 tables + 23 materialized views (20 for 8Knot when `collection.materialized_views` is enabled, the default; three supply-chain views always) for collected data
+- **`aveloxis_data`** -- 120 tables + 23 materialized views (the 20 8Knot materialized views when `collection.materialized_views` is enabled, the default; the three supply-chain views always) for collected data
 - **`aveloxis_scan`** — 4 tables (ScanCode per-file license/copyright results + history)
 - **`aveloxis_ops`** -- 62 tables for operational state (queue, staging, credentials, etc.)
 - **`aveloxis_augur_data`** — the Augur-compatibility schema: no base tables of its own, just 6 views over `aveloxis_data` for the columns whose names differ from Augur's (`repo`, `repo_info`, `issues`, `pull_requests`, `releases`, `message`). 8Knot reads through it with `search_path = aveloxis_augur_data,aveloxis_data`.

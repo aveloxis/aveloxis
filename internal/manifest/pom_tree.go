@@ -220,6 +220,53 @@ type RemotePom struct {
 	// the frame it is handed to the reader in: the pom is there, and what
 	// it says is not known.
 	TooLarge bool `json:"too_large,omitempty"`
+	// Shape is the shape of the extract: RemotePomShape for one parsed now
+	// (ParseRemotePom), 0 for one stored before 0.29.310 (EarlierShape).
+	Shape int `json:"shape,omitempty"`
+}
+
+// RemotePomShape is the shape ParseRemotePom gives an extract: 1 since
+// 0.29.310, whose managed entries keep a <scope> written with a reference
+// (RemoteManaged.Scope). Raised when a stored extract no longer holds what
+// the reader reads.
+const RemotePomShape = 1
+
+// EarlierShape reports an extract the reader does not read as it reads a
+// pom parsed now, which is DUE for asking again (the Maven pom source asks
+// for it again whatever its expiry says, and serves it as it is until that
+// succeeds): one with no Raw (before 0.29.29x: its profiles decided when it
+// was stored), and one of an earlier Shape with a managed entry, of the pom
+// or of a profile, that may have been a BOM import whose scope was written
+// with a reference: not an import, of type pom or of a type written with a
+// reference, and no Scope kept (whole-chunk review 2, M2-4: such an entry
+// read as an entry, never an import, for good; the extracts of 0.29.29x to
+// 0.29.309, on development databases only). An entry of a literal type
+// other than pom is never an import, and an earlier extract with none of
+// those reads as one parsed now does.
+func (r *RemotePom) EarlierShape() bool {
+	if r.Raw == nil {
+		return true
+	}
+	if r.Shape >= RemotePomShape {
+		return false
+	}
+	lost := func(list []RemoteManaged) bool {
+		for _, e := range list {
+			if !e.Import && e.Scope == "" && (e.Type == "pom" || strings.Contains(e.Type, "${")) {
+				return true
+			}
+		}
+		return false
+	}
+	if lost(r.Raw.Managed) {
+		return true
+	}
+	for _, p := range r.Raw.Profiles {
+		if lost(p.Managed) {
+			return true
+		}
+	}
+	return false
 }
 
 // RemotePomRaw is the part of a fetched pom, as written, that can change a
@@ -300,7 +347,7 @@ func ParseRemotePom(content string) (*RemotePom, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &RemotePom{Group: m.group, Artifact: m.artifact, Version: m.version, Raw: remoteRawOf(m)}
+	out := &RemotePom{Group: m.group, Artifact: m.artifact, Version: m.version, Raw: remoteRawOf(m), Shape: RemotePomShape}
 	if m.parent != nil {
 		out.Parent = &RemotePomParent{Group: m.parent.group, Artifact: m.parent.artifact, Version: m.parent.version}
 	}

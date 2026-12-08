@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2743,8 +2743,10 @@ and checks the pair again: a pair that changed since it was sampled (one
 row soft-deleted, the identity row no longer on the loser, or the loser
 now carrying another account) is skipped,
 counted in the batch line (<code class="docutils literal notranslate"><span class="pre">batch_skipped_changed_since_sampled</span></code>) and in the
-final line, and not sampled again. A deadlock with a collection writer is
-retried.</p>
+final line. A batch that merges nothing ends the run: a WARN names the
+first 20 pairs it skipped and counts them all, the final line counts them
+too (<code class="docutils literal notranslate"><span class="pre">left_skipped_by_the_last_batch</span></code>), and a later run takes them again. A
+deadlock with a collection writer is retried.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>merge-cntrb-collisions<span class="w"> </span>--dry-run
 aveloxis<span class="w"> </span>merge-cntrb-collisions
 </pre></div>
@@ -3054,7 +3056,7 @@ another machine’s serve. The <code class="docutils literal notranslate"><span 
 because PostgreSQL stores the <code class="docutils literal notranslate"><span class="pre">application_name</span></code> the client sent and
 never rewrites it.</p>
 <p><strong>The residual is the upgrade window.</strong> A backend tagged by a
-pre-v0.29.4-round-12 binary carries no marker, so it falls back to the
+binary older than v0.29.4 carries no marker, so it falls back to the
 address rule — and behind a pooler that rule reads it as this host’s.
 Until every host on the database runs a build with the marker, treat a
 “Persistent PIDs (this host)” entry on a <strong>pooled</strong> deployment as
@@ -4040,7 +4042,7 @@ compared as a version — and prints every later release’s block up to this
 binary, oldest first, without reading the database. It is exclusive: that release’s steps already
 ran. When no deploy was ever acknowledged, pass the schema stamp (<code class="docutils literal notranslate"><span class="pre">SELECT</span> <span class="pre">schema_version</span> <span class="pre">FROM</span> <span class="pre">aveloxis_ops.schema_meta</span></code>, read before the migrate
 moves it) with <code class="docutils literal notranslate"><span class="pre">--inclusive</span></code>, which prints the stamp release’s own block as
-well: its steps were never acknowledged either (PR #218 fix review r1).
+well: its steps were never acknowledged either.
 <code class="docutils literal notranslate"><span class="pre">--inclusive</span></code> without <code class="docutils literal notranslate"><span class="pre">--since</span></code> is an error. Consecutive releases with identical steps print as one block
 labelled with the range it covers. When more than one release has steps, a
 header comes first: run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">all</span></code>, the migrate and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span> <span class="pre">all</span></code> <strong>once</strong>, not once per block — the migrate is the strongest any block
@@ -4109,7 +4111,7 @@ migration still refuses beside another serve).</p>
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">register-jira-projects</span></code><a class="headerlink" href="#aveloxis-register-jira-projects" title="Link to this heading"></a></h2>
 <p>Seeds <code class="docutils literal notranslate"><span class="pre">aveloxis_ops.jira_project_serve</span></code> from the synthetic Jira issues
 the mailing-list projection already minted — one registration per
-distinct project key (191 on the production <code class="docutils literal notranslate"><span class="pre">aveloxis</span></code> DB), each
+distinct project key, each
 mapped to its repo. Idempotent; re-running never clobbers an
 operator-fixed repo mapping. Makes no network calls: dead upstream
 keys are disabled by the collector on their first 400.</p>

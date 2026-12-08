@@ -283,7 +283,10 @@ func TestMvnRootDirectoryFallsBackToTheStartAndNoFurther(t *testing.T) {
 	}{
 		{"a .mvn above the pom", &mvnBuild{start: at("c")}, at("c/d"), at("c"), true},
 		{"none: the start", &mvnBuild{start: at("a")}, at("a/b"), at("a"), true},
-		{"none: a start with a .mvn above it", &mvnBuild{start: at("c/d")}, at("a/b"), at("c"), true},
+		// As read makes it: configDir is mvnConfigDir from the start
+		// (fallbackRoot; whole-chunk review 2, M2-1).
+		{"none: a start with a .mvn above it", &mvnBuild{start: at("c/d"), configDir: at("c")}, at("a/b"), at("c"), true},
+		{"none: a merge whose parts' fallbacks differ", &mvnBuild{start: at("a"), rootUnknown: true}, at("a/b"), "", false},
 		{"none, the command line not read", &mvnBuild{start: at("a"), unread: model.VersionReasonValueNotRead}, at("a/b"), "", false},
 		{"none, the command line moves it", &mvnBuild{start: at("a"), user: map[string]string{"maven.multiModuleProjectDirectory": "x"}}, at("a/b"), "", false},
 		{"none, no build", nil, at("a/b"), "", false},
@@ -390,7 +393,7 @@ func TestWholeReviewACyclicDefineIsABuildMavenDoesNotStart(t *testing.T) {
 			t.Fatal(verdict)
 		}
 		b := &mvnBuild{user: args.user}
-		if got := b.resolveUserValues(); strings.Join(got, " ") != "a b c a" {
+		if got := b.resolveUserValues(nil); strings.Join(got, " ") != "a b c a" {
 			t.Fatalf("run %d: cycle %q; want a b c a, every time", i, got)
 		}
 	}

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Column Name Mapping (Augur to Aveloxis) &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Column Name Mapping (Augur to Aveloxis) &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -1928,7 +1928,7 @@
 <section id="design-philosophy">
 <h2>Design Philosophy<a class="headerlink" href="#design-philosophy" title="Link to this heading"></a></h2>
 <p>Augur’s schema uses prefixes like <code class="docutils literal notranslate"><span class="pre">pr_src_*</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_*</span></code>, and <code class="docutils literal notranslate"><span class="pre">pr_review_*</span></code> that embed the data source into the column name. Aveloxis replaces these with descriptive names (<code class="docutils literal notranslate"><span class="pre">platform_pr_id</span></code>, <code class="docutils literal notranslate"><span class="pre">review_state</span></code>, <code class="docutils literal notranslate"><span class="pre">submitted_at</span></code>) since the data source is tracked separately via the <code class="docutils literal notranslate"><span class="pre">data_source</span></code> metadata column.</p>
-<p>However, 8Knot and other downstream tools reference Augur’s column names directly. To maintain backward compatibility, the 20 8Knot-facing materialized views alias their output columns to match Augur’s naming convention exactly (the two v0.29.60 supply-chain views have no Augur counterpart).</p>
+<p>However, 8Knot and other downstream tools reference Augur’s column names directly. To maintain backward compatibility, the 20 8Knot-facing materialized views alias their output columns to match Augur’s naming convention exactly (the Aveloxis-owned supply-chain views have no Augur counterpart).</p>
 <p><strong>The rule:</strong> Internal table columns use Aveloxis names. Materialized view output uses Augur names.</p>
 </section>
 <section id="pull-requests">

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration &mdash; Aveloxis 0.29.309 documentation</title>
+  <title>Configuration &mdash; Aveloxis 0.29.314 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=ead81fdb"></script>
+      <script src="../_static/documentation_options.js?v=f58d622e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2349,7 +2349,7 @@ a half against its own reference table below:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">24</span></code></p></td>
-<td><p>v0.29.61: how often <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the three Aveloxis-owned supply-chain views (<code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> and, since 0.29.253, <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code> — the GUI’s dependencies page reads them through the API). Independent of <code class="docutils literal notranslate"><span class="pre">materialized_views</span></code> and <code class="docutils literal notranslate"><span class="pre">matview_rebuild_day</span></code>: every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates the three views from their Go definitions and <code class="docutils literal notranslate"><span class="pre">serve</span></code> builds each one that is missing, on every deployment; the refresh runs CONCURRENTLY and takes seconds at fleet scale, never pausing collection. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> still refreshes them); a negative value, or one above 2,562,047 (where the hours no longer fit a Go duration), is refused at load. Default 24 because the profile’s <code class="docutils literal notranslate"><span class="pre">median_days_open</span></code> has day resolution and exposure counts move as repositories are re-collected over days.</p></td>
+<td><p>v0.29.61: how often <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the three Aveloxis-owned supply-chain views (<code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> and, since 0.29.253, <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code> — the GUI’s dependencies page reads them through the API). Independent of <code class="docutils literal notranslate"><span class="pre">materialized_views</span></code> and <code class="docutils literal notranslate"><span class="pre">matview_rebuild_day</span></code>: every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates the three supply-chain views from their Go definitions and <code class="docutils literal notranslate"><span class="pre">serve</span></code> builds each one that is missing, on every deployment; the refresh runs CONCURRENTLY and takes seconds at fleet scale, never pausing collection. <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> still refreshes them); a negative value, or one above 2,562,047 (where the hours no longer fit a Go duration), is refused at load. Default 24 because the profile’s <code class="docutils literal notranslate"><span class="pre">median_days_open</span></code> has day resolution and exposure counts move as repositories are re-collected over days.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.osv_rejected_queries_per_batch</span></code></p></td>
 <td><p>integer</p></td>

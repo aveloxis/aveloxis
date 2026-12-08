@@ -56,12 +56,18 @@ func advisorySourceHold(source string) string { return advisoryHoldPrefix + sour
 // whose source-identifier set contains one of the identifiers, and returns
 // them. A statement of its own: the derivation that follows then reads a
 // snapshot taken after every earlier holder of these rows committed.
+//
+// Identifier order is the bytes' (COLLATE "C"), the order UpsertAdvisories
+// writes in (Go's string order), as every statement that locks several
+// advisories takes it (V3-1, round 3 of the chunk-2 review): the database's
+// collation orders openSUSE-* before OSV-*, bytes the other way, and a
+// locker in one order and a writer in the other deadlocked.
 const lockAdvisoriesOfSourceIDsSQL = `
 	SELECT a.vuln_id
 	FROM aveloxis_data.advisories a
 	WHERE a.vuln_id = ANY($1::text[])
 	   OR a.vuln_id IN (SELECT al.vuln_id FROM aveloxis_data.advisory_aliases al WHERE al.alias = ANY($1::text[]))
-	ORDER BY a.vuln_id
+	ORDER BY a.vuln_id COLLATE "C"
 	FOR NO KEY UPDATE OF a`
 
 // advisorySourceStatementsOfIDsSQL is every source's statement about an
@@ -241,7 +247,7 @@ func recomputeAdvisoryFacts(ctx context.Context, tx pgx.Tx, vulnIDs []string, ow
 // (recomputeAdvisoryFactsSQL) and owe a stamp to every holder: on
 // production about 5.6M (repository, advisory) pairs, and the daily score
 // load derives most advisories. The caller's transaction has locked the
-// rows (lockAdvisoriesForDigestFillSQL).
+// rows (lockAdvisoriesOfIDsSQL).
 const fillAdvisoryAssertionsDigestSQL = `
 	WITH ` + advisoryIDsOfArgSQL + `, digests AS (` + advisoryAssertionsDigestsSQL + `
 	)
@@ -250,15 +256,45 @@ const fillAdvisoryAssertionsDigestSQL = `
 	FROM digests d
 	WHERE d.vuln_id = a.vuln_id AND a.assertions_digest IS NULL`
 
-// lockAdvisoriesForDigestFillSQL locks the advisories $1 in identifier
-// order, as every advisory writer does, in a statement of its own: the fill
-// that follows then reads a snapshot taken after every earlier holder of
-// these rows committed.
-const lockAdvisoriesForDigestFillSQL = `
+// lockAdvisoriesOfIDsSQL locks the advisories $1 in identifier order (the
+// bytes', COLLATE "C", as lockAdvisoriesOfSourceIDsSQL says why), in a
+// statement of its own: what follows then reads a snapshot taken after
+// every earlier holder of these rows committed. The digest fill and the
+// likely reset lock their windows with it; the clears of a pending
+// not-found and of failed refreshes (updateLockedAdvisories) and the
+// finding writer's derivation (InsertVulnerabilityBatch) lock their rows
+// with it.
+const lockAdvisoriesOfIDsSQL = `
 	SELECT l.vuln_id FROM aveloxis_data.advisories l
 	WHERE l.vuln_id = ANY($1::text[])
-	ORDER BY l.vuln_id
+	ORDER BY l.vuln_id COLLATE "C"
 	FOR NO KEY UPDATE`
+
+// updateLockedAdvisories runs write, an UPDATE of the advisories $1, in a
+// transaction that first locks them with lockAdvisoriesOfIDsSQL (V4-F1,
+// round 4 of the chunk-2 review). An UPDATE ... WHERE vuln_id = ANY($1)
+// alone locks its rows in the plan's order, which is the database's
+// collation, and deadlocked with a locker that held OSV-* and waited on
+// openSUSE-*. The ids need no order: the lock orders them.
+func (s *PostgresStore) updateLockedAdvisories(ctx context.Context, ids []string, write string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, lockAdvisoriesOfIDsSQL, ids); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, write, ids); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	})
+}
 
 // fillAdvisoryAssertionsDigests is the migrate's baseline of
 // assertions_digest (fillAdvisoryAssertionsDigestSQL), in windows of
@@ -287,7 +323,7 @@ func (s *PostgresStore) fillAdvisoryAssertionsDigests(ctx context.Context) (int6
 				return err
 			}
 			defer func() { _ = tx.Rollback(ctx) }()
-			if _, err := tx.Exec(ctx, lockAdvisoriesForDigestFillSQL, ids); err != nil {
+			if _, err := tx.Exec(ctx, lockAdvisoriesOfIDsSQL, ids); err != nil {
 				return err
 			}
 			tag, err := tx.Exec(ctx, fillAdvisoryAssertionsDigestSQL, ids)
@@ -1056,8 +1092,10 @@ func (s *PostgresStore) EndAdvisorySourceHold(ctx context.Context, source string
 
 // likelyResetWindow is how many advisories one transaction of a band reset
 // derives: the seed's window is for rows it writes whole; this one only
-// reads scores and flips a flag, and takes a row lock on each advisory that
-// has a score, so it is the write batch's size.
+// reads scores and flips a flag, and takes a row lock on every advisory in
+// the window (lockAdvisoriesOfIDsSQL over the window, whether it has a
+// score or not; V4-I2, round 4 of the chunk-2 review), so it is the write
+// batch's size.
 const likelyResetWindow = advisoryUpsertBatch
 
 // likelyResetMarker records a band reset that has begun: its cursor_text
@@ -1144,11 +1182,32 @@ func (s *PostgresStore) SetLikelyBand(ctx context.Context, upper, lower float64)
 				return err
 			}
 			defer func() { _ = tx.Rollback(ctx) }()
-			rows, err := tx.Query(ctx, `
+			// The window is walked in the database's order (the key's
+			// index serves it, and the recorded place compares in it);
+			// its rows are locked in the writers' order, apart (V3-1,
+			// round 3 of the chunk-2 review: one statement locked them in
+			// the walk's order, and a writer holding OSV-* deadlocked with
+			// it on openSUSE-*). An identifier is never updated, so the
+			// window read before the lock is the window locked; a row
+			// deleted between drops out of the lock, and the walk goes on
+			// from the window's last identifier all the same.
+			window, err := tx.Query(ctx, `
 				SELECT a.vuln_id FROM aveloxis_data.advisories a
 				WHERE a.vuln_id > $1
-				ORDER BY a.vuln_id LIMIT $2
-				FOR NO KEY UPDATE OF a`, after, likelyResetWindow)
+				ORDER BY a.vuln_id LIMIT $2`, after, likelyResetWindow)
+			if err != nil {
+				return err
+			}
+			walked, err := pgx.CollectRows(window, pgx.RowTo[string])
+			if err != nil {
+				return err
+			}
+			n = len(walked)
+			if n == 0 {
+				return nil
+			}
+			last = walked[n-1]
+			rows, err := tx.Query(ctx, lockAdvisoriesOfIDsSQL, walked)
 			if err != nil {
 				return err
 			}
@@ -1156,11 +1215,6 @@ func (s *PostgresStore) SetLikelyBand(ctx context.Context, upper, lower float64)
 			if err != nil {
 				return err
 			}
-			n = len(ids)
-			if n == 0 {
-				return nil
-			}
-			last = ids[n-1]
 			crows, err := tx.Query(ctx, resetLikelyFactsSQL, ids)
 			if err != nil {
 				return err

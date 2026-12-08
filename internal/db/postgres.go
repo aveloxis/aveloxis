@@ -31,8 +31,8 @@ type PostgresStore struct {
 	logger           *slog.Logger
 	migratedVerified atomic.Bool // RequireMigrated saw a stamp at or past this binary (cached; only a backup restore lowers a stamp)
 	matviewMode      MatviewMode // what RunMigrations does with the views; zero value builds none
-	supplyChainMode  MatviewMode // the same for the Aveloxis-owned supply-chain pair (supply_chain_views.go); independent of matviewMode
-	supplyChainBuilt bool        // the last Migrate BUILT the whole supply-chain pair (WITH DATA) — the scheduler skips its startup refresh
+	supplyChainMode  MatviewMode // the same for the Aveloxis-owned supply-chain views (supply_chain_views.go); independent of matviewMode
+	supplyChainBuilt bool        // the last Migrate BUILT every supply-chain view (WITH DATA) — the scheduler skips its startup refresh
 	migrateNoWait    bool        // whether to fail fast on advisory-lock contention (--no-wait on migrate)
 	migrateFastPath  bool        // F13: skip RunMigrations entirely when the stamp matches (serve startup only)
 	allowSecondServe bool        // serve may start beside another aveloxis-serve (see SetAllowSecondServe)
@@ -298,7 +298,7 @@ func (s *PostgresStore) SetMatviewMode(m MatviewMode) {
 
 // SetSupplyChainViewMode chooses what the migration does with the
 // Aveloxis-owned supply-chain views, independently of the 8Knot set: serve
-// asks for MatviewsIfMissing, migrate for MatviewsRebuild (the pair costs
+// asks for MatviewsIfMissing, migrate for MatviewsRebuild (the views cost
 // seconds, so every migrate applies the current definition), and the zero
 // value builds none. collection.materialized_views does not reach this.
 func (s *PostgresStore) SetSupplyChainViewMode(m MatviewMode) {
@@ -306,11 +306,11 @@ func (s *PostgresStore) SetSupplyChainViewMode(m MatviewMode) {
 }
 
 // SupplyChainViewsBuiltThisRun reports whether the last Migrate on this
-// store created the WHOLE supply-chain pair (WITH DATA, so it is as fresh
+// store created EVERY supply-chain view (WITH DATA, so it is as fresh
 // as a refresh would make it). The scheduler reads it once, before its
-// startup refresh (review round 1 finding 4: a first start built both
+// startup refresh (review round 1 finding 4: a first start built the
 // views and refreshed them seconds later; round 2 finding 3: a partial
-// pair's pre-existing member still gets the startup refresh).
+// set's pre-existing members still get the startup refresh).
 func (s *PostgresStore) SupplyChainViewsBuiltThisRun() bool {
 	return s.supplyChainBuilt
 }
@@ -3123,9 +3123,20 @@ func (s *PostgresStore) upsertContributorIdentities(ctx context.Context, tx pgx.
 		// it. A platform past the int16 range is left out even with no
 		// number: its login history would be written under the narrowed
 		// platform_id, another server's.
+		//
+		// The two are counted apart (0.29.311, review round 3, I3-F2): a
+		// forge's identity left out is a second account inside the entry,
+		// any other (IsForge reads the full value, so a platform past the
+		// int16 range is never a forge) is an identity not of a forge. The
+		// count is the log's only; which identities are left out is the
+		// condition above, unchanged.
 		if ident.UserID > 0 && (ident.Platform != model.Platform(key.platform) || ident.UserID != key.userID) ||
 			model.Platform(int16(ident.Platform)) != ident.Platform {
-			tally.identitiesNotAttached++
+			if ident.Platform.IsForge() {
+				tally.identitiesNotAttached++
+			} else {
+				tally.identitiesNotOfAForge++
+			}
 			continue
 		}
 		*spCounter++

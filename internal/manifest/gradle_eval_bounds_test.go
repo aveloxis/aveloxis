@@ -419,6 +419,47 @@ func gradleBoundProbes() []gradleProbe {
 		}
 		out = append(out, gradleProbe{"review 55: buildSrc one link to a directory up to 400 deep, 1,150 directories 40 deep below it", files, "build.gradle"})
 	}
+	// Whole-chunk review round 3, G3-F7: 30,000 nested blocks, each with a
+	// local, and 20,000 lookups at the bottom. Each lookup looks in every
+	// scope (findLocal), 1.2e9 in all, which only findLocal's charge counts:
+	// the build must be refused by the work bound (gradleProbeMustRefuse),
+	// and was read whole in 16.9 s without the charge.
+	{
+		var sb strings.Builder
+		sb.WriteString("plugins { id 'java' }\n")
+		for i := 0; i < gradleNestedLocals; i++ {
+			fmt.Fprintf(&sb, "if (true) {\ndef a%d = 1\n", i)
+		}
+		for i := 0; i < gradleNestedLookups; i++ {
+			sb.WriteString("y = zz\n")
+		}
+		sb.WriteString("dependencies {\n  implementation \"g:x:${a0}\"\n}\n")
+		for i := 0; i < gradleNestedLocals; i++ {
+			sb.WriteString("}\n")
+		}
+		out = append(out, gradleProbe{gradleNestedLocalsProbe, map[string]string{"settings.gradle": "rootProject.name = 'r'\n", "build.gradle": sb.String()}, "build.gradle"})
+	}
+	// Whole-chunk review round 4, G4-2: 12,000 nested blocks, each with a
+	// local, and 12,000 afterEvaluate closures at the bottom (541 KB). Each
+	// closure kept a copy of every scope in reach (0.29.311: 10,388 MiB of
+	// heap); it keeps the scopes and one number now (gLocals.cut).
+	{
+		var sb strings.Builder
+		sb.WriteString("plugins { id 'java' }\n")
+		for i := 0; i < gradleDeferredScopes; i++ {
+			fmt.Fprintf(&sb, "if (true) {\ndef a%d = 1\n", i)
+		}
+		for i := 0; i < gradleDeferredScopes; i++ {
+			sb.WriteString("afterEvaluate {}\n")
+		}
+		sb.WriteString("dependencies {\n  implementation \"g:x:${a0}\"\n}\n")
+		for i := 0; i < gradleDeferredScopes; i++ {
+			sb.WriteString("}\n")
+		}
+		out = append(out, gradleProbe{"review r4 G4-2: 12,000 nested blocks each with a local, 12,000 afterEvaluate below",
+			map[string]string{"settings.gradle": "rootProject.name = 'r'\n", "build.gradle": sb.String()}, "build.gradle"})
+	}
+	out = append(out, gradleRound6Probes()...)
 	for _, depth := range []int{2_000} {
 		out = append(out, gradleProbe{fmt.Sprintf("review 46 B3: nested allprojects, depth %d", depth), map[string]string{
 			"settings.gradle": "\n", "build.gradle": strings.Repeat("allprojects {\n", depth) + "ext.v = '1.0'\n" + strings.Repeat("}\n", depth) + "dependencies { implementation \"g:m:$v\" }\n"}, "build.gradle"})
@@ -429,6 +470,173 @@ func gradleBoundProbes() []gradleProbe {
 	}
 	return out
 }
+
+// gradleRound6Probes are the whole-chunk review round 6's shapes (standing
+// rule 1: every new scan is computed once and charged, and has a hostile
+// shape here). The review's: G6-3, catalogues the settings create beside a
+// large default file, its name unknown (each read the file again: 4,000 x
+// 100,000 took 74.8 s); G6-4, bundles naming every library (every alias
+// normalized again per reference: 20,000 x 10 took 22.5 s); many created
+// blocks. This fix's: a loop read once per element and a list given to a
+// configuration, at the rows' bound (gradleUnrolledRowsMax); bodies of
+// loops the reader does not run (evBodyMayDeclare); list mutations
+// (noteListTouched); names interpolated in a coordinate (evInterpolates
+// Unread); many settings blocks of one catalogue's name (finish).
+func gradleRound6Probes() []gradleProbe {
+	var out []gradleProbe
+	build := func(body string) string { return "plugins { id 'java' }\n" + body }
+	{
+		var st, tf strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndef n = 'deps'\ndependencyResolutionManagement {\n defaultLibrariesExtensionName = n\n versionCatalogs {\n")
+		for i := 0; i < 4_000; i++ {
+			fmt.Fprintf(&st, "c%d { library('o%d', 'g:o%d:1.0'); library('p%d', 'g:p%d:1.0') }\n", i, i, i, i, i)
+		}
+		st.WriteString("}}\n")
+		tf.WriteString("[versions]\nkotlin = \"1.0\"\n[libraries]\n")
+		for j := 0; j < 20_000; j++ {
+			fmt.Fprintf(&tf, "lib-number-%d = \"g:l%d:1.0\"\n", j, j)
+		}
+		out = append(out, gradleProbe{"round 6 G6-3: 4,000 created catalogues beside a default file of 20,000 libraries, its name unknown", map[string]string{
+			"settings.gradle": st.String(), "gradle/libs.versions.toml": tf.String(), "build.gradle": build("dependencies { implementation c0.o0 }\n")}, "build.gradle"})
+	}
+	{
+		var st strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndependencyResolutionManagement { versionCatalogs { create('c0') {\n")
+		for j := 0; j < 5_000; j++ {
+			fmt.Fprintf(&st, "library('l%d', 'g:l%d:1.0')\n", j, j)
+		}
+		for i := 0; i < 20; i++ {
+			fmt.Fprintf(&st, "bundle('b%d', [", i)
+			for j := 0; j < 5_000; j++ {
+				if j > 0 {
+					st.WriteString(",")
+				}
+				fmt.Fprintf(&st, "'l%d'", j)
+			}
+			st.WriteString("])\n")
+		}
+		st.WriteString("}}}\n")
+		out = append(out, gradleProbe{"round 6 G6-4: 20 bundles each naming 5,000 libraries", map[string]string{
+			"settings.gradle": st.String(), "build.gradle": build("dependencies { implementation c0.l0 }\n")}, "build.gradle"})
+	}
+	{
+		var st strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndependencyResolutionManagement { versionCatalogs {\n")
+		for i := 0; i < 200; i++ {
+			fmt.Fprintf(&st, "create('c%d') {\n", i)
+			for j := 0; j < 100; j++ {
+				fmt.Fprintf(&st, "library('l%d', 'g:l%d:1.0')\n", j, j)
+			}
+			st.WriteString("bundle('bb', [")
+			for j := 0; j < 100; j++ {
+				if j > 0 {
+					st.WriteString(", ")
+				}
+				fmt.Fprintf(&st, "'l%d'", j)
+			}
+			st.WriteString("])\n}\n")
+		}
+		st.WriteString("}}\n")
+		out = append(out, gradleProbe{"round 6: 200 created catalogues of 100 libraries and a bundle each", map[string]string{
+			"settings.gradle": st.String(), "build.gradle": build("dependencies { implementation c0.l0 }\n")}, "build.gradle"})
+	}
+	{
+		var st strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndependencyResolutionManagement { versionCatalogs {\n")
+		for i := 0; i < 3_000; i++ {
+			st.WriteString("tools {\n")
+			for j := 0; j < 3; j++ {
+				fmt.Fprintf(&st, "library('l%d', 'g', 'b%d').versionRef('v%d')\nversion('v%d', '1.%d')\n", j, i, j, j, i)
+			}
+			st.WriteString("}\n")
+		}
+		st.WriteString("}}\n")
+		out = append(out, gradleProbe{"round 6 G6-2: 3,000 settings blocks of one catalogue's name", map[string]string{
+			"settings.gradle": st.String(), "build.gradle": build("dependencies { implementation tools.l0 }\n")}, "build.gradle"})
+	}
+	settings := "rootProject.name = 'r'\n"
+	{
+		var sb strings.Builder
+		sb.WriteString("dependencies {\n[")
+		for i := 0; i < 6_000; i++ {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			fmt.Fprintf(&sb, "'a%d'", i)
+		}
+		sb.WriteString("].each {\n")
+		for j := 0; j < gradleUnrolledRowsMax/6_000; j++ {
+			fmt.Fprintf(&sb, "implementation \"g%d:$it:1\"\n", j)
+		}
+		sb.WriteString("}\n}\n")
+		out = append(out, gradleProbe{"round 6 G6-1: a loop over 6,000 names read once per element, to the rows' bound", map[string]string{
+			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
+	}
+	{
+		var sb strings.Builder
+		sb.WriteString("def deps = [")
+		for i := 0; i < gradleUnrolledRowsMax/2; i++ {
+			if i > 0 {
+				sb.WriteString(",")
+			}
+			fmt.Fprintf(&sb, "'g:a%d:1'", i)
+		}
+		sb.WriteString("]\ndependencies {\nimplementation deps\nimplementation deps\n}\n")
+		out = append(out, gradleProbe{"round 6 G6-6: a list of 65,536 coordinates given twice, to the rows' bound", map[string]string{
+			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
+	}
+	{
+		var sb strings.Builder
+		sb.WriteString("dependencies {\n")
+		for i := 0; i < 700; i++ {
+			sb.WriteString("names.each {\n" + strings.Repeat("implementation project(':a')\n", 40) + "}\n")
+		}
+		sb.WriteString("}\n")
+		out = append(out, gradleProbe{"round 6 G6-1: 700 loops the reader does not run, each 40 project declarations", map[string]string{
+			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
+	}
+	{
+		var sb strings.Builder
+		for i := 0; i < 60_000; i++ {
+			fmt.Fprintf(&sb, "d%d << 1\n", i)
+		}
+		sb.WriteString("def deps = ['g:a:1']\ndependencies { implementation deps }\n")
+		out = append(out, gradleProbe{"round 6 G6-6: 60,000 list mutations", map[string]string{
+			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
+	}
+	{
+		var sb strings.Builder
+		for i := 0; i < gradleNestedLocals/10; i++ {
+			fmt.Fprintf(&sb, "if (true) {\ndef a%d = 1\n", i)
+		}
+		sb.WriteString("dependencies {\n")
+		for i := 0; i < 800; i++ {
+			sb.WriteString("implementation \"g:")
+			for j := 0; j < 100; j++ {
+				fmt.Fprintf(&sb, "${z%d}", j)
+			}
+			sb.WriteString(":1\"\n")
+		}
+		sb.WriteString("}\n" + strings.Repeat("}\n", gradleNestedLocals/10))
+		out = append(out, gradleProbe{"round 6: 80,000 names interpolated in coordinates under 3,000 nested locals", map[string]string{
+			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
+	}
+	return out
+}
+
+// The nested-locals probe (G3-F7): its shape, and its name.
+const (
+	gradleNestedLocals      = 30_000
+	gradleNestedLookups     = 20_000
+	gradleNestedLocalsProbe = "review r3 G3-F7: 30,000 nested blocks each with a local, 20,000 lookups below"
+	// gradleDeferredScopes is the depth and the closures of the G4-2
+	// probe (the review's shape).
+	gradleDeferredScopes = 12_000
+)
+
+// gradleProbeMustRefuse are the probes whose work only a charge pins: one
+// read whole is a charge missing (not a fast reader), and fails.
+var gradleProbeMustRefuse = map[string]bool{gradleNestedLocalsProbe: true}
 
 // gradleProbeLink marks a probe's entry that is a symbolic link: the rest
 // of the key is its path, the value its target.
@@ -601,6 +809,9 @@ func gradleJudgeProbe(t *testing.T, p gradleProbe, size int, judgeTime bool) {
 		if failure != nil && !errors.Is(failure, errGradleBuildTooCostly) {
 			t.Errorf("%s: failed with %v", p.name, failure)
 		}
+		if gradleProbeMustRefuse[p.name] && !refused {
+			t.Errorf("%s: read whole (%d rows); its work is past the bound, so a charge is missing", p.name, rows)
+		}
 	}
 }
 
@@ -622,5 +833,84 @@ func TestABuildPastTheWorkBoundIsNotRead(t *testing.T) {
 	gradleEvalWorkLimit = was
 	if d := NewWalk(root, nil).Read(filepath.Join(root, "build.gradle"), Options{}); d.Failure != nil || len(d.Deps) != 1 || d.Deps[0].Version != "1.0" {
 		t.Errorf("within the bound: %v %+v; want g:m 1.0", d.Failure, d.Deps)
+	}
+}
+
+// Standing rule 1 (whole-chunk review round 6, G6-3, G6-4): the catalogue
+// scans the settings' catalogues need are made once and charged to the work
+// bound. What a part of the build adds to the work charged is at least the
+// number of aliases or references it adds (each is charged when it is
+// read: a scan not charged adds nothing), and at most eight times the bytes
+// it adds (each charged at most its bytes and one, by at most four scans,
+// beside the walk's own tokens: the default file read again for every
+// catalogue, or every alias normalized again for every reference, adds far
+// more).
+func TestTheCatalogueScansAreChargedOnce(t *testing.T) {
+	createdMany := func(m, n int) map[string]string {
+		var st, tf strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndef n = 'deps'\ndependencyResolutionManagement {\n defaultLibrariesExtensionName = n\n versionCatalogs {\n")
+		for i := 0; i < m; i++ {
+			fmt.Fprintf(&st, "c%d { library('o%d', 'g:o%d:1.0'); library('p%d', 'g:p%d:1.0') }\n", i, i, i, i, i)
+		}
+		st.WriteString("}}\n")
+		tf.WriteString("[libraries]\n")
+		for j := 0; j < n; j++ {
+			fmt.Fprintf(&tf, "lib-number-%d = \"g:l%d:1.0\"\n", j, j)
+		}
+		return map[string]string{"settings.gradle": st.String(), "gradle/libs.versions.toml": tf.String(),
+			"build.gradle": "plugins { id 'java' }\ndependencies { implementation c0.o0 }\n"}
+	}
+	bundlesMany := func(m, n int) map[string]string {
+		var st strings.Builder
+		st.WriteString("rootProject.name = 'r'\ndependencyResolutionManagement { versionCatalogs { create('c0') {\n")
+		for j := 0; j < n; j++ {
+			fmt.Fprintf(&st, "library('l%d', 'g:l%d:1.0')\n", j, j)
+		}
+		for i := 0; i < m; i++ {
+			fmt.Fprintf(&st, "bundle('b%d', [", i)
+			for j := 0; j < n; j++ {
+				if j > 0 {
+					st.WriteString(",")
+				}
+				fmt.Fprintf(&st, "'l%d'", j)
+			}
+			st.WriteString("])\n")
+		}
+		st.WriteString("}}}\n")
+		return map[string]string{"settings.gradle": st.String(), "build.gradle": "plugins { id 'java' }\ndependencies { implementation c0.l0 }\n"}
+	}
+	work := func(t *testing.T, files map[string]string) (int, int) {
+		bytes := 0
+		for _, f := range files {
+			bytes += len(f)
+		}
+		root := writeTree(t, files)
+		tr := newGradleTree(root, nil)
+		defer tr.Close()
+		e := tr.evalFor(filepath.Join(root, "build.gradle"))
+		if e.over || e.broken != nil {
+			t.Fatalf("not read: over %t, broken %v", e.over, e.broken)
+		}
+		return e.work, bytes
+	}
+	for _, c := range []struct {
+		name       string
+		small, big map[string]string
+		added      int // the aliases or references big adds
+	}{
+		// The default file's 2,000 aliases beside 400 catalogues, then
+		// 400 more catalogues (each compared with the file once).
+		{"G6-3: the default file's aliases", createdMany(400, 0), createdMany(400, 2_000), 2_000},
+		{"G6-3: catalogues beside the default file", createdMany(400, 2_000), createdMany(800, 2_000), 800},
+		// 20 bundles naming 500 libraries each, then 20 more.
+		{"G6-4: bundles' references", bundlesMany(20, 500), bundlesMany(40, 500), 20 * 500},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w0, b0 := work(t, c.small)
+			w1, b1 := work(t, c.big)
+			if w1-w0 < c.added || w1-w0 > 8*(b1-b0) {
+				t.Errorf("charged %d more for %d bytes more; want at least the %d added and at most %d", w1-w0, b1-b0, c.added, 8*(b1-b0))
+			}
+		})
 	}
 }

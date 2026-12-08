@@ -632,7 +632,13 @@ type observedTally struct {
 	// a real failure that came after it.
 	skippedRowElsewhere   int    // the account's identity row is on another row
 	firstRowElsewhere     string // the login of the first such
-	identitiesNotAttached int    // a second numbered account inside one entry
+	identitiesNotAttached int    // a second numbered account of a forge inside one entry
+	// An identity of a platform that is not a forge (a git-only host's
+	// number, a platform past the int16 range): never attached, and
+	// counted apart from a second account (0.29.311, review round 3, I3-F2:
+	// 0.29.310 counted it as one, so the line said "second accounts" for
+	// an entry that carried a single account).
+	identitiesNotOfAForge int
 	// skippedNotObserved: entries of a batch that makes no rows whose
 	// account has no row (upsertContributorBatch). It has a line of its
 	// own, from the caller that asked for such a batch.
@@ -648,13 +654,14 @@ type observedTally struct {
 // reportSkips logs, once, the observations a batch skipped for a reason
 // that is no failure. Nothing is logged when there were none.
 func (t *observedTally) reportSkips(logger *slog.Logger) {
-	if t.skippedRowElsewhere+t.identitiesNotAttached == 0 {
+	if t.skippedRowElsewhere+t.identitiesNotAttached+t.identitiesNotOfAForge == 0 {
 		return
 	}
 	logger.Info("contributor batch: observations skipped (nothing was written for them)",
 		"account_has_a_row_elsewhere", t.skippedRowElsewhere,
 		"first_login_with_a_row_elsewhere", t.firstRowElsewhere,
-		"second_accounts_inside_one_entry", t.identitiesNotAttached)
+		"second_accounts_inside_one_entry", t.identitiesNotAttached,
+		"identities_not_of_a_forge", t.identitiesNotOfAForge)
 }
 
 // The names of the two steps in the tally's report.

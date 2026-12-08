@@ -70,8 +70,10 @@ type mavenPomSource struct {
 	// unaskable counts the coordinates that were not asked for because
 	// they are not text a request can be built from.
 	unaskable int
-	// Extracts stored before the pom was kept as written (0.29.29x; no
-	// manifest.RemotePom.Raw): earlierRefetched were asked for again and
+	// Extracts of an earlier shape (manifest.RemotePom.EarlierShape: stored
+	// before the pom was kept as written, 0.29.29x, with no Raw; or before
+	// 0.29.310 with an entry whose referenced scope was not kept):
+	// earlierRefetched were asked for again and
 	// stored anew; earlierServedUnfetched were served as they are because
 	// their repository is not fetched from; earlierServedAfterFailure
 	// because asking again failed. tooLarge counts the poms whose extract
@@ -328,9 +330,10 @@ func (s *mavenPomSource) ask(ctx context.Context, base, group, artifact, version
 			storedPom.ServedBy = hostOf(base)
 		}
 	}
-	// An extract of the earlier shape has its profiles decided as they were
-	// when it was stored, for no build in particular: it is DUE, whatever
-	// its expiry says, and is asked for again. Until that succeeds it is
+	// An extract of an earlier shape has its profiles decided as they were
+	// when it was stored, for no build in particular, or has lost the
+	// scope of an entry that may be an import (EarlierShape): it is DUE,
+	// whatever its expiry says, and is asked for again. Until that succeeds it is
 	// what is known, and it is served as it is (below, and standOn): a
 	// repository's bad hour, or a repository that is not fetched from, does
 	// not take a version away.
@@ -346,7 +349,7 @@ func (s *mavenPomSource) ask(ctx context.Context, base, group, artifact, version
 		// honoured): asked for again; if that fails, still not known.
 		storedPom, stored = nil, false
 	}
-	earlier := storedPom != nil && storedPom.Raw == nil
+	earlier := storedPom != nil && storedPom.EarlierShape()
 	if stored && (!(res.Expired || earlier) || !fetch) {
 		// It holds; or it is due and this repository is not being fetched
 		// from, in which case what it already served is still what is known.
@@ -490,8 +493,8 @@ func (s *mavenPomSource) noteAnswered(ctx context.Context, base string) {
 func (s *mavenPomSource) standOn(storedPom *manifest.RemotePom, stored bool) (*manifest.RemotePom, repositoryAnswer) {
 	switch {
 	case storedPom != nil:
-		if storedPom.Raw == nil {
-			// An extract of the earlier shape that was to be asked for again,
+		if storedPom.EarlierShape() {
+			// An extract of an earlier shape that was to be asked for again,
 			// and the request gave no answer (review 15b, F5: counted when
 			// the outcome is known).
 			s.earlierServedAfterFailure++
@@ -592,7 +595,7 @@ func (s *mavenPomSource) logSummary(repoID int64) {
 	}
 	if n := s.earlierRefetched + s.earlierServedUnfetched + s.earlierServedAfterFailure; n > 0 {
 		// One line for the analysis, never one per coordinate.
-		s.logger.Info("maven: stored parent and BOM poms of the shape before 0.29.29x (their profiles decided when they were stored)",
+		s.logger.Info("maven: stored parent and BOM poms of the shape before 0.29.310 (their profiles decided when they were stored, before 0.29.29x; or a possible BOM import's scope written with a reference not kept)",
 			"repo_id", repoID, "asked_for_again_and_stored_as_written", s.earlierRefetched,
 			"served_as_stored_their_repository_is_not_fetched_from", s.earlierServedUnfetched,
 			"served_as_stored_asking_again_failed", s.earlierServedAfterFailure)

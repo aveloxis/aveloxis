@@ -10,9 +10,9 @@
   {
    "manifest": "build.gradle",
    "module": ":",
-   "dep": "g:m",
+   "dep": "org.jacoco:org.jacoco.agent",
    "mode": "declared",
-   "tool": "(not declared)"
+   "tool": "0.8.15"
   }
  ],
  "gradle": "Gradle 9.9.1"

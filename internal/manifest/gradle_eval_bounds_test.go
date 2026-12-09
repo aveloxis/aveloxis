@@ -424,9 +424,13 @@ func gradleBoundProbes() []gradleProbe {
 	// scope (findLocal), 1.2e9 in all, which only findLocal's charge counts:
 	// the build must be refused by the work bound (gradleProbeMustRefuse),
 	// and was read whole in 16.9 s without the charge.
-	{
+	// zz is declared at the top, outside every block: each lookup walks
+	// every scope to find it, and only the charge stops the build (from
+	// 0.29.315 a name no scope holds is answered without the walk:
+	// gEval.localNames; the second probe is that shape, read whole).
+	for _, top := range []string{"def zz = 1\n", ""} {
 		var sb strings.Builder
-		sb.WriteString("plugins { id 'java' }\n")
+		sb.WriteString("plugins { id 'java' }\n" + top)
 		for i := 0; i < gradleNestedLocals; i++ {
 			fmt.Fprintf(&sb, "if (true) {\ndef a%d = 1\n", i)
 		}
@@ -437,7 +441,11 @@ func gradleBoundProbes() []gradleProbe {
 		for i := 0; i < gradleNestedLocals; i++ {
 			sb.WriteString("}\n")
 		}
-		out = append(out, gradleProbe{gradleNestedLocalsProbe, map[string]string{"settings.gradle": "rootProject.name = 'r'\n", "build.gradle": sb.String()}, "build.gradle"})
+		name := gradleNestedLocalsProbe
+		if top == "" {
+			name = "review r3 G3-F7, 0.29.315: 30,000 nested blocks each with a local, 20,000 lookups of a name no scope holds"
+		}
+		out = append(out, gradleProbe{name, map[string]string{"settings.gradle": "rootProject.name = 'r'\n", "build.gradle": sb.String()}, "build.gradle"})
 	}
 	// Whole-chunk review round 4, G4-2: 12,000 nested blocks, each with a
 	// local, and 12,000 afterEvaluate closures at the bottom (541 KB). Each
@@ -477,11 +485,13 @@ func gradleBoundProbes() []gradleProbe {
 // large default file, its name unknown (each read the file again: 4,000 x
 // 100,000 took 74.8 s); G6-4, bundles naming every library (every alias
 // normalized again per reference: 20,000 x 10 took 22.5 s); many created
-// blocks. This fix's: a loop read once per element and a list given to a
-// configuration, at the rows' bound (gradleUnrolledRowsMax); bodies of
-// loops the reader does not run (evBodyMayDeclare); list mutations
-// (noteListTouched); names interpolated in a coordinate (evInterpolates
-// Unread); many settings blocks of one catalogue's name (finish).
+// blocks. That fix's: bodies of loops the reader does not run
+// (evBodyMayDeclare); many statements that change a list; names
+// interpolated in a coordinate (evInterpolatesUnread); many settings
+// blocks of one catalogue's name (finish). Round 7's G7-1 (a loop or a list
+// read once per element: 8.2 GB in 0.29.314, whose element reading 0.29.315
+// took out): a loop over 6,000 names with 21 declarations, and a list of
+// 2,000 coordinates given 2,000 times, both now held.
 func gradleRound6Probes() []gradleProbe {
 	var out []gradleProbe
 	build := func(body string) string { return "plugins { id 'java' }\n" + body }
@@ -565,26 +575,15 @@ func gradleRound6Probes() []gradleProbe {
 			fmt.Fprintf(&sb, "'a%d'", i)
 		}
 		sb.WriteString("].each {\n")
-		for j := 0; j < gradleUnrolledRowsMax/6_000; j++ {
+		for j := 0; j < 21; j++ {
 			fmt.Fprintf(&sb, "implementation \"g%d:$it:1\"\n", j)
 		}
 		sb.WriteString("}\n}\n")
-		out = append(out, gradleProbe{"round 6 G6-1: a loop over 6,000 names read once per element, to the rows' bound", map[string]string{
+		out = append(out, gradleProbe{"round 7 G7-1: a loop over 6,000 names, 21 declarations in its body", map[string]string{
 			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
 	}
-	{
-		var sb strings.Builder
-		sb.WriteString("def deps = [")
-		for i := 0; i < gradleUnrolledRowsMax/2; i++ {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			fmt.Fprintf(&sb, "'g:a%d:1'", i)
-		}
-		sb.WriteString("]\ndependencies {\nimplementation deps\nimplementation deps\n}\n")
-		out = append(out, gradleProbe{"round 6 G6-6: a list of 65,536 coordinates given twice, to the rows' bound", map[string]string{
-			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
-	}
+	out = append(out, gradleProbe{"round 7 G7-1: a list of 2,000 coordinates given 2,000 times", map[string]string{
+		"settings.gradle": settings, "build.gradle": build(gradleListGivenManyTimes(2_000, 2_000))}, "build.gradle"})
 	{
 		var sb strings.Builder
 		sb.WriteString("dependencies {\n")
@@ -601,7 +600,7 @@ func gradleRound6Probes() []gradleProbe {
 			fmt.Fprintf(&sb, "d%d << 1\n", i)
 		}
 		sb.WriteString("def deps = ['g:a:1']\ndependencies { implementation deps }\n")
-		out = append(out, gradleProbe{"round 6 G6-6: 60,000 list mutations", map[string]string{
+		out = append(out, gradleProbe{"round 6 G6-6: 60,000 statements that change a list", map[string]string{
 			"settings.gradle": settings, "build.gradle": build(sb.String())}, "build.gradle"})
 	}
 	{
@@ -633,6 +632,15 @@ const (
 	// probe (the review's shape).
 	gradleDeferredScopes = 12_000
 )
+
+// gradleProbeHeld are the probes whose answer is the file not read (a list
+// given to a configuration, a loop that can declare: 0.29.315), within the
+// bounds like any other.
+var gradleProbeHeld = map[string]bool{
+	"round 7 G7-1: a loop over 6,000 names, 21 declarations in its body": true,
+	"round 7 G7-1: a list of 2,000 coordinates given 2,000 times":        true,
+	"round 6 G6-6: 60,000 statements that change a list":                 true,
+}
 
 // gradleProbeMustRefuse are the probes whose work only a charge pins: one
 // read whole is a charge missing (not a fast reader), and fails.
@@ -806,8 +814,12 @@ func gradleJudgeProbe(t *testing.T, p gradleProbe, size int, judgeTime bool) {
 		if (took > gradleProbeTimeLimit && judgeTime) || heap > gradleProbeHeapLimit {
 			t.Errorf("%s: %s and %d MiB; the bound is %s and %d MiB", p.name, took, heap>>20, gradleProbeTimeLimit, gradleProbeHeapLimit>>20)
 		}
-		if failure != nil && !errors.Is(failure, errGradleBuildTooCostly) {
+		held := failure != nil && errors.Is(failure, errGradleDependencyUnread)
+		if failure != nil && !errors.Is(failure, errGradleBuildTooCostly) && !(held && gradleProbeHeld[p.name]) {
 			t.Errorf("%s: failed with %v", p.name, failure)
+		}
+		if gradleProbeHeld[p.name] && !held && !refused {
+			t.Errorf("%s: read (%d rows, %v); its answer is the file not read", p.name, rows, failure)
 		}
 		if gradleProbeMustRefuse[p.name] && !refused {
 			t.Errorf("%s: read whole (%d rows); its work is past the bound, so a charge is missing", p.name, rows)

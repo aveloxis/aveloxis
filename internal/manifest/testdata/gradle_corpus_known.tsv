@@ -232,6 +232,11 @@ r7-49/050	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_r
 r7-49/051	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
 r7-49/052	app/build.gradle	g:m	missing	1.5	(no version)
 r7-49/053	app/build.gradle	g:m	missing	1.5	(no version)
+# Copilot on PR #264 (2026-12-08): r7-49/054-057 named g:m, which their builds do not declare; re-recorded for the declared coordinate (a plugin extension's toolVersion, which the reader does not read).
+r7-49/054	build.gradle	com.puppycrawl.tools:checkstyle	withheld	10.24.0	withheld:value_not_read
+r7-49/055	build.gradle	org.jacoco:org.jacoco.agent	withheld	0.8.15	withheld:value_not_read
+r7-49/056	build.gradle	net.sourceforge.pmd:pmd-java	withheld	7.24.0	withheld:value_not_read
+r7-49/057	build.gradle	org.codenarc:CodeNarc	withheld	3.7.0-groovy-4.0	withheld:value_not_read
 r7-49/069	build.gradle	g:m	withheld	2.0	withheld:value_not_read
 r7-49/070	build.gradle	g:m	withheld	2.0	withheld:value_not_read
 r7-49/071	build.gradle	g:m	withheld	2.0	withheld:value_not_read

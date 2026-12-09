@@ -6,7 +6,6 @@ package manifest
 import (
 	"errors"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -273,7 +272,6 @@ func TestALoopOrAValueOfNoExternalCoordinateIsRead(t *testing.T) {
 		return gR4Case{name, files, rel, want, fail}
 	}
 	wOnly := []string{"g:w:3.0/"}
-	ab := []string{"g:a:1.0/", "g:b:1.0/", "g:w:3.0/"}
 	gR4Run(t, []gR4Case{
 		// P1, P2, P24, P3, P4, P16, X3 (DEPS=[g:w:3.0, ..project rows]).
 		g("P1: each over project names", "dependencies {\n"+w+"  ['core', 'util'].each { implementation project(\":$it\") }\n}\n", wOnly, nil),
@@ -295,19 +293,24 @@ func TestALoopOrAValueOfNoExternalCoordinateIsRead(t *testing.T) {
 		g("P7: def jars = files", "def jars = files('a.jar')\ndependencies {\n"+w+"  implementation jars\n}\n", wOnly, nil),
 		g("V2: def p = fileTree", "def p = fileTree('libs')\ndependencies {\n"+w+"  implementation p\n}\n", wOnly, nil),
 		g("V3: reassigned", "def p = project(':core')\np = 'g:q:2.0'\ndependencies {\n"+w+"  implementation p\n}\n", []string{"g:q:2.0/", "g:w:3.0/"}, nil),
-		// D6x, F1-F5, F9 (DEPS=[g:w:3.0, g:a:1.0, g:b:1.0]; F4 [.., g:b:2.0]);
-		// F6: an empty list; F8: a version the reader does not evaluate.
-		g("D6x: each over names", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:1.0\" }\n}\n", ab, nil),
-		g("F2: a named parameter", "dependencies {\n"+w+"  ['a', 'b'].each { n -> implementation \"g:${n}:1.0\" }\n}\n", ab, nil),
-		k("F3: Kotlin's forEach", "dependencies {\n"+kw+"  listOf(\"a\", \"b\").forEach { implementation(\"g:$it:1.0\") }\n}\n", ab, nil),
-		g("F4: each over coordinates", "dependencies {\n"+w+"  ['g:a:1.0', 'g:b:2.0'].each { implementation it }\n}\n", []string{"g:a:1.0/", "g:b:2.0/", "g:w:3.0/"}, nil),
-		g("F5: two statements", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:1.0\"; testImplementation project(':core') }\n}\n", ab, nil),
-		g("F6: an empty list", "dependencies {\n"+w+"  [].each { implementation \"g:$it:1.0\" }\n}\n", wOnly, nil),
-		g("F8: a version over the element", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:${it == 'a' ? '1.0' : '2.0'}\" }\n}\n",
-			[]string{"g:a:/" + model.VersionReasonValueNotRead, "g:b:/" + model.VersionReasonValueNotRead, "g:w:3.0/"}, nil),
-		g("F9: a for loop", "dependencies {\n"+w+"  for (d in ['a', 'b']) { implementation \"g:$d:1.0\" }\n}\n", ab, nil),
+		// F10: a for loop whose body declares only the repository's own
+		// projects (DEPS=[g:w:3.0, ..project rows]).
 		g("F10: a for loop of projects", "dependencies {\n"+w+"  for (d in [':core', ':util']) { implementation project(d) }\n}\n", wOnly, nil),
-		g("L10: each over a list's name", "def deps = ['g:q:2.0', 'g:r:3.0']\ndependencies {\n"+w+"  deps.each { implementation it }\n}\n", []string{"g:q:2.0/", "g:r:3.0/", "g:w:3.0/"}, nil),
+		// D6x, F2-F6, F8, F9, L10: a loop whose body can declare an external
+		// coordinate. Gradle gives a row per element (DEPS=[g:w:3.0, g:a:1.0,
+		// g:b:1.0]); 0.29.314 read such loops once per element (G6-1), and
+		// round 7 found five kinds of wrong or dropped rows in that reading
+		// (D7-1, D7-2, G7-3, G7-4, G7-5) and an 8.2 GB build (G7-1). 0.29.315
+		// takes the reading out, as 0.29.313 had it: the file is not read.
+		g("D6x: each over names", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:1.0\" }\n}\n", nil, errGradleDependencyUnread),
+		g("F2: a named parameter", "dependencies {\n"+w+"  ['a', 'b'].each { n -> implementation \"g:${n}:1.0\" }\n}\n", nil, errGradleDependencyUnread),
+		k("F3: Kotlin's forEach", "dependencies {\n"+kw+"  listOf(\"a\", \"b\").forEach { implementation(\"g:$it:1.0\") }\n}\n", nil, errGradleDependencyUnread),
+		g("F4: each over coordinates", "dependencies {\n"+w+"  ['g:a:1.0', 'g:b:2.0'].each { implementation it }\n}\n", nil, errGradleDependencyUnread),
+		g("F5: two statements", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:1.0\"; testImplementation project(':core') }\n}\n", nil, errGradleDependencyUnread),
+		g("F6: an empty list", "dependencies {\n"+w+"  [].each { implementation \"g:$it:1.0\" }\n}\n", nil, errGradleDependencyUnread),
+		g("F8: a version over the element", "dependencies {\n"+w+"  ['a', 'b'].each { implementation \"g:$it:${it == 'a' ? '1.0' : '2.0'}\" }\n}\n", nil, errGradleDependencyUnread),
+		g("F9: a for loop", "dependencies {\n"+w+"  for (d in ['a', 'b']) { implementation \"g:$d:1.0\" }\n}\n", nil, errGradleDependencyUnread),
+		g("L10: each over a list's name", "def deps = ['g:q:2.0', 'g:r:3.0']\ndependencies {\n"+w+"  deps.each { implementation it }\n}\n", nil, errGradleDependencyUnread),
 		// Kept unread: what can declare an external dependency through a
 		// value the reader does not evaluate.
 		g("P10: dependencies.create", "def api = dependencies.create('g:q:2.0')\ndependencies {\n"+w+"  implementation api\n}\n", nil, errGradleDependencyUnread),
@@ -321,34 +324,38 @@ func TestALoopOrAValueOfNoExternalCoordinateIsRead(t *testing.T) {
 	})
 }
 
-// G6-6. A Groovy list held by a local or an extra property, given to a
-// configuration, declares each element (P12, L1, L2, L5, L7, L12: no row,
-// in silence, before). One the build may change (L3 <<, L4 +=, L9 add),
-// one with an element the reader does not read (L11, a map), and Kotlin's
-// list (L6: Gradle refuses it) leave the file unread.
-func TestAListGivenToAConfigurationDeclaresEachElement(t *testing.T) {
+// G6-6, reverted in 0.29.315. A Groovy list held by a local or an extra
+// property, given to a configuration, declares each element in Gradle
+// (P12, L1, L2, L5, L7, L12; 0.29.313 gave no row, in silence). 0.29.314
+// read it element by element; round 7 found aliased mutations it missed
+// (G7-5) and an 8.2 GB build through it (G7-1). 0.29.315 leaves the file
+// unread whenever a configuration is given a name that holds a list,
+// whatever the list holds (an empty one too: Gradle gives no row, the
+// reader does not decide it). A map is no list: its entries are read by
+// name, as before.
+func TestAListGivenToAConfigurationLeavesTheFileUnread(t *testing.T) {
 	const w = "  implementation 'g:w:3.0'\n"
 	g := func(name, pre, use string, want []string, fail error) gR4Case {
 		files, rel := gR6Projects(pre+"dependencies {\n"+w+"  "+use+"\n}\n", false)
 		return gR4Case{name, files, rel, want, fail}
 	}
-	qr := []string{"g:q:2.0/", "g:r:3.0/", "g:w:3.0/"}
-	q := []string{"g:q:2.0/", "g:w:3.0/"}
 	files6, rel6 := gR6Projects("val deps = listOf(\"g:q:2.0\")\ndependencies {\n  implementation(\"g:w:3.0\")\n  implementation(deps)\n}\n", true)
 	gR4Run(t, []gR4Case{
-		g("P12: def deps = [..]", "def deps = ['g:q:2.0']\n", "implementation deps", q, nil),
-		g("L1: two elements", "def deps = ['g:q:2.0', 'g:r:3.0']\n", "implementation deps", qr, nil),
-		g("L2: ext.deps", "ext.deps = ['g:q:2.0']\n", "implementation deps", q, nil),
-		g("L5: a project among them", "def deps = [project(':core'), 'g:q:2.0']\n", "implementation deps", q, nil),
-		g("L7: an interpolated element", "def v = '2.0'\ndef deps = [\"g:q:$v\"]\n", "implementation deps", q, nil),
-		g("L8: an empty list", "def deps = []\n", "implementation deps", []string{"g:w:3.0/"}, nil),
-		g("L12: in parentheses", "def deps = ['g:q:2.0']\n", "implementation(deps)", q, nil),
+		g("P12: def deps = [..]", "def deps = ['g:q:2.0']\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L1: two elements", "def deps = ['g:q:2.0', 'g:r:3.0']\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L2: ext.deps", "ext.deps = ['g:q:2.0']\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L5: a project among them", "def deps = [project(':core'), 'g:q:2.0']\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L7: an interpolated element", "def v = '2.0'\ndef deps = [\"g:q:$v\"]\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L8: an empty list", "def deps = []\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("L12: in parentheses", "def deps = ['g:q:2.0']\n", "implementation(deps)", nil, errGradleDependencyUnread),
 		g("L3: <<", "def deps = ['g:q:2.0']\ndeps << 'g:r:3.0'\n", "implementation deps", nil, errGradleDependencyUnread),
 		g("L4: +=", "def deps = ['g:q:2.0']\ndeps += ['g:r:3.0']\n", "implementation deps", nil, errGradleDependencyUnread),
 		g("L9: add", "def deps = ['g:q:2.0']\ndeps.add('g:r:3.0')\n", "implementation deps", nil, errGradleDependencyUnread),
-		g("push, which no write the reader models covers", "def deps = ['g:q:2.0']\ndeps.push('g:r:3.0')\n", "implementation deps", nil, errGradleDependencyUnread),
 		g("L11: a map element", "def deps = [[group: 'g', name: 'q', version: '2.0']]\n", "implementation deps", nil, errGradleDependencyUnread),
 		g("an element not read", "def deps = [foo()]\n", "implementation deps", nil, errGradleDependencyUnread),
+		// G7-5: a mutation through another name (Gradle: g:q:2.0, g:r:3.0).
+		g("G7-5: an alias's <<", "ext.deps = ['g:q:2.0']\ndef d2 = deps\nd2 << 'g:r:3.0'\n", "implementation deps", nil, errGradleDependencyUnread),
+		g("G7-5: Collections.addAll", "def deps = ['g:q:2.0']\nCollections.addAll(deps, 'g:r:3.0')\n", "implementation deps", nil, errGradleDependencyUnread),
 		{"L6: Kotlin's list", files6, rel6, nil, errGradleDependencyUnread},
 		// Kept: a map is no list (its entries are read by name).
 		g("a map", "def coords = [w: 'g:z:1.0']\n", "implementation coords.w", []string{"g:w:3.0/", "g:z:1.0/"}, nil),
@@ -386,33 +393,5 @@ func TestProjectsLoadedsParameterIsNotTheProject(t *testing.T) {
 	e := tr.evalFor(filepath.Join(root, "build.gradle"))
 	if _, set := e.projects[":"].ext["v"]; set {
 		t.Errorf("the root project holds v; gradle.projectsLoaded's g.ext.v is the Gradle object's")
-	}
-}
-
-// Standing rule 1: the rows a build's loops and lists give, read once per
-// element, are bounded (gradleUnrolledRowsMax): past it the file is held,
-// never read to the heap's end (4,000,000 unrolled rows took 8,157 MiB).
-func TestUnrolledRowsPastTheBoundLeaveTheFileUnread(t *testing.T) {
-	list := func(n int) string {
-		var sb strings.Builder
-		sb.WriteString("def deps = [")
-		for i := 0; i < n; i++ {
-			if i > 0 {
-				sb.WriteString(",")
-			}
-			sb.WriteString("'g:a" + strconv.Itoa(i) + ":1'")
-		}
-		return sb.String() + "]\n"
-	}
-	half := gradleUnrolledRowsMax / 2
-	at, _ := gR6Projects(list(half)+"dependencies {\n  implementation deps\n  implementation deps\n}\n", false)
-	past, rel := gR6Projects(list(half+1)+"dependencies {\n  implementation deps\n  implementation deps\n}\n", false)
-	got, err := gR3Read(t, at, rel)
-	if err != nil || len(got) != 2*half {
-		t.Errorf("at the bound: %d rows, %v; want %d", len(got), err, 2*half)
-	}
-	got, err = gR3Read(t, past, rel)
-	if !errors.Is(err, errGradleDependencyUnread) || len(got) != 0 {
-		t.Errorf("past the bound: %d rows, %v; want none, not read", len(got), err)
 	}
 }

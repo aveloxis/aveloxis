@@ -357,11 +357,10 @@ func TestADependencyThroughAValueIsReadOrSaidUnread(t *testing.T) {
 		{"W13: val lib = libs.kx", gR5Kts("", "", k+"val lib = libs.kx\ndependencies { \"implementation\"(lib) }\n"), "app/build.gradle.kts", nil, unread},
 		{"W14: listOf(libs.kx).forEach", gR5Kts("", "", k+"dependencies { listOf(libs.kx).forEach { \"implementation\"(it) } }\n"), "app/build.gradle.kts", nil, unread},
 		// L1 of this fix: a loop over coordinates, DEPS=[g:a:1.0, g:b:1.0]
-		// (0.29.312: no row, in silence; 0.29.313: not read). From round 6
-		// (G6-1, D6x) a loop over a list of plain strings is read once per
-		// element.
-		{"a loop over coordinates", gR3App("", "", j+"dependencies { ['a', 'b'].each { implementation \"g:$it:1.0\" } }\n"), "app/build.gradle",
-			[]string{"g:a:1.0/", "g:b:1.0/"}, nil},
+		// (0.29.312: no row, in silence; 0.29.313: not read; 0.29.314 read
+		// it once per element, G6-1, which 0.29.315 takes out after round
+		// 7's wrong rows: not read again).
+		{"a loop over coordinates", gR3App("", "", j+"dependencies { ['a', 'b'].each { implementation \"g:$it:1.0\" } }\n"), "app/build.gradle", nil, unread},
 		// U13b: DEPS=[g:w:3.0]; UA: DEPS=[g:w:3.0] (0.29.312: no row).
 		{"U13b: coords[\"w\"]!!", gR5Kts("", "", k+"val coords = mapOf(\"w\" to \"g:w:3.0\")\ndependencies { \"implementation\"(coords[\"w\"]!!) }\n"),
 			"app/build.gradle.kts", []string{"g:w:3.0/"}, nil},

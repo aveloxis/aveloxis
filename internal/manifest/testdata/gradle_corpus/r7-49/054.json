@@ -10,9 +10,9 @@
   {
    "manifest": "build.gradle",
    "module": ":",
-   "dep": "g:m",
+   "dep": "com.puppycrawl.tools:checkstyle",
    "mode": "declared",
-   "tool": "(not declared)"
+   "tool": "10.24.0"
   }
  ],
  "gradle": "Gradle 9.9.1"

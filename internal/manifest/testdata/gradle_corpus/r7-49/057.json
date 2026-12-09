@@ -10,9 +10,9 @@
   {
    "manifest": "build.gradle",
    "module": ":",
-   "dep": "g:m",
+   "dep": "org.codenarc:CodeNarc",
    "mode": "declared",
-   "tool": "(not declared)"
+   "tool": "3.7.0-groovy-4.0"
   }
  ],
  "gradle": "Gradle 9.9.1"

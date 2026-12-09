@@ -241,6 +241,16 @@ rules below were read in Gradle 9.9.1's source (shipped with the distribution) a
 against a running Gradle 9.9.1 by the build-tool harness and a corpus of build trees
 recorded with it (`internal/manifest/testdata/gradle_corpus`).
 
+**What a stored version means.** The reader gives the version a build file *declares*,
+never the one Gradle *resolves*. In Gradle a plain version (`implementation
+'g:a:1.0'`) is a required minimum: conflict resolution selects the greatest version
+in the dependency graph, so a dependency of another dependency, a platform or a BOM
+can raise it (with Gradle 9.9.1, a declared `1.0` resolved to `2.0` through another
+dependency's requirement, and to `3.0` through a `platform(..)`). Only `strictly`
+pins a version. Read a stored Gradle version as the lowest version the build accepts.
+Where a repository commits a `gradle.lockfile`, the lockfile's resolved version is
+used instead (`version_source` `locked`).
+
 **The order.**
 
 1. **The build.** A build file belongs to the build Gradle would start for it: the nearest
@@ -515,29 +525,39 @@ and pinned by hostile inputs under 1 MB).
   (`maybeCreate('x')`, `create('x', { .. })` with the closure as an argument) is not read
   either. An alias Gradle refuses refuses the build, and so does a catalogue file that
   declares a key or a table twice (Gradle's TOML parser refuses it).
-- A loop in a dependencies block over a list of plain strings (`['a', 'b'].each { }`,
-  Kotlin's `listOf("a", "b").forEach { }`, `for (d in ['a', 'b']) { }`, or a name that
-  holds such a Groovy list), whose body is plain declarations, is read once per element
-  with its variable holding the element. A Groovy list held by a local or an extra
-  property and given to a configuration (`def deps = ['g:a:1.0']; implementation deps`)
-  declares each element. The rows read so, in a build, are bounded (a quarter of the
-  reading process's memory, half of it left to the rows the files write out); past it
-  the file is not read.
+- A loop in a dependencies block whose body can declare an external dependency
+  (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`,
+  `for (d in ['a', 'b']) { }`), and a Groovy list held by a local or an extra property
+  and given to a configuration (`def deps = ['g:a:1.0']; implementation deps`), leave
+  the build file unread. Gradle declares a row for each element; the reader does not
+  iterate (0.29.314 read such loops and lists once per element, and 0.29.315 takes that
+  out: elements holding a `:`, elements differing only in version, expressions over the
+  element, `return` or `break` in the body and lists changed through another name gave
+  wrong or dropped rows). The loops recognised are `each`, `forEach`, `eachWithIndex`,
+  `forEachIndexed` and `times` followed by their closure, and `for` with a braced body.
+  **Known gaps** (their rows can be missing, with no reason recorded): other loop forms
+  (`collect`, `upto`, `reverseEach`, Kotlin's `repeat` and `map`, `with`, `.each({ .. })`
+  and `.each() { .. }`, a `for` without braces), and a list read by element, spread or
+  interpolated (`deps[0]`, `deps.first()`, `implementation(*deps)`, `implementation
+  "$deps"`).
 - A dependency held by a value the reader does not read leaves the build file unread: a
   local, or an extra property whose write it read, with no value known (`def lib =
   libs.kx`, `ext.lib = libs.kx`, Kotlin's `val lib = libs.kx`, a local of a closure
   Gradle runs later), a loop's variable or a loop over values it does not iterate, or
-  whose body is more than plain declarations, in a dependencies block, a closure's
-  parameter, a list a statement of the build may change (`deps << ..`, `deps += ..`,
-  `deps.add(..)`) or with an element it does not read, Kotlin's list given to a
+  whose body can declare an external dependency, in a dependencies block, a closure's
+  parameter, a Groovy list given to a configuration, Kotlin's list given to a
   configuration (Gradle refuses it), an expression over a catalogue's entry
   (`libs.kx.get().toString()`, a call given one), and a string that interpolates a
   catalogue's entry, or a name whose value it does not read, where its group or name
   stands (`"${libs.kx.get()}"`, `"g:$d:1.0"` in a loop it does not iterate). A value
-  that can hold no external coordinate is read as declaring none: a local, an extra
-  property or a list element that is the repository's own project or files
-  (`project(..)`, `files(..)`, `fileTree(..)`), and a loop whose body only gives a
-  configuration those, names no configuration (`println`), or is empty. An entry of a
+  that can hold no external coordinate is read as declaring none: a local or an extra
+  property that is the repository's own project or files (`project(..)`, `files(..)`,
+  `fileTree(..)`), and a loop whose body only gives a configuration those, prints or
+  excludes plain values (`println c.name`: no call, closure, list, map or template), or
+  is empty. Anything else in such a body may declare, and leaves the file unread:
+  `apply from:` (the script can declare anything), a statement led by `def`, `val`,
+  `var`, `return` or `assert` (`def d = implementation "g:a:1.0"` declares), and a
+  `println` of more than plain values (`println "${implementation(..)}"`). An entry of a
   map is read (`coords['w']`, Kotlin's `coords["w"]!!`). Any other value gives no row,
   as before: a name only a write the reader does not model may hold, one nothing holds
   (`projects.core`, a plugin's extension), a call (`project(..)`, `files(..)`, a helper

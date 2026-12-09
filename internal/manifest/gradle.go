@@ -1090,50 +1090,25 @@ func (b *gradleBuild) declaration(toks []gradleTok, i int) (next int, ok bool) {
 	if len(stmt) == 0 {
 		return i, false
 	}
-	if b.ev != nil {
-		b.ev.e.noteListTouched(stmt)
-	}
 	if b.ev != nil && end < len(toks) && toks[end].kind == 'p' && toks[end].text == "{" && gradleLoopCall(stmt) {
 		// [..].each { implementation it }, listOf(..).forEach { .. } in a
-		// dependencies block. Over a list of plain strings, with a body of
-		// plain declarations, the body is read once per element (evUnroll;
-		// whole-chunk review round 6, G6-1: D6x, F1-F5). Otherwise what the
-		// body declares, over values the reader does not iterate, is not
-		// known (whole-chunk review round 5, G5-7: no row, in silence): the
-		// file is not read, unless the body can declare no external
-		// dependency (evBodyMayDeclare; G6-1: P1, P2, P3, P4, P5, P16, P24,
-		// X3 were not read).
+		// dependencies block: what the body declares, over values the
+		// reader does not iterate, is not known (whole-chunk review round
+		// 5, G5-7: no row, in silence), and the file is not read, unless
+		// the body can declare no external dependency (evBodyMayDeclare;
+		// round 6, G6-1: P1, P2, P3, P4, P5, P16, P24, X3 were not read).
+		// Round 6 also read a loop over a list of plain strings once per
+		// element; round 7 found wrong and dropped rows in that reading
+		// (D7-1, D7-2, G7-3, G7-4) and an 8.2 GB build (G7-1), and 0.29.315
+		// took it out: such a loop leaves the file unread, as in 0.29.313.
+		// A for loop is entered by the walk, its variable not known
+		// (evLoopVariable), and a declaration through it is held
+		// (evInterpolatesUnread, evValueUnread).
 		close := gradleSkipBlock(toks, end)
-		word := stmt[len(stmt)-1].text
-		recv := stmt[:len(stmt)-1]
-		if dot := strings.LastIndexByte(word, '.'); dot >= 0 {
-			// deps.each: the receiver is the name before the method.
-			recv = []gradleTok{{kind: 'i', text: word[:dot]}}
-			word = word[dot+1:]
-		}
-		elems, listed := gradleLiteralList(recv)
-		if !listed && len(recv) == 1 && recv[0].kind == 'i' {
-			// A name that holds a Groovy list whose elements are known
-			// (evListElements; L10).
-			elems, listed = b.evListElements(recv[0].text)
-		}
-		switch {
-		case listed && (word == "each" || word == "forEach") && b.evUnroll(toks, elems, end+1, close-1, ""):
-		case b.evBodyMayDeclare(toks, end+1, close-1):
+		if b.evBodyMayDeclare(toks, end+1, close-1) {
 			b.evHold(errGradleDependencyUnread, stmt[len(stmt)-1].text)
 		}
 		return close, true
-	}
-	if b.ev != nil && stmt[0].kind == 'i' && stmt[0].text == "for" && end < len(toks) && toks[end].kind == 'p' && toks[end].text == "{" {
-		// for (x in [..]) { .. } over a list of plain strings, its body
-		// plain declarations: read once per element (G6-1: F9). Otherwise
-		// the walk enters the block, its variable not known (evLoopVariable).
-		if name, elems, ok := gradleForList(stmt[1:]); ok {
-			close := gradleSkipBlock(toks, end)
-			if b.evUnroll(toks, elems, end+1, close-1, name) {
-				return close, true
-			}
-		}
 	}
 	config, args := "", stmt[1:]
 	switch head := stmt[0]; {
@@ -1191,60 +1166,6 @@ func gradleLoopCall(stmt []gradleTok) bool {
 	return gradleLoopWords[word]
 }
 
-// gradleLiteralList reads a loop's receiver (a trailing "." left on) as a
-// list of plain strings: Groovy's ['a', 'b'] or Kotlin's listOf("a", "b")
-// (arrayOf, mutableListOf, arrayListOf), each element one string with no
-// template. Anything else (a name, a range, a string with a $) is not one.
-func gradleLiteralList(recv []gradleTok) ([]gVal, bool) {
-	if n := len(recv); n > 0 && recv[n-1].kind == 'p' && recv[n-1].text == "." {
-		recv = recv[:n-1]
-	}
-	inner, ok := gradleCatalogueList(recv)
-	if !ok {
-		if n := len(recv); n >= 3 && recv[0].kind == 'i' && recv[0].text == "arrayOf" && recv[1].text == "(" && recv[n-1].text == ")" {
-			inner, ok = recv[2:n-1], true
-		}
-	}
-	if !ok {
-		return nil, false
-	}
-	var out []gVal
-	if len(inner) == 0 {
-		return out, true
-	}
-	for _, el := range gradleSplit(inner) {
-		if len(el) != 1 || el[0].kind != 's' || strings.Contains(el[0].text, "$") {
-			return nil, false
-		}
-		out = append(out, gVal{s: el[0].text, known: true})
-	}
-	return out, true
-}
-
-// gradleForList reads a for loop's head (the tokens after for) over a list
-// of plain strings: (x in [..]), (def x in [..]), (String x : [..]),
-// Kotlin's (x in listOf(..)): the variable and the elements.
-func gradleForList(head []gradleTok) (string, []gVal, bool) {
-	n := len(head)
-	if n < 4 || head[0].kind != 'p' || head[0].text != "(" || head[n-1].kind != 'p' || head[n-1].text != ")" {
-		return "", nil, false
-	}
-	in := 1
-	for in < n-1 && !(head[in].kind == 'i' && head[in].text == "in") && !(head[in].kind == 'p' && head[in].text == ":") {
-		in++
-	}
-	if in >= n-1 || in < 2 || head[in-1].kind != 'i' || strings.Contains(head[in-1].text, ".") {
-		return "", nil, false
-	}
-	for _, t := range head[1 : in-1] {
-		if t.kind != 'i' || !(gradleModifiers[t.text] || gradleTypeWord(t.text)) {
-			return "", nil, false
-		}
-	}
-	elems, ok := gradleLiteralList(head[in+1 : n-1])
-	return head[in-1].text, elems, ok
-}
-
 // gradleBodyParam reads a closure body's parameter list from lo: the
 // tokens before its arrow (x ->, a, b ->, String x ->, Kotlin's (k, v) ->),
 // on the body's first line and made only of names, commas, colons,
@@ -1273,69 +1194,22 @@ func gradleBodyParam(toks []gradleTok, lo, hi int) (name string, start int, sing
 	return "it", lo, true
 }
 
-// evUnroll reads the body lo..hi of a loop over a list of plain strings
-// (elems) once per element, its variable (param; "" for a closure's own,
-// it or a named parameter) holding the element, as Gradle runs it
-// (Groovy's each, Kotlin's forEach, a for loop; whole-chunk review round
-// 6, G6-1: D6x, F1-F5, F9 were not read, or in a for loop dropped in
-// silence). Only a body of plain declarations is read so (no block, no
-// condition, no assignment): false otherwise, and nothing was read. The
-// body's tokens are charged to the work bound for each element.
-func (b *gradleBuild) evUnroll(toks []gradleTok, elems []gVal, lo, hi int, param string) bool {
-	ev := b.ev
-	start := lo
-	if param == "" {
-		var single bool
-		if param, start, single = gradleBodyParam(toks, lo, hi); !single {
-			return false
-		}
-	}
-	// The statements, checked before any is read.
-	var at []int
-	for i := start; i < hi; {
-		if toks[i].kind == 'n' || (toks[i].kind == 'p' && toks[i].text == ";") {
-			i++
-			continue
-		}
-		stmt, end := b.statement(toks, i)
-		if end <= i || len(stmt) == 0 || end > hi {
-			return false
-		}
-		head := stmt[0]
-		if (end < hi && toks[end].kind == 'p' && toks[end].text == "{") || (head.kind != 'i' && head.kind != 's') ||
-			(head.kind == 'i' && (gradleControlFlow[head.text] || gradleModifiers[head.text] || gradleLoopCall(stmt))) || b.evIsAssignment(toks, i) {
-			return false
-		}
-		at = append(at, i)
-		i = end
-	}
-	rows := len(elems) * len(at)
-	if ev.e.unrolled+rows > gradleUnrolledRowsMax {
-		return false // more rows than the bound: not read (the caller holds)
-	}
-	ev.e.unrolled += rows
-	if !ev.e.charge(1 + len(elems)*(1+hi-lo)) {
-		return true // past the bound: the build is not read
-	}
-	saved, site := ev.locals, ev.site
-	defer func() { ev.locals, ev.site = saved, site }()
-	for _, el := range elems {
-		ev.locals = &gLocals{m: map[string]gVal{param: el}, parent: saved, level: ev.level}
-		for _, i := range at {
-			ev.site = i
-			b.declaration(toks, i)
-		}
-	}
-	return true
-}
-
 // evBodyMayDeclare: the body lo..hi of a loop the reader does not run can
 // declare an external dependency: it holds a statement that is not one of
 // these (whole-chunk review round 6, G6-1): a configuration given only the
 // repository's own project or files (project(..), files(..),
 // fileTree(..)), its configuring closure after it; a statement that names
-// no configuration (println, exclude: gradleNotConfigurations). An empty
-// body declares nothing. Each token is charged to the work bound.
+// no configuration and whose arguments are plain (println c.name, exclude
+// group: 'x': gradleSaysNothing, gradlePlainArguments). An empty body
+// declares nothing. Anything else may declare: apply, whose script can
+// declare anything (round 7, G7-3: apply from: "deps-${it}.gradle" dropped
+// the script's rows in silence); any statement led by def, val, var, return
+// or assert, whose value can be a declaration with or without parentheses
+// (the review of 0.29.315, F2 and R9-3: def d = implementation(..), def d =
+// implementation "g:..", def d = add('implementation', ..) dropped their
+// rows in silence); a println whose argument holds a call, a closure or a
+// template (R9-2: println "${implementation(..)}"). Each token is charged
+// to the work bound.
 func (b *gradleBuild) evBodyMayDeclare(toks []gradleTok, lo, hi int) bool {
 	b.ev.e.charge(1 + hi - lo)
 	_, start, _ := gradleBodyParam(toks, lo, hi)
@@ -1354,7 +1228,7 @@ func (b *gradleBuild) evBodyMayDeclare(toks []gradleTok, lo, hi int) bool {
 		}
 		head := stmt[0]
 		switch {
-		case head.kind == 'i' && gradleNotConfigurations[head.text] && !(end < hi && toks[end].kind == 'p' && toks[end].text == "{"):
+		case head.kind == 'i' && gradleSaysNothing[head.text] && gradlePlainArguments(stmt[1:]) && !(end < hi && toks[end].kind == 'p' && toks[end].text == "{"):
 		case (head.kind == 'i' || head.kind == 's') && len(stmt) > 1 && gradleNoCoordinateCall(gradleUnparen(stmt[1:])):
 		default:
 			return true
@@ -1362,6 +1236,29 @@ func (b *gradleBuild) evBodyMayDeclare(toks []gradleTok, lo, hi int) bool {
 		i = next
 	}
 	return false
+}
+
+// gradleSaysNothing are the words that lead a statement evBodyMayDeclare
+// may count as declaring nothing, when no call follows them.
+var gradleSaysNothing = map[string]bool{"println": true, "print": true, "exclude": true, "because": true}
+
+// gradlePlainArguments: toks, a statement's arguments, can evaluate
+// nothing: no parenthesis, bracket or brace (no call, closure, list or map)
+// and no string with a $ (no template), except one plain string in
+// parentheses (Kotlin's println("x")).
+func gradlePlainArguments(toks []gradleTok) bool {
+	if len(toks) == 3 && toks[0].kind == 'p' && toks[0].text == "(" && toks[1].kind == 's' && toks[2].kind == 'p' && toks[2].text == ")" {
+		return !strings.Contains(toks[1].text, "$")
+	}
+	for _, t := range toks {
+		switch {
+		case t.kind == 'p' && strings.ContainsAny(t.text, "([{"):
+			return false
+		case t.kind == 's' && strings.Contains(t.text, "$"):
+			return false
+		}
+	}
+	return true
 }
 
 // gradleNoCoordinateCall: toks are one call, whole, of project(..),
@@ -1522,8 +1419,11 @@ func (b *gradleBuild) evNamesCatalogue(toks []gradleTok) bool {
 // loop's variable, a closure's parameter, a local of a closure Gradle runs
 // later), or an extra property of the project or an ancestor the reader
 // read a write of (ext.lib = libs.kx), with no value known; or a closure's
-// own it inside another object's closure. A name that holds a map, the
-// project or its extra properties is not; nor is one only a write the
+// own it inside another object's closure; or a name that holds a Groovy
+// list (gVal.isList: Gradle declares each element, which the reader does
+// not read; 0.29.315, after round 7's G7-1 and G7-5 in 0.29.314's element
+// reading). A name that holds a map, the project or its extra properties
+// is not; nor is one only a write the
 // reader does not model may hold (a project any of whose names may be
 // set, a suspect name), nor one nothing holds (projects.core, a plugin's
 // extension): those give no row, as before.
@@ -1535,7 +1435,7 @@ func (b *gradleBuild) evValueUnread(name string) bool {
 	if strings.ContainsAny(name, ".[") {
 		return false
 	}
-	unknown := func(v gVal) bool { return !v.known && !v.isMap && v.alias == "" && !v.noCoord }
+	unknown := func(v gVal) bool { return v.isList || (!v.known && !v.isMap && v.alias == "" && !v.noCoord) }
 	if v, ok, _ := ev.findLocal(name); ok {
 		return unknown(v)
 	}
@@ -1554,97 +1454,6 @@ func (b *gradleBuild) evValueUnread(name string) bool {
 	return false
 }
 
-// evListArgument: name, given to the configuration config, is a plain
-// name that holds a Groovy list (a local, or an extra property of the
-// project or an ancestor; gVal.isList): Gradle declares each element
-// (whole-chunk review round 6, G6-6: L1, L2, L5, L7, L11, L12; Kotlin's
-// list is refused, L6, and held as before). An element that is a known
-// string is read as a coordinate; one of the repository's own project or
-// files declares no external one; any other (a value not read, a map), or
-// a list a statement of the build may have changed (gEval.listTouched:
-// deps << .., deps += .., deps.add(..); L3, L4, L9), leaves the file
-// unread. Each element is charged to the work bound.
-func (b *gradleBuild) evListArgument(config, name string, platform bool) bool {
-	elems, isList := b.evListElements(name)
-	if !isList {
-		return false
-	}
-	if elems == nil {
-		return true // held (evListElements)
-	}
-	for _, el := range elems {
-		if !el.noCoord {
-			b.coordinate(config, []gradleTok{{kind: 's', text: el.s}}, platform)
-		}
-	}
-	return true
-}
-
-// evListElements: name is a plain name that holds a Groovy list (a local,
-// or an extra property of the project or an ancestor; gVal.isList), and
-// its elements, each a known string or one of the repository's own project
-// or files (noCoord). One of another kind (a value not read, a map), or a
-// list a statement of the build may have changed (gEval.listTouched, or a
-// write the reader does not model: suspect), leaves the file unread: the
-// elements are nil then, and isList true. Each element is charged to the
-// work bound.
-func (b *gradleBuild) evListElements(name string) (elems []gVal, isList bool) {
-	ev := b.ev
-	if strings.ContainsAny(name, ".[") {
-		return nil, false
-	}
-	var get func(k string) (gVal, bool)
-	var list gVal
-	if v, ok, l := ev.findLocal(name); ok {
-		list, get = v, func(k string) (gVal, bool) { x, ok := l.m[k]; return x, ok }
-	} else {
-		for q := ev.target; q != nil && get == nil; q = q.parent {
-			ev.e.charge(1)
-			if v, ok := q.ext[name]; ok {
-				list, get = v, func(k string) (gVal, bool) { x, ok := q.ext[k]; return x, ok }
-				break
-			}
-			if q.wild {
-				return nil, false
-			}
-			if _, ok := q.props[name]; ok {
-				return nil, false
-			}
-		}
-	}
-	if get == nil || !list.isList {
-		return nil, false
-	}
-	n, err := strconv.Atoi(list.s)
-	if err != nil || ev.e.listTouched[name] || ev.e.suspectName(name) || ev.e.unrolled+n > gradleUnrolledRowsMax {
-		b.evHold(errGradleDependencyUnread, name)
-		return nil, true
-	}
-	elems = make([]gVal, 0, n)
-	for k := 0; k < n; k++ {
-		ev.e.charge(1)
-		el, ok := get(gEntryKey(name, "#"+strconv.Itoa(k)))
-		if !ok || !(el.noCoord || el.known) {
-			b.evHold(errGradleDependencyUnread, name)
-			return nil, true
-		}
-		elems = append(elems, gVal{s: el.s, known: el.known, noCoord: el.noCoord})
-	}
-	ev.e.unrolled += n
-	return elems, true
-}
-
-// gradleUnrolledRowsMax bounds the rows a build's loops read once per
-// element (evUnroll) and its lists given to a configuration
-// (evListElements) may give in all, beyond what its files declare written
-// out: a quarter of the child's 2048 MiB, half of it left to the rows the
-// files write out, at 2,048 bytes a row (measured: 1,950 bytes a row of
-// heap at 400,000 rows, the unroll probe of
-// TestTheGradleEvaluatorStaysInsideTheChildsLimits; whole-chunk review
-// round 6, standing rule 1: 4,000,000 rows took 8,157 MiB uncapped). Past
-// it nothing more is read so; the file is held instead.
-const gradleUnrolledRowsMax = (2048 << 20) / 4 / 2 / 2048
-
 // gradleIsList: inner, the tokens inside a Groovy [..], is a list: empty,
 // or no element is key: value ([:] is the empty map).
 func gradleIsList(inner []gradleTok) bool {
@@ -1657,38 +1466,6 @@ func gradleIsList(inner []gradleTok) bool {
 		}
 	}
 	return true
-}
-
-// gradleListMutator: a statement that changes the list its head names
-// (x << .., x += .., x -= .., x[i] = .., x.add(..) and the like): the
-// name, or "".
-func gradleListMutator(stmt []gradleTok) string {
-	if len(stmt) < 2 || stmt[0].kind != 'i' {
-		return ""
-	}
-	head := stmt[0].text
-	if dot := strings.LastIndexByte(head, '.'); dot > 0 {
-		switch head[dot+1:] {
-		case "add", "addAll", "push", "leftShift", "remove", "removeAll", "removeAt", "removeIf", "retainAll", "clear", "set", "putAt",
-			"addFirst", "addLast", "removeFirst", "removeLast", "sort", "reverse", "unique", "shuffle", "replaceAll", "pop", "removeElement":
-			head = head[:dot]
-		default:
-			return ""
-		}
-	} else {
-		a, c := stmt[1], ""
-		if len(stmt) > 2 {
-			c = stmt[2].text
-		}
-		switch {
-		case a.kind == 'p' && a.text == "<" && c == "<":
-		case a.kind == 'p' && (a.text == "+" || a.text == "-") && c == "=":
-		case a.kind == 'p' && a.text == "[":
-		default:
-			return ""
-		}
-	}
-	return head[strings.LastIndexByte(head, '.')+1:]
 }
 
 // gradleInterpolation finds what a string interpolates: ${expr} and
@@ -1815,9 +1592,6 @@ func (b *gradleBuild) accessor(config, name string, platform bool) {
 		// before (Gradle fails on the first; the second is a known
 		// difference).
 		b.evHold(errGradleCatalogueUnresolved, head)
-		return
-	}
-	if b.ev != nil && b.evListArgument(config, name, platform) {
 		return
 	}
 	if b.ev != nil && b.evValueUnread(name) {
@@ -2409,27 +2183,18 @@ func (b *gradleBuild) assign(name string, toks []gradleTok) {
 		}
 	}
 	if isMap && b.ev != nil && toks[0].text == "[" && gradleIsList(inner) {
-		// A Groovy list ([..] whose elements are no key: value): each
-		// element is the entry #i, read as a value is (a call of
-		// project(..), files(..) or fileTree(..) is none of the build's
-		// coordinates), and a configuration given the name is given each
-		// (evListArgument; whole-chunk review round 6, G6-6: def deps =
-		// ['g:q:2.0']; implementation deps gave no row, in silence).
-		var parts [][]gradleTok
+		// A Groovy list ([..] whose elements are no key: value). Its
+		// length is kept (a condition on it: gTruth); its elements are
+		// not read, and a configuration given the name leaves the file
+		// unread (evValueUnread; round 6, G6-6: def deps = ['g:q:2.0'];
+		// implementation deps gave no row, in silence, in 0.29.313; the
+		// element reading of 0.29.314 was taken out in 0.29.315).
+		n := 0
 		if len(inner) > 0 {
-			parts = gradleSplit(inner)
+			n = len(gradleSplit(inner))
 		}
 		b.ev.e.charge(1 + len(inner))
-		b.evSet(name, gVal{s: strconv.Itoa(len(parts)), known: true, isMap: true, isList: true})
-		for k, part := range parts {
-			el := gVal{noCoord: true}
-			if !gradleNoCoordinateCall(part) {
-				v, _, ok := b.value(part)
-				el = gVal{s: v, known: ok}
-			}
-			el.entry = true
-			b.evSet(gEntryKey(name, "#"+strconv.Itoa(k)), el)
-		}
+		b.evSet(name, gVal{s: strconv.Itoa(n), known: true, isMap: true, isList: true})
 		return
 	}
 	if isMap && b.ev != nil {

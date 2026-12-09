@@ -166,6 +166,14 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.315: Gradle's loop and list reading taken out. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.1).
+  - A loop in `dependencies { }` whose body can declare an external dependency (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`, a `for` loop), and a Groovy list given to a configuration (`def deps = ['g:a:1.0']; implementation deps`), leave the build file unread. 0.29.313 held such loops too, and gave no row for such a list, in silence. 0.29.314 read them once per element and gave wrong or dropped rows for elements holding a `:`, elements differing only in version, expressions over the element, `return` or `break` in the body, and lists changed through another name; a large list given many times could take gigabytes.
+  - A loop whose body gives only the repository's own projects or files, prints a value, or is empty is still read. An `apply from:` in such a body leaves the file unread (the applied script can declare anything), and so do a statement led by `def`, `val`, `var`, `return` or `assert` (its value can be a declaration: `def d = implementation "g:a:1.0"`) and a `println` of anything but plain values (`println "${implementation(..)}"`), which 0.29.314 dropped in silence.
+  - A build file of many nested blocks no longer looks a name no block declares up through every one of them (1.6 MB of unclosed `mapOf(` blocks: 1.6 s, now 0.2 s).
+- **Documentation.** The analysis page says what a stored Gradle version is: the version the build declares, which Gradle treats as a minimum (conflict resolution, a platform or a BOM can resolve a higher one).
+
 **0.29.314: the whole-branch review's sixth round, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle and Maven rows change at each repository's next analysis. Deploy the backend before the web GUI.**
 
 - **Gradle** (checked against Gradle 9.9.1).

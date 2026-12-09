@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.314 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.315 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f58d622e"></script>
+      <script src="../_static/documentation_options.js?v=51f5e637"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,6 +2076,17 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.315: Gradle’s loop and list reading taken out. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.1).</p>
+<ul>
+<li><p>A loop in <code class="docutils literal notranslate"><span class="pre">dependencies</span> <span class="pre">{</span> <span class="pre">}</span></code> whose body can declare an external dependency (<code class="docutils literal notranslate"><span class="pre">['a',</span> <span class="pre">'b'].each</span> <span class="pre">{</span> <span class="pre">implementation</span> <span class="pre">&quot;g:$it:1.0&quot;</span> <span class="pre">}</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">listOf(..).forEach</span> <span class="pre">{</span> <span class="pre">}</span></code>, a <code class="docutils literal notranslate"><span class="pre">for</span></code> loop), and a Groovy list given to a configuration (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">deps</span> <span class="pre">=</span> <span class="pre">['g:a:1.0'];</span> <span class="pre">implementation</span> <span class="pre">deps</span></code>), leave the build file unread. 0.29.313 held such loops too, and gave no row for such a list, in silence. 0.29.314 read them once per element and gave wrong or dropped rows for elements holding a <code class="docutils literal notranslate"><span class="pre">:</span></code>, elements differing only in version, expressions over the element, <code class="docutils literal notranslate"><span class="pre">return</span></code> or <code class="docutils literal notranslate"><span class="pre">break</span></code> in the body, and lists changed through another name; a large list given many times could take gigabytes.</p></li>
+<li><p>A loop whose body gives only the repository’s own projects or files, prints a value, or is empty is still read. An <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span></code> in such a body leaves the file unread (the applied script can declare anything), and so do a statement led by <code class="docutils literal notranslate"><span class="pre">def</span></code>, <code class="docutils literal notranslate"><span class="pre">val</span></code>, <code class="docutils literal notranslate"><span class="pre">var</span></code>, <code class="docutils literal notranslate"><span class="pre">return</span></code> or <code class="docutils literal notranslate"><span class="pre">assert</span></code> (its value can be a declaration: <code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">d</span> <span class="pre">=</span> <span class="pre">implementation</span> <span class="pre">&quot;g:a:1.0&quot;</span></code>) and a <code class="docutils literal notranslate"><span class="pre">println</span></code> of anything but plain values (<code class="docutils literal notranslate"><span class="pre">println</span> <span class="pre">&quot;${implementation(..)}&quot;</span></code>), which 0.29.314 dropped in silence.</p></li>
+<li><p>A build file of many nested blocks no longer looks a name no block declares up through every one of them (1.6 MB of unclosed <code class="docutils literal notranslate"><span class="pre">mapOf(</span></code> blocks: 1.6 s, now 0.2 s).</p></li>
+</ul>
+</li>
+<li><p><strong>Documentation.</strong> The analysis page says what a stored Gradle version is: the version the build declares, which Gradle treats as a minimum (conflict resolution, a platform or a BOM can resolve a higher one).</p></li>
+</ul>
 <p><strong>0.29.314: the whole-branch review’s sixth round, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle and Maven rows change at each repository’s next analysis. Deploy the backend before the web GUI.</strong></p>
 <ul>
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.1).</p>

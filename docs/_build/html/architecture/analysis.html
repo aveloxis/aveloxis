@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.314 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.315 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f58d622e"></script>
+      <script src="../_static/documentation_options.js?v=51f5e637"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2284,6 +2284,14 @@ evaluates every statement whose effect Gradle’s code fixes, without running an
 rules below were read in Gradle 9.9.1’s source (shipped with the distribution) and checked
 against a running Gradle 9.9.1 by the build-tool harness and a corpus of build trees
 recorded with it (<code class="docutils literal notranslate"><span class="pre">internal/manifest/testdata/gradle_corpus</span></code>).</p>
+<p><strong>What a stored version means.</strong> The reader gives the version a build file <em>declares</em>,
+never the one Gradle <em>resolves</em>. In Gradle a plain version (<code class="docutils literal notranslate"><span class="pre">implementation</span> <span class="pre">'g:a:1.0'</span></code>) is a required minimum: conflict resolution selects the greatest version
+in the dependency graph, so a dependency of another dependency, a platform or a BOM
+can raise it (with Gradle 9.9.1, a declared <code class="docutils literal notranslate"><span class="pre">1.0</span></code> resolved to <code class="docutils literal notranslate"><span class="pre">2.0</span></code> through another
+dependency’s requirement, and to <code class="docutils literal notranslate"><span class="pre">3.0</span></code> through a <code class="docutils literal notranslate"><span class="pre">platform(..)</span></code>). Only <code class="docutils literal notranslate"><span class="pre">strictly</span></code>
+pins a version. Read a stored Gradle version as the lowest version the build accepts.
+Where a repository commits a <code class="docutils literal notranslate"><span class="pre">gradle.lockfile</span></code>, the lockfile’s resolved version is
+used instead (<code class="docutils literal notranslate"><span class="pre">version_source</span></code> <code class="docutils literal notranslate"><span class="pre">locked</span></code>).</p>
 <p><strong>The order.</strong></p>
 <ol class="arabic simple">
 <li><p><strong>The build.</strong> A build file belongs to the build Gradle would start for it: the nearest
@@ -2551,28 +2559,37 @@ name the catalogue is the block with <code class="docutils literal notranslate">
 (<code class="docutils literal notranslate"><span class="pre">maybeCreate('x')</span></code>, <code class="docutils literal notranslate"><span class="pre">create('x',</span> <span class="pre">{</span> <span class="pre">..</span> <span class="pre">})</span></code> with the closure as an argument) is not read
 either. An alias Gradle refuses refuses the build, and so does a catalogue file that
 declares a key or a table twice (Gradle’s TOML parser refuses it).</p></li>
-<li><p>A loop in a dependencies block over a list of plain strings (<code class="docutils literal notranslate"><span class="pre">['a',</span> <span class="pre">'b'].each</span> <span class="pre">{</span> <span class="pre">}</span></code>,
-Kotlin’s <code class="docutils literal notranslate"><span class="pre">listOf(&quot;a&quot;,</span> <span class="pre">&quot;b&quot;).forEach</span> <span class="pre">{</span> <span class="pre">}</span></code>, <code class="docutils literal notranslate"><span class="pre">for</span> <span class="pre">(d</span> <span class="pre">in</span> <span class="pre">['a',</span> <span class="pre">'b'])</span> <span class="pre">{</span> <span class="pre">}</span></code>, or a name that
-holds such a Groovy list), whose body is plain declarations, is read once per element
-with its variable holding the element. A Groovy list held by a local or an extra
-property and given to a configuration (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">deps</span> <span class="pre">=</span> <span class="pre">['g:a:1.0'];</span> <span class="pre">implementation</span> <span class="pre">deps</span></code>)
-declares each element. The rows read so, in a build, are bounded (a quarter of the
-reading process’s memory, half of it left to the rows the files write out); past it
-the file is not read.</p></li>
+<li><p>A loop in a dependencies block whose body can declare an external dependency
+(<code class="docutils literal notranslate"><span class="pre">['a',</span> <span class="pre">'b'].each</span> <span class="pre">{</span> <span class="pre">implementation</span> <span class="pre">&quot;g:$it:1.0&quot;</span> <span class="pre">}</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">listOf(..).forEach</span> <span class="pre">{</span> <span class="pre">}</span></code>,
+<code class="docutils literal notranslate"><span class="pre">for</span> <span class="pre">(d</span> <span class="pre">in</span> <span class="pre">['a',</span> <span class="pre">'b'])</span> <span class="pre">{</span> <span class="pre">}</span></code>), and a Groovy list held by a local or an extra property
+and given to a configuration (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">deps</span> <span class="pre">=</span> <span class="pre">['g:a:1.0'];</span> <span class="pre">implementation</span> <span class="pre">deps</span></code>), leave
+the build file unread. Gradle declares a row for each element; the reader does not
+iterate (0.29.314 read such loops and lists once per element, and 0.29.315 takes that
+out: elements holding a <code class="docutils literal notranslate"><span class="pre">:</span></code>, elements differing only in version, expressions over the
+element, <code class="docutils literal notranslate"><span class="pre">return</span></code> or <code class="docutils literal notranslate"><span class="pre">break</span></code> in the body and lists changed through another name gave
+wrong or dropped rows). The loops recognised are <code class="docutils literal notranslate"><span class="pre">each</span></code>, <code class="docutils literal notranslate"><span class="pre">forEach</span></code>, <code class="docutils literal notranslate"><span class="pre">eachWithIndex</span></code>,
+<code class="docutils literal notranslate"><span class="pre">forEachIndexed</span></code> and <code class="docutils literal notranslate"><span class="pre">times</span></code> followed by their closure, and <code class="docutils literal notranslate"><span class="pre">for</span></code> with a braced body.
+<strong>Known gaps</strong> (their rows can be missing, with no reason recorded): other loop forms
+(<code class="docutils literal notranslate"><span class="pre">collect</span></code>, <code class="docutils literal notranslate"><span class="pre">upto</span></code>, <code class="docutils literal notranslate"><span class="pre">reverseEach</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">repeat</span></code> and <code class="docutils literal notranslate"><span class="pre">map</span></code>, <code class="docutils literal notranslate"><span class="pre">with</span></code>, <code class="docutils literal notranslate"><span class="pre">.each({</span> <span class="pre">..</span> <span class="pre">})</span></code>
+and <code class="docutils literal notranslate"><span class="pre">.each()</span> <span class="pre">{</span> <span class="pre">..</span> <span class="pre">}</span></code>, a <code class="docutils literal notranslate"><span class="pre">for</span></code> without braces), and a list read by element, spread or
+interpolated (<code class="docutils literal notranslate"><span class="pre">deps[0]</span></code>, <code class="docutils literal notranslate"><span class="pre">deps.first()</span></code>, <code class="docutils literal notranslate"><span class="pre">implementation(*deps)</span></code>, <code class="docutils literal notranslate"><span class="pre">implementation</span> <span class="pre">&quot;$deps&quot;</span></code>).</p></li>
 <li><p>A dependency held by a value the reader does not read leaves the build file unread: a
 local, or an extra property whose write it read, with no value known (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">lib</span> <span class="pre">=</span> <span class="pre">libs.kx</span></code>, <code class="docutils literal notranslate"><span class="pre">ext.lib</span> <span class="pre">=</span> <span class="pre">libs.kx</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">val</span> <span class="pre">lib</span> <span class="pre">=</span> <span class="pre">libs.kx</span></code>, a local of a closure
 Gradle runs later), a loop’s variable or a loop over values it does not iterate, or
-whose body is more than plain declarations, in a dependencies block, a closure’s
-parameter, a list a statement of the build may change (<code class="docutils literal notranslate"><span class="pre">deps</span> <span class="pre">&lt;&lt;</span> <span class="pre">..</span></code>, <code class="docutils literal notranslate"><span class="pre">deps</span> <span class="pre">+=</span> <span class="pre">..</span></code>,
-<code class="docutils literal notranslate"><span class="pre">deps.add(..)</span></code>) or with an element it does not read, Kotlin’s list given to a
+whose body can declare an external dependency, in a dependencies block, a closure’s
+parameter, a Groovy list given to a configuration, Kotlin’s list given to a
 configuration (Gradle refuses it), an expression over a catalogue’s entry
 (<code class="docutils literal notranslate"><span class="pre">libs.kx.get().toString()</span></code>, a call given one), and a string that interpolates a
 catalogue’s entry, or a name whose value it does not read, where its group or name
 stands (<code class="docutils literal notranslate"><span class="pre">&quot;${libs.kx.get()}&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;g:$d:1.0&quot;</span></code> in a loop it does not iterate). A value
-that can hold no external coordinate is read as declaring none: a local, an extra
-property or a list element that is the repository’s own project or files
-(<code class="docutils literal notranslate"><span class="pre">project(..)</span></code>, <code class="docutils literal notranslate"><span class="pre">files(..)</span></code>, <code class="docutils literal notranslate"><span class="pre">fileTree(..)</span></code>), and a loop whose body only gives a
-configuration those, names no configuration (<code class="docutils literal notranslate"><span class="pre">println</span></code>), or is empty. An entry of a
+that can hold no external coordinate is read as declaring none: a local or an extra
+property that is the repository’s own project or files (<code class="docutils literal notranslate"><span class="pre">project(..)</span></code>, <code class="docutils literal notranslate"><span class="pre">files(..)</span></code>,
+<code class="docutils literal notranslate"><span class="pre">fileTree(..)</span></code>), and a loop whose body only gives a configuration those, prints or
+excludes plain values (<code class="docutils literal notranslate"><span class="pre">println</span> <span class="pre">c.name</span></code>: no call, closure, list, map or template), or
+is empty. Anything else in such a body may declare, and leaves the file unread:
+<code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span></code> (the script can declare anything), a statement led by <code class="docutils literal notranslate"><span class="pre">def</span></code>, <code class="docutils literal notranslate"><span class="pre">val</span></code>,
+<code class="docutils literal notranslate"><span class="pre">var</span></code>, <code class="docutils literal notranslate"><span class="pre">return</span></code> or <code class="docutils literal notranslate"><span class="pre">assert</span></code> (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">d</span> <span class="pre">=</span> <span class="pre">implementation</span> <span class="pre">&quot;g:a:1.0&quot;</span></code> declares), and a
+<code class="docutils literal notranslate"><span class="pre">println</span></code> of more than plain values (<code class="docutils literal notranslate"><span class="pre">println</span> <span class="pre">&quot;${implementation(..)}&quot;</span></code>). An entry of a
 map is read (<code class="docutils literal notranslate"><span class="pre">coords['w']</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">coords[&quot;w&quot;]!!</span></code>). Any other value gives no row,
 as before: a name only a write the reader does not model may hold, one nothing holds
 (<code class="docutils literal notranslate"><span class="pre">projects.core</span></code>, a plugin’s extension), a call (<code class="docutils literal notranslate"><span class="pre">project(..)</span></code>, <code class="docutils literal notranslate"><span class="pre">files(..)</span></code>, a helper

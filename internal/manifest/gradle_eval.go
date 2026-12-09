@@ -56,7 +56,7 @@ type gVal struct {
 	// (project(..), files(..), fileTree(..)): its value is not known, and
 	// it is no external coordinate (whole-chunk review round 6, G6-1).
 	// isList: the name holds a Groovy list ([..]; isMap too, as before),
-	// s its length, each element the entry #i (gEntryKey; G6-6).
+	// s its length; its elements are not read (evValueUnread).
 	noCoord, isList bool
 	// alias: a local holding the project ("project"), the root project
 	// ("root") or an extra-properties object ("ext", "rootext"): def p =
@@ -199,14 +199,21 @@ func (ev *gEvalCtx) declare(name string, v gVal) {
 		ev.e.declSeq++
 		l.at[name] = ev.e.declSeq
 	}
-	l.m[name] = v
+	ev.e.setLocal(l, name, v)
 }
 
 // findLocal is the locals' find, each scope it looks in charged to the
 // work bound (nested blocks each with a local are a chain as long as the
 // nesting). Past a deferred run's scope (cut), a name declared after the
-// closure was read is not seen, and the look goes on outward.
+// closure was read is not seen, and the look goes on outward. A name no
+// scope of the evaluation has ever held (gEval.localNames) is in none, and
+// is answered at once (CI on 0.29.314: every mapOf( left open in 125,000
+// nested blocks walked all of them, 113 million steps; 0.29.315).
 func (ev *gEvalCtx) findLocal(name string) (gVal, bool, *gLocals) {
+	if !ev.e.localNames[name] {
+		ev.e.charge(1)
+		return gVal{}, false, nil
+	}
 	limit := 0 // > 0: names stamped at or after it are not seen
 	for l := ev.locals; l != nil; l = l.parent {
 		ev.e.charge(1)
@@ -290,14 +297,9 @@ type gEval struct {
 	// errGradleCatalogueLate or errGradleCatalogueUnresolved (whole-chunk
 	// review round 4, G4-1, G4-5).
 	held map[string]error
-	// listTouched: the names a statement of the build may have changed a
-	// list through (deps << .., deps.add(..): gradleListMutator), whose
-	// elements are then not known (evListArgument; whole-chunk review
-	// round 6, G6-6).
-	listTouched map[string]bool
-	// unrolled: the rows read through loops and lists so far
-	// (gradleUnrolledRowsMax).
-	unrolled int
+	// localNames: every name a local scope of this evaluation has held
+	// (setLocal); a name not in it is in no scope (findLocal).
+	localNames map[string]bool
 	// declSeq numbers the locals' declarations (gLocals.at, gDeferred.cut).
 	declSeq      int
 	scripts      map[string]string
@@ -459,6 +461,20 @@ func newGEval(t *gradleTree, root string) *gEval {
 		toks: map[string]*gradleIndex{}, locks: map[string]GradleLockState{}, braces: map[string][]int32{}, manifests: map[string]*gManifest{},
 		scripts: map[string]string{}, limit: gradleEvalWorkLimit, suspect: map[string]bool{}, lockRefs: map[string][]int{},
 		lockDone: map[string]map[int]bool{}}
+}
+
+// setLocal is the one writer of a scope's names: it puts name into l and
+// records it in gEval.localNames, which findLocal trusts to answer at once
+// for a name no scope holds. A write that bypassed it made findLocal miss a
+// map's entry (def v = [:]; v.kx = ..) and read the project's value
+// instead: the review of 0.29.315, F1 (TestEveryWriteIntoAScopeGoesThroughSetLocal
+// pins that no other write exists).
+func (e *gEval) setLocal(l *gLocals, name string, v gVal) {
+	if e.localNames == nil {
+		e.localNames = map[string]bool{}
+	}
+	e.localNames[name] = true
+	l.m[name] = v
 }
 
 func (e *gEval) charge(n int) bool {
@@ -958,7 +974,7 @@ func (e *gEval) runRange(d gDeferred, target *gProject) {
 		// known, and the body a closure of that object (its it is not the
 		// project either).
 		if b.ev.param != "" {
-			b.ev.locals.m[b.ev.param] = gVal{}
+			e.setLocal(b.ev.locals, b.ev.param, gVal{})
 		}
 		b.ev.param = ""
 		b.ev.object++
@@ -2308,7 +2324,6 @@ func gradleLockBlock(head string) bool {
 // root's; any other receiver the reader does not know, every project's.
 func (b *gradleBuild) evUnread(toks []gradleTok, i int) {
 	stmt, end := b.statement(toks, i)
-	b.ev.e.noteListTouched(stmt)
 	if end < len(toks) && toks[end].kind == 'p' && toks[end].text == "{" {
 		// The statement opens a block: evBlock decides what its body is
 		// (ext { }, rootProject.ext { }, a closure of another object).
@@ -2372,17 +2387,6 @@ func (b *gradleBuild) evUnread(toks []gradleTok, i int) {
 		for _, p := range e.order {
 			e.setWild(p)
 		}
-	}
-}
-
-// noteListTouched notes the name a statement may change a list through
-// (gradleListMutator): one look at its first tokens, no lookup.
-func (e *gEval) noteListTouched(stmt []gradleTok) {
-	if name := gradleListMutator(stmt); name != "" {
-		if e.listTouched == nil {
-			e.listTouched = map[string]bool{}
-		}
-		e.listTouched[name] = true
 	}
 }
 
@@ -3109,8 +3113,16 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 	plain := on == ev.target && !r.explicitProject && !r.ext
 	if plain {
 		if entry != "" {
-			if v, ok, _ := ev.findLocal(entry); ok {
-				return v, true
+			// An entry is a local map's only where the map's own name is
+			// visible in that scope: Groovy reads v, then its entry, and a
+			// closure Gradle runs later does not see a map declared after
+			// it was read (the review of 0.29.315, round 2, R9-1: the
+			// entry answered there, g:q:2.0, where Gradle read the
+			// project's ext map, g:a:1.0).
+			if v, ok, l := ev.findLocal(entry); ok {
+				if _, mapOK, ml := ev.findLocal(name[:strings.IndexByte(name, '.')]); mapOK && ml == l {
+					return v, true
+				}
 			}
 		}
 		if v, ok, _ := ev.findLocal(name); ok {
@@ -3702,7 +3714,7 @@ func (b *gradleBuild) evSet(name string, v gVal) {
 		return
 	}
 	if _, ok, l := ev.findLocal(name); ok && !ev.explicit {
-		l.m[name] = v
+		e.setLocal(l, name, v)
 		return
 	}
 	if inBlock {
@@ -3737,7 +3749,7 @@ func (b *gradleBuild) evSet(name string, v gVal) {
 		// fails (ExtraPropertiesExtension: no property x): unknown. A local
 		// map of the script (def x = [..]; x.version = ..) is the local's.
 		if hv, ok, l := ev.findLocal(name[:dot]); ok && hv.isMap && !ev.explicit {
-			l.m[gEntryKey(name[:dot], name[dot+1:])] = gVal{s: v.s, known: v.known, entry: true}
+			e.setLocal(l, gEntryKey(name[:dot], name[dot+1:]), gVal{s: v.s, known: v.known, entry: true})
 			return
 		}
 		if hv, found := e.lookupOn(ev.target, name[:dot]); found && hv.isMap {

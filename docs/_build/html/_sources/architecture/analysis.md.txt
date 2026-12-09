@@ -536,10 +536,35 @@ and pinned by hostile inputs under 1 MB).
   wrong or dropped rows). The loops recognised are `each`, `forEach`, `eachWithIndex`,
   `forEachIndexed` and `times` followed by their closure, and `for` with a braced body.
   **Known gaps** (their rows can be missing, with no reason recorded): other loop forms
-  (`collect`, `upto`, `reverseEach`, Kotlin's `repeat` and `map`, `with`, `.each({ .. })`
-  and `.each() { .. }`, a `for` without braces), and a list read by element, spread or
-  interpolated (`deps[0]`, `deps.first()`, `implementation(*deps)`, `implementation
-  "$deps"`).
+  (`collect`, `upto`, `reverseEach`, Kotlin's `repeat`, `map` and `run`, `with`,
+  `.each({ .. })` and `.each() { .. }`, a `for` without braces), a statement that
+  declares through `println`, `print`, `def`, `val`, `var`, `return` or `assert`
+  directly in a `dependencies { }` block or in a braced `for` body (`println(implementation
+  'g:a:1.0')`, `def d = implementation 'g:a:1.0'`), a helper function of the build that
+  declares, called directly in a `dependencies { }` block or a braced `for` body,
+  `configure(project(..)) { implementation .. }`, and a `switch` or `synchronized`
+  block directly in a `dependencies { }` block or a `for` body (its block is not
+  entered). A loop body, local or extra property
+  that gives a configuration the repository's own `project(..)`, `files(..)` or
+  `fileTree(..)` is read as declaring nothing, but can still declare: through a
+  configuring closure after the call, a function or closure of the build named like the
+  configuration, `project` or `files`, or a call inside the arguments; those rows can be
+  missing. Also missing: a list read by element,
+  spread or interpolated (`deps[0]`, `deps.first()`, `implementation(*deps)`,
+  `implementation "$deps"`), a whole coordinate held by a name and interpolated alone
+  (`def x = 'g:a:1.0'; implementation "${x}"`), an entry of a local that is not a
+  literal map (`new HashMap()`, `mutableMapOf<..>()`, `.toMutableMap()`), a map read by
+  a method (`v.get('kx')`, `v.kx.toString()`, Kotlin's `getValue`), and map notation
+  whose name or group the reader cannot evaluate (`name: n` with `n` computed; a group
+  it cannot read leaves the group empty). **Known wrong values**: a value
+  holding a `:` interpolated into one part of a coordinate (`def g = 'g:q';
+  implementation "${g}:2.0"`) is split where the text is, not where Gradle splits the
+  result; a write into a local map's entry inside a configuring block (`dependencies {
+  v.kx = 'g:q:2.0'; implementation v.kx }`) is not seen, and the entry's earlier value
+  is read; and a local map's entry written inside `ext { }` is taken as the project's
+  `ext` map's, so `project.v.kx` reads it where Gradle reads the project's own. A local map's entry is the map's own: where the map is visible and its entry
+  is not known (a computed key), the file is not read, and the project's value of the
+  same name is never taken.
 - A dependency held by a value the reader does not read leaves the build file unread: a
   local, or an extra property whose write it read, with no value known (`def lib =
   libs.kx`, `ext.lib = libs.kx`, Kotlin's `val lib = libs.kx`, a local of a closure
@@ -552,12 +577,14 @@ and pinned by hostile inputs under 1 MB).
   stands (`"${libs.kx.get()}"`, `"g:$d:1.0"` in a loop it does not iterate). A value
   that can hold no external coordinate is read as declaring none: a local or an extra
   property that is the repository's own project or files (`project(..)`, `files(..)`,
-  `fileTree(..)`), and a loop whose body only gives a configuration those, prints or
-  excludes plain values (`println c.name`: no call, closure, list, map or template), or
-  is empty. Anything else in such a body may declare, and leaves the file unread:
-  `apply from:` (the script can declare anything), a statement led by `def`, `val`,
-  `var`, `return` or `assert` (`def d = implementation "g:a:1.0"` declares), and a
-  `println` of more than plain values (`println "${implementation(..)}"`). An entry of a
+  `fileTree(..)`), and a loop (`each`, `forEach` and the others above) whose body only
+  gives a configuration those, or is empty (a control-flow word such as `if` or `when`
+  over them, a `return` or an `assert` is not a configuration, and holds the file). Anything else in such a body may declare,
+  and leaves the file unread: `apply from:` (the script can declare anything), a
+  statement led by `def`, `val`, `var`, `return` or `assert` (`def d = implementation
+  "g:a:1.0"` declares), and any `println` or `print` (a template, a command expression
+  in parentheses such as `println(implementation 'g:a:1.0')`, a getter or a local
+  closure named `println` can declare). An entry of a
   map is read (`coords['w']`, Kotlin's `coords["w"]!!`). Any other value gives no row,
   as before: a name only a write the reader does not model may hold, one nothing holds
   (`projects.core`, a plugin's extension), a call (`project(..)`, `files(..)`, a helper

@@ -3119,10 +3119,16 @@ func (b *gradleBuild) evName(expr string) (gVal, bool) {
 			// it was read (the review of 0.29.315, round 2, R9-1: the
 			// entry answered there, g:q:2.0, where Gradle read the
 			// project's ext map, g:a:1.0).
-			if v, ok, l := ev.findLocal(entry); ok {
-				if _, mapOK, ml := ev.findLocal(name[:strings.IndexByte(name, '.')]); mapOK && ml == l {
+			// Where a local map of the name is visible, its entry is that
+			// map's or not known: the project is never asked (round 3,
+			// G10-1, G10-2: a key the reader does not evaluate, ('k'+'x'),
+			// or Kotlin's inner val shadowing an outer one, answered the
+			// project's ext or nothing at all).
+			if hv, mapOK, ml := ev.findLocal(name[:strings.IndexByte(name, '.')]); mapOK && hv.isMap {
+				if v, ok, l := ev.findLocal(entry); ok && l == ml {
 					return v, true
 				}
+				return gVal{}, true
 			}
 		}
 		if v, ok, _ := ev.findLocal(name); ok {

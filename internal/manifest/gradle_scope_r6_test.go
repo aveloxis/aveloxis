@@ -253,7 +253,7 @@ func gR6Projects(app string, kts bool) (map[string]string, string) {
 
 // G6-1. A loop in a dependencies block, or a local or an extra property,
 // whose body or value can declare no external dependency (the repository's
-// own project or files, println, nothing) leaves the file read (P1-P9,
+// own project or files, nothing) leaves the file read (P1-P9,
 // P16, P24, X3: 0.29.313 did not read it; the project rows are Gradle's
 // own, not the reader's). A loop over a list of plain strings whose body
 // is plain declarations is read once per element (D6x, F1-F5, F9, L10).
@@ -278,7 +278,10 @@ func TestALoopOrAValueOfNoExternalCoordinateIsRead(t *testing.T) {
 		g("P2: a named parameter", "dependencies {\n"+w+"  [':core', ':util'].each { p -> implementation project(p) }\n}\n", wOnly, nil),
 		g("P24: testImplementation of a project", "configurations.all { c -> c.resolutionStrategy { } }\ndependencies {\n"+w+"  ['core'].each { name -> testImplementation project(\":$name\") }\n}\n", wOnly, nil),
 		g("P3: fileTree's files", "dependencies {\n"+w+"  fileTree('libs').each { implementation files(it) }\n}\n", wOnly, nil),
-		g("P4: println", "dependencies {\n"+w+"  configurations.each { c -> println c.name }\n}\n", wOnly, nil),
+		// P4: a println in a loop's body is no longer counted as declaring
+		// nothing (0.29.316: every round of the review of 0.29.315 found a
+		// println that declares; the file is not read, DEPS=[g:w:3.0]).
+		g("P4: println", "dependencies {\n"+w+"  configurations.each { c -> println c.name }\n}\n", nil, errGradleDependencyUnread),
 		g("P16: an empty body", "dependencies {\n"+w+"  3.times { }\n}\n", wOnly, nil),
 		g("X3: an empty body over a list", "dependencies {\n"+w+"  [':x'].each { }\n}\n", wOnly, nil),
 		k("P5: Kotlin's forEach of projects", "dependencies {\n"+kw+"  listOf(\":core\", \":util\").forEach { implementation(project(it)) }\n}\n", wOnly, nil),

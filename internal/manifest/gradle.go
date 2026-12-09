@@ -1195,21 +1195,22 @@ func gradleBodyParam(toks []gradleTok, lo, hi int) (name string, start int, sing
 }
 
 // evBodyMayDeclare: the body lo..hi of a loop the reader does not run can
-// declare an external dependency: it holds a statement that is not one of
-// these (whole-chunk review round 6, G6-1): a configuration given only the
-// repository's own project or files (project(..), files(..),
-// fileTree(..)), its configuring closure after it; a statement that names
-// no configuration and whose arguments are plain (println c.name, exclude
-// group: 'x': gradleSaysNothing, gradlePlainArguments). An empty body
-// declares nothing. Anything else may declare: apply, whose script can
-// declare anything (round 7, G7-3: apply from: "deps-${it}.gradle" dropped
-// the script's rows in silence); any statement led by def, val, var, return
-// or assert, whose value can be a declaration with or without parentheses
-// (the review of 0.29.315, F2 and R9-3: def d = implementation(..), def d =
-// implementation "g:..", def d = add('implementation', ..) dropped their
-// rows in silence); a println whose argument holds a call, a closure or a
-// template (R9-2: println "${implementation(..)}"). Each token is charged
-// to the work bound.
+// declare an external dependency: it holds a statement that is not a
+// configuration given only the repository's own project or files
+// (project(..), files(..), fileTree(..)) (whole-chunk review round 6,
+// G6-1). KNOWN GAP (round 6 of the review of 0.29.315, R13-1, left for the
+// operator's decision with the G0 census): such a statement can still
+// declare through a configuring closure after the call, a function or
+// closure of the build named like the configuration, project or files, or
+// a call inside its arguments, and those rows are then missing. An empty body declares nothing. Any
+// other statement may declare, and the file is not read: apply (the script
+// can declare anything; round 7, G7-3), a statement led by def, val, var,
+// return or assert (def d = implementation "g:..": the review of 0.29.315,
+// F2, R9-3), and since round 5 of that review any println or print. Each of
+// rounds 2 to 5 found a println that declares (a template, a command
+// expression in parentheses, a getter, a by lazy, a local closure named
+// println), so the exception for "plain" printing was taken out (the
+// operator's simpler, safer rule). Each token is charged to the work bound.
 func (b *gradleBuild) evBodyMayDeclare(toks []gradleTok, lo, hi int) bool {
 	b.ev.e.charge(1 + hi - lo)
 	_, start, _ := gradleBodyParam(toks, lo, hi)
@@ -1228,37 +1229,25 @@ func (b *gradleBuild) evBodyMayDeclare(toks []gradleTok, lo, hi int) bool {
 		}
 		head := stmt[0]
 		switch {
-		case head.kind == 'i' && gradleSaysNothing[head.text] && gradlePlainArguments(stmt[1:]) && !(end < hi && toks[end].kind == 'p' && toks[end].text == "{"):
-		case (head.kind == 'i' || head.kind == 's') && len(stmt) > 1 && gradleNoCoordinateCall(gradleUnparen(stmt[1:])):
+		case (head.kind == 's' || (head.kind == 'i' && !gradleNotConfigurations[head.text] && !gradleControlFlow[head.text] &&
+			head.text != "switch" && head.text != "synchronized")) && len(stmt) > 1 && gradleNoCoordinateCall(gradleUnparen(stmt[1:])):
+			// A configuration given the repository's own project or files.
+			// A word that names no configuration is not one: println, print,
+			// def, return and the others of gradleNotConfigurations (round 6
+			// of the review of 0.29.315, R13-3: println files('a.jar') was
+			// read as declaring nothing), and the control-flow words the walk
+			// itself knows (gradleControlFlow), with switch and synchronized
+			// (round 7, R14-1: if (project(..)) { implementation .. } skipped
+			// its block in silence). switch and synchronized are written here,
+			// not added to gradleControlFlow: the walk does not enter their
+			// blocks either (a known gap, analysis.md), and the set has other
+			// users whose change needs its own check.
 		default:
 			return true
 		}
 		i = next
 	}
 	return false
-}
-
-// gradleSaysNothing are the words that lead a statement evBodyMayDeclare
-// may count as declaring nothing, when no call follows them.
-var gradleSaysNothing = map[string]bool{"println": true, "print": true, "exclude": true, "because": true}
-
-// gradlePlainArguments: toks, a statement's arguments, can evaluate
-// nothing: no parenthesis, bracket or brace (no call, closure, list or map)
-// and no string with a $ (no template), except one plain string in
-// parentheses (Kotlin's println("x")).
-func gradlePlainArguments(toks []gradleTok) bool {
-	if len(toks) == 3 && toks[0].kind == 'p' && toks[0].text == "(" && toks[1].kind == 's' && toks[2].kind == 'p' && toks[2].text == ")" {
-		return !strings.Contains(toks[1].text, "$")
-	}
-	for _, t := range toks {
-		switch {
-		case t.kind == 'p' && strings.ContainsAny(t.text, "([{"):
-			return false
-		case t.kind == 's' && strings.Contains(t.text, "$"):
-			return false
-		}
-	}
-	return true
 }
 
 // gradleNoCoordinateCall: toks are one call, whole, of project(..),
@@ -1432,7 +1421,18 @@ func (b *gradleBuild) evValueUnread(name string) bool {
 	if name == "it" {
 		return ev.object > 0 || ev.task > 0
 	}
-	if strings.ContainsAny(name, ".[") {
+	if dot := strings.IndexByte(name, '.'); dot > 0 && !strings.ContainsAny(name, "[") {
+		// An entry of a visible local map that the lookup cannot answer
+		// (a key the reader does not evaluate, a shadowing map: round 3 of
+		// the review of 0.29.315, G10-1, G10-2): never the project's, so
+		// not known, and held rather than dropped.
+		if hv, ok, _ := ev.findLocal(name[:dot]); ok && hv.isMap {
+			v, found := b.evName(name)
+			return found && !v.known && !v.isMap
+		}
+		return false
+	}
+	if strings.ContainsAny(name, "[") {
 		return false
 	}
 	unknown := func(v gVal) bool { return v.isList || (!v.known && !v.isMap && v.alias == "" && !v.noCoord) }

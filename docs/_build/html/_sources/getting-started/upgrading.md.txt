@@ -166,6 +166,13 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.316: the review of 0.29.315, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.1).
+  - An entry of a local map is that map's own. Where the map is visible and the reader cannot answer its entry, the build file is not read. The cases: a computed or variable key (`[('k' + 'x'): ..]`, `[(k): ..]`); Kotlin's inner `val v` shadowing an outer one; an entry written by index (`v['kx'] = ..`); a nested entry (`v.a.b`); an entry written inside a configuring block (`java { }`, `configurations { }`, `ext { }`). 0.29.315 took the project's `ext` value of the same name (a wrong version), gave no row, or, for an entry written inside `ext { }`, gave the right value by accident (that row is now withheld). Where such an entry is only the version part (`"g:q:${v.ver}"`), the row is kept with its version withheld.
+  - A loop whose body prints anything (`println c.name`, Kotlin's `println(it)`) leaves the build file unread. A `println` can declare in ways a static reader cannot rule out: a template, a command expression in parentheses (`println(implementation 'g:a:1.0')`), a getter or a Kotlin `by lazy` behind a name, a local closure named `println`. 0.29.315 read a bare `println` of plain values; those rows are now withheld. So is a loop whose body returns or asserts the repository's own project or files, and one whose body holds `if`, `while`, `switch` or `when` over them (`if (project(':core')) { implementation .. }` declares, and 0.29.315 dropped it in silence).
+- **Documentation.** The analysis page lists the reader's known gaps and known wrong values for Gradle loops, lists and map entries.
+
 **0.29.315: Gradle's loop and list reading taken out. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.1).

@@ -280,8 +280,10 @@ type gEval struct {
 	byFile    map[string]*gProject // by the build file's path, or its identity (gradleFileID) through a link
 	// unknownUnder are directories under which a directory's project
 	// status is not known (an include the settings evaluation could not
-	// evaluate); unknownAll: every directory's.
-	unknownUnder []string
+	// evaluate), a set: status walks a file's ancestors, O(depth) (review
+	// of 0.29.317, round 23, R23-2: a list compared for every file 0.29.317
+	// asks about cost files x directories); unknownAll: every directory's.
+	unknownUnder map[string]bool
 	unknownAll   bool
 	// pmPlugins are the versions the settings' pluginManagement { plugins
 	// { } } gives plugin ids (0.29.317): a project's plugins {} entry with
@@ -390,7 +392,9 @@ type gEval struct {
 // bound is a third of that, for a slower machine than the one measured.
 // It bounds memory too where a charge counts bytes kept: the children
 // loop's names (children x name length, review of 0.29.317, rounds 21 and
-// 22) stay under about 4e8 bytes, below the child's default 2 GiB.
+// 22) stay under about 4e8 bytes per build, below the child's default
+// 2 GiB (several builds in one walk are not bounded together: summary/43
+// section 8).
 const gradleEvalWorkMax = 400_000_000
 
 // gradleEvalWorkLimit is the bound in force (a test lowers it).
@@ -1014,6 +1018,15 @@ func (t *gradleTree) dirNamedBuildFile(path string) bool {
 	return true
 }
 
+// markUnknownUnder records a directory under which no project status is
+// known (status).
+func (e *gEval) markUnknownUnder(dir string) {
+	if e.unknownUnder == nil {
+		e.unknownUnder = map[string]bool{}
+	}
+	e.unknownUnder[filepath.Clean(dir)] = true
+}
+
 // status says what a build file is: its project, or why it has none.
 func (e *gEval) status(path string) (*gProject, string) {
 	if e.t.gradleIsLink(path) {
@@ -1038,9 +1051,12 @@ func (e *gEval) status(path string) (*gProject, string) {
 	if e.unknownAll {
 		return nil, model.VersionReasonValueNotRead
 	}
-	for _, u := range e.unknownUnder {
-		if dir == u || strings.HasPrefix(dir, u+string(filepath.Separator)) {
+	for d := dir; ; d = filepath.Dir(d) {
+		if e.unknownUnder[d] {
 			return nil, model.VersionReasonValueNotRead
+		}
+		if up := filepath.Dir(d); up == d {
+			break
 		}
 	}
 	return nil, model.VersionReasonNotAProject
@@ -1775,7 +1791,7 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 					s.consume(s.stmtLo, s.stmtHi)
 				} else {
 					root.dirUnknown = true
-					s.e.unknownUnder = append(s.e.unknownUnder, s.e.root)
+					s.e.markUnknownUnder(s.e.root)
 				}
 			}
 		case head == "gradle.ext" && hasBody, head == "ext" && hasBody:
@@ -1835,6 +1851,11 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			// match on the word): anything but its repositories may put a
 			// jar there.
 			lo2, hi2 := body()
+			if !s.e.charge(hi2 - lo2) {
+				// The scan is charged (review of 0.29.317, round 23, X1: a
+				// list loop ran it uncharged on every run).
+				return
+			}
 			for k := lo2; k < hi2; k++ {
 				if toks[k].kind != 'i' {
 					continue
@@ -1909,6 +1930,13 @@ func (s *gSettingsEval) value(toks []gradleTok, bind map[string]gVal) []gVal {
 	for _, tk := range toks {
 		switch tk.kind {
 		case 's':
+			if len(tk.text) > gradleInterpolatedLimit {
+				// Past the bound before any scan or copy (review of
+				// 0.29.317, round 23, R23-1: a 4 MB literal in a list loop
+				// was scanned and copied on every run): the answer the check
+				// below gives, without the cost.
+				return []gVal{{}}
+			}
 			if !tk.interp || !strings.Contains(tk.text, "$") {
 				sb.WriteString(tk.text)
 				continue
@@ -1917,6 +1945,9 @@ func (s *gSettingsEval) value(toks []gradleTok, bind map[string]gVal) []gVal {
 			known = known && ok
 			sb.WriteString(v)
 		case 'i':
+			if len(tk.text) > gradleInterpolatedLimit {
+				return []gVal{{}} // a name past the bound (R23-1)
+			}
 			v, ok := s.name(tk.text, bind)
 			if ok && len(v) > 1 {
 				return v
@@ -2013,7 +2044,7 @@ func (s *gSettingsEval) include(args []gradleTok, bind map[string]gVal, poison b
 			if !v.known || poison {
 				if v.known {
 					// An include under a condition: that directory only.
-					s.e.unknownUnder = append(s.e.unknownUnder, s.e.dirOfPath(v.s))
+					s.e.markUnknownUnder(s.e.dirOfPath(v.s))
 				} else {
 					s.e.unknownAll = true
 				}

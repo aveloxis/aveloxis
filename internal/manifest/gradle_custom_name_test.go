@@ -966,3 +966,57 @@ func TestCustomBuildFileRoundTwentyTwoChildNames(t *testing.T) {
 		t.Errorf("100 children with 2,000-byte names charged %d more than with 1,000-byte ones; want at least 250,000 (their names copied in)", long-short)
 	}
 }
+
+// Round 23 of the review (R23-1, R23-2, X1): costs a hostile settings file
+// could raise past the child's CPU limit, each local. s.value checks a
+// token's length before scanning or copying it (a 1 MB literal in a list
+// loop was scanned and copied on every run); status finds an unknown
+// directory by the file's ancestors (it compared every unknown directory
+// for every file 0.29.317 asks about); the settings' buildscript body scan
+// is charged.
+func TestCustomBuildFileRoundTwentyThree(t *testing.T) {
+	// R23-1: 100,000 runs of a 4 MB root name (the reviewer measured 33 s of
+	// CPU before the fix).
+	elems := make([]string, 100000)
+	for i := range elems {
+		elems[i] = fmt.Sprintf("'%d'", i)
+	}
+	settings := "[" + strings.Join(elems, ",") + "].each { rootProject.buildFileName = '" + strings.Repeat("x", 4<<20) + "' }\n"
+	root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
+	start := time.Now()
+	tr := newGradleTree(root, nil)
+	tr.evalFor(filepath.Join(root, "build.gradle"))
+	tr.Close()
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("100,000 runs of a 4 MB root name took %v", d)
+	}
+	// R23-2: 5,000 status questions against 100,000 unknown directories.
+	var b strings.Builder
+	b.WriteString("if (foo) {\n")
+	for i := 0; i < 100000; i++ {
+		fmt.Fprintf(&b, "include 'q%d'\n", i)
+	}
+	b.WriteString("}\n")
+	root = writeTree(t, map[string]string{"settings.gradle": b.String(), "build.gradle": gradleDep("root")})
+	tr = newGradleTree(root, nil)
+	defer tr.Close()
+	e := tr.evalFor(filepath.Join(root, "build.gradle"))
+	start = time.Now()
+	for i := 0; i < 5000; i++ {
+		e.status(filepath.Join(root, fmt.Sprintf("d%d", i), "x.gradle"))
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("5,000 status questions against 100,000 unknown directories took %v", d)
+	}
+	// X1: the buildscript body is charged on every run.
+	work := func(l int) int {
+		settings := "[" + strings.Join(elems[:50], ",") + "].each { buildscript { " + strings.Repeat("'a' ", l) + "} }\n"
+		root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
+		tr := newGradleTree(root, nil)
+		defer tr.Close()
+		return tr.evalFor(filepath.Join(root, "build.gradle")).work
+	}
+	if short, long := work(1000), work(2000); long-short < 50*1000 {
+		t.Errorf("50 runs of a buildscript body 1,000 tokens longer charged %d more; want at least %d", long-short, 50*1000)
+	}
+}

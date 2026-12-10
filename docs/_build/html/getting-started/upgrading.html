@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.316 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.317 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=660d6c5d"></script>
+      <script src="../_static/documentation_options.js?v=c275e844"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,6 +2076,16 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.317: Gradle rows the G0 lab oracle found missing. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Gradle rows are added at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline, on fixtures of each shape).</p>
+<ul>
+<li><p>Kotlin’s positional dependency arguments, <code class="docutils literal notranslate"><span class="pre">implementation(&quot;g&quot;,</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">&quot;1.0&quot;)</span></code> (the Kotlin DSL’s <code class="docutils literal notranslate"><span class="pre">group,</span> <span class="pre">name,</span> <span class="pre">version,</span> <span class="pre">configuration,</span> <span class="pre">classifier,</span> <span class="pre">ext</span></code>), are read as the named ones (<code class="docutils literal notranslate"><span class="pre">group</span> <span class="pre">=</span> <span class="pre">&quot;g&quot;,</span> <span class="pre">name</span> <span class="pre">=</span> <span class="pre">&quot;n&quot;</span></code>), under a configuration’s own name. A group or name the reader cannot read is read as in the string form, in the named form too: a catalogue’s entry or a loop’s variable leaves the build file unread; any other gives no row (the named form gave a row with no group). In a Groovy file the same text is several notations, which Gradle refuses: no row, as before.</p></li>
+<li><p>A project’s build file whose name the settings give it is read as its build file: <code class="docutils literal notranslate"><span class="pre">project(':a').buildFileName</span> <span class="pre">=</span> <span class="pre">'a.gradle'</span></code>, <code class="docutils literal notranslate"><span class="pre">rootProject.buildFileName</span> <span class="pre">=</span> <span class="pre">'main.gradle'</span></code>, and the documented loop <code class="docutils literal notranslate"><span class="pre">rootProject.children.each</span> <span class="pre">{</span> <span class="pre">p</span> <span class="pre">-&gt;</span> <span class="pre">p.buildFileName</span> <span class="pre">=</span> <span class="pre">&quot;${p.name}.gradle&quot;</span> <span class="pre">}</span></code> (Kotlin: <code class="docutils literal notranslate"><span class="pre">forEach</span> <span class="pre">{</span> <span class="pre">it.buildFileName</span> <span class="pre">=</span> <span class="pre">&quot;${it.name}.gradle.kts&quot;</span> <span class="pre">}</span></code>), which names the root’s direct children included so far. Before, such files were never read. Settings that name build files in a way the reader does not evaluate leave them unread, as before.</p></li>
+<li><p>Each entry of a project’s <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> block is a row: the plugin’s marker, <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;:&lt;id&gt;.gradle.plugin</span></code>, in build scope, at the version written, the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version, or the catalogue’s (<code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code>). Gradle’s own plugins, and an id an ancestor project already asks for, give no row. A version the reader cannot read (the Kotlin DSL’s own <code class="docutils literal notranslate"><span class="pre">`kotlin-dsl`</span></code>, a helper in <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>) is withheld.</p></li>
+</ul>
+</li>
+</ul>
 <p><strong>0.29.316: the review of 0.29.315, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
 <ul class="simple">
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.1).</p>

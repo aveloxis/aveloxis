@@ -19,7 +19,6 @@ r4-46/002	x/b/build.gradle	g:m	withheld	3.0	withheld:value_not_read
 r4-46/003	lib/build.gradle	g:m	withheld	2.0	withheld:value_not_read
 r4-46/004	a/build.gradle	g:m	withheld	2.0	withheld:value_not_read
 r4-46/005	a/build.gradle	g:m	withheld	2.0	withheld:value_not_read
-r4-46/008	a/a.gradle	g:m	missing	1.0	(not read as a manifest)
 r4-46/017	build.gradle	g:m	withheld	0.1	withheld:value_not_read
 r4-46/018	build.gradle	g:m	withheld	0.1	withheld:value_not_read
 r4-46/026	a/b/build.gradle	g:m	withheld	5.0	withheld:value_not_read

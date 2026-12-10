@@ -234,7 +234,7 @@ var roster = []Kind{
 	{Name: "build.gradle", Language: "Java", Ecosystem: "maven",
 		names: namesOf(parseBuildGradle), declared: gradleDeclared},
 	{Name: "build.gradle.kts", Language: "Java", Ecosystem: "maven",
-		names: namesOf(parseBuildGradle), declared: gradleDeclared},
+		names: namesOf(parseBuildGradleKts), declared: gradleDeclared},
 
 	{Name: "composer.json", Language: "PHP", Ecosystem: "packagist",
 		names: parseComposerJSON,
@@ -360,7 +360,7 @@ type Declarations struct {
 // PARSE (package.json and composer.json, both JSON documents); every other
 // reader is line-based and takes what it recognises.
 func (w *Walk) Read(path string, o Options) Declarations {
-	base, kinds := kindsFor(path)
+	base, kinds := w.kindsFor(path, true)
 	var out Declarations
 	for _, k := range kinds {
 		if k.declared == nil || (k.gate != nil && !k.gate(o)) {
@@ -398,6 +398,50 @@ func DeclaredKind(path string, o Options) (kind string, claimed bool) {
 		return k.Name, true
 	}
 	return "", false
+}
+
+// DeclaredKind is the package's DeclaredKind for this walk, for a file too
+// large to read: it also claims a Gradle project's build file whose name the
+// build's settings give it (buildFileName, 0.29.317), from an evaluation
+// already made, else by Gradle's own <dir>/<dir>.gradle form. It starts no
+// evaluation, which would read the file (review of 0.29.317, F1); where none
+// was made, its answer for a custom name can differ from Read's, toward
+// recording a file as a manifest that was not read.
+func (w *Walk) DeclaredKind(path string, o Options) (kind string, claimed bool) {
+	_, kinds := w.kindsFor(path, false)
+	for _, k := range kinds {
+		if k.declared == nil || (k.gate != nil && !k.gate(o)) {
+			continue
+		}
+		return k.Name, true
+	}
+	return "", false
+}
+
+// kindsFor is the roster's claim, and for a file no kind claims, the Gradle
+// kind when the file is a project's build file by another name (a
+// buildFileName of the settings: Spring's <module>.gradle). Read by the
+// build file kind of its language: the same reader, rows and failures.
+// evaluate false (a file too large to read): no evaluation is started
+// (namedBuildFileByPath), as one would read the file.
+func (w *Walk) kindsFor(path string, evaluate bool) (string, []*Kind) {
+	base, kinds := kindsFor(path)
+	if len(kinds) > 0 || w.gradle == nil {
+		return base, kinds
+	}
+	name := ""
+	switch {
+	case strings.HasSuffix(base, ".gradle.kts"):
+		name = "build.gradle.kts"
+	case strings.HasSuffix(base, ".gradle"):
+		name = "build.gradle"
+	default:
+		return base, nil
+	}
+	if evaluate && !w.gradle.namedBuildFile(path) || !evaluate && !w.gradle.namedBuildFileByPath(path) {
+		return base, nil
+	}
+	return name, []*Kind{byName[name]}
 }
 
 // Declared is Read for a caller that wants only the declarations and the

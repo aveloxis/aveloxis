@@ -392,8 +392,147 @@ million extra-property names across its projects, and project directories no lon
 not read (derived from the reading process's 180 s and 2048 MiB limits, a quarter of each,
 and pinned by hostile inputs under 1 MB).
 
+**Forms read since 0.29.317** (checked against Gradle 9.9.3 on fixtures of each form, and
+measured on the G0 lab's 16 built repositories: no right row became wrong or withheld, and
+no file became unread).
+
+- **Kotlin's positional dependency arguments.** `implementation("g", "n", "1.0")` (the
+  Kotlin DSL's `group, name, version, configuration, classifier, ext` and a configuring
+  lambda, named arguments among them) is read as `implementation(group = "g", name = "n",
+  version = "1.0")`: the same row, version and reason. It is read only where a
+  configuration's own name calls it: `implementation`, `api`, `compileOnly`,
+  `runtimeOnly`, `annotationProcessor`, `kapt`, `ksp`, a source set's `<set>Implementation`
+  and the like, and the string-invoked `"implementation"(..)`. A call of another name (a
+  helper the build defines, `logger.lifecycle(..)`) declares nothing. One notation followed
+  by a lambda in the parentheses (`implementation(libs.x, { .. })`), or by a trailing
+  comma, is that one dependency. A group or name the reader cannot read is read as in the
+  string form `"g:n:1.0"`, in the named form too: a catalogue's entry, or a name of no
+  value known (a loop's variable, a local given two values, a Groovy local holding `null`), leaves
+  the build file unread; any other (an expression, `grp as String`) gives no row, never a
+  row with no group. A literal `null` is an argument not given, in every form; in Kotlin a
+  `null` group or name gives no row (Gradle refuses the build). A `.kts` file is
+  read as Kotlin also where it is read on its own (the name inventory, a file whose project
+  is not known). In a Groovy build file the same text is several notations, which Gradle
+  refuses, and gives no row.
+- **Build files the settings name.** A project's build file whose name the settings give it
+  is read as that project's build file: `project(':a').buildFileName = 'a.gradle'`,
+  `rootProject.buildFileName = 'main.gradle'`, and the loop Gradle's documentation shows,
+  `rootProject.children.each { p -> p.buildFileName = "${p.name}.gradle" }` (Kotlin:
+  `forEach { it.buildFileName = "${it.name}.gradle.kts" }`), which names the root's direct
+  children included before it (not a grandchild, not a project included after the loop,
+  as Gradle runs it). A child the settings rename (`name =`, `setName(..)`, a loop
+  assigning names) keeps `build.gradle`, but such a loop names its file after its new
+  name, which the reader does not follow: the loop does not name it. A literal name in the
+  loop (`it.buildFileName = 'custom.gradle'`) names every child's file. A file the
+  settings name is a manifest like `build.gradle` (it is
+  recorded as not read when it is too large). Settings that name build files in a way the
+  reader does not evaluate (a scan of the file tree, a helper function, any other loop
+  body) leave those files unread, as before 0.29.317. The name inventory
+  (`repo_dependencies`) still counts only files named `build.gradle` and
+  `build.gradle.kts`.
+- **`plugins {}` entries are rows**, as `buildscript { dependencies { classpath .. } }`
+  ones are: Gradle puts each plugin's *marker*, `<id>:<id>.gradle.plugin`, on the
+  project's build-script classpath. The row is that coordinate, in build scope, at the
+  version written (`id 'x' version '1.0'`, `id("x").version("1.0")`, `kotlin("jvm")
+  version ".."` for `org.jetbrains.kotlin.jvm`), `apply false` or not; or, with no
+  version written, at the version the settings' `pluginManagement { plugins { } }` gives
+  (a `val v: String by settings` there is the settings' property `v`); or the
+  catalogue's entry for `alias(libs.plugins.x)` (its `version`, `strictly` or `require`;
+  a `prefer` alone is no version, as for Gradle). Gradle's own plugins (`java`,
+  `` `java-library` ``, `org.gradle.*`) give no row. An entry gives no row when the
+  project or an ancestor already asks for that plugin (it is on that classpath; Gradle
+  configures every ancestor first, `evaluationDependsOn` included), a version written or
+  not; an entry with no version gives none either when it is a precompiled script plugin
+  of `buildSrc`, or when nothing gives it a version (a plugin of an included build). The
+  Kotlin DSL's own `` `kotlin-dsl` ``, `` `embedded-kotlin` ``, `` `kotlin-dsl-base` ``
+  and `` `kotlin-dsl-precompiled-script-plugins` ``, and `embeddedKotlin("x")`, are rows
+  whose version, the one that ships with the Gradle that runs the build, is withheld; so
+  is a version the reader cannot read, and one that is not one version (`1.+`, a range).
+  A marker is published on the Gradle Plugin Portal, not Maven Central: its libyear is not
+  looked up there.
+
 **Known differences from Gradle.**
 
+- `alias(libs.plugins.x)` into a catalogue the reader does not read (a version under a
+  condition, as in `plugin('x', 'id').version(cond ? '1' : '2')`) gives no row: the
+  plugin's id is not known. The build file's other rows are read.
+- A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
+  `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
+  `plugins` entry the reader does not read, is a row with its version withheld. An entry
+  with a version written there is withheld only where the settings mention
+  `resolutionStrategy`, `eachPlugin`, `useVersion` or `useModule` anywhere (a
+  `settingsEvaluated` hook too), or hold any `apply` (a script applied in any spelling may
+  hold one; `apply false` and Kotlin's `.apply { }` withhold too): those override a
+  written version, and a version `pluginManagement`'s `plugins` give an entry with none. A
+  script run without the word `apply` (`evaluate`, `invokeMethod`) is not seen. Where a
+  hook or an applied script holds the strategy or a `pluginManagement { plugins }`, an
+  entry with no version that the settings' own block does not list gives no row. A settings plugin applied through the settings'
+  `plugins { }` that sets one is not seen: the written version is stored. refreshVersions'
+  placeholder (`version '_'`) is withheld wherever it is written (the build file, a
+  catalogue entry, `pluginManagement`). So is one where a jar on a build-script classpath of the
+  project or above, or on the settings' own build script classpath (anything in the
+  settings' `buildscript { }` but its repositories), may be the plugin, and one in a build
+  whose `buildSrc` has a `dependencies` or `configurations` block, an applied script, a
+  plugin of its own (`gradlePlugin { }`, a plugin descriptor), a plugin applied that is not
+  Gradle's, its `sourceSets` or `jar` configured, or a build file or descriptor the reader
+  may not read (a link out of the clone) (any of them may put the plugin on every project's
+  classpath; a `buildSrc` of `compileOnly` dependencies alone is withheld too). A plugin
+  the settings' own `plugins { }` block applies gives no row in any project. Gradle
+  declares the settings' version, or no marker at all.
+- A plugin an included build defines itself (`gradlePlugin { }` there) is taken from
+  that build, and Gradle declares no marker for it: the reader gives a marker row with the
+  version written or the settings' version.
+- In Kotlin, a positional or named-argument call inside `constraints { }`
+  (`implementation("g", "n", "1.0")`, `implementation(group = "g", name = "n", ..)`)
+  is the dependency handler's, not the constraint handler's: Gradle declares a dependency.
+  The reader gives no row. Nor does the positional form of a configuration the build
+  creates itself (`jooqRuntime("g", "n", "1.0")`), a `dependencyNotation =` argument, a
+  call through `dependencies.` or `this.`, or a helper function the build defines. A
+  notation followed by a configuring action held in a `val` (`implementation("g:n:1.0",
+  noTx)`) leaves the build file unread. Two arguments are read as group and name only when
+  the second is a written string, the first a written string with no `:`, or the second a
+  `name =` argument; otherwise they are a notation and its configuring action
+  (`implementation(grp, art)` gives no row). A positional call whose first argument is a
+  call (`property("g") as String`) gives no row, and `platform(..)` followed by a
+  configuring action gives no row for the platform.
+- A settings file that applies a script (`apply from: 'gradle/names.gradle'`) is read
+  without it: projects or build-file names the script sets are not seen.
+- Where the settings name the children's files in a loop (by `${p.name}`, or one literal
+  name for every child), any other mention of the word `name` in the settings (a rename
+  of any form, `['name']`, a repository's or an included build's `name`,
+  `gradle.ext.name`, `rootProject.setName`, a read of `project.name`), any
+  `buildFileName` or `projectDir` outside the loop itself, and any `apply` in them leave
+  the loop unread, as before 0.29.317: a rename is not followed, so none is assumed
+  absent. The files the loop would name are not read, nor a file named before the loop;
+  a child's default `build.gradle` is read, as before 0.29.317, though Gradle reads the
+  named one. `rootProject.name = ..` alone is read as the root's name. A rename that never
+  writes the word (a name built from strings, reflection,
+  `Eval`, a local named `rootProject`) is not seen.
+- In an interpolated coordinate, a bare `$name` followed by more text in another string
+  (`"com.x:$n" + "x:1.0"`) is read as the longer name (`$nx`), and Kotlin's `"$n.core"` is
+  read as Groovy's property path: a wrong value where that name is known, no row where it
+  is a loop's variable. The same as before 0.29.317.
+- A build-file name the settings give in a form the reader does not read (a value it
+  cannot read, `setBuildFileName(..)`, a loop over a file tree, a `findProject(..)`
+  result) is not seen: the project's `build.gradle`, where there is one beside the named
+  file, is read as its build file, as before 0.29.317. An unread build script of the root
+  or of a parent is read as declaring nothing for its subprojects (the same as any build
+  file the reader leaves unread above them).
+- A map entry by subscript in a dependency's named arguments (`group: lib['group']`)
+  is not read: the dependency gives no row.
+- In a process with a memory limit, a Gradle file the evaluation opens is refused when
+  reading it could pass the memory left (`collection.manifest_read_memory_mb`), and the
+  build files depending on it are reported not read. Files other than `*.gradle`
+  (`*.gradle.kts`, catalogues, `gradle.properties`) are priced at the costliest
+  unmeasured manifest, so at a limit far below the default they are refused sooner than
+  their real cost would need.
+- Map notation given as one argument (`implementation([group: 'g', name: 'n', version:
+  '1.0'])`, a list of such maps, or a map held in a variable: `def m = [..];
+  implementation m`) gives no row.
+- A dependency given as a quoted entry of a map held in a variable
+  (`Map m = rootProject.ext.deps; implementation m.'json'`) gives no row: the form is not
+  read (found by the G0 lab in Open-MBEE's sync-service, whose build files are all of this
+  form).
 - A plugin published on a repository is taken to set no project property a declaration
   reads; only the build's own plugins (in `buildSrc`) are treated as unknown code.
 - A declaration under a condition the reader cannot decide is stored with its version, as a
@@ -555,8 +694,8 @@ and pinned by hostile inputs under 1 MB).
   (`def x = 'g:a:1.0'; implementation "${x}"`), an entry of a local that is not a
   literal map (`new HashMap()`, `mutableMapOf<..>()`, `.toMutableMap()`), a map read by
   a method (`v.get('kx')`, `v.kx.toString()`, Kotlin's `getValue`), and map notation
-  whose name or group the reader cannot evaluate (`name: n` with `n` computed; a group
-  it cannot read leaves the group empty). **Known wrong values**: a value
+  whose name or group the reader cannot evaluate (`name: n` with `n` computed; since
+  0.29.317 no row is given then, never one with no group). **Known wrong values**: a value
   holding a `:` interpolated into one part of a coordinate (`def g = 'g:q';
   implementation "${g}:2.0"`) is split where the text is, not where Gradle splits the
   result; a write into a local map's entry inside a configuring block (`dependencies {
@@ -674,7 +813,17 @@ and pinned by hostile inputs under 1 MB).
 - `replaceAll` with two arguments on a name not known to be a string, and `it` inside
   `with` on the project's extra properties, are taken to write.
 - A project's build file named with `buildFileName` other than `build.gradle` or
-  `build.gradle.kts` is not read.
+  `build.gradle.kts` is read only where the settings name it in a form the reader
+  evaluates (since 0.29.317) and change it nowhere else: any other `buildFileName`,
+  `setBuildFileName`, `projectDir` or `setProjectDir` in the settings (a `findProject`, a
+  setter, an undecided `if`, a hook, a loop the reader does not read, a later run of the
+  same statement it cannot decide), an `apply` or a `return` makes the reader read the
+  names as 0.29.316 did: only `project(':x').buildFileName` counts (its
+  script runs as the project's, and a file other than `build.gradle` or
+  `build.gradle.kts` is not read as a manifest, nor the default file beside it); a
+  name given as the root's or by a loop is the default again. A `hasProperty` of a local, or of a property set
+  only under an undecided condition, is taken as present, and `new File(rootProject.projectDir,
+  ..)` is taken from the build's root, not a moved root project's directory.
 - A hasProperty of a known-absent name in the settings file is not known either, except
   for the build's `gradle.properties` and the settings' own names.
 

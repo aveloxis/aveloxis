@@ -179,9 +179,12 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 			// whole between two looks at the limit, and the limit was
 			// passed by the size of the file). If it is a manifest it is
 			// one that could not be read, and the rest are read.
-			// Whether it is one is asked of the roster by the file's path
-			// alone (manifest.DeclaredKind): nothing is opened.
-			kind, claimed := manifest.DeclaredKind(path, opts)
+			// Whether it is one is asked of the walk by the file's path
+			// (Walk.DeclaredKind): the file is not opened. The walk, not
+			// the roster alone, because a Gradle build file named by its
+			// settings (buildFileName, 0.29.317) is a manifest only the
+			// build's evaluation can tell.
+			kind, claimed := walk.DeclaredKind(path, opts)
 			if !claimed {
 				return nil
 			}
@@ -418,6 +421,14 @@ func readCostUnmeasured(base string) int64 {
 // the margin, rounded up to a whole number.
 func readCostFactor(path string) int64 {
 	base := filepath.Base(path)
+	if strings.HasSuffix(base, ".gradle") {
+		// Any Groovy Gradle file (a build file a settings file names,
+		// Spring's <module>.gradle; a script applied from one) is read by
+		// the build.gradle reader, and is priced as one (review of
+		// 0.29.317, F4). A Kotlin one keeps the unmeasured price, as
+		// build.gradle.kts does: no Kotlin file was measured.
+		base = "build.gradle"
+	}
 	measured, ok := readCostMeasured[base]
 	if !ok {
 		measured = readCostUnmeasured(base)

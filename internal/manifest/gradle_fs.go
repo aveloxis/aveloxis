@@ -5,6 +5,7 @@ package manifest
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -805,6 +806,16 @@ func (t *gradleTree) gradleWalk(dir string, fn func(path string, isDir bool, err
 	})
 }
 
+// gradleTooLargeWhy says which limit refused a file: the build-file cap, or
+// the memory the process has left (the read bound; review of 0.29.317,
+// round 3, R3-4: both were said as the cap).
+func gradleTooLargeWhy(e *ManifestTooLargeError) string {
+	if e.Max > 0 && e.Max < MaxBuildFileBytes {
+		return fmt.Sprintf("larger than the memory left to read it allows (collection.manifest_read_memory_mb): %d bytes, at most %d now", e.Size, e.Max)
+	}
+	return "larger than a build file is (MaxBuildFileBytes)"
+}
+
 // gradleOpenRead reads the file at path through the root: raw bytes, at
 // most max of them (a larger one is refused before it is read, and noted
 // unread).
@@ -823,7 +834,22 @@ func (t *gradleTree) gradleOpenRead(path string, max int64) ([]byte, error) {
 		if !fi.Mode().IsRegular() {
 			return fs.ErrInvalid
 		}
-		data, err = readOpenedWithin(f, path, max)
+		limit := max
+		if bound := readBound.Load(); bound != nil {
+			// The process's read bound holds the evaluator's reads too: a
+			// build file or script the cost-aware bound refuses is noted
+			// unread, where it was read whole up to MaxBuildFileBytes and
+			// stopped the child (review of 0.29.317, round 2, R2-2: the
+			// custom-named build files the settings name, read by the
+			// build's evaluation before the walk reached them).
+			if b := (*bound)(path, fi.Size()); b < limit || limit <= 0 {
+				limit = b
+				if limit < 1 {
+					limit = 1 // no room: only an empty file fits (as ReadManifest)
+				}
+			}
+		}
+		data, err = readOpenedWithin(f, path, limit)
 		return err
 	})
 	return data, err
@@ -863,7 +889,7 @@ func (t *gradleTree) contentOr(path string) (string, error) {
 			return "", err // the work bound refuses the build whole
 		}
 		if errors.As(err, &tooLarge) {
-			t.noteUnread(path, "larger than a build file is (MaxBuildFileBytes)")
+			t.noteUnread(path, gradleTooLargeWhy(tooLarge))
 		} else {
 			// There (gradleFile said so) and not read: not the same as
 			// not being there (SR-5).
@@ -904,7 +930,7 @@ func (e *gEval) readRaw(path string) ([]byte, bool) {
 			return nil, false // the work bound refuses the build whole
 		}
 		if errors.As(err, &tooLarge) {
-			e.t.noteUnread(path, "larger than a build file is (MaxBuildFileBytes)")
+			e.t.noteUnread(path, gradleTooLargeWhy(tooLarge))
 		} else {
 			e.t.noteUnread(path, "could not be read: "+err.Error())
 		}

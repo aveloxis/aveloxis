@@ -166,6 +166,13 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.317: Gradle rows the G0 lab oracle found missing. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Gradle rows are added at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline, on fixtures of each shape).
+  - Kotlin's positional dependency arguments, `implementation("g", "n", "1.0")` (the Kotlin DSL's `group, name, version, configuration, classifier, ext`), are read as the named ones (`group = "g", name = "n"`), under a configuration's own name. A group or name the reader cannot read is read as in the string form, in the named form too: a catalogue's entry or a loop's variable leaves the build file unread; any other gives no row (the named form gave a row with no group). In a Groovy file the same text is several notations, which Gradle refuses: no row, as before.
+  - A project's build file whose name the settings give it is read as its build file: `project(':a').buildFileName = 'a.gradle'`, `rootProject.buildFileName = 'main.gradle'`, and the documented loop `rootProject.children.each { p -> p.buildFileName = "${p.name}.gradle" }` (Kotlin: `forEach { it.buildFileName = "${it.name}.gradle.kts" }`), which names the root's direct children included so far. Before, such files were never read. Settings that name build files in a way the reader does not evaluate leave them unread, as before.
+  - Each entry of a project's `plugins {}` block is a row: the plugin's marker, `<id>:<id>.gradle.plugin`, in build scope, at the version written, the settings' `pluginManagement` version, or the catalogue's (`alias(libs.plugins.x)`). Gradle's own plugins, and an id an ancestor project already asks for, give no row. A version the reader cannot read (the Kotlin DSL's own `` `kotlin-dsl` ``, a helper in `pluginManagement`) is withheld.
+
 **0.29.316: the review of 0.29.315, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.1).

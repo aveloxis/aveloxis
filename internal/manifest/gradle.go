@@ -175,7 +175,15 @@ type gradleDecl struct {
 
 // gradleBuild is what one build file says.
 type gradleBuild struct {
-	decls []gradleDecl
+	// probing: a plugins {} alias is being resolved through the accessor
+	// (pluginRow, 0.29.317): a hold the accessor would put on the whole
+	// file (evHold, evCatalogueUnread) is instead this one alias's answer,
+	// probeHeld, and costs the file nothing.
+	probing, probeHeld bool
+	// inPluginRow: pluginRow is adding a plugins {} entry's marker
+	// (noteClasspath tells it from one written as a classpath coordinate).
+	inPluginRow bool
+	decls       []gradleDecl
 	// enforcing: the arguments being read are those of enforcedPlatform(...).
 	enforcing bool
 	// own are the names a file read as syntax (buildSrc constants)
@@ -701,14 +709,27 @@ var gradleNotConfigurations = map[string]bool{
 	"return": true, "assert": true,
 }
 
-// readGradleBuild reads one build file on its own: a build of one project
-// with nothing around it, evaluated as the stages evaluate a project (the
-// file's own statements, in one pass). For the build-file names and for
-// tests of the notations.
+// readGradleBuild reads one Groovy build file on its own: a build of one
+// project with nothing around it, evaluated as the stages evaluate a
+// project (the file's own statements, in one pass). For the build-file
+// names and for tests of the notations.
 func readGradleBuild(content string) *gradleBuild {
+	return readGradleBuildAs(content, false)
+}
+
+// readGradleBuildAs is readGradleBuild for a Groovy or a Kotlin file: a
+// .kts file is read by Kotlin's rules (its positional dependency arguments,
+// its lookups), where it was read as Groovy before 0.29.317 (review of
+// 0.29.317, P1: the positional form was missing from the name inventory and
+// from a file whose project is not known).
+func readGradleBuildAs(content string, kotlin bool) *gradleBuild {
 	e := newGEval(&gradleTree{root: string(filepath.Separator) + "\x00none"}, "")
 	e.staticVars = map[string]string{}
-	const path = "\x00build.gradle"
+	e.alone = true
+	path := "\x00build.gradle"
+	if kotlin {
+		path = "\x00build.gradle.kts"
+	}
 	p := &gProject{path: ":", name: "project", bean: map[string]gVal{}, ext: map[string]gVal{}}
 	e.projects[":"] = p
 	e.order = []*gProject{p}
@@ -912,8 +933,11 @@ func (b *gradleBuild) walk(toks []gradleTok, decls bool) {
 			b.mavenBom(toks, i)
 		case decls && (head == "bomProperty" || head == "bomProperties") && top() == "mavenBom":
 			b.bomProperty(toks, i)
-		case decls && head == "id" && top() == "plugins":
-			b.plugin(toks, i)
+		case decls && top() == "plugins" && (head == "id" || head == "alias" || head == "kotlin" || head == "embeddedKotlin" || (head == "" && t.kind == 'p' && t.text == "`")):
+			if head == "id" {
+				b.plugin(toks, i)
+			}
+			b.pluginRow(toks, i)
 		case !decls && !inDeps && t.kind == 'i':
 			qual := ""
 			if len(quals) > 0 {
@@ -1324,35 +1348,46 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 	}
 	// The map: group: 'g', name: 'a', version: 'v' (Kotlin: group = "g", ...).
 	if args[0].kind == 'i' && len(args) >= 2 && args[1].kind == 'p' && (args[1].text == ":" || args[1].text == "=") {
-		fields := map[string]string{}
-		written := map[string]string{}
-		versionLost := false
-		for _, part := range gradleSplit(args) {
-			if len(part) < 3 || part[0].kind != 'i' {
-				continue
-			}
-			b.lost = false
-			v, w, known := b.value(part[2:])
-			fields[part[0].text], written[part[0].text] = v, w
-			if part[0].text == "version" {
-				versionLost = !known && (b.lost || b.ev != nil)
-			}
+		// In Kotlin a named argument in its own position may come before
+		// positional ones (group = "g", "n", "1.0"; review of 0.29.317, P2).
+		b.fields(config, gradleSplit(args), b.ev != nil && strings.HasSuffix(b.ev.file, ".kts"), platform)
+		return
+	}
+	// Kotlin's positional arguments (0.29.317): implementation("g", "n",
+	// "v"), the DependencyHandler extension's (group, name, version,
+	// configuration, classifier, ext, and a configuring lambda), named ones
+	// after or among them. Gradle 9.9.3 declares g:n:v for it
+	// (summary/_g0lab/oracle-fixtures/0317-plugins-positional-custom.json);
+	// the G0 lab's fourth run found 72 rows of opensearch-java in this form
+	// never read. The Kotlin DSL has no vararg overload, so ANY call of 2 to 7
+	// arguments is this one (review of 0.29.317, P2: a variable or a
+	// concatenated group, a named name, a lambda as the 7th were dropped in
+	// silence); each value is read or withheld by fields, as the named
+	// form's. A first argument that is one written string holding ':' is a
+	// coordinate notation, read as before. In a Groovy file the same text is
+	// several notations, which Gradle refuses: only a .kts file reads it so.
+	//
+	// Round 2 of the review (R2-P1, R2-P2): only a configuration's own name
+	// calls that overload (a helper the build defines, a logger, an extra
+	// property do not: gradleKotlinConfigurationName), and a second
+	// argument that is a lambda, or a trailing comma, makes it one notation
+	// and its configuring lambda (the (notation, Action) overload), read
+	// below as before.
+	if parts := gradleSplit(args); b.ev != nil && strings.HasSuffix(b.ev.file, ".kts") && gradleKotlinConfigurationName(config) {
+		if n := len(parts); n > 0 && len(parts[n-1]) == 0 {
+			parts = parts[:n-1] // a trailing comma
 		}
-		if written["name"] == "" {
+		// Round 8 (R8-1): two parts are (group, name) only when the second
+		// is a written string; a variable or a call there is the configuring
+		// action of the (notation, action) overload (implementation(libs.foo,
+		// noTransitive()), implementation(coord, cfg)), read below.
+		if len(parts) >= 2 && len(parts) <= gradleKotlinPositionalArgs+1 && !gradleLambdaArgument(parts[1]) &&
+			(len(parts) >= 3 || (len(parts[1]) == 1 && parts[1][0].kind == 's') || gradlePositionalPair(parts)) &&
+			!(len(parts[0]) == 1 && parts[0][0].kind == 's' && strings.Contains(parts[0][0].text, ":")) {
+			b.fields(config, parts, true, platform)
 			return
 		}
-		w := written["group"] + ":" + written["name"]
-		if written["version"] != "" {
-			w += ":" + written["version"]
-		}
-		before := len(b.decls)
-		b.add(config, fields["group"], fields["name"], fields["version"], w, platform)
-		if versionLost && len(b.decls) > before {
-			// The version is a variable the build assigns twice with
-			// different values: it has none, and that is said.
-			b.decls[len(b.decls)-1].reason = model.VersionReasonValueNotRead
-		}
-		return
+		args = gradleJoinParts(parts)
 	}
 	// Coordinates, one or several.
 	for _, part := range gradleSplit(args) {
@@ -1365,6 +1400,177 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 		case b.ev != nil:
 			b.evExpressionArgument(config, part, platform)
 		}
+	}
+}
+
+// gradleCoordinateText is a coordinate, or one part of it, as the string
+// form reads it: a string as written (a single-quoted $ a literal), a name
+// as ${name}, + joining them. ok is false for any other token (a call, an
+// operator). The one builder of the text the hold rules read
+// (evInterpolatesCatalogue, evInterpolatesUnread), for the string form and
+// the named and positional forms alike (SR-17; review of 0.29.317, round
+// 4, R4-P1: the named form gave them $n + 'Core' as "$nCore", and a loop's
+// variable was not seen).
+func gradleCoordinateText(toks []gradleTok) (string, bool) {
+	var wb strings.Builder
+	for _, t := range toks {
+		switch {
+		case t.kind == 's' && t.interp:
+			wb.WriteString(t.text)
+		case t.kind == 's':
+			wb.WriteString(strings.ReplaceAll(t.text, "$", "\x00")) // a single-quoted $ is a literal
+		case t.kind == 'i':
+			wb.WriteString("${" + t.text + "}")
+		case t.kind == 'p' && t.text == "+":
+		default:
+			return "", false
+		}
+	}
+	return wb.String(), true
+}
+
+// gradleKotlinConfigurationName: a name the Kotlin DSL's positional
+// dependency overload is called by: a configuration's accessor
+// (implementation, testImplementation, kapt, a source set's
+// <set>Implementation) or the string-invoked "implementation"(..). A helper
+// the build defines, a logger, an extra property, a dotted call: not
+// (review of 0.29.317, round 2, R2-P2: they gave wrong rows). A custom
+// configuration's accessor (jooqRuntime) is not recognised: its positional
+// form gives no row, as before 0.29.317 (a known difference).
+func gradleKotlinConfigurationName(c string) bool {
+	if c == "" || strings.ContainsAny(c, ".()") {
+		return false
+	}
+	switch c {
+	case "api", "implementation", "compileOnly", "compileOnlyApi", "runtimeOnly", "annotationProcessor", "classpath", "developmentOnly":
+		return true
+	}
+	for _, suffix := range []string{"Implementation", "Api", "CompileOnly", "CompileOnlyApi", "RuntimeOnly", "AnnotationProcessor"} {
+		if len(c) > len(suffix) && strings.HasSuffix(c, suffix) {
+			return true
+		}
+	}
+	return strings.HasPrefix(c, "kapt") || strings.HasPrefix(c, "ksp")
+}
+
+// gradleLambdaArgument: an argument that is a lambda ({ .. }, Action<T> { ..
+// }, closureOf<T> { .. }) or empty.
+func gradleLambdaArgument(part []gradleTok) bool {
+	if len(part) == 0 {
+		return true
+	}
+	for _, t := range part {
+		if t.kind == 'p' && t.text == "{" {
+			return true
+		}
+	}
+	return false
+}
+
+// gradleJoinParts puts parts back together with commas (a trailing comma
+// dropped).
+func gradleJoinParts(parts [][]gradleTok) []gradleTok {
+	var out []gradleTok
+	for k, p := range parts {
+		if k > 0 {
+			out = append(out, gradleTok{kind: 'p', text: ","})
+		}
+		out = append(out, p...)
+	}
+	return out
+}
+
+// gradleKotlinPositionalArgs is how many positional dependency arguments
+// the Kotlin DSL's DependencyHandler.<configuration>(group, name, version,
+// configuration, classifier, ext) takes (fields names them).
+const gradleKotlinPositionalArgs = 6
+
+// fields reads one dependency given by its fields: named (group: 'g', name:
+// 'a', version: 'v'; Kotlin's group = "g") or, when positional, by position
+// first (Kotlin's ("g", "a", "v")), named ones after. The one reader of
+// both forms, so a positional argument is read exactly as the same named
+// one (TestKotlinPositionalReadsAsTheNamedForm).
+func (b *gradleBuild) fields(config string, parts [][]gradleTok, positional bool, platform bool) {
+	names := [gradleKotlinPositionalArgs]string{"group", "name", "version", "configuration", "classifier", "ext"}
+	fields := map[string]string{}
+	written := map[string]string{}
+	versionLost, idUnread, idCatalogue := false, false, false
+	idText := map[string]string{} // group and name as the string form reads them
+	for i, part := range parts {
+		field, value := "", part
+		if n := len(part); n > 0 && part[n-1].kind == 'i' && part[n-1].text == "null" &&
+			(n == 1 || n == 3 && part[1].kind == 'p' && (part[1].text == ":" || part[1].text == "=")) {
+			// A literal null: the argument is not given, in every form
+			// (review of 0.29.317, round 5, R5-3: group: null gave no row).
+			// Kotlin refuses a null group or name (Gradle 9.9.3: "Parameter
+			// specified as non-null is null"): no row (round 6, R6-1).
+			nf := ""
+			if n == 3 {
+				nf = part[0].text
+			} else if positional && i < len(names) {
+				nf = names[i]
+			}
+			if (nf == "group" || nf == "name") && b.ev != nil && strings.HasSuffix(b.ev.file, ".kts") {
+				return
+			}
+			continue
+		}
+		switch {
+		case len(part) >= 3 && part[0].kind == 'i' && part[1].kind == 'p' && (part[1].text == ":" || part[1].text == "="):
+			field, value = part[0].text, part[2:]
+		case positional && i < len(names):
+			field = names[i]
+			if len(part) == 1 && part[0].kind == 'i' && part[0].text == "null" {
+				continue // Kotlin's null: the argument is not given
+			}
+			if len(part) > 0 && part[0].kind == 'p' && part[0].text == "{" {
+				continue // the configuring lambda: no field
+			}
+		default:
+			continue
+		}
+		b.lost = false
+		v, w, known := b.value(value)
+		fields[field], written[field] = v, w
+		if field == "version" {
+			versionLost = !known && (b.lost || b.ev != nil)
+		}
+		if (field == "group" || field == "name") && b.ev != nil {
+			idUnread = idUnread || !known
+			// A catalogue's name in a value the reader READ is a local that
+			// shadows it (def libs = [..]): no hold (R4-P2).
+			idCatalogue = idCatalogue || !known && b.evNamesCatalogue(value)
+			if text, ok := gradleCoordinateText(value); ok {
+				idText[field] = text
+			}
+		}
+	}
+	if idUnread || idCatalogue {
+		// A group or name the reader does not read: the string form's one
+		// rule (coordinate; SR-17, review of 0.29.317, rounds 2 and 3:
+		// R2-P3, R3-P1). A catalogue's entry, or a name of no value known (a
+		// loop's variable, a closure's parameter), holds the file; any other
+		// (a value given two values, an expression: grp as String) names
+		// nothing, and the file's other rows stand. Never a row with no
+		// group.
+		if w := idText["group"] + ":" + idText["name"]; idCatalogue || b.evInterpolatesCatalogue(w) || b.evInterpolatesUnread(w) {
+			b.evHold(errGradleDependencyUnread, written["name"])
+		}
+		return
+	}
+	if written["name"] == "" {
+		return
+	}
+	w := written["group"] + ":" + written["name"]
+	if written["version"] != "" {
+		w += ":" + written["version"]
+	}
+	before := len(b.decls)
+	b.add(config, fields["group"], fields["name"], fields["version"], w, platform)
+	if versionLost && len(b.decls) > before {
+		// The version is a variable the build assigns twice with
+		// different values: it has none, and that is said.
+		b.decls[len(b.decls)-1].reason = model.VersionReasonValueNotRead
 	}
 }
 
@@ -1560,7 +1766,14 @@ func (b *gradleBuild) accessor(config, name string, platform bool) {
 				return
 			}
 		}
+		if _, rest, _ := strings.Cut(key, "."); !b.probing && strings.HasPrefix(rest, "plugins.") {
+			// A catalogue's plugin given to a configuration: Gradle refuses
+			// the build (review of 0.29.317, PL9). Only a plugins {} alias
+			// reads it (pluginRow).
+			return
+		}
 		for _, d := range decls {
+			b.noteClasspath(config, d.artifact)
 			d.config, d.platform, d.forSubprojects, d.subOnly = config, platform, b.inShared, b.inSubOnly
 			d.evSite = b.evSiteOf(d.group, d.artifact, config, platform)
 			if b.ev != nil && b.ev.deferred > 0 {
@@ -1669,21 +1882,10 @@ func (b *gradleBuild) coordinate(config string, toks []gradleTok, platform bool)
 	if len(toks) > gradleValueTokens {
 		return // longer than a coordinate can be (gradleValueTokens)
 	}
-	var wb strings.Builder
-	for _, t := range toks {
-		switch {
-		case t.kind == 's' && t.interp:
-			wb.WriteString(t.text)
-		case t.kind == 's':
-			wb.WriteString(strings.ReplaceAll(t.text, "$", "\x00")) // a single-quoted $ is a literal
-		case t.kind == 'i':
-			wb.WriteString("${" + t.text + "}")
-		case t.kind == 'p' && t.text == "+":
-		default:
-			return
-		}
+	written, ok := gradleCoordinateText(toks)
+	if !ok {
+		return
 	}
-	written := wb.String()
 	parts := strings.Split(written, ":")
 	if len(parts) < 2 {
 		if b.ev != nil && b.evInterpolatesCatalogue(written) {
@@ -1770,7 +1972,34 @@ func (b *gradleBuild) add(config, group, artifact, version, written string, plat
 		// not the ones at this point (review 46).
 		d.version, d.reason = "", model.VersionReasonValueNotRead
 	}
+	b.noteClasspath(config, artifact)
 	b.decls = append(b.decls, d)
+}
+
+// noteClasspath is the one place a dependency of the project's buildscript
+// classpath is noted: a jar there may be a plugin, which a descendant's
+// versionless plugins {} entry may then be (pluginSettingsVersion). Called
+// by every writer of a row (add, and the catalogue accessor's: review of
+// 0.29.317, PL4, the accessor's path did not note it).
+func (b *gradleBuild) noteClasspath(config, artifact string) {
+	ev := b.ev
+	if config != "classpath" || ev == nil || ev.target == nil || ev.manifest != ev.target.buildFile {
+		return
+	}
+	if id, marker := strings.CutSuffix(artifact, ".gradle.plugin"); marker {
+		if !b.inPluginRow && !b.probing {
+			// (pluginRow's own: its alias probe, its add, are not this.)
+			// A plugin's marker written as a classpath coordinate: the
+			// plugin is on this classpath, as a plugins {} entry puts it
+			// (round 5, R5-4).
+			if ev.target.pluginIDs == nil {
+				ev.target.pluginIDs = map[string]bool{}
+			}
+			ev.target.pluginIDs[id] = true
+		}
+		return
+	}
+	ev.target.hasClasspath = true
 }
 
 // gradleIsVersion reports whether s is one version: not empty, and not a
@@ -2512,6 +2741,186 @@ func (b *gradleBuild) plugin(toks []gradleTok, i int) {
 	}
 }
 
+// pluginRow is one statement of a project's own plugins {} block as the
+// row of its build script's dependency Gradle declares for it, the plugin's
+// marker <id>:<id>.gradle.plugin (0.29.317; operator: plugins {} entries
+// are rows, as buildscript { classpath } ones are). Gradle 9.9.3's answers
+// (summary/_g0lab/oracle-fixtures/0317-*.json, TestPluginsBlock*):
+//   - a version written, apply false or not: a row of that version (one the
+//     reader cannot read: the row, withheld);
+//   - a core plugin (java, org.gradle.*): no row;
+//   - no version: pluginGivesRow and pluginSettingsVersion;
+//   - alias(libs.plugins.x): the catalogue's entry, through the accessor's
+//     own rules; `kotlin-dsl` and `embedded-kotlin`: the Kotlin DSL's
+//     plugins at the running Gradle's version, which is not read (withheld).
+//
+// Only the project's own build file: a precompiled script plugin's or an
+// applied script's plugins are not the project's rows.
+//
+// Read on its own (readGradleBuild, gEval.alone: a file whose project is
+// not known, gradleEvalDeclared, whose rows are all withheld; the name
+// inventory), only an entry whose version is written, or a Kotlin DSL
+// accessor, gives a row: whether a versionless one is an ancestor's plugin
+// is not known, and no catalogue is read for alias(..).
+func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
+	ev := b.ev
+	if ev == nil || ev.target == nil || ev.deferred > 0 {
+		return
+	}
+	alone := ev.e.alone
+	if !alone && ev.manifest != ev.target.buildFile {
+		return
+	}
+	stmt, _ := b.statement(toks, i)
+	req := gradlePluginRequest(stmt)
+	if !req.ok {
+		return
+	}
+	id, version, reason := req.id, "", ""
+	written := req.version != nil
+	switch {
+	case req.alias != "" && alone:
+		return
+	case req.alias != "":
+		before := len(b.decls)
+		b.probing, b.probeHeld = true, false
+		b.accessor("classpath", req.alias, false)
+		b.probing = false
+		if b.probeHeld || len(b.decls) != before+1 {
+			// No entry, or one the reader does not know (a catalogue it did
+			// not read: vscode-gradle's): its name is not known, so it has
+			// no row, and the file's other rows stand (a known difference).
+			b.decls = b.decls[:before]
+			return
+		}
+		d := b.decls[before]
+		b.decls = b.decls[:before]
+		if !strings.HasSuffix(d.artifact, ".gradle.plugin") {
+			return // a library's accessor: no plugin (Gradle refuses it)
+		}
+		id, version, reason = d.group, d.version, d.reason
+		written = version != "" || reason != ""
+	case req.embedded:
+		// embeddedKotlin("x"): org.jetbrains.kotlin.x at the Kotlin the
+		// running Gradle embeds, which is not read (PL8).
+		reason, written = model.VersionReasonValueNotRead, true
+	case gradleKotlinDslAccessors[req.accessor] != "":
+		id, reason, written = gradleKotlinDslAccessors[req.accessor], model.VersionReasonValueNotRead, true
+	case req.accessor != "":
+		return // Gradle's own plugin, or a precompiled script plugin
+	case req.version != nil:
+		b.lost = false
+		v, _, known := b.value(req.version)
+		if known && gradleIsVersion(v) {
+			version = v
+		} else {
+			reason = model.VersionReasonValueNotRead
+		}
+	}
+	if id == "" || gradleCorePlugin(id) || (alone && !written) {
+		return
+	}
+	if !alone {
+		if !b.pluginGivesRow(id, written) {
+			return
+		}
+		if !written {
+			version, reason = b.pluginSettingsVersion(id)
+		} else if b.ev.e.pmOverrides && reason == "" {
+			// The settings may override a version written here (a
+			// resolutionStrategy's useVersion or useModule): withheld
+			// (review of 0.29.317, round 7, R7-1: 1.0 stored where Gradle
+			// declares 1.1; round 8: only that, not every unread
+			// pluginManagement statement, gradleSettingsOverridePlugins).
+			version, reason = "", model.VersionReasonValueNotRead
+		}
+	}
+	if version == "_" {
+		// refreshVersions' placeholder: the version comes from its settings
+		// plugin. Withheld whatever gave it (the build file, a catalogue
+		// entry, pluginManagement; review of 0.29.317, rounds 9 and 10).
+		version, reason = "", model.VersionReasonValueNotRead
+	}
+	coord := id + ":" + id + ".gradle.plugin"
+	before := len(b.decls)
+	b.inPluginRow = true
+	b.add("classpath", id, id+".gradle.plugin", version, coord+":"+version, false)
+	b.inPluginRow = false
+	if len(b.decls) > before {
+		d := &b.decls[len(b.decls)-1]
+		d.versionWritten = true // no platform answers for a plugin's marker
+		if reason != "" {
+			d.version, d.reason = "", reason
+		}
+	}
+}
+
+// gradleKotlinDslAccessors are the Kotlin DSL's own plugin accessors and
+// their ids (Gradle 9.9.3's KotlinDependencyExtensionsKt): each brings the
+// Kotlin DSL plugins at the running Gradle's version, which is not read.
+var gradleKotlinDslAccessors = map[string]string{
+	"kotlin-dsl": "org.gradle.kotlin.kotlin-dsl", "embedded-kotlin": "org.gradle.kotlin.embedded-kotlin",
+	"kotlin-dsl-base": "org.gradle.kotlin.kotlin-dsl.base", "kotlin-dsl-precompiled-script-plugins": "org.gradle.kotlin.kotlin-dsl.precompiled-script-plugins",
+}
+
+// pluginGivesRow records that the target project asks for the plugin id,
+// and says whether its entry gives a row. Gradle 9.9.3 declares no
+// marker when the plugin is already on the project's or an ancestor's
+// classpath, a version written or not; (a plugins {} block there asked for it, applied
+// or not), nor for a precompiled script plugin of buildSrc, nor when
+// nothing gives a version (an included build's plugin); it does when the
+// settings' pluginManagement gives one (0317-plugin-inheritance.json).
+func (b *gradleBuild) pluginGivesRow(id string, written bool) bool {
+	e, target := b.ev.e, b.ev.target
+	onClasspath := false
+	for p := target; p != nil; p = p.parent {
+		// Every ancestor is evaluated before the project, as Gradle
+		// configures it (gEval.evaluate; round 2, R2-1).
+		onClasspath = onClasspath || p.pluginIDs[id]
+	}
+	// The settings' own plugins are on every project's classpath (round 5,
+	// R5-3).
+	onClasspath = onClasspath || e.settingsPluginIDs[id]
+	if target.pluginIDs == nil {
+		target.pluginIDs = map[string]bool{}
+	}
+	target.pluginIDs[id] = true
+	if onClasspath {
+		// Already on the classpath of the project or an ancestor: no marker,
+		// a version written or not (Gradle 9.9.3; review of 0.29.317, PL1:
+		// the catalogue's alias in the root and again in a child).
+		return false
+	}
+	if written {
+		return true
+	}
+	if _, script := e.scripts[id]; script {
+		return false
+	}
+	_, given := e.pmPlugins[id]
+	return given || e.pmUnknown
+}
+
+// pluginSettingsVersion is a versionless entry's version: the settings'
+// pluginManagement one; withheld when that was not read, or when a jar on a
+// buildscript classpath of the project or above may be the plugin (then
+// Gradle declares no marker, or one of the settings' version: which, is not
+// read).
+func (b *gradleBuild) pluginSettingsVersion(id string) (version, reason string) {
+	e, target := b.ev.e, b.ev.target
+	classpathAbove := false
+	for p := target; p != nil; p = p.parent {
+		classpathAbove = classpathAbove || p.hasClasspath
+	}
+	// e.pmOverrides: a resolution strategy anywhere in the settings (an
+	// applied script, a dotted statement, a hook) overrides this version
+	// as it does a written one (review of 0.29.317, round 11, R11-1).
+	if pv, given := e.pmPlugins[id]; given && pv.known && !e.pmOverrides && !classpathAbove && !e.settingsClasspath && !e.buildLogicClasspath() {
+		return pv.v, ""
+	}
+	return "", model.VersionReasonValueNotRead
+}
+
 // springBootBOM adds the BOM the Spring Boot plugin brings: when the
 // dependency-management plugin is applied beside it, the build's
 // dependencies are managed by spring-boot-dependencies at the plugin's own
@@ -2539,11 +2948,20 @@ func (b *gradleBuild) platformDecls() []gradleDecl {
 	return append(append(out, b.boms...), b.managed...)
 }
 
-// parseBuildGradle extracts dependency names from build.gradle /
-// build.gradle.kts.
+// parseBuildGradle extracts dependency names from build.gradle.
 func parseBuildGradle(content string) []string {
+	return gradleNames(readGradleBuild(content))
+}
+
+// parseBuildGradleKts extracts dependency names from build.gradle.kts, read
+// as Kotlin (0.29.317).
+func parseBuildGradleKts(content string) []string {
+	return gradleNames(readGradleBuildAs(content, true))
+}
+
+func gradleNames(b *gradleBuild) []string {
 	var names []string
-	for _, d := range readGradleBuild(content).decls {
+	for _, d := range b.decls {
 		names = append(names, d.group+":"+d.artifact)
 	}
 	return names
@@ -2690,4 +3108,20 @@ func (b *gradleBuild) repositoryURL(args, body []gradleTok) (address string, rea
 		start = false
 	}
 	return "", false
+}
+
+// gradlePositionalPair: two parts that are (group, name), not a notation and
+// its configuring action (review of 0.29.317, round 9, R9-1): the first is
+// one written string with no ':' (Gradle refuses it as a notation, so it
+// can only be a group), or the second is a name = argument (the action's
+// parameter is dependencyConfiguration).
+func gradlePositionalPair(parts [][]gradleTok) bool {
+	if len(parts) != 2 {
+		return false
+	}
+	if p := parts[0]; len(p) == 1 && p[0].kind == 's' && !strings.Contains(p[0].text, ":") {
+		return true
+	}
+	p := parts[1]
+	return len(p) >= 2 && p[0].kind == 'i' && p[0].text == "name" && p[1].kind == 'p' && p[1].text == "="
 }

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.316 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.317 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=660d6c5d"></script>
+      <script src="../_static/documentation_options.js?v=c275e844"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2428,8 +2428,142 @@ million extra-property names across its projects, and project directories no lon
 4096 bytes; past any of them nothing is taken from the build and the file is reported as
 not read (derived from the reading process’s 180 s and 2048 MiB limits, a quarter of each,
 and pinned by hostile inputs under 1 MB).</p>
+<p><strong>Forms read since 0.29.317</strong> (checked against Gradle 9.9.3 on fixtures of each form, and
+measured on the G0 lab’s 16 built repositories: no right row became wrong or withheld, and
+no file became unread).</p>
+<ul class="simple">
+<li><p><strong>Kotlin’s positional dependency arguments.</strong> <code class="docutils literal notranslate"><span class="pre">implementation(&quot;g&quot;,</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">&quot;1.0&quot;)</span></code> (the
+Kotlin DSL’s <code class="docutils literal notranslate"><span class="pre">group,</span> <span class="pre">name,</span> <span class="pre">version,</span> <span class="pre">configuration,</span> <span class="pre">classifier,</span> <span class="pre">ext</span></code> and a configuring
+lambda, named arguments among them) is read as <code class="docutils literal notranslate"><span class="pre">implementation(group</span> <span class="pre">=</span> <span class="pre">&quot;g&quot;,</span> <span class="pre">name</span> <span class="pre">=</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">version</span> <span class="pre">=</span> <span class="pre">&quot;1.0&quot;)</span></code>: the same row, version and reason. It is read only where a
+configuration’s own name calls it: <code class="docutils literal notranslate"><span class="pre">implementation</span></code>, <code class="docutils literal notranslate"><span class="pre">api</span></code>, <code class="docutils literal notranslate"><span class="pre">compileOnly</span></code>,
+<code class="docutils literal notranslate"><span class="pre">runtimeOnly</span></code>, <code class="docutils literal notranslate"><span class="pre">annotationProcessor</span></code>, <code class="docutils literal notranslate"><span class="pre">kapt</span></code>, <code class="docutils literal notranslate"><span class="pre">ksp</span></code>, a source set’s <code class="docutils literal notranslate"><span class="pre">&lt;set&gt;Implementation</span></code>
+and the like, and the string-invoked <code class="docutils literal notranslate"><span class="pre">&quot;implementation&quot;(..)</span></code>. A call of another name (a
+helper the build defines, <code class="docutils literal notranslate"><span class="pre">logger.lifecycle(..)</span></code>) declares nothing. One notation followed
+by a lambda in the parentheses (<code class="docutils literal notranslate"><span class="pre">implementation(libs.x,</span> <span class="pre">{</span> <span class="pre">..</span> <span class="pre">})</span></code>), or by a trailing
+comma, is that one dependency. A group or name the reader cannot read is read as in the
+string form <code class="docutils literal notranslate"><span class="pre">&quot;g:n:1.0&quot;</span></code>, in the named form too: a catalogue’s entry, or a name of no
+value known (a loop’s variable, a local given two values, a Groovy local holding <code class="docutils literal notranslate"><span class="pre">null</span></code>), leaves
+the build file unread; any other (an expression, <code class="docutils literal notranslate"><span class="pre">grp</span> <span class="pre">as</span> <span class="pre">String</span></code>) gives no row, never a
+row with no group. A literal <code class="docutils literal notranslate"><span class="pre">null</span></code> is an argument not given, in every form; in Kotlin a
+<code class="docutils literal notranslate"><span class="pre">null</span></code> group or name gives no row (Gradle refuses the build). A <code class="docutils literal notranslate"><span class="pre">.kts</span></code> file is
+read as Kotlin also where it is read on its own (the name inventory, a file whose project
+is not known). In a Groovy build file the same text is several notations, which Gradle
+refuses, and gives no row.</p></li>
+<li><p><strong>Build files the settings name.</strong> A project’s build file whose name the settings give it
+is read as that project’s build file: <code class="docutils literal notranslate"><span class="pre">project(':a').buildFileName</span> <span class="pre">=</span> <span class="pre">'a.gradle'</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rootProject.buildFileName</span> <span class="pre">=</span> <span class="pre">'main.gradle'</span></code>, and the loop Gradle’s documentation shows,
+<code class="docutils literal notranslate"><span class="pre">rootProject.children.each</span> <span class="pre">{</span> <span class="pre">p</span> <span class="pre">-&gt;</span> <span class="pre">p.buildFileName</span> <span class="pre">=</span> <span class="pre">&quot;${p.name}.gradle&quot;</span> <span class="pre">}</span></code> (Kotlin:
+<code class="docutils literal notranslate"><span class="pre">forEach</span> <span class="pre">{</span> <span class="pre">it.buildFileName</span> <span class="pre">=</span> <span class="pre">&quot;${it.name}.gradle.kts&quot;</span> <span class="pre">}</span></code>), which names the root’s direct
+children included before it (not a grandchild, not a project included after the loop,
+as Gradle runs it). A child the settings rename (<code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span></code>, <code class="docutils literal notranslate"><span class="pre">setName(..)</span></code>, a loop
+assigning names) keeps <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code>, but such a loop names its file after its new
+name, which the reader does not follow: the loop does not name it. A literal name in the
+loop (<code class="docutils literal notranslate"><span class="pre">it.buildFileName</span> <span class="pre">=</span> <span class="pre">'custom.gradle'</span></code>) names every child’s file. A file the
+settings name is a manifest like <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> (it is
+recorded as not read when it is too large). Settings that name build files in a way the
+reader does not evaluate (a scan of the file tree, a helper function, any other loop
+body) leave those files unread, as before 0.29.317. The name inventory
+(<code class="docutils literal notranslate"><span class="pre">repo_dependencies</span></code>) still counts only files named <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> and
+<code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code>.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entries are rows</strong>, as <code class="docutils literal notranslate"><span class="pre">buildscript</span> <span class="pre">{</span> <span class="pre">dependencies</span> <span class="pre">{</span> <span class="pre">classpath</span> <span class="pre">..</span> <span class="pre">}</span> <span class="pre">}</span></code>
+ones are: Gradle puts each plugin’s <em>marker</em>, <code class="docutils literal notranslate"><span class="pre">&lt;id&gt;:&lt;id&gt;.gradle.plugin</span></code>, on the
+project’s build-script classpath. The row is that coordinate, in build scope, at the
+version written (<code class="docutils literal notranslate"><span class="pre">id</span> <span class="pre">'x'</span> <span class="pre">version</span> <span class="pre">'1.0'</span></code>, <code class="docutils literal notranslate"><span class="pre">id(&quot;x&quot;).version(&quot;1.0&quot;)</span></code>, <code class="docutils literal notranslate"><span class="pre">kotlin(&quot;jvm&quot;)</span> <span class="pre">version</span> <span class="pre">&quot;..&quot;</span></code> for <code class="docutils literal notranslate"><span class="pre">org.jetbrains.kotlin.jvm</span></code>), <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">false</span></code> or not; or, with no
+version written, at the version the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">}</span> <span class="pre">}</span></code> gives
+(a <code class="docutils literal notranslate"><span class="pre">val</span> <span class="pre">v:</span> <span class="pre">String</span> <span class="pre">by</span> <span class="pre">settings</span></code> there is the settings’ property <code class="docutils literal notranslate"><span class="pre">v</span></code>); or the
+catalogue’s entry for <code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code> (its <code class="docutils literal notranslate"><span class="pre">version</span></code>, <code class="docutils literal notranslate"><span class="pre">strictly</span></code> or <code class="docutils literal notranslate"><span class="pre">require</span></code>;
+a <code class="docutils literal notranslate"><span class="pre">prefer</span></code> alone is no version, as for Gradle). Gradle’s own plugins (<code class="docutils literal notranslate"><span class="pre">java</span></code>,
+<code class="docutils literal notranslate"><span class="pre">`java-library`</span></code>, <code class="docutils literal notranslate"><span class="pre">org.gradle.*</span></code>) give no row. An entry gives no row when the
+project or an ancestor already asks for that plugin (it is on that classpath; Gradle
+configures every ancestor first, <code class="docutils literal notranslate"><span class="pre">evaluationDependsOn</span></code> included), a version written or
+not; an entry with no version gives none either when it is a precompiled script plugin
+of <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code>, or when nothing gives it a version (a plugin of an included build). The
+Kotlin DSL’s own <code class="docutils literal notranslate"><span class="pre">`kotlin-dsl`</span></code>, <code class="docutils literal notranslate"><span class="pre">`embedded-kotlin`</span></code>, <code class="docutils literal notranslate"><span class="pre">`kotlin-dsl-base`</span></code>
+and <code class="docutils literal notranslate"><span class="pre">`kotlin-dsl-precompiled-script-plugins`</span></code>, and <code class="docutils literal notranslate"><span class="pre">embeddedKotlin(&quot;x&quot;)</span></code>, are rows
+whose version, the one that ships with the Gradle that runs the build, is withheld; so
+is a version the reader cannot read, and one that is not one version (<code class="docutils literal notranslate"><span class="pre">1.+</span></code>, a range).
+A marker is published on the Gradle Plugin Portal, not Maven Central: its libyear is not
+looked up there.</p></li>
+</ul>
 <p><strong>Known differences from Gradle.</strong></p>
 <ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code> into a catalogue the reader does not read (a version under a
+condition, as in <code class="docutils literal notranslate"><span class="pre">plugin('x',</span> <span class="pre">'id').version(cond</span> <span class="pre">?</span> <span class="pre">'1'</span> <span class="pre">:</span> <span class="pre">'2')</span></code>) gives no row: the
+plugin’s id is not known. The build file’s other rows are read.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> holds a
+<code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, a condition, a call, a local that is not <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or a
+<code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, is a row with its version withheld. An entry
+with a version written there is withheld only where the settings mention
+<code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, <code class="docutils literal notranslate"><span class="pre">eachPlugin</span></code>, <code class="docutils literal notranslate"><span class="pre">useVersion</span></code> or <code class="docutils literal notranslate"><span class="pre">useModule</span></code> anywhere (a
+<code class="docutils literal notranslate"><span class="pre">settingsEvaluated</span></code> hook too), or hold any <code class="docutils literal notranslate"><span class="pre">apply</span></code> (a script applied in any spelling may
+hold one; <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">false</span></code> and Kotlin’s <code class="docutils literal notranslate"><span class="pre">.apply</span> <span class="pre">{</span> <span class="pre">}</span></code> withhold too): those override a
+written version, and a version <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>’s <code class="docutils literal notranslate"><span class="pre">plugins</span></code> give an entry with none. A
+script run without the word <code class="docutils literal notranslate"><span class="pre">apply</span></code> (<code class="docutils literal notranslate"><span class="pre">evaluate</span></code>, <code class="docutils literal notranslate"><span class="pre">invokeMethod</span></code>) is not seen. Where a
+hook or an applied script holds the strategy or a <code class="docutils literal notranslate"><span class="pre">pluginManagement</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">}</span></code>, an
+entry with no version that the settings’ own block does not list gives no row. A settings plugin applied through the settings’
+<code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">}</span></code> that sets one is not seen: the written version is stored. refreshVersions’
+placeholder (<code class="docutils literal notranslate"><span class="pre">version</span> <span class="pre">'_'</span></code>) is withheld wherever it is written (the build file, a
+catalogue entry, <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>). So is one where a jar on a build-script classpath of the
+project or above, or on the settings’ own build script classpath (anything in the
+settings’ <code class="docutils literal notranslate"><span class="pre">buildscript</span> <span class="pre">{</span> <span class="pre">}</span></code> but its repositories), may be the plugin, and one in a build
+whose <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> has a <code class="docutils literal notranslate"><span class="pre">dependencies</span></code> or <code class="docutils literal notranslate"><span class="pre">configurations</span></code> block, an applied script, a
+plugin of its own (<code class="docutils literal notranslate"><span class="pre">gradlePlugin</span> <span class="pre">{</span> <span class="pre">}</span></code>, a plugin descriptor), a plugin applied that is not
+Gradle’s, its <code class="docutils literal notranslate"><span class="pre">sourceSets</span></code> or <code class="docutils literal notranslate"><span class="pre">jar</span></code> configured, or a build file or descriptor the reader
+may not read (a link out of the clone) (any of them may put the plugin on every project’s
+classpath; a <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> of <code class="docutils literal notranslate"><span class="pre">compileOnly</span></code> dependencies alone is withheld too). A plugin
+the settings’ own <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">}</span></code> block applies gives no row in any project. Gradle
+declares the settings’ version, or no marker at all.</p></li>
+<li><p>A plugin an included build defines itself (<code class="docutils literal notranslate"><span class="pre">gradlePlugin</span> <span class="pre">{</span> <span class="pre">}</span></code> there) is taken from
+that build, and Gradle declares no marker for it: the reader gives a marker row with the
+version written or the settings’ version.</p></li>
+<li><p>In Kotlin, a positional or named-argument call inside <code class="docutils literal notranslate"><span class="pre">constraints</span> <span class="pre">{</span> <span class="pre">}</span></code>
+(<code class="docutils literal notranslate"><span class="pre">implementation(&quot;g&quot;,</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">&quot;1.0&quot;)</span></code>, <code class="docutils literal notranslate"><span class="pre">implementation(group</span> <span class="pre">=</span> <span class="pre">&quot;g&quot;,</span> <span class="pre">name</span> <span class="pre">=</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">..)</span></code>)
+is the dependency handler’s, not the constraint handler’s: Gradle declares a dependency.
+The reader gives no row. Nor does the positional form of a configuration the build
+creates itself (<code class="docutils literal notranslate"><span class="pre">jooqRuntime(&quot;g&quot;,</span> <span class="pre">&quot;n&quot;,</span> <span class="pre">&quot;1.0&quot;)</span></code>), a <code class="docutils literal notranslate"><span class="pre">dependencyNotation</span> <span class="pre">=</span></code> argument, a
+call through <code class="docutils literal notranslate"><span class="pre">dependencies.</span></code> or <code class="docutils literal notranslate"><span class="pre">this.</span></code>, or a helper function the build defines. A
+notation followed by a configuring action held in a <code class="docutils literal notranslate"><span class="pre">val</span></code> (<code class="docutils literal notranslate"><span class="pre">implementation(&quot;g:n:1.0&quot;,</span> <span class="pre">noTx)</span></code>) leaves the build file unread. Two arguments are read as group and name only when
+the second is a written string, the first a written string with no <code class="docutils literal notranslate"><span class="pre">:</span></code>, or the second a
+<code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span></code> argument; otherwise they are a notation and its configuring action
+(<code class="docutils literal notranslate"><span class="pre">implementation(grp,</span> <span class="pre">art)</span></code> gives no row). A positional call whose first argument is a
+call (<code class="docutils literal notranslate"><span class="pre">property(&quot;g&quot;)</span> <span class="pre">as</span> <span class="pre">String</span></code>) gives no row, and <code class="docutils literal notranslate"><span class="pre">platform(..)</span></code> followed by a
+configuring action gives no row for the platform.</p></li>
+<li><p>A settings file that applies a script (<code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span> <span class="pre">'gradle/names.gradle'</span></code>) is read
+without it: projects or build-file names the script sets are not seen.</p></li>
+<li><p>Where the settings name the children’s files in a loop (by <code class="docutils literal notranslate"><span class="pre">${p.name}</span></code>, or one literal
+name for every child), any other mention of the word <code class="docutils literal notranslate"><span class="pre">name</span></code> in the settings (a rename
+of any form, <code class="docutils literal notranslate"><span class="pre">['name']</span></code>, a repository’s or an included build’s <code class="docutils literal notranslate"><span class="pre">name</span></code>,
+<code class="docutils literal notranslate"><span class="pre">gradle.ext.name</span></code>, <code class="docutils literal notranslate"><span class="pre">rootProject.setName</span></code>, a read of <code class="docutils literal notranslate"><span class="pre">project.name</span></code>), any
+<code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> or <code class="docutils literal notranslate"><span class="pre">projectDir</span></code> outside the loop itself, and any <code class="docutils literal notranslate"><span class="pre">apply</span></code> in them leave
+the loop unread, as before 0.29.317: a rename is not followed, so none is assumed
+absent. The files the loop would name are not read, nor a file named before the loop;
+a child’s default <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> is read, as before 0.29.317, though Gradle reads the
+named one. <code class="docutils literal notranslate"><span class="pre">rootProject.name</span> <span class="pre">=</span> <span class="pre">..</span></code> alone is read as the root’s name. A rename that never
+writes the word (a name built from strings, reflection,
+<code class="docutils literal notranslate"><span class="pre">Eval</span></code>, a local named <code class="docutils literal notranslate"><span class="pre">rootProject</span></code>) is not seen.</p></li>
+<li><p>In an interpolated coordinate, a bare <code class="docutils literal notranslate"><span class="pre">$name</span></code> followed by more text in another string
+(<code class="docutils literal notranslate"><span class="pre">&quot;com.x:$n&quot;</span> <span class="pre">+</span> <span class="pre">&quot;x:1.0&quot;</span></code>) is read as the longer name (<code class="docutils literal notranslate"><span class="pre">$nx</span></code>), and Kotlin’s <code class="docutils literal notranslate"><span class="pre">&quot;$n.core&quot;</span></code> is
+read as Groovy’s property path: a wrong value where that name is known, no row where it
+is a loop’s variable. The same as before 0.29.317.</p></li>
+<li><p>A build-file name the settings give in a form the reader does not read (a value it
+cannot read, <code class="docutils literal notranslate"><span class="pre">setBuildFileName(..)</span></code>, a loop over a file tree, a <code class="docutils literal notranslate"><span class="pre">findProject(..)</span></code>
+result) is not seen: the project’s <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code>, where there is one beside the named
+file, is read as its build file, as before 0.29.317. An unread build script of the root
+or of a parent is read as declaring nothing for its subprojects (the same as any build
+file the reader leaves unread above them).</p></li>
+<li><p>A map entry by subscript in a dependency’s named arguments (<code class="docutils literal notranslate"><span class="pre">group:</span> <span class="pre">lib['group']</span></code>)
+is not read: the dependency gives no row.</p></li>
+<li><p>In a process with a memory limit, a Gradle file the evaluation opens is refused when
+reading it could pass the memory left (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>), and the
+build files depending on it are reported not read. Files other than <code class="docutils literal notranslate"><span class="pre">*.gradle</span></code>
+(<code class="docutils literal notranslate"><span class="pre">*.gradle.kts</span></code>, catalogues, <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code>) are priced at the costliest
+unmeasured manifest, so at a limit far below the default they are refused sooner than
+their real cost would need.</p></li>
+<li><p>Map notation given as one argument (<code class="docutils literal notranslate"><span class="pre">implementation([group:</span> <span class="pre">'g',</span> <span class="pre">name:</span> <span class="pre">'n',</span> <span class="pre">version:</span> <span class="pre">'1.0'])</span></code>, a list of such maps, or a map held in a variable: <code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">m</span> <span class="pre">=</span> <span class="pre">[..];</span> <span class="pre">implementation</span> <span class="pre">m</span></code>) gives no row.</p></li>
+<li><p>A dependency given as a quoted entry of a map held in a variable
+(<code class="docutils literal notranslate"><span class="pre">Map</span> <span class="pre">m</span> <span class="pre">=</span> <span class="pre">rootProject.ext.deps;</span> <span class="pre">implementation</span> <span class="pre">m.'json'</span></code>) gives no row: the form is not
+read (found by the G0 lab in Open-MBEE’s sync-service, whose build files are all of this
+form).</p></li>
 <li><p>A plugin published on a repository is taken to set no project property a declaration
 reads; only the build’s own plugins (in <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code>) are treated as unknown code.</p></li>
 <li><p>A declaration under a condition the reader cannot decide is stored with its version, as a
@@ -2588,8 +2722,8 @@ spread or interpolated (<code class="docutils literal notranslate"><span class="
 (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">x</span> <span class="pre">=</span> <span class="pre">'g:a:1.0';</span> <span class="pre">implementation</span> <span class="pre">&quot;${x}&quot;</span></code>), an entry of a local that is not a
 literal map (<code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">HashMap()</span></code>, <code class="docutils literal notranslate"><span class="pre">mutableMapOf&lt;..&gt;()</span></code>, <code class="docutils literal notranslate"><span class="pre">.toMutableMap()</span></code>), a map read by
 a method (<code class="docutils literal notranslate"><span class="pre">v.get('kx')</span></code>, <code class="docutils literal notranslate"><span class="pre">v.kx.toString()</span></code>, Kotlin’s <code class="docutils literal notranslate"><span class="pre">getValue</span></code>), and map notation
-whose name or group the reader cannot evaluate (<code class="docutils literal notranslate"><span class="pre">name:</span> <span class="pre">n</span></code> with <code class="docutils literal notranslate"><span class="pre">n</span></code> computed; a group
-it cannot read leaves the group empty). <strong>Known wrong values</strong>: a value
+whose name or group the reader cannot evaluate (<code class="docutils literal notranslate"><span class="pre">name:</span> <span class="pre">n</span></code> with <code class="docutils literal notranslate"><span class="pre">n</span></code> computed; since
+0.29.317 no row is given then, never one with no group). <strong>Known wrong values</strong>: a value
 holding a <code class="docutils literal notranslate"><span class="pre">:</span></code> interpolated into one part of a coordinate (<code class="docutils literal notranslate"><span class="pre">def</span> <span class="pre">g</span> <span class="pre">=</span> <span class="pre">'g:q';</span> <span class="pre">implementation</span> <span class="pre">&quot;${g}:2.0&quot;</span></code>) is split where the text is, not where Gradle splits the
 result; a write into a local map’s entry inside a configuring block (<code class="docutils literal notranslate"><span class="pre">dependencies</span> <span class="pre">{</span> <span class="pre">v.kx</span> <span class="pre">=</span> <span class="pre">'g:q:2.0';</span> <span class="pre">implementation</span> <span class="pre">v.kx</span> <span class="pre">}</span></code>) is not seen, and the entry’s earlier value
 is read; and a local map’s entry written inside <code class="docutils literal notranslate"><span class="pre">ext</span> <span class="pre">{</span> <span class="pre">}</span></code> is taken as the project’s
@@ -2703,7 +2837,16 @@ bound for the whole reading.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">replaceAll</span></code> with two arguments on a name not known to be a string, and <code class="docutils literal notranslate"><span class="pre">it</span></code> inside
 <code class="docutils literal notranslate"><span class="pre">with</span></code> on the project’s extra properties, are taken to write.</p></li>
 <li><p>A project’s build file named with <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> other than <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> or
-<code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code> is not read.</p></li>
+<code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code> is read only where the settings name it in a form the reader
+evaluates (since 0.29.317) and change it nowhere else: any other <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code>,
+<code class="docutils literal notranslate"><span class="pre">setBuildFileName</span></code>, <code class="docutils literal notranslate"><span class="pre">projectDir</span></code> or <code class="docutils literal notranslate"><span class="pre">setProjectDir</span></code> in the settings (a <code class="docutils literal notranslate"><span class="pre">findProject</span></code>, a
+setter, an undecided <code class="docutils literal notranslate"><span class="pre">if</span></code>, a hook, a loop the reader does not read, a later run of the
+same statement it cannot decide), an <code class="docutils literal notranslate"><span class="pre">apply</span></code> or a <code class="docutils literal notranslate"><span class="pre">return</span></code> makes the reader read the
+names as 0.29.316 did: only <code class="docutils literal notranslate"><span class="pre">project(':x').buildFileName</span></code> counts (its
+script runs as the project’s, and a file other than <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> or
+<code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code> is not read as a manifest, nor the default file beside it); a
+name given as the root’s or by a loop is the default again. A <code class="docutils literal notranslate"><span class="pre">hasProperty</span></code> of a local, or of a property set
+only under an undecided condition, is taken as present, and <code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootProject.projectDir,</span> <span class="pre">..)</span></code> is taken from the build’s root, not a moved root project’s directory.</p></li>
 <li><p>A hasProperty of a known-absent name in the settings file is not known either, except
 for the build’s <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code> and the settings’ own names.</p></li>
 </ul>

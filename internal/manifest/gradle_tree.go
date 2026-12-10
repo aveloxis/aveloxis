@@ -54,6 +54,8 @@ type gradleTree struct {
 	// evals are the builds the one-pass reader evaluated, by root
 	// (gradle_eval.go).
 	evals map[string]*gEval
+	// isRoot keeps gradleIsBuildRoot's answer per directory.
+	isRoot map[string]bool
 }
 
 // errGradleBuildPartUnread: a file the build file depends on is too large,
@@ -252,6 +254,94 @@ func readGradleCatalogue(name, content string) (vars map[string]string, libs map
 	}
 	for key, d := range byAlias {
 		libs[name+"."+key] = []gradleDecl{d}
+	}
+	// [plugins] (0.29.317): alias(libs.plugins.x) in a plugins {} block is
+	// the plugin's marker, id:id.gradle.plugin at the entry's version,
+	// filed under name.plugins.<alias> for the accessor's own rules
+	// (gradleBuild.pluginRow). A library alias never begins with
+	// "plugins" (gradleAliasAccepted), so the two cannot meet. Two aliases
+	// that normalize alike: two ids, none; one id, two versions, withheld.
+	plugins := map[string]gradleDecl{}
+	pluginClash, pluginDisagree := map[string]bool{}, map[string]bool{}
+	// A plugin's version (review of 0.29.317, PL2, PL3): a prefer alone is
+	// no version (Gradle refuses it, or takes pluginManagement's); one that
+	// is not one version (1.+, a range) is the row, withheld, never "".
+	pluginRaw := func(f map[string]string) string {
+		for _, k := range []string{"", "strictly", "require"} {
+			if f[k] != "" {
+				return f[k]
+			}
+		}
+		return ""
+	}
+	rawVersions := map[string]string{}
+	for alias, raw := range sections["versions"] {
+		key := gradleAccessor(alias)
+		r := pluginRaw(gradleTOMLValue(raw, gradleCatalogueDepth))
+		if prev, seen := rawVersions[key]; seen && prev != r {
+			r = "\x00" // two values: not known
+		}
+		rawVersions[key] = r
+	}
+	for alias, raw := range sections["plugins"] {
+		f := gradleTOMLValue(raw, gradleCatalogueDepth)
+		var d gradleDecl
+		written := ""
+		if s, plain := f[""]; plain { // alias = "id:version"
+			d.group, written, _ = strings.Cut(s, ":")
+		} else {
+			d.group = f["id"]
+			if ref := f["version.ref"]; ref != "" {
+				r, ok := rawVersions[gradleAccessor(ref)]
+				written = r
+				if !ok {
+					written = "\x00"
+				}
+			} else {
+				sub := map[string]string{}
+				for key, v := range f {
+					if key == "version" {
+						sub[""] = v
+					} else if rest, ok := strings.CutPrefix(key, "version."); ok {
+						sub[rest] = v
+					}
+				}
+				written = pluginRaw(sub)
+			}
+		}
+		switch {
+		case written == "":
+		case gradleIsVersion(written):
+			d.version = written
+		default:
+			d.reason = model.VersionReasonValueNotRead
+		}
+		if d.group == "" || strings.ContainsAny(d.group, ":$ ") {
+			continue
+		}
+		d.artifact, d.versionWritten = d.group+".gradle.plugin", true
+		d.written = d.group + ":" + d.artifact
+		if d.version != "" {
+			d.written += ":" + d.version
+		}
+		key := gradleAccessor(alias)
+		if prev, seen := plugins[key]; seen {
+			// Decided whatever the map's order: two ids, no entry; one id
+			// and two versions, the version withheld.
+			pluginClash[key] = pluginClash[key] || prev.group != d.group
+			pluginDisagree[key] = pluginDisagree[key] || prev.version != d.version || prev.reason != d.reason
+		}
+		plugins[key] = d
+	}
+	for key, d := range plugins {
+		if pluginClash[key] {
+			continue
+		}
+		if pluginDisagree[key] {
+			d.version, d.reason = "", model.VersionReasonValueNotRead
+			d.written = d.group + ":" + d.artifact
+		}
+		libs[name+".plugins."+key] = []gradleDecl{d}
 	}
 	bundles := map[string][]gradleDecl{}
 	members := map[string]string{}    // what each bundle names, as a set, to see two that normalize alike

@@ -195,7 +195,10 @@ cat:multi-line@5.10.0 runtime
 cat:no-version@ runtime
 cat:plain@1.0 dev
 cat:plain@1.0 runtime
-cat:ranged@ runtime`)
+cat:ranged@ runtime
+org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin@5.10.0 build`)
+	// (0.29.317: the plugins {} block's alias is the plugin's marker, at the
+	// catalogue's version.ref, as Gradle 9.9.3 declares it; TestPluginsBlock*.)
 	// Without a catalogue an accessor declares nothing, and nothing fails.
 	wantGradleTree(t, "no catalogue", map[string]string{"build.gradle": "dependencies { implementation libs.guava\n implementation 'real:one:1' }"}, "build.gradle", `real:one@1 runtime`)
 }

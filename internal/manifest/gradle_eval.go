@@ -388,6 +388,9 @@ type gEval struct {
 // settings loop whose body is one long include, 4e8 in 15.3 s,
 // TestTheGradleEvaluatorStaysInsideTheChildsLimits), so 45 s is 1.2e9; the
 // bound is a third of that, for a slower machine than the one measured.
+// It bounds memory too where a charge counts bytes kept: the children
+// loop's names (children x name length, review of 0.29.317, rounds 21 and
+// 22) stay under about 4e8 bytes, below the child's default 2 GiB.
 const gradleEvalWorkMax = 400_000_000
 
 // gradleEvalWorkLimit is the bound in force (a test lowers it).
@@ -1492,10 +1495,16 @@ func (s *gSettingsEval) dropUntrustedNames() {
 	for _, p := range s.e.projects {
 		gradleName316(p)
 	}
-	// No status of its own (round 18, R18-1: a blanket unknownAll here
-	// reached buildSrc and every nested build through evalFor, withholding
-	// rows 0.29.316 read): the statements 0.29.316 could not read set
-	// unknownAll themselves, as they did then.
+	// The status marks are 0.29.316's: every statement it did not read
+	// marks for itself as it did then, the setters it did not mark do not
+	// (round 19, R19-1), and the statements 0.29.317 reads but 0.29.316
+	// marked (a root's name, the children loop) mark here (R19-2: unmarked,
+	// a dropped root name inside a nested build was read with that build's
+	// values). No blanket mark (round 18, R18-1: it reached buildSrc and
+	// every nested build through evalFor).
+	if s.read317 {
+		s.e.unknownAll = true
+	}
 }
 
 // gradleName316: settings the reader does not trust are read exactly as
@@ -1628,12 +1637,15 @@ type gSettingsEval struct {
 	consumed       map[int]bool
 	// nameUndecided: a build-file name assignment ran with a value the
 	// reader could not decide (a later run of a statement whose mention an
-	// earlier run consumed; round 13, R13-2).
-	nameUndecided bool
-	e             *gEval
-	x             *gradleIndex
-	path          string
-	vars          map[string]gVal // settings ext and locals
+	// earlier run consumed; round 13, R13-2). read317: a statement 0.29.316
+	// did not read but marked (rootProject.buildFileName, the children loop)
+	// was read; if the settings are untrusted, its mark is set
+	// (dropUntrustedNames; round 19, R19-2).
+	nameUndecided, read317 bool
+	e                      *gEval
+	x                      *gradleIndex
+	path                   string
+	vars                   map[string]gVal // settings ext and locals
 	// created: the catalogues the settings create by name, each read or
 	// not (gCreatedCatalogue); defaultSet, defaultName:
 	// defaultLibrariesExtensionName was set, to that name ("" when not
@@ -1742,6 +1754,7 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			if v := s.value(stmt[2:], bind); len(v) == 1 && v[0].known && !poison {
 				root := s.e.projects[":"]
 				root.buildFileName = v[0].s
+				s.read317 = true
 				s.consume(s.stmtLo, s.stmtHi)
 			} else {
 				s.e.unknownAll = true
@@ -1873,9 +1886,6 @@ func (s *gSettingsEval) mentionsProjects(lo, hi int) bool {
 			if tk.text == w || strings.HasSuffix(tk.text, "."+w) || strings.HasPrefix(tk.text, w+".") || strings.HasPrefix(tk.text, w+"(") {
 				return true
 			}
-		}
-		if strings.Contains(tk.text, "BuildFileName") {
-			return true // setBuildFileName(..) (round 3, R3-2)
 		}
 	}
 	return false
@@ -2076,15 +2086,15 @@ func (s *gSettingsEval) projectAssignment(stmt []gradleTok, bind map[string]gVal
 		switch {
 		case field == "setName":
 			// A rename, as name = (round 4, R4-3: it keeps build.gradle).
-			s.e.unknownAll = true
+			// No status mark: 0.29.316 set none here (round 19, R19-1).
 			if target != nil {
 				target.renamed = true
 			}
-		case strings.Contains(field, "BuildFileName"):
-			// setBuildFileName(..): a form the reader does not read; the
-			// default build.gradle stays the project's (a known difference).
-			s.e.unknownAll = true
 		}
+		// setBuildFileName(..): a form the reader does not read; its mention
+		// stays unconsumed, so the settings are untrusted
+		// (dropUntrustedNames). No status mark, as in 0.29.316 (round 19,
+		// R19-1: the mark withheld buildSrc and nested builds it read).
 		return
 	}
 	value := stmt[k+1:]
@@ -2634,8 +2644,9 @@ func (s *gSettingsEval) childrenBuildFileName(end, next int, poison bool) {
 			// A loop renaming the children (or naming their files another
 			// way): a later loop does not name them by a name the reader
 			// does not know (round 3, R3-1). A loop that only reads them
-			// marks nothing (round 4, R4-1).
-			s.e.unknownAll = true
+			// marks nothing (round 4, R4-1). No status mark: 0.29.316 set
+			// none for such a loop, and its mention leaves the settings
+			// untrusted anyway (round 19, R19-1).
 			for _, c := range s.e.projects[":"].children {
 				c.renamed = true
 			}
@@ -2646,7 +2657,16 @@ func (s *gSettingsEval) childrenBuildFileName(end, next int, poison bool) {
 	// One pass over the loop's body, charged (manifest-readers.md: every
 	// new scan over input is charged against the work bound); the
 	// children's names are set once each.
-	if !s.e.charge(hi - lo + len(s.e.projects[":"].children)) {
+	// The bytes too, not only the tokens (review of 0.29.317, round 22,
+	// R22-1): unknown()'s scan reads every identifier's text, and the
+	// parameter's name is copied into two strings, on every call; a loop
+	// run per element of a list with a long parameter name was uncharged
+	// per byte, past the child's CPU limit.
+	n := hi - lo + len(s.e.projects[":"].children)
+	for k := lo; k < hi && k < len(toks); k++ {
+		n += len(toks[k].text)
+	}
+	if !s.e.charge(n) {
 		return
 	}
 	param := "it"
@@ -2668,6 +2688,13 @@ func (s *gSettingsEval) childrenBuildFileName(end, next int, poison bool) {
 	}
 	tmpl := "${" + param + ".name}"
 	name := body[2].text
+	if len(name) > gradleInterpolatedLimit {
+		// The bound s.value holds the other forms' names to (SR-17; review
+		// of 0.29.317, round 21, R21-1: an unbounded loop name made 2.4 GB
+		// of names from a 1 MB settings file): the loop is not read.
+		unknown()
+		return
+	}
 	literal := !body[2].interp || !strings.Contains(name, "$")
 	if literal {
 		// A literal name for every child (it.buildFileName = 'build.gradle';
@@ -2705,7 +2732,19 @@ func (s *gSettingsEval) childrenBuildFileName(end, next int, poison bool) {
 		unknown()
 		return
 	}
+	// Every child's name is built (and its path joined and stat'ed) from
+	// this one: charged by its length (round 21, R21-1).
+	cost := len(s.e.projects[":"].children) * len(name)
+	if !literal {
+		for _, c := range s.e.projects[":"].children {
+			cost += len(c.name) // each child's own name is copied in (R22-2)
+		}
+	}
+	if !s.e.charge(cost) {
+		return
+	}
 	s.consume(lo, hi)
+	s.read317 = true
 	for _, c := range s.e.projects[":"].children {
 		if c.renamed && !literal {
 			// Its file is named by its new name, which is not read: it keeps

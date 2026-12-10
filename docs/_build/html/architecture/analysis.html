@@ -2847,6 +2847,10 @@ script runs as the project’s, and a file other than <code class="docutils lite
 <code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code> is not read as a manifest, nor the default file beside it); a
 name given as the root’s or by a loop is the default again. A <code class="docutils literal notranslate"><span class="pre">hasProperty</span></code> of a local, or of a property set
 only under an undecided condition, is taken as present, and <code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootProject.projectDir,</span> <span class="pre">..)</span></code> is taken from the build’s root, not a moved root project’s directory.</p></li>
+<li><p>A project included under a renamed project’s new path (<code class="docutils literal notranslate"><span class="pre">include</span> <span class="pre">'b:c'</span></code> after
+<code class="docutils literal notranslate"><span class="pre">project(':a').name</span> <span class="pre">=</span> <span class="pre">'b'</span></code>) is placed in the new path’s default directory (<code class="docutils literal notranslate"><span class="pre">b/c</span></code>), not
+under the renamed project’s (<code class="docutils literal notranslate"><span class="pre">a/c</span></code>) as Gradle places it; its build file there, by its
+default name or one the settings give, is read as that project’s.</p></li>
 <li><p>A hasProperty of a known-absent name in the settings file is not known either, except
 for the build’s <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code> and the settings’ own names.</p></li>
 </ul>

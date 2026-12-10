@@ -844,3 +844,125 @@ func TestCustomBuildFileRoundEighteen(t *testing.T) {
 		}
 	}
 }
+
+// Round 19 of the review (R19-1, R19-2), against Gradle 9.9.3 (the
+// reviewer's fixtures w01, v04, u01): in untrusted settings the status
+// marks are 0.29.316's own. The setters and the "BuildFileName" match it
+// never marked no longer withhold buildSrc or a nested build (it read
+// them); a root's or a loop's name it marked (and 0.29.317 reads) is marked
+// when dropped, so a file it names inside a nested build is not read with
+// that build's values.
+func TestCustomBuildFileRoundNineteen(t *testing.T) {
+	bs := "repositories { mavenCentral() }\ndependencies { implementation 'g:x:1.0' }\n"
+	files := map[string]string{"settings.gradle": "include 'a', 'b'\nproject(':b').buildFileName = 'b.gradle'\nproject(':a').setBuildFileName('a.gradle')\n",
+		"b/b.gradle": gradleDep("b"), "buildSrc/build.gradle": bs,
+		"samples/demo/settings.gradle": "", "samples/demo/build.gradle": "plugins { id 'java' }\ndependencies { implementation 'g:y:1.0' }\n"}
+	for rel, want := range map[string]string{"buildSrc/build.gradle": "g:x:1.0/", "samples/demo/build.gradle": "g:y:1.0/"} {
+		if _, _, rows := customRead(t, files, rel); rows != want {
+			t.Errorf("a setter in the settings (w01, v04): %s rows %q; Gradle and 0.29.316 read %q", rel, rows, want)
+		}
+	}
+	for name, settings := range map[string]string{
+		"setName":                             "include 'a'\nproject(':a').setName('zz')\n",
+		"a loop whose body is a setter (v03)": "include 'a'\nrootProject.children.each { p -> p.setBuildFileName(\"${p.name}.gradle\") }\n",
+	} {
+		files := map[string]string{"settings.gradle": settings, "buildSrc/build.gradle": bs}
+		if _, _, rows := customRead(t, files, "buildSrc/build.gradle"); rows != "g:x:1.0/" {
+			t.Errorf("%s: buildSrc rows %q; Gradle and 0.29.316 read g:x:1.0", name, rows)
+		}
+	}
+	// The loop, read, then a return (u04): 0.29.316 marked the loop, so a
+	// nested build Gradle does not run from the root stays withheld.
+	files = map[string]string{"settings.gradle": "include 'a'\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\nif (false) { return }\n",
+		"a/a.gradle": gradleDep("a"), "samples/demo/settings.gradle": "", "samples/demo/build.gradle": "plugins { id 'java' }\ndependencies { implementation 'g:y:1.0' }\n"}
+	if _, _, rows := customRead(t, files, "samples/demo/build.gradle"); strings.Contains(rows, ":1.0/") {
+		t.Errorf("a loop then a return (u04): samples/demo rows %q; 0.29.316 withheld them", rows)
+	}
+	files = map[string]string{"settings.gradle": "rootProject.buildFileName = 'sub/build.gradle'\napply from: 'more.gradle'\n", "more.gradle": "",
+		"gradle.properties": "v=1.0\n", "sub/settings.gradle": "", "sub/gradle.properties": "v=2.0\n",
+		"sub/build.gradle": "plugins { id 'java' }\ndependencies { implementation \"g:x:$v\" }\n"}
+	if _, _, rows := customRead(t, files, "sub/build.gradle"); strings.Contains(rows, "g:x:2.0") {
+		t.Errorf("a dropped root name inside a nested build (u01): rows %q; Gradle gives g:x:1.0, 0.29.316 withheld it", rows)
+	}
+}
+
+// Round 21 of the review (R21-1): the children loop's name obeys the rule
+// the other forms' names obey (s.value's gradleInterpolatedLimit; SR-17),
+// and the names it builds are charged (children x name length): a 1 MB
+// settings file made 2.4 GB of names (the template) or 13.5 s of joins and
+// stats (the literal), uncharged.
+func TestCustomBuildFileRoundTwentyOne(t *testing.T) {
+	long := strings.Repeat("x", gradleInterpolatedLimit+1)
+	files := map[string]string{"settings.gradle": "include 'a'\nrootProject.children.each { p -> p.buildFileName = \"${p.name}" + long + ".gradle\" }\n",
+		"a/build.gradle": gradleDep("abg")}
+	if _, _, rows := customRead(t, files, "a/build.gradle"); rows != "g:abg:1.0/" {
+		t.Errorf("a loop name over the cap: a/build.gradle rows %q; the loop is not read (0.29.316 read g:abg:1.0)", rows)
+	}
+	// The charge: the evaluation's work grows by at least children x the
+	// added length between a 1,000-byte name and a 2,000-byte one (their
+	// work is otherwise equal: 346,085 each before the charge).
+	work := func(n int) int {
+		var b strings.Builder
+		for i := 0; i < 200; i++ {
+			fmt.Fprintf(&b, "include 'p%d'\n", i)
+		}
+		b.WriteString("rootProject.children.each { it.buildFileName = '" + strings.Repeat("y", n) + ".gradle' }\n")
+		root := writeTree(t, map[string]string{"settings.gradle": b.String(), "build.gradle": gradleDep("root")})
+		tr := newGradleTree(root, nil)
+		defer tr.Close()
+		return tr.evalFor(filepath.Join(root, "build.gradle")).work
+	}
+	if short, long := work(1000), work(2000); long-short < 200*1000 {
+		t.Errorf("200 children x a 2,000-byte name charged %d more than a 1,000-byte name; want at least %d", long-short, 200*1000)
+	}
+}
+
+// Round 22 of the review (R22-1): the children loop's entry charge counts
+// the bytes of its tokens, not only their number. A loop run per element of
+// a list, with a long parameter name, was scanned byte by byte
+// (assignsProjectNames, gradleRenameAt) and its name strings rebuilt on
+// every call, uncharged: a 7.9 MB settings file ran the child past its CPU
+// limit where 0.29.316 took 0.65 s.
+func TestCustomBuildFileRoundTwentyTwo(t *testing.T) {
+	for name, body := range map[string]string{
+		"a template body":  "%s -> %s.buildFileName = \"${%s.name}.gradle\"",
+		"a read-only body": "%s -> println %s%.0s",
+	} {
+		work := func(l int) int {
+			q := "q" + strings.Repeat("z", l)
+			var elems []string
+			for i := 0; i < 50; i++ {
+				elems = append(elems, fmt.Sprintf("'e%d'", i))
+			}
+			settings := "include 'a'\n[" + strings.Join(elems, ",") + "].each { rootProject.children.each { " + fmt.Sprintf(body, q, q, q) + " } }\n"
+			root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
+			tr := newGradleTree(root, nil)
+			defer tr.Close()
+			return tr.evalFor(filepath.Join(root, "build.gradle")).work
+		}
+		if short, long := work(1000), work(2000); long-short < 50*1000 {
+			t.Errorf("%s: 50 calls with a 2,000-byte parameter charged %d more than with a 1,000-byte one; want at least %d", name, long-short, 50*1000)
+		}
+	}
+}
+
+// Round 22 (R22-2's charge): each child's own name copied into the template
+// is charged. Measured: 100 children whose names grow from 1,000 to 2,000
+// bytes add 200,000 work without that charge (the rest of the build) and
+// 300,000 with it (100 x 1,000 more); the pin sits between.
+func TestCustomBuildFileRoundTwentyTwoChildNames(t *testing.T) {
+	work := func(l int) int {
+		var b strings.Builder
+		for i := 0; i < 100; i++ {
+			fmt.Fprintf(&b, "include '%s%d'\n", strings.Repeat("n", l), i)
+		}
+		b.WriteString("rootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n")
+		root := writeTree(t, map[string]string{"settings.gradle": b.String(), "build.gradle": gradleDep("root")})
+		tr := newGradleTree(root, nil)
+		defer tr.Close()
+		return tr.evalFor(filepath.Join(root, "build.gradle")).work
+	}
+	if short, long := work(1000), work(2000); long-short < 250000 {
+		t.Errorf("100 children with 2,000-byte names charged %d more than with 1,000-byte ones; want at least 250,000 (their names copied in)", long-short)
+	}
+}

@@ -824,6 +824,10 @@ no file became unread).
   name given as the root's or by a loop is the default again. A `hasProperty` of a local, or of a property set
   only under an undecided condition, is taken as present, and `new File(rootProject.projectDir,
   ..)` is taken from the build's root, not a moved root project's directory.
+- A project included under a renamed project's new path (`include 'b:c'` after
+  `project(':a').name = 'b'`) is placed in the new path's default directory (`b/c`), not
+  under the renamed project's (`a/c`) as Gradle places it; its build file there, by its
+  default name or one the settings give, is read as that project's.
 - A hasProperty of a known-absent name in the settings file is not known either, except
   for the build's `gradle.properties` and the settings' own names.
 

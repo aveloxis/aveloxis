@@ -818,6 +818,35 @@ include ":app"
 			t.Errorf("%s (a build Gradle includes, pluginManagement's version 1.0): %q; want %q", name, got, want)
 		}
 	}
+	// Rows 0.29.317 stored with the version withheld stay where the rule
+	// does not reach them (review of 0.29.318, round 2; Gradle 9.9.3
+	// declares 1.0 in both, the withhold is older): f4, an included build
+	// the reader lists, with a classpath above (only an unread one sets
+	// the flag: R2-4); f6, a version written in the build file under a
+	// resolutionStrategy (only an entry with no version goes: R2-3).
+	const withheld = "com.example.x:com.example.x.gradle.plugin:/value_not_read build"
+	// refreshVersions' "_" from pluginManagement is a withheld version too:
+	// no row under an unread included build (round 3, R3-1: the check runs
+	// after the "_" withhold; above it, the placeholder kept a row).
+	k12 := map[string]string{"settings.gradle": "pluginManagement {\n  plugins { id 'com.example.x' version '_' }\n}\nincludeBuild(file('build-logic'))\ninclude 'a'\n",
+		"build-logic/settings.gradle": "rootProject.name = 'build-logic'\n", "build-logic/build.gradle": "\n",
+		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
+	if got := pluginRows(t, k12, "a/build.gradle"); got != "" {
+		t.Errorf("k12 pluginManagement's version '_', an unread included build: %q; want no row", got)
+	}
+	f4 := map[string]string{"settings.gradle": "pluginManagement {\n  includeBuild('build-logic')\n  plugins { id 'com.example.x' version '1.0' }\n}\ninclude 'a'\n",
+		"build.gradle":                "buildscript {\n  dependencies { classpath 'com.example:lib:1.0' }\n}\n",
+		"build-logic/settings.gradle": "rootProject.name = 'build-logic'\n", "build-logic/build.gradle": "\n",
+		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
+	if got := pluginRows(t, f4, "a/build.gradle"); got != withheld {
+		t.Errorf("f4 a listed included build, a classpath above: %q; want 0.29.317's %q", got, withheld)
+	}
+	f6 := map[string]string{"settings.gradle": "pluginManagement {\n  includeBuild(\"$rootDir/build-logic\")\n  resolutionStrategy { eachPlugin { } }\n  plugins { id 'com.example.x' version '1.0' }\n}\ninclude 'a'\n",
+		"build-logic/settings.gradle": "rootProject.name = 'build-logic'\n", "build-logic/build.gradle": "\n",
+		"a/build.gradle": "plugins { id 'com.example.x' version '1.0' }\n"}
+	if got := pluginRows(t, f6, "a/build.gradle"); got != withheld {
+		t.Errorf("f6 a written version under a resolutionStrategy, an unread included build: %q; want 0.29.317's %q", got, withheld)
+	}
 	control := map[string]string{"settings.gradle": "pluginManagement { plugins { id 'com.example.x' version '1.0' } }\ninclude 'a'\n",
 		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
 	if got := pluginRows(t, control, "a/build.gradle"); got != want {

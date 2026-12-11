@@ -2492,12 +2492,15 @@ condition, as in <code class="docutils literal notranslate"><span class="pre">pl
 plugin’s id is not known. The build file’s other rows are read.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings include a build (<code class="docutils literal notranslate"><span class="pre">includeBuild</span></code>,
 at the top or in <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>) whose directory the reader cannot work out or the
-clone does not hold, gives no row when its version is not known either (<code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>
-lists it, but holds what the reader does not read): that build may define
+clone does not hold, gives no row when its version is withheld too (<code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>
+holds what the reader does not read, a resolution strategy or refreshVersions’ <code class="docutils literal notranslate"><span class="pre">_</span></code>; an
+<code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code> whose catalogue entry has no version; or a
+build-script classpath or <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> may hold the plugin): that build may define
 the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
 3.16’s app template, whose <code class="docutils literal notranslate"><span class="pre">flutter_tools/gradle</span></code> build lives in the Flutter SDK). Where
 such an <code class="docutils literal notranslate"><span class="pre">includeBuild</span></code> sits under a condition Gradle does not meet (Apache Calcite’s
-<code class="docutils literal notranslate"><span class="pre">property(&quot;…&quot;)?.let</span> <span class="pre">{</span> <span class="pre">includeBuild(it)</span> <span class="pre">}</span></code>), this leaves out a marker Gradle does declare.</p></li>
+<code class="docutils literal notranslate"><span class="pre">property(&quot;…&quot;)?.let</span> <span class="pre">{</span> <span class="pre">includeBuild(it)</span> <span class="pre">}</span></code>), or where Gradle includes the build but the
+version is withheld for one of those reasons, this leaves out a marker Gradle does declare.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> holds a
 <code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, a condition, a call, a local that is not <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or a
 <code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, gives no row unless that block’s <code class="docutils literal notranslate"><span class="pre">plugins</span></code>

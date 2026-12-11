@@ -2851,7 +2851,11 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 		// supplies it from the SDK's flutter_tools/gradle, which no clone
 		// holds). A version pluginManagement gives is kept, as 0.29.317 kept
 		// it (review of 0.29.318, round 1, R1-1: includeBuild(file('x')) and
-		// "$rootDir/x" spell builds Gradle always includes).
+		// "$rootDir/x" spell builds Gradle always includes). A version
+		// withheld for any reason (pluginSettingsVersion: an unread block, a
+		// classpath above, a buildSrc that may hold the plugin, a
+		// resolutionStrategy, refreshVersions' "_") gives no row here, as
+		// 0.29.316 gave none (round 2, R2-1, accepted: no version is lost).
 		return
 	}
 	coord := id + ":" + id + ".gradle.plugin"

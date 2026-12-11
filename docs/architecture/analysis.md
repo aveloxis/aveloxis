@@ -458,12 +458,15 @@ no file became unread).
   plugin's id is not known. The build file's other rows are read.
 - A `plugins {}` entry with no version, where the settings include a build (`includeBuild`,
   at the top or in `pluginManagement`) whose directory the reader cannot work out or the
-  clone does not hold, gives no row when its version is not known either (`pluginManagement`
-  lists it, but holds what the reader does not read): that build may define
+  clone does not hold, gives no row when its version is withheld too (`pluginManagement`
+  holds what the reader does not read, a resolution strategy or refreshVersions' `_`; an
+  `alias(libs.plugins.x)` whose catalogue entry has no version; or a
+  build-script classpath or `buildSrc` may hold the plugin): that build may define
   the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
   3.16's app template, whose `flutter_tools/gradle` build lives in the Flutter SDK). Where
   such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's
-  `property("…")?.let { includeBuild(it) }`), this leaves out a marker Gradle does declare.
+  `property("…")?.let { includeBuild(it) }`), or where Gradle includes the build but the
+  version is withheld for one of those reasons, this leaves out a marker Gradle does declare.
 - A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
   `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
   `plugins` entry the reader does not read, gives no row unless that block's `plugins`

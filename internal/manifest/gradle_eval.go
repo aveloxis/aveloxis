@@ -287,12 +287,12 @@ type gEval struct {
 	unknownAll   bool
 	// pmPlugins are the versions the settings' pluginManagement { plugins
 	// { } } gives plugin ids (0.29.317): a project's plugins {} entry with
-	// no version takes its version from there. known false: a version the
-	// reader did not read. pmUnknown: that block, or a resolutionStrategy
-	// beside it, holds a statement the reader does not read: a versionless
-	// id's version may come from it.
+	// no version takes its version from there, and only an id listed here
+	// gives a versionless row (pluginGivesRow). known false: a version the
+	// reader did not read. (An unread statement in the block no longer
+	// marks anything: it gives no row, review of 0.29.317 round 29, R29-2;
+	// the flag it set was removed in round 30, R30-2.)
 	pmPlugins map[string]gPluginVersion
-	pmUnknown bool
 	// pmOverrides: the settings mention a plugin resolution strategy, or
 	// apply a script that may hold one: a version written in a build file
 	// may be overridden (gradleSettingsOverridePlugins).
@@ -1851,8 +1851,13 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			s.pluginManagement(lo2, hi2, bind, poison)
 		case strings.HasPrefix(head, "pluginManagement.") || strings.HasPrefix(head, "settings.pluginManagement."):
 			// pluginManagement.plugins { }, .resolutionStrategy ..: a
-			// version the reader does not read (0.29.317).
-			s.e.pmUnknown = true
+			// version the reader does not read gives no versionless row
+			// (R29-2); nothing to record. Unlike 0.29.316, the statement
+			// does not reach the default arm, so a project it includes
+			// (contrived: an include inside a resolutionStrategy) leaves a
+			// stray build file's reason not_a_project, not value_not_read:
+			// no version or claim changes (accepted, round 31, R31-3; as
+			// R24-4).
 		case hasBody && head == "buildscript":
 			// The settings' own classpath (round 5, R5-3). Coarse (round 6,
 			// L1: add('classpath', ..) and dependencies.classpath escaped a
@@ -2564,8 +2569,12 @@ func gradlePluginRequest(stmt []gradleTok) gradlePluginReq {
 // pluginManagement reads the settings' pluginManagement { } block for the
 // versions its plugins { } block gives (0.29.317). Its repositories and
 // included builds give no version. A resolutionStrategy, a plugins
-// statement the reader does not read, or the block under a condition it
-// could not decide, leaves a versionless id's version unknown (pmUnknown).
+// statement the reader does not read: a resolutionStrategy, a condition or
+// a call in the block, a local, or the block under a condition it could not
+// decide resets the versions it gave to unknown (a listed id is then
+// withheld). A plugins statement the reader does not read gives nothing:
+// its id, unlisted, gives no row (R29-2; comment corrected in round 31,
+// R31-2).
 func (s *gSettingsEval) pluginManagement(lo, hi int, bind map[string]gVal, poison bool) {
 	unsure, locals := poison, false
 	toks := s.x.toks
@@ -2614,9 +2623,6 @@ func (s *gSettingsEval) pluginManagement(lo, hi int, bind map[string]gVal, poiso
 			unsure = true
 		}
 		i = next
-	}
-	if unsure {
-		s.e.pmUnknown = true
 	}
 	if unsure || locals {
 		// Every id is reset, on every run: charged (R26-1).
@@ -2677,8 +2683,7 @@ func (s *gSettingsEval) pluginManagementPlugins(lo, hi int, bind map[string]gVal
 		r := gradlePluginRequest(stmt)
 		if !r.ok || r.id == "" || r.version == nil || next > end {
 			// A helper (Calcite's idv(..)), an alias, an id with no
-			// version: what it gives is not read.
-			s.e.pmUnknown = true
+			// version: what it gives is not read, and gives no row (R29-2).
 			i = next
 			continue
 		}

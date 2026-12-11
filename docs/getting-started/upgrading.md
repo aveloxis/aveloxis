@@ -166,6 +166,10 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.319: Go 1.26.12 and golang.org/x/net 0.64.0, for five published vulnerabilities. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- The binary is built with Go 1.26.12 (`go.mod`'s toolchain) and golang.org/x/net 0.64.0 (crypto, sync, sys and text follow), which fix GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052: vulnerabilities in net/http, its HTTP/2 code, mime/multipart and the IDNA host-name conversion, reached from the HTTP servers serve, web and api run and from every outbound request. A host whose own Go is 1.27.0 to 1.27.4 builds with that instead (`GOTOOLCHAIN=auto` takes the newer), so update it to 1.27.5 or later before the build (`go version`).
+
 **0.29.318: one Gradle plugin row Gradle does not declare, removed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle plugin rows go at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.3, offline).

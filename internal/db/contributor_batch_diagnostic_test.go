@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // v0.20.11 (Fix G): 70 "failed to upsert contributor batch
@@ -33,23 +35,17 @@ func TestUpsertContributorBatch_CapturesPgErrorCode(t *testing.T) {
 	}
 	src := string(data)
 
-	// Locate the UpsertContributorBatch function body: the body is in
-	// upsertContributorBatch, which UpsertContributorBatch calls with no
-	// option.
-	if !strings.Contains(src, "_, err := s.upsertContributorBatch(ctx, contribs, false)") {
+	// The public wrapper must still run the implementation these pins
+	// read: its own body, comments stripped (PR #264, Copilot: a whole-file
+	// match passed with the call left in a comment and the wrapper
+	// returning nil).
+	wrapper := srctest.StripGoComments(srctest.FuncBody(t, src, "func (s *PostgresStore) UpsertContributorBatch("))
+	if !strings.Contains(wrapper, "s.upsertContributorBatch(ctx, contribs, false)") {
 		t.Fatal("UpsertContributorBatch no longer runs upsertContributorBatch: these pins read the wrong body")
 	}
-	idx := strings.Index(src, "func (s *PostgresStore) upsertContributorBatch(")
-	if idx < 0 {
-		t.Fatal("cannot find UpsertContributorBatch")
-	}
-	// Find end via the next func declaration.
-	tail := src[idx:]
-	endRel := strings.Index(tail[1:], "\nfunc ")
-	if endRel < 0 {
-		t.Fatal("cannot find end of UpsertContributorBatch")
-	}
-	body := tail[:1+endRel]
+	// The implementation's body, comments stripped, so prose cannot
+	// satisfy a pin below.
+	body := srctest.StripGoComments(srctest.FuncBody(t, src, "func (s *PostgresStore) upsertContributorBatch("))
 
 	// Three diagnostic-logging signals must appear inside the
 	// function body. They can be expressed in different ways

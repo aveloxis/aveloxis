@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.318 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.319 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=2a6f4b86"></script>
+      <script src="../_static/documentation_options.js?v=8e17cf9f"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,6 +2076,10 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.319: Go 1.26.12 and golang.org/x/net 0.64.0, for five published vulnerabilities. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
+<ul class="simple">
+<li><p>The binary is built with Go 1.26.12 (<code class="docutils literal notranslate"><span class="pre">go.mod</span></code>’s toolchain) and golang.org/x/net 0.64.0 (crypto, sync, sys and text follow), which fix GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052: vulnerabilities in net/http, its HTTP/2 code, mime/multipart and the IDNA host-name conversion, reached from the HTTP servers serve, web and api run and from every outbound request. A host whose own Go is 1.27.0 to 1.27.4 builds with that instead (<code class="docutils literal notranslate"><span class="pre">GOTOOLCHAIN=auto</span></code> takes the newer), so update it to 1.27.5 or later before the build (<code class="docutils literal notranslate"><span class="pre">go</span> <span class="pre">version</span></code>).</p></li>
+</ul>
 <p><strong>0.29.318: one Gradle plugin row Gradle does not declare, removed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle plugin rows go at each repository’s next analysis.</strong></p>
 <ul class="simple">
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>

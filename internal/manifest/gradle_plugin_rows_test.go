@@ -147,7 +147,6 @@ func TestKotlinDslAccessorsAreRowsWithTheirVersionNotRead(t *testing.T) {
 // script plugin of buildSrc gives no row (Gradle takes it from buildSrc,
 // with no marker).
 func TestPluginVersionsTheReaderCannotRead(t *testing.T) {
-	const x = "com.example.x:com.example.x.gradle.plugin"
 	files := map[string]string{
 		"settings.gradle.kts":                                "pluginManagement {\n  plugins {\n    fun String.v() = extra[\"$this.version\"].toString()\n    fun PluginDependenciesSpec.idv(id: String) = id(id) version id.v()\n    idv(\"com.example.x\")\n  }\n}\ninclude(\"a\", \"b\")\n",
 		"gradle.properties":                                  "xv=3.0\n",
@@ -157,8 +156,11 @@ func TestPluginVersionsTheReaderCannotRead(t *testing.T) {
 		"buildSrc/build.gradle.kts":                          "plugins { `kotlin-dsl` }\n",
 		"buildSrc/src/main/kotlin/my-conventions.gradle.kts": "plugins { java }\n",
 	}
-	if got := pluginRows(t, files, "a/build.gradle.kts"); got != x+":/value_not_read build" {
-		t.Errorf("a: %q; want the settings' unread version withheld", got)
+	// (Operator, 2026-12-11, R29-2: an entry the unread block may give
+	// gives no row, as 0.29.316 gave none; the withheld row here was the
+	// accepted loss when phantom rows for the build's own plugins went.)
+	if got := pluginRows(t, files, "a/build.gradle.kts"); got != "" {
+		t.Errorf("a: %q; want no row (the settings' unread block, R29-2)", got)
 	}
 	if got := pluginRows(t, files, "b/build.gradle.kts"); got != "" {
 		t.Errorf("b: %q; want none (a precompiled script plugin of buildSrc)", got)
@@ -331,7 +333,7 @@ func TestPluginRowsReview(t *testing.T) {
 		// PL7: a pluginManagement the reader does not read whole.
 		{"PL7 plugins under a condition", map[string]string{"settings.gradle": "pluginManagement { if (true) { plugins { id 'com.example.x' version '1.0' } } }\n",
 			"build.gradle": "plugins { id 'com.example.x' }\n"},
-			"build.gradle", x + ":/value_not_read build"},
+			"build.gradle", ""}, // no row, as 0.29.316 (R29-2, operator 2026-12-11)
 		{"PL7 a local of pluginManagement", map[string]string{"settings.gradle.kts": "pluginManagement {\n  val v = \"1.0\"\n  plugins { id(\"com.example.x\") version v }\n}\n",
 			"gradle.properties": "v=1.1\n", "build.gradle.kts": "plugins { id(\"com.example.x\") }\n"},
 			"build.gradle.kts", x + ":/value_not_read build"},
@@ -725,5 +727,31 @@ func TestPluginRowsRoundEleven(t *testing.T) {
 		if got := pluginRows(t, files, "build.gradle"); got != x+":/value_not_read build" {
 			t.Errorf("%s: %q; want withheld", name, got)
 		}
+	}
+}
+
+// Round 29 of the review (R29-2), operator decision 2026-12-11: where the
+// settings' pluginManagement holds what the reader does not read, a
+// versionless plugins {} entry its plugins block does not list gives NO
+// row, as 0.29.316 gave none: a withheld row there named plugins the
+// build's own buildSrc or included build defines, which Gradle never
+// declares (spring-boot +795 rows, grails-core +1,361; Gradle 9.9.3 on the
+// reviewer's p1 and fxF2: 0 rows). An entry the block lists keeps its row.
+func TestPluginRowsRoundTwentyNine(t *testing.T) {
+	strategy := "pluginManagement { resolutionStrategy { eachPlugin { } } }\n"
+	for name, files := range map[string]map[string]string{
+		"buildSrc's own plugin (p1)": {"settings.gradle": strategy,
+			"buildSrc/build.gradle": "plugins { id 'java-gradle-plugin' }\ngradlePlugin { plugins { conv { id = 'org.example.conv'; implementationClass = 'C' } } }\n",
+			"build.gradle":          "plugins { id 'org.example.conv' }\n"},
+		"an external plugin, versionless": {"settings.gradle": strategy, "build.gradle": "plugins { id 'com.example.x' }\n"},
+	} {
+		if got := pluginRows(t, files, "build.gradle"); got != "" {
+			t.Errorf("%s: %q; want no row (0.29.316's answer; Gradle declares none for p1)", name, got)
+		}
+	}
+	listed := map[string]string{"settings.gradle": "pluginManagement { resolutionStrategy { eachPlugin { } }\n plugins { id 'com.example.x' version '1.0' } }\n",
+		"build.gradle": "plugins { id 'com.example.x' }\n"}
+	if got := pluginRows(t, listed, "build.gradle"); got != "com.example.x:com.example.x.gradle.plugin:/value_not_read build" {
+		t.Errorf("an entry pluginManagement lists, under an unread strategy: %q; want its row, version withheld", got)
 	}
 }

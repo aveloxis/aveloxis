@@ -2897,8 +2897,14 @@ func (b *gradleBuild) pluginGivesRow(id string, written bool) bool {
 	if _, script := e.scripts[id]; script {
 		return false
 	}
+	// Only an entry the settings' pluginManagement plugins block lists
+	// gives a versionless row. Where pluginManagement holds what the reader
+	// does not read (pmUnknown), an unlisted entry gives none, as 0.29.316
+	// gave none (operator, 2026-12-11, review of 0.29.317 round 29, R29-2:
+	// a withheld row there named the build's own buildSrc and included-build
+	// plugins, which Gradle never declares: spring-boot +795 rows).
 	_, given := e.pmPlugins[id]
-	return given || e.pmUnknown
+	return given
 }
 
 // pluginSettingsVersion is a versionless entry's version: the settings'

@@ -987,7 +987,7 @@ func TestCustomBuildFileRoundTwentyThree(t *testing.T) {
 	tr := newGradleTree(root, nil)
 	tr.evalFor(filepath.Join(root, "build.gradle"))
 	tr.Close()
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("100,000 runs of a 4 MB root name took %v", d)
 	}
 	// R23-2: 5,000 status questions against 100,000 unknown directories.
@@ -1008,15 +1008,105 @@ func TestCustomBuildFileRoundTwentyThree(t *testing.T) {
 	if d := time.Since(start); d > 3*time.Second {
 		t.Errorf("5,000 status questions against 100,000 unknown directories took %v", d)
 	}
-	// X1: the buildscript body is charged on every run.
-	work := func(l int) int {
-		settings := "[" + strings.Join(elems[:50], ",") + "].each { buildscript { " + strings.Repeat("'a' ", l) + "} }\n"
+	// X1: the buildscript body is scanned once per body (round 24, R24-3,
+	// pinned in TestCustomBuildFileRoundTwentyFour); its cost is the index's
+	// one pass (round 25, R25-2).
+}
+
+// Round 24 of the review (R24-1, R24-3), against Gradle 9.9.3 (the
+// reviewer's fixtures n02, l04, BS_1000): s.value keeps 0.29.316's answers
+// and charges a token's bytes instead of returning unknown past a length
+// (round 23's early return answered unknown where 0.29.316 answered known:
+// a long identifier holding a short value, a long plain literal); and the
+// settings' buildscript body is scanned once per body, not once per run.
+func TestCustomBuildFileRoundTwentyFour(t *testing.T) {
+	long := "v" + strings.Repeat("x", gradleInterpolatedLimit+1)
+	files := map[string]string{
+		"settings.gradle": "def " + long + " = 'myname'\nrootProject.name = " + long + "\n",
+		"build.gradle":    "plugins { id 'java' }\ndependencies { implementation \"g:${rootProject.name}:1.0\" }\n"}
+	if _, _, rows := customRead(t, files, "build.gradle"); rows != "g:myname:1.0/" {
+		t.Errorf("a long identifier holding the root's name (n02): rows %q; Gradle and 0.29.316 give g:myname:1.0", rows)
+	}
+	files = map[string]string{
+		"settings.gradle":  "def " + long + " = 'sub'\ninclude 'a'\nproject(':a').projectDir = file(" + long + ")\n",
+		"sub/build.gradle": gradleDep("x")}
+	if _, _, rows := customRead(t, files, "sub/build.gradle"); rows != "g:x:1.0/" {
+		t.Errorf("a long identifier holding a directory (l04): rows %q; Gradle and 0.29.316 give g:x:1.0", rows)
+	}
+	// R24-3: a list loop around a large buildscript body reads, as 0.29.316 did.
+	elems := make([]string, 1000)
+	for i := range elems {
+		elems[i] = fmt.Sprintf("'%d'", i)
+	}
+	settings := "[" + strings.Join(elems, ",") + "].each { buildscript { " + strings.Repeat("'a' ", 500000) + "} }\n"
+	root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
+	if d := NewWalk(root, nil).Read(filepath.Join(root, "build.gradle"), Options{}); d.Failure != nil || len(d.Deps) != 1 {
+		t.Errorf("1,000 runs of a 500,000-token buildscript body: failure %v, %d rows; 0.29.316 read it", d.Failure, len(d.Deps))
+	}
+}
+
+// Round 26 of the review (R26-1, plugins subject): the settings'
+// pluginManagement body is charged by what it scans on every run: each
+// statement's length (gradleBySettings reads the whole local), and the
+// reset of every pmPlugins entry. Uncharged, a list loop around it ran the
+// child past its CPU limit where 0.29.316 took 0.2 s.
+func TestCustomBuildFileRoundTwentySix(t *testing.T) {
+	elems := make([]string, 50)
+	for i := range elems {
+		elems[i] = fmt.Sprintf("'%d'", i)
+	}
+	work := func(settings string) int {
 		root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
 		tr := newGradleTree(root, nil)
 		defer tr.Close()
 		return tr.evalFor(filepath.Join(root, "build.gradle")).work
 	}
-	if short, long := work(1000), work(2000); long-short < 50*1000 {
-		t.Errorf("50 runs of a buildscript body 1,000 tokens longer charged %d more; want at least %d", long-short, 50*1000)
+	local := func(l int) string {
+		return "[" + strings.Join(elems, ",") + "].each { pluginManagement { def x = 1" + strings.Repeat(" + 1", l) + " } }\n"
+	}
+	if short, long := work(local(1000)), work(local(2000)); long-short < 50*1000 {
+		t.Errorf("50 runs of a pluginManagement local 1,000 tokens longer charged %d more; want at least %d", long-short, 50*1000)
+	}
+	reset := func(ids int) string {
+		var b strings.Builder
+		b.WriteString("pluginManagement { plugins {\n")
+		for i := 0; i < ids; i++ {
+			fmt.Fprintf(&b, "id 'p%d' version '1'\n", i)
+		}
+		b.WriteString("} }\n[" + strings.Join(elems, ",") + "].each { pluginManagement { def y = 1 } }\n")
+		return b.String()
+	}
+	if short, long := work(reset(1000)), work(reset(2000)); long-short < 50*1000 {
+		t.Errorf("50 resets of 1,000 more pluginManagement ids charged %d more; want at least %d", long-short, 50*1000)
+	}
+}
+
+// Round 27 of the review (R27-1, R27-2, R27-3): every settings arm that
+// reads a statement's bytes on each run charges them (one helper,
+// chargeStmt; and the settings plugins{} id store). Charged by token
+// count, a 4 MB plugin id in a list loop cost 21 s and the child's pass.
+func TestCustomBuildFileRoundTwentySeven(t *testing.T) {
+	elems := make([]string, 50)
+	for i := range elems {
+		elems[i] = fmt.Sprintf("'%d'", i)
+	}
+	loop := "[" + strings.Join(elems, ",") + "].each { "
+	work := func(settings string) int {
+		root := writeTree(t, map[string]string{"settings.gradle": settings, "build.gradle": gradleDep("root")})
+		tr := newGradleTree(root, nil)
+		defer tr.Close()
+		return tr.evalFor(filepath.Join(root, "build.gradle")).work
+	}
+	for name, shape := range map[string]func(string) string{
+		"a pluginManagement plugin id (R27-1)": func(id string) string {
+			return loop + "pluginManagement { plugins { id '" + id + "' version '1' } } }\n"
+		},
+		"a settings plugins id (R27-2)": func(id string) string { return loop + "plugins { id '" + id + "' } }\n" },
+		"a project path (R27-3)":        func(id string) string { return loop + "project('" + id + "').setName('x') }\n" },
+	} {
+		short, long := work(shape(strings.Repeat("p", 1000))), work(shape(strings.Repeat("p", 2000)))
+		if long-short < 50*1000 {
+			t.Errorf("%s: 50 runs with 1,000 more bytes charged %d more; want at least %d", name, long-short, 50*1000)
+		}
 	}
 }

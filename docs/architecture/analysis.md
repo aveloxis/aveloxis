@@ -458,7 +458,12 @@ no file became unread).
   plugin's id is not known. The build file's other rows are read.
 - A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
   `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
-  `plugins` entry the reader does not read, is a row with its version withheld. An entry
+  `plugins` entry the reader does not read, gives no row unless that block's `plugins`
+  list names it (then its version is withheld). This leaves out plugins Gradle does declare
+  there, rather than giving rows for plugins the build's own `buildSrc` or included builds
+  define, which Gradle never declares. A non-core settings plugin whose jar also holds
+  another plugin a project applies without a version is not seen: that entry takes
+  `pluginManagement`'s version, though Gradle declares no marker for it. An entry
   with a version written there is withheld only where the settings mention
   `resolutionStrategy`, `eachPlugin`, `useVersion` or `useModule` anywhere (a
   `settingsEvaluated` hook too), or hold any `apply` (a script applied in any spelling may
@@ -824,6 +829,12 @@ no file became unread).
   name given as the root's or by a loop is the default again. A `hasProperty` of a local, or of a property set
   only under an undecided condition, is taken as present, and `new File(rootProject.projectDir,
   ..)` is taken from the build's root, not a moved root project's directory.
+- A `rootProject.name` the settings assign a value the reader does not read, or assign
+  under a condition it cannot decide, leaves the root's name as its directory's: a build
+  file that reads `rootProject.name` takes that name.
+- A build-file or project name set through a member name the settings build at run time
+  (`project(':a')."buildFile${'Name'}" = ..`, a computed subscript key, `invokeMethod`) is
+  not seen: the settings are read as if it were not there.
 - A project included under a renamed project's new path (`include 'b:c'` after
   `project(':a').name = 'b'`) is placed in the new path's default directory (`b/c`), not
   under the renamed project's (`a/c`) as Gradle places it; its build file there, by its

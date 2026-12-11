@@ -2492,7 +2492,12 @@ condition, as in <code class="docutils literal notranslate"><span class="pre">pl
 plugin’s id is not known. The build file’s other rows are read.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> holds a
 <code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, a condition, a call, a local that is not <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or a
-<code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, is a row with its version withheld. An entry
+<code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, gives no row unless that block’s <code class="docutils literal notranslate"><span class="pre">plugins</span></code>
+list names it (then its version is withheld). This leaves out plugins Gradle does declare
+there, rather than giving rows for plugins the build’s own <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> or included builds
+define, which Gradle never declares. A non-core settings plugin whose jar also holds
+another plugin a project applies without a version is not seen: that entry takes
+<code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>’s version, though Gradle declares no marker for it. An entry
 with a version written there is withheld only where the settings mention
 <code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, <code class="docutils literal notranslate"><span class="pre">eachPlugin</span></code>, <code class="docutils literal notranslate"><span class="pre">useVersion</span></code> or <code class="docutils literal notranslate"><span class="pre">useModule</span></code> anywhere (a
 <code class="docutils literal notranslate"><span class="pre">settingsEvaluated</span></code> hook too), or hold any <code class="docutils literal notranslate"><span class="pre">apply</span></code> (a script applied in any spelling may
@@ -2847,6 +2852,12 @@ script runs as the project’s, and a file other than <code class="docutils lite
 <code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code> is not read as a manifest, nor the default file beside it); a
 name given as the root’s or by a loop is the default again. A <code class="docutils literal notranslate"><span class="pre">hasProperty</span></code> of a local, or of a property set
 only under an undecided condition, is taken as present, and <code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootProject.projectDir,</span> <span class="pre">..)</span></code> is taken from the build’s root, not a moved root project’s directory.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">rootProject.name</span></code> the settings assign a value the reader does not read, or assign
+under a condition it cannot decide, leaves the root’s name as its directory’s: a build
+file that reads <code class="docutils literal notranslate"><span class="pre">rootProject.name</span></code> takes that name.</p></li>
+<li><p>A build-file or project name set through a member name the settings build at run time
+(<code class="docutils literal notranslate"><span class="pre">project(':a').&quot;buildFile${'Name'}&quot;</span> <span class="pre">=</span> <span class="pre">..</span></code>, a computed subscript key, <code class="docutils literal notranslate"><span class="pre">invokeMethod</span></code>) is
+not seen: the settings are read as if it were not there.</p></li>
 <li><p>A project included under a renamed project’s new path (<code class="docutils literal notranslate"><span class="pre">include</span> <span class="pre">'b:c'</span></code> after
 <code class="docutils literal notranslate"><span class="pre">project(':a').name</span> <span class="pre">=</span> <span class="pre">'b'</span></code>) is placed in the new path’s default directory (<code class="docutils literal notranslate"><span class="pre">b/c</span></code>), not
 under the renamed project’s (<code class="docutils literal notranslate"><span class="pre">a/c</span></code>) as Gradle places it; its build file there, by its

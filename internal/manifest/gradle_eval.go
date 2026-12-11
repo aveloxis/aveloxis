@@ -1051,6 +1051,8 @@ func (e *gEval) status(path string) (*gProject, string) {
 	if e.unknownAll {
 		return nil, model.VersionReasonValueNotRead
 	}
+	// (The filesystem root counts as any other recorded directory: the old
+	// prefix test never matched "/", review of 0.29.317, round 24, R24-4.)
 	for d := dir; ; d = filepath.Dir(d) {
 		if e.unknownUnder[d] {
 			return nil, model.VersionReasonValueNotRead
@@ -1658,10 +1660,13 @@ type gSettingsEval struct {
 	// was read; if the settings are untrusted, its mark is set
 	// (dropUntrustedNames; round 19, R19-2).
 	nameUndecided, read317 bool
-	e                      *gEval
-	x                      *gradleIndex
-	path                   string
-	vars                   map[string]gVal // settings ext and locals
+	// buildscriptScanned: the settings' buildscript bodies scanned, by
+	// their first token (R24-3).
+	buildscriptScanned map[int]bool
+	e                  *gEval
+	x                  *gradleIndex
+	path               string
+	vars               map[string]gVal // settings ext and locals
 	// created: the catalogues the settings create by name, each read or
 	// not (gCreatedCatalogue); defaultSet, defaultName:
 	// defaultLibrariesExtensionName was set, to that name ("" when not
@@ -1698,7 +1703,7 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			continue
 		}
 		stmt, end := s.stmt(i)
-		if !s.e.charge(len(stmt)) {
+		if !s.chargeStmt(stmt) {
 			return
 		}
 		s.stmtLo, s.stmtHi = i, end
@@ -1823,6 +1828,9 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 						s.e.unknownAll = true
 					}
 					if id != "" {
+						if !s.e.charge(len(id)) {
+							return // the id is hashed on every run (R27-2)
+						}
 						if s.e.settingsPluginIDs == nil {
 							s.e.settingsPluginIDs = map[string]bool{}
 						}
@@ -1851,11 +1859,18 @@ func (s *gSettingsEval) walk(lo, hi int, bind map[string]gVal, poison bool) {
 			// match on the word): anything but its repositories may put a
 			// jar there.
 			lo2, hi2 := body()
-			if !s.e.charge(hi2 - lo2) {
-				// The scan is charged (review of 0.29.317, round 23, X1: a
-				// list loop ran it uncharged on every run).
-				return
+			if s.buildscriptScanned[lo2] {
+				break // its answer does not change between runs (round 24, R24-3)
 			}
+			if s.buildscriptScanned == nil {
+				s.buildscriptScanned = map[int]bool{}
+			}
+			// Scanned once per body, so its whole cost is one pass over the
+			// file's tokens, which the index already charges (review of
+			// 0.29.317, round 23, X1: a list loop ran it on every run; round
+			// 24, R24-3: a per-run charge refused builds 0.29.316 read;
+			// round 25, R25-2: a charge of its own is redundant).
+			s.buildscriptScanned[lo2] = true
 			for k := lo2; k < hi2; k++ {
 				if toks[k].kind != 'i' {
 					continue
@@ -1930,11 +1945,13 @@ func (s *gSettingsEval) value(toks []gradleTok, bind map[string]gVal) []gVal {
 	for _, tk := range toks {
 		switch tk.kind {
 		case 's':
-			if len(tk.text) > gradleInterpolatedLimit {
-				// Past the bound before any scan or copy (review of
-				// 0.29.317, round 23, R23-1: a 4 MB literal in a list loop
-				// was scanned and copied on every run): the answer the check
-				// below gives, without the cost.
+			// The token's bytes are charged before any scan or copy (review
+			// of 0.29.317, round 23, R23-1: a 4 MB literal in a list loop
+			// was scanned and copied on every run, uncharged). Charged, not
+			// refused by length: round 23's early return answered unknown
+			// where 0.29.316 answered known (round 24, R24-1: a long plain
+			// literal, an interpolation that shrinks).
+			if !s.e.charge(len(tk.text)) {
 				return []gVal{{}}
 			}
 			if !tk.interp || !strings.Contains(tk.text, "$") {
@@ -1945,9 +1962,10 @@ func (s *gSettingsEval) value(toks []gradleTok, bind map[string]gVal) []gVal {
 			known = known && ok
 			sb.WriteString(v)
 		case 'i':
-			if len(tk.text) > gradleInterpolatedLimit {
-				return []gVal{{}} // a name past the bound (R23-1)
-			}
+			// As 0.29.316 (round 24, R24-1: round 23's early return by
+			// length answered unknown where a long name holds a short
+			// value). The per-run lookup cost of a long name is 0.29.316's
+			// too: summary/43 section 8, item 1.
 			v, ok := s.name(tk.text, bind)
 			if ok && len(v) > 1 {
 				return v
@@ -2560,6 +2578,16 @@ func (s *gSettingsEval) pluginManagement(lo, hi int, bind map[string]gVal, poiso
 			continue
 		}
 		stmt, end := s.stmt(i)
+		// The statement's tokens are walked whole (gradleBySettings reads a
+		// local to its end), on every run of a loop around the block:
+		// charged by its length (review of 0.29.317, round 26, R26-1:
+		// charged 1, a list loop around a long local ran past the child's
+		// CPU limit). By tokens, not chargeStmt: this arm compares only the
+		// head and reads no statement's bytes (round 27: the byte part was
+		// unobservable here).
+		if !s.e.charge(len(stmt)) {
+			return
+		}
 		next := end
 		if end < hi && toks[end].kind == 'p' && toks[end].text == "{" {
 			next = s.e.blockEnd(s.path, end)
@@ -2591,10 +2619,28 @@ func (s *gSettingsEval) pluginManagement(lo, hi int, bind map[string]gVal, poiso
 		s.e.pmUnknown = true
 	}
 	if unsure || locals {
+		// Every id is reset, on every run: charged (R26-1).
+		if !s.e.charge(len(s.e.pmPlugins)) {
+			return
+		}
 		for id := range s.e.pmPlugins {
 			s.e.pmPlugins[id] = gPluginVersion{}
 		}
 	}
+}
+
+// chargeStmt charges a settings statement by its tokens and their bytes:
+// one rule for every settings arm that reads a statement on each run of a
+// loop around it (review of 0.29.317, rounds 22, 23, 26 and 27: the walk,
+// pluginManagement and its plugins block each scanned, copied or hashed a
+// statement's bytes per run while charging its token count; a 4 MB plugin
+// id in a list loop cost 21 s and the child's pass, R27-1).
+func (s *gSettingsEval) chargeStmt(stmt []gradleTok) bool {
+	n := len(stmt)
+	for _, t := range stmt {
+		n += len(t.text)
+	}
+	return s.e.charge(n)
 }
 
 // gradleBySettings: a local delegated to the settings (val v: T by
@@ -2625,7 +2671,7 @@ func (s *gSettingsEval) pluginManagementPlugins(lo, hi int, bind map[string]gVal
 		if end < hi && toks[end].kind == 'p' && toks[end].text == "{" {
 			next = s.e.blockEnd(s.path, end)
 		}
-		if !s.e.charge(len(stmt)) {
+		if !s.chargeStmt(stmt) {
 			return
 		}
 		r := gradlePluginRequest(stmt)

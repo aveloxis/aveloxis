@@ -140,3 +140,4 @@ __pycache__/
 # patch(1) backups and rejects: never committed (0.29.310: one sat in docs/)
 *.orig
 *.rej
+.aveloxis/

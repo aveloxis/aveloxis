@@ -293,6 +293,11 @@ type gEval struct {
 	// marks anything: it gives no row, review of 0.29.317 round 29, R29-2;
 	// the flag it set was removed in round 30, R30-2.)
 	pmPlugins map[string]gPluginVersion
+	// includeUnread: an included build whose directory the reader could
+	// not work out or list (includedBuildLogic): which plugins it defines
+	// is unknown, so a versionless plugins {} entry gives no row
+	// (pluginGivesRow; 0.29.318, summary/43 section 8.6).
+	includeUnread bool
 	// pmOverrides: the settings mention a plugin resolution strategy, or
 	// apply a script that may hold one: a version written in a build file
 	// may be overridden (gradleSettingsOverridePlugins).
@@ -1615,6 +1620,7 @@ func (e *gEval) includedBuildLogic(toks []gradleTok) {
 			args = args[1:]
 		}
 		if len(args) == 0 || args[0].kind != 's' || strings.Contains(args[0].text, "$") {
+			e.includeUnread = true
 			continue // a directory the reader cannot work out: its plugins are unknown code
 		}
 		dir := filepath.Join(e.root, filepath.FromSlash(args[0].text))
@@ -1622,7 +1628,13 @@ func (e *gEval) includedBuildLogic(toks []gradleTok) {
 			continue // the same spelling: resolved once
 		}
 		entries, key, ok := e.t.gradleList(dir)
-		if !ok || key == "" || e.included[key] {
+		if !ok {
+			// Absent from the clone (Flutter's SDK), refused or past the
+			// work bound: its plugins are unknown code too (0.29.318).
+			e.includeUnread = true
+			continue
+		}
+		if key == "" || e.included[key] {
 			continue // once per directory (review 48, B3)
 		}
 		if e.included == nil {

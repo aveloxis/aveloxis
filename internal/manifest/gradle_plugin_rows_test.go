@@ -755,3 +755,56 @@ func TestPluginRowsRoundTwentyNine(t *testing.T) {
 		t.Errorf("an entry pluginManagement lists, under an unread strategy: %q; want its row, version withheld", got)
 	}
 }
+
+// 0.29.318 (worklist summary/43 section 8.6; review of 0.29.317, round 30,
+// R30-1), against Gradle 9.9.3 (the reviewer's t10_flutter_316_faithful:
+// Gradle declares no marker on app): where the settings' pluginManagement
+// includes a build, a versionless plugins {} entry gives no row, even one
+// pluginManagement's plugins list names, since the included build may
+// define it (Flutter 3.16's template lists dev.flutter.flutter-gradle-plugin
+// with apply false and supplies it from flutter_tools/gradle). A listed id
+// with no included build keeps its row.
+func TestPluginRowsFlutterIncludedBuild(t *testing.T) {
+	settings := `pluginManagement {
+    def flutterSdkPath = {
+        def properties = new Properties()
+        file("local.properties").withInputStream { properties.load(it) }
+        def flutterSdkPath = properties.getProperty("flutter.sdk")
+        assert flutterSdkPath != null, "flutter.sdk not set in local.properties"
+        return flutterSdkPath
+    }
+    settings.ext.flutterSdkPath = flutterSdkPath()
+
+    includeBuild("${settings.ext.flutterSdkPath}/packages/flutter_tools/gradle")
+
+    repositories {
+        google()
+        mavenCentral()
+    }
+
+    plugins {
+        id "dev.flutter.flutter-gradle-plugin" version "1.0.0" apply false
+    }
+}
+include ":app"
+`
+	files := map[string]string{"settings.gradle": settings, "local.properties": "flutter.sdk=sdk\n",
+		"sdk/packages/flutter_tools/gradle/settings.gradle": "rootProject.name = 'flutter-tools-gradle'\n",
+		"sdk/packages/flutter_tools/gradle/build.gradle":    "plugins { id 'java-gradle-plugin' }\ngradlePlugin { plugins { f { id = 'dev.flutter.flutter-gradle-plugin'; implementationClass = 'F' } } }\n",
+		"app/build.gradle": "plugins {\n    id \"dev.flutter.flutter-gradle-plugin\"\n}\n"}
+	if got := pluginRows(t, files, "app/build.gradle"); got != "" {
+		t.Errorf("Flutter 3.16's template: app rows %q; Gradle declares no marker (the included build defines it)", got)
+	}
+	// A literal directory the clone does not hold (the SDK checked out
+	// beside it): the same answer (gradleList fails).
+	absent := map[string]string{"settings.gradle": "pluginManagement {\n  includeBuild('../flutter/packages/flutter_tools/gradle')\n  includeBuild('sdk-gradle')\n  plugins { id 'com.example.x' version '1.0' apply false }\n}\ninclude 'a'\n",
+		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
+	if got := pluginRows(t, absent, "a/build.gradle"); got != "" {
+		t.Errorf("an included build absent from the clone: rows %q; want none", got)
+	}
+	control := map[string]string{"settings.gradle": "pluginManagement { plugins { id 'com.example.x' version '1.0' } }\ninclude 'a'\n",
+		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
+	if got := pluginRows(t, control, "a/build.gradle"); got != "com.example.x:com.example.x.gradle.plugin:1.0/ build" {
+		t.Errorf("a listed id with no included build: %q; want its row at pluginManagement's 1.0", got)
+	}
+}

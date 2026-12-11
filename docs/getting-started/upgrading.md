@@ -166,6 +166,12 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.318: one Gradle plugin row Gradle does not declare, removed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle plugin rows go at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - A `plugins {}` entry with no version gives no row where the settings include a build (`includeBuild`, at the top or in `pluginManagement`) whose directory the reader cannot work out or the clone does not hold: that build may define the plugin, and Gradle declares no marker for a plugin an included build defines. Flutter 3.16's app template lists `dev.flutter.flutter-gradle-plugin` in `pluginManagement` and supplies it from the SDK's `flutter_tools/gradle`, which no clone holds; its app no longer gets that marker's row. An included build the reader lists keeps a listed entry's row.
+  - What it costs: where such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's `property("…")?.let { includeBuild(it) }`), the version-withheld marker of a plugin Gradle does declare is no longer stored (2 rows over the 64 real builds and lab repositories measured), as 0.29.316 stored none.
+
 **0.29.317: Gradle rows the G0 lab oracle found missing. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Gradle rows are added at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.3, offline, on fixtures of each shape).

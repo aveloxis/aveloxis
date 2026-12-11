@@ -456,6 +456,13 @@ no file became unread).
 - `alias(libs.plugins.x)` into a catalogue the reader does not read (a version under a
   condition, as in `plugin('x', 'id').version(cond ? '1' : '2')`) gives no row: the
   plugin's id is not known. The build file's other rows are read.
+- A `plugins {}` entry with no version, where the settings include a build (`includeBuild`,
+  at the top or in `pluginManagement`) whose directory the reader cannot work out or the
+  clone does not hold, gives no row, even one `pluginManagement` lists: that build may define
+  the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
+  3.16's app template, whose `flutter_tools/gradle` build lives in the Flutter SDK). Where
+  such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's
+  `property("…")?.let { includeBuild(it) }`), this leaves out a marker Gradle does declare.
 - A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
   `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
   `plugins` entry the reader does not read, gives no row unless that block's `plugins`

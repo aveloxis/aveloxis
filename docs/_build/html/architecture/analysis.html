@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.317 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.318 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=c275e844"></script>
+      <script src="../_static/documentation_options.js?v=2a6f4b86"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2490,6 +2490,13 @@ looked up there.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code> into a catalogue the reader does not read (a version under a
 condition, as in <code class="docutils literal notranslate"><span class="pre">plugin('x',</span> <span class="pre">'id').version(cond</span> <span class="pre">?</span> <span class="pre">'1'</span> <span class="pre">:</span> <span class="pre">'2')</span></code>) gives no row: the
 plugin’s id is not known. The build file’s other rows are read.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings include a build (<code class="docutils literal notranslate"><span class="pre">includeBuild</span></code>,
+at the top or in <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>) whose directory the reader cannot work out or the
+clone does not hold, gives no row, even one <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> lists: that build may define
+the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
+3.16’s app template, whose <code class="docutils literal notranslate"><span class="pre">flutter_tools/gradle</span></code> build lives in the Flutter SDK). Where
+such an <code class="docutils literal notranslate"><span class="pre">includeBuild</span></code> sits under a condition Gradle does not meet (Apache Calcite’s
+<code class="docutils literal notranslate"><span class="pre">property(&quot;…&quot;)?.let</span> <span class="pre">{</span> <span class="pre">includeBuild(it)</span> <span class="pre">}</span></code>), this leaves out a marker Gradle does declare.</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> holds a
 <code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, a condition, a call, a local that is not <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or a
 <code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, gives no row unless that block’s <code class="docutils literal notranslate"><span class="pre">plugins</span></code>

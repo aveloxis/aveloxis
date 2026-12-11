@@ -295,8 +295,9 @@ type gEval struct {
 	pmPlugins map[string]gPluginVersion
 	// includeUnread: an included build whose directory the reader could
 	// not work out or list (includedBuildLogic): which plugins it defines
-	// is unknown, so a versionless plugins {} entry gives no row
-	// (pluginGivesRow; 0.29.318, summary/43 section 8.6).
+	// is unknown, so a versionless plugins {} entry whose version is not
+	// known either gives no row (pluginRow; 0.29.318, summary/43 section
+	// 8.6).
 	includeUnread bool
 	// pmOverrides: the settings mention a plugin resolution strategy, or
 	// apply a script that may hold one: a version written in a build file

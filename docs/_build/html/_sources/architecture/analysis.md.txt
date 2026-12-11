@@ -458,7 +458,8 @@ no file became unread).
   plugin's id is not known. The build file's other rows are read.
 - A `plugins {}` entry with no version, where the settings include a build (`includeBuild`,
   at the top or in `pluginManagement`) whose directory the reader cannot work out or the
-  clone does not hold, gives no row, even one `pluginManagement` lists: that build may define
+  clone does not hold, gives no row when its version is not known either (`pluginManagement`
+  lists it, but holds what the reader does not read): that build may define
   the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
   3.16's app template, whose `flutter_tools/gradle` build lives in the Flutter SDK). Where
   such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's

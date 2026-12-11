@@ -2841,6 +2841,19 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 		// entry, pluginManagement; review of 0.29.317, rounds 9 and 10).
 		version, reason = "", model.VersionReasonValueNotRead
 	}
+	if !written && version == "" && b.ev.e.includeUnread {
+		// An entry with no version whose version is not known either, where
+		// the settings include a build the reader could not read: that build
+		// may define the plugin, and Gradle declares no marker for a plugin
+		// an included build defines. No row, as 0.29.316 gave none (0.29.318,
+		// worklist summary/43 section 8.6: Flutter 3.16's template lists
+		// dev.flutter.flutter-gradle-plugin, its version withheld, and
+		// supplies it from the SDK's flutter_tools/gradle, which no clone
+		// holds). A version pluginManagement gives is kept, as 0.29.317 kept
+		// it (review of 0.29.318, round 1, R1-1: includeBuild(file('x')) and
+		// "$rootDir/x" spell builds Gradle always includes).
+		return
+	}
 	coord := id + ":" + id + ".gradle.plugin"
 	before := len(b.decls)
 	b.inPluginRow = true
@@ -2903,17 +2916,6 @@ func (b *gradleBuild) pluginGivesRow(id string, written bool) bool {
 	// gave none (operator, 2026-12-11, review of 0.29.317 round 29, R29-2:
 	// a withheld row there named the build's own buildSrc and included-build
 	// plugins, which Gradle never declares: spring-boot +795 rows).
-	if e.includeUnread {
-		// An included build the reader could not read may define the
-		// plugin, and Gradle declares no marker for a plugin an included
-		// build defines: no row, as 0.29.316 gave none (0.29.318, worklist
-		// summary/43 section 8.6: Flutter 3.16's template lists
-		// dev.flutter.flutter-gradle-plugin with apply false and supplies it
-		// from the SDK's flutter_tools/gradle, which no clone holds). An
-		// included build the reader lists keeps the listed id's row (the
-		// c14 pin: Gradle declares it).
-		return false
-	}
 	_, given := e.pmPlugins[id]
 	return given
 }

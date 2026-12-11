@@ -2252,7 +2252,7 @@ var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no
 
 // v029318DeployChecklist — 0.29.318: Flutter 3.16's phantom plugin row (worklist summary/43 section 8.6, operator 2026-12-11).
 // No new table or column, no configuration change; --skip-views.
-var v029318DeployChecklist = withStartNote(v029317DeployChecklist, "0.29.318: 0.29.318: no new table or column and no configuration change. At each repository's next analysis, a `plugins {}` entry with no version gives no row where the settings include a build the reader cannot read (a directory it cannot work out, or one the clone does not hold): Flutter 3.16's app template no longer gets a `dev.flutter.flutter-gradle-plugin` marker Gradle does not declare.")
+var v029318DeployChecklist = withStartNote(v029317DeployChecklist, "0.29.318: no new table or column and no configuration change. At each repository's next analysis, a `plugins {}` entry with no version, whose version is not known either, gives no row where the settings include a build the reader cannot read (a directory it cannot work out, or one the clone does not hold): Flutter 3.16's app template no longer gets a `dev.flutter.flutter-gradle-plugin` marker Gradle does not declare.")
 
 // v029317DeployChecklist — 0.29.317: Gradle rows the G0 lab oracle found missing (operator, 2026-12-09):
 // Kotlin's positional dependency arguments, project build files named by the settings

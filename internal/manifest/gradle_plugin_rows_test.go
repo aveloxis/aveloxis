@@ -757,13 +757,15 @@ func TestPluginRowsRoundTwentyNine(t *testing.T) {
 }
 
 // 0.29.318 (worklist summary/43 section 8.6; review of 0.29.317, round 30,
-// R30-1), against Gradle 9.9.3 (the reviewer's t10_flutter_316_faithful:
-// Gradle declares no marker on app): where the settings' pluginManagement
-// includes a build, a versionless plugins {} entry gives no row, even one
-// pluginManagement's plugins list names, since the included build may
-// define it (Flutter 3.16's template lists dev.flutter.flutter-gradle-plugin
-// with apply false and supplies it from flutter_tools/gradle). A listed id
-// with no included build keeps its row.
+// R30-1), against Gradle 9.9.3 (round 30's t10_flutter_316_faithful: Gradle
+// declares no marker on app): where the settings include a build the reader
+// cannot read, a plugins {} entry with no version whose version is not known
+// either gives no row, since that build may define it. A version
+// pluginManagement gives is kept, as 0.29.317 kept it (review of 0.29.318,
+// round 1, R1-1: Gradle 9.9.3 declares com.example.x.gradle.plugin:1.0 on a
+// for includeBuild(file('build-logic')), pluginManagement's
+// includeBuild("$rootDir/build-logic") and Kotlin's
+// includeBuild(rootDir.resolve("build-logic")), fixtures p1, p2, p7).
 func TestPluginRowsFlutterIncludedBuild(t *testing.T) {
 	settings := `pluginManagement {
     def flutterSdkPath = {
@@ -788,23 +790,37 @@ func TestPluginRowsFlutterIncludedBuild(t *testing.T) {
 }
 include ":app"
 `
-	files := map[string]string{"settings.gradle": settings, "local.properties": "flutter.sdk=sdk\n",
-		"sdk/packages/flutter_tools/gradle/settings.gradle": "rootProject.name = 'flutter-tools-gradle'\n",
-		"sdk/packages/flutter_tools/gradle/build.gradle":    "plugins { id 'java-gradle-plugin' }\ngradlePlugin { plugins { f { id = 'dev.flutter.flutter-gradle-plugin'; implementationClass = 'F' } } }\n",
+	files := map[string]string{"settings.gradle": settings,
 		"app/build.gradle": "plugins {\n    id \"dev.flutter.flutter-gradle-plugin\"\n}\n"}
 	if got := pluginRows(t, files, "app/build.gradle"); got != "" {
-		t.Errorf("Flutter 3.16's template: app rows %q; Gradle declares no marker (the included build defines it)", got)
+		t.Errorf("Flutter 3.16's template (the SDK not in the clone): app rows %q; Gradle declares no marker (the included build defines it)", got)
 	}
-	// A literal directory the clone does not hold (the SDK checked out
-	// beside it): the same answer (gradleList fails).
-	absent := map[string]string{"settings.gradle": "pluginManagement {\n  includeBuild('../flutter/packages/flutter_tools/gradle')\n  includeBuild('sdk-gradle')\n  plugins { id 'com.example.x' version '1.0' apply false }\n}\ninclude 'a'\n",
+	// One includeBuild each: a literal directory the clone does not hold,
+	// with pluginManagement's version withheld (a local in the block).
+	absent := map[string]string{"settings.gradle": "pluginManagement {\n  def v = '1.0'\n  includeBuild('../flutter/packages/flutter_tools/gradle')\n  plugins { id 'com.example.x' version '1.0' apply false }\n}\ninclude 'a'\n",
 		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
 	if got := pluginRows(t, absent, "a/build.gradle"); got != "" {
-		t.Errorf("an included build absent from the clone: rows %q; want none", got)
+		t.Errorf("an included build outside the clone, version withheld: rows %q; want none", got)
+	}
+	const want = "com.example.x:com.example.x.gradle.plugin:1.0/ build"
+	for name, c := range map[string]struct{ settings, file, build string }{
+		"p1 includeBuild(file('build-logic'))": {"pluginManagement {\n  plugins { id 'com.example.x' version '1.0' }\n}\nincludeBuild(file('build-logic'))\ninclude 'a'\n", "a/build.gradle", "plugins { id 'com.example.x' }\n"},
+		"p2 pluginManagement's $rootDir":       {"pluginManagement {\n  includeBuild(\"$rootDir/build-logic\")\n  plugins { id 'com.example.x' version '1.0' }\n}\ninclude 'a'\n", "a/build.gradle", "plugins { id 'com.example.x' }\n"},
+		"p7 Kotlin's rootDir.resolve":          {"pluginManagement {\n  plugins { id(\"com.example.x\") version \"1.0\" }\n}\nincludeBuild(rootDir.resolve(\"build-logic\"))\ninclude(\"a\")\n", "a/build.gradle.kts", "plugins { id(\"com.example.x\") }\n"},
+	} {
+		settingsName := "settings.gradle"
+		if strings.HasSuffix(c.file, ".kts") {
+			settingsName = "settings.gradle.kts"
+		}
+		fs := map[string]string{settingsName: c.settings, c.file: c.build,
+			"build-logic/settings.gradle": "rootProject.name = 'build-logic'\n", "build-logic/build.gradle": "\n"}
+		if got := pluginRows(t, fs, c.file); got != want {
+			t.Errorf("%s (a build Gradle includes, pluginManagement's version 1.0): %q; want %q", name, got, want)
+		}
 	}
 	control := map[string]string{"settings.gradle": "pluginManagement { plugins { id 'com.example.x' version '1.0' } }\ninclude 'a'\n",
 		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
-	if got := pluginRows(t, control, "a/build.gradle"); got != "com.example.x:com.example.x.gradle.plugin:1.0/ build" {
+	if got := pluginRows(t, control, "a/build.gradle"); got != want {
 		t.Errorf("a listed id with no included build: %q; want its row at pluginManagement's 1.0", got)
 	}
 }

@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sort"
@@ -41,8 +42,14 @@ func customRead(t *testing.T, files map[string]string, rel string) (claimed bool
 	for _, x := range d.Deps {
 		out = append(out, x.Name+":"+x.Version+"/"+x.VersionReason)
 	}
-	if d.Failure != nil {
+	switch {
+	case d.Failure != nil && errors.Is(d.Failure, errGradleNameUntrusted):
 		out = append(out, "FAILED")
+	case d.Failure != nil:
+		// Any other failure is its own answer (round 4 of the review of
+		// 0.29.315 to 0.29.322, Q-6: a build failed whole passed as the
+		// untrusted name's claim).
+		out = append(out, "FAILED: "+d.Failure.Error())
 	}
 	return d.Claimed, d.Kind, strings.Join(out, " ")
 }
@@ -504,13 +511,15 @@ func TestCustomBuildFileRoundNine(t *testing.T) {
 	literal := "rootProject.children.each { it.buildFileName = 'module.gradle' }\n"
 	// failed: the stray is claimed as a failed manifest with no rows, as a
 	// file a custom name of untrusted settings named is (round 3 of the
-	// review of 0.29.315 to 0.29.321, L-1): the name the evaluator read
-	// before the loop, which the loop it does not read may overwrite.
+	// review of 0.29.315 to 0.29.321, L-1). Not h01's: the name the
+	// evaluator read before the loop, which the loop overwrites, is stale
+	// and no longer claimed (round 5 of the review of 0.29.315 to 0.29.323,
+	// R-8; Gradle 9.9.3 reads a/a.gradle).
 	for name, c := range map[string]struct {
 		settings, stray string
 		failed          bool
 	}{
-		"a read name before the template loop (h01)":     {"include 'a'\nproject(':a').buildFileName = 'x.gradle'\n" + loop, "a/x.gradle", true},
+		"a read name before the template loop (h01)":     {"include 'a'\nproject(':a').buildFileName = 'x.gradle'\n" + loop, "a/x.gradle", false},
 		"a literal loop, then the template loop (h02)":   {"include 'a'\n" + "rootProject.children.each { it.buildFileName = 'x.gradle' }\n" + loop, "a/x.gradle", false},
 		"an unread name after a literal loop (j01)":      {"include 'a'\n" + literal + "findProject(':a')?.buildFileName = 'x.gradle'\n", "a/module.gradle", false},
 		"an unread directory after a literal loop (j03)": {"include 'a'\n" + literal + "findProject(':a')?.projectDir = file('zz')\n", "a/module.gradle", false},
@@ -587,7 +596,7 @@ func TestCustomBuildFileRoundEleven(t *testing.T) {
 		if claimed, _, rows := customRead(t, files, "build.gradle"); !claimed || rows != "g:root:1.0/" {
 			t.Errorf("%s: the root's build.gradle: claimed %v rows %q; want g:root:1.0/ (no failure)", sf, claimed, rows)
 		}
-		if _, _, rows := customRead(t, files, "b/build.gradle"); rows == "FAILED" {
+		if _, _, rows := customRead(t, files, "b/build.gradle"); strings.Contains(rows, "FAILED") {
 			t.Errorf("%s: a sibling's build.gradle failed", sf)
 		}
 	}

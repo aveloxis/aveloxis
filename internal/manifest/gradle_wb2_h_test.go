@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"errors"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -31,7 +32,11 @@ import (
 // of 0.29.315 to 0.29.321 (L-1), a file a custom name of untrusted settings
 // named (other than build.gradle, build.gradle.kts) is claimed as a failed
 // manifest ("FAIL"), so the rows an earlier collection stored for it are
-// kept; what is read is still 0.29.316's.
+// kept; what is read is still 0.29.316's. Since round 4 of the review of
+// 0.29.315 to 0.29.322 (Q-1), only a file 0.29.316's own names gave (a
+// decided project(':x').buildFileName) is claimed: a children loop's or a
+// root's name, which 0.29.316 did not follow, claims nothing ("-"), and
+// "FAIL" is errGradleNameUntrusted only (Q-6: any other failure differs).
 
 // wb2hCase is one fixture: the settings, the project files (wb2hProject),
 // a gradle.properties other than libv=1.0, and each build script's answer:
@@ -72,8 +77,13 @@ func wb2hAnswers(t *testing.T, c wb2hCase) map[string]string {
 		switch {
 		case !d.Claimed:
 			got[rel] = "-"
-		case d.Failure != nil:
+		case d.Failure != nil && errors.Is(d.Failure, errGradleNameUntrusted):
 			got[rel] = "FAIL"
+		case d.Failure != nil:
+			// Any other failure is a different answer (round 4 of the review
+			// of 0.29.315 to 0.29.322, Q-6: a build failed whole on every
+			// distrust passed as "FAIL").
+			got[rel] = "BROKEN: " + d.Failure.Error()
 		default:
 			var rows []string
 			for _, x := range d.Deps {
@@ -109,14 +119,14 @@ func TestWB2HReassignedSettingsLocalGivesTheOldReleasesAnswer(t *testing.T) {
 		{name: "H51_lit_bfn_loop_reassign", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef n = 'a.gradle'\n['x'].each { n = 'z.gradle' }\ninclude 'a'\nproject(':a').buildFileName = n\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
 			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/build.gradle, other.gradle.
+		// want 0.29.316's answer, no file claimed (0.29.316 did not follow a root's name: round 4, Q-1); Gradle 9.9.3 evaluates a/build.gradle, other.gradle.
 		{name: "H55_rootname_var_reassign", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef n = 'main.gradle'\nn = 'other.gradle'\nrootProject.buildFileName = n\ninclude 'a'\n",
 			projects: []string{"main.gradle", "other.gradle", "a/build.gradle"},
-			want:     map[string]string{"a/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "main.gradle": "FAIL", "other.gradle": "-"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/build.gradle, other.gradle.
+			want:     map[string]string{"a/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "main.gradle": "-", "other.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 did not follow a root's name: round 4, Q-1); Gradle 9.9.3 evaluates a/build.gradle, other.gradle.
 		{name: "H66_rootname_loop_reassign", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef n = 'main.gradle'\n['x'].each { n = 'other.gradle' }\nrootProject.buildFileName = n\ninclude 'a'\n",
 			projects: []string{"main.gradle", "other.gradle", "a/build.gradle"},
-			want:     map[string]string{"a/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "main.gradle": "FAIL", "other.gradle": "-"}},
+			want:     map[string]string{"a/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "main.gradle": "-", "other.gradle": "-"}},
 		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/z.gradle.
 		{name: "H68_interp_reassign", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef s = 'a'\ns = 'z'\ninclude 'a'\nproject(':a').buildFileName = \"${s}.gradle\"\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
@@ -161,54 +171,54 @@ func TestWB2HReassignedSettingsLocalGivesTheOldReleasesAnswer(t *testing.T) {
 // reads it.
 func TestWB2HChangedSettingsListGivesTheOldReleasesAnswer(t *testing.T) {
 	wb2hCheck(t, []wb2hCase{
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H23_remove_then_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b','c']\nmods.remove('c')\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle", "c/build.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle, c/c.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle, c/c.gradle.
 		{name: "H24_ltlt_then_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b']\nmods << 'c'\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle", "c/build.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/build.gradle": "com.example:lib:/value_not_read com.example:other:/value_not_read", "c/c.gradle": "-"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/build.gradle": "com.example:lib:/value_not_read com.example:other:/value_not_read", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H25_minuseq_if_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b','c']\nif (!hasProperty('withC')) mods -= 'c'\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}},
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
 		// want 0.29.316's answer; Gradle 9.9.3 evaluates a/a.gradle.kts, b/b.gradle.kts.
 		{name: "H28_kt_mutable_remove_children", settingsFile: "settings.gradle.kts", settings: "rootProject.name=\"p\"\nval mods = mutableListOf(\"a\",\"b\",\"c\")\nmods.remove(\"c\")\nmods.forEach { include(it) }\nrootProject.children.forEach { it.buildFileName = \"${it.name}.gradle.kts\" }\n",
 			projects: []string{"a/a.gradle.kts", "b/b.gradle.kts", "c/c.gradle.kts"},
 			want:     map[string]string{"a/a.gradle.kts": "-", "b/b.gradle.kts": "-", "c/c.gradle.kts": "-"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle.
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle.
 		{name: "H36_reassign_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b']\nmods = ['a']\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H38_removeAll_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b','c']\nmods.removeAll { it == 'c' }\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H40_minus_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b','c']\nmods = mods - 'c'\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H49_prop_list_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef mods = ['a','b','c']\nmods.retainAll(['a','b'])\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle.
 		{name: "H53_include_var_reassign_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef m = 'c'\nm = 'a'\ninclude m\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "-", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle.kts.
+			want:     map[string]string{"a/a.gradle": "-", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle.kts.
 		{name: "H54_kt_var_reassign_children", settingsFile: "settings.gradle.kts", settings: "rootProject.name=\"p\"\nvar m = \"c\"\nm = \"a\"\ninclude(m)\nrootProject.children.forEach { it.buildFileName = \"${it.name}.gradle.kts\" }\n",
 			projects: []string{"a/a.gradle.kts", "c/c.gradle.kts"},
-			want:     map[string]string{"a/a.gradle.kts": "-", "c/c.gradle.kts": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
+			want:     map[string]string{"a/a.gradle.kts": "-", "c/c.gradle.kts": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle, b/b.gradle.
 		{name: "H64_ext_block_reassign_children", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.mods = ['a','b','c']\next { mods = ['a','b'] }\nmods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}},
-		// want 0.29.316's answer, the named file claimed as failed (round 3, L-1); Gradle 9.9.3 evaluates a/a.gradle.
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
+		// want 0.29.316's answer, no file claimed (0.29.316 named none of them: round 4, Q-1); Gradle 9.9.3 evaluates a/a.gradle.
 		{name: "X6_braceless_if_reassign", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef m = 'c'\nif (!hasProperty('nope')) m = 'a'\ninclude m\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
 			projects: []string{"a/a.gradle", "c/c.gradle"},
-			want:     map[string]string{"a/a.gradle": "-", "c/c.gradle": "FAIL"}},
+			want:     map[string]string{"a/a.gradle": "-", "c/c.gradle": "-"}},
 	})
 }
 

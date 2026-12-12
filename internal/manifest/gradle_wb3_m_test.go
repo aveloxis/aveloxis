@@ -207,12 +207,16 @@ func TestWB3MCataloguesGradleRefusesAreRefused(t *testing.T) {
 		{"f02", wb3MPlgBuild("", "[plugins]\nxp = 1\n"), "REFUSED"},
 		{"f03", map[string]string{"settings.gradle": wb3MS, "build.gradle": "plugins { id 'java' }\ndependencies { implementation(libs.bundles.bb) }\n",
 			"gradle/libs.versions.toml": "[libraries]\nfoo = \"com.example:lib:1.0\"\n[bundles]\nbb = \"foo\"\n"}, "REFUSED"},
-		// What must still work (Gradle 9.9.3): "id:" with pluginManagement's
-		// version (u49b: 2.0), the plain forms, [metadata]'s dotted keys
-		// (u65), a bundle's array over lines, a header with spaces (f29:
-		// WB/fix7/fx/oracle-f7b.txt).
+		// A plain plugin string with an empty version, "id:", is refused
+		// (whole-branch review round 4, P-1; Gradle 9.9.3: "Empty version for
+		// plugin alias 'xp'", rc 1, WB/r4-P/fx/oracle-e.txt e01; round 3 had
+		// pinned pluginManagement's 2.0 here, confusing it with the table form
+		// version = "", u49, which Gradle does read at 2.0).
 		{"u49b", map[string]string{"settings.gradle": "pluginManagement { repositories { maven { url \"file:///fx/m2\" } }\n plugins { id \"com.example.x\" version \"2.0\" } }\n",
-			"build.gradle": wb3MPlg, "gradle/libs.versions.toml": "[plugins]\nxp = \"com.example.x:\"\n"}, wb3MX + ":2.0 com.example:lib:1.0"},
+			"build.gradle": wb3MPlg, "gradle/libs.versions.toml": "[plugins]\nxp = \"com.example.x:\"\n"}, "REFUSED"},
+		// What must still work (Gradle 9.9.3): the plain forms, [metadata]'s
+		// dotted keys (u65), a bundle's array over lines, a header with
+		// spaces (f29: WB/fix7/fx/oracle-f7b.txt).
 		{"plain plugin", wb3MPlgBuild("", "[plugins]\nxp = \"com.example.x:1.0\"\n"), wb3MX + ":1.0 com.example:lib:1.0"},
 		{"u65", wb3MPlgBuild("", "[metadata]\nformat.version = \"1.1\"\n[plugins]\nxp = { id = \"com.example.x\", version = \"1.0\" }\n"), wb3MX + ":1.0 com.example:lib:1.0"},
 		{"bundle over lines", map[string]string{"settings.gradle": wb3MS, "build.gradle": "plugins { id 'java' }\ndependencies { implementation(libs.bundles.bb) }\n",

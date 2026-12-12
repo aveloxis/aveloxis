@@ -381,7 +381,10 @@ than a settings file is reported as not read: a file the settings would name, an
 script applied with `apply from`, an init script kept in the repository or a test
 resource. Such a file keeps the rows it had; one that had none gets none, and only its
 report as a manifest not read is new. Settings that evaluate but name files in a way the
-reader does not trust leave those files unread and unreported, as before 0.29.317. Init
+reader does not trust leave those files unread; each file a decided
+`project(':x').buildFileName` named is reported as a failed manifest and keeps its earlier
+rows (since 0.29.322, and since 0.29.323 only these; see the known differences on
+build-file names). Init
 scripts, `-P`, `ORG_GRADLE_PROJECT_*`, the user's `~/.gradle/gradle.properties` and the
 distribution's are taken to be empty: the answer is for the build as the repository
 defines it.
@@ -404,9 +407,10 @@ million extra-property names across its projects, and project directories no lon
 not read (derived from the reading process's 180 s and 2048 MiB limits, a quarter of each,
 and pinned by hostile inputs under 1 MB).
 
-**Forms read since 0.29.317** (checked against Gradle 9.9.3 on fixtures of each form, and
-measured by an oracle run of Gradle 9.9.3 on 16 real builds: no right row became wrong or withheld, and
-no file became unread).
+**Forms read since 0.29.317** (checked against Gradle 9.9.3 on fixtures of each form, and,
+for 0.29.317, measured by an oracle run of Gradle 9.9.3 on 16 real builds: no right row
+became wrong or withheld, and no file became unread; later releases' changes are measured
+release by release, and the rows they withhold are listed among the known differences).
 
 - **Kotlin's positional dependency arguments.** `implementation("g", "n", "1.0")` (the
   Kotlin DSL's `group, name, version, configuration, classifier, ext` and a configuring
@@ -469,10 +473,20 @@ no file became unread).
 
 - `alias(libs.plugins.x)` into a catalogue the reader does not read (a version under a
   condition, as in `plugin('x', 'id').version(cond ? '1' : '2')`) gives no row: the
-  plugin's id is not known. The build file's other rows are read.
+  plugin's id is not known. The build file's other rows are read. Since 0.29.323 the
+  project is taken to apply a plugin of the build's own logic (the alias may be any
+  plugin): its descendants' entries with no version have their versions withheld, also
+  where Gradle declares no marker for them because the alias's plugin is on the
+  project's classpath.
 - A `plugins {}` entry with no version, where the settings include a build (`includeBuild`,
   at the top or in `pluginManagement`) whose directory the reader cannot work out or the
-  clone does not hold, gives no row when its version is withheld too (`pluginManagement`
+  clone does not hold (`'x'`, `file('x')`, `"$rootDir/x"`, `rootDir.resolve("x")` and
+  `new File(rootDir, 'x')` of a directory the clone holds are read as `'x'` since 0.29.323;
+  since 0.29.324 such a form is read only when the argument ends right after it, so
+  `file('x').toPath().resolve('y').toFile()`, `rootDir.resolve("x").resolve("y")` and
+  `'x' + '/y'` are not read, while `.canonicalPath`, `.canonicalFile`, `.absolutePath`,
+  `.absoluteFile`, `.path` and `.parentFile` after the form are followed; an absolute path
+  is not read), gives no row when its version is withheld too (`pluginManagement`
   holds what the reader does not read, a resolution strategy or refreshVersions' `_`; an
   `alias(libs.plugins.x)` whose catalogue entry has no version; or a
   build-script classpath or `buildSrc` may hold the plugin): that build may define
@@ -481,6 +495,11 @@ no file became unread).
   such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's
   `property("…")?.let { includeBuild(it) }`), or where Gradle includes the build but the
   version is withheld for one of those reasons, this leaves out a marker Gradle does declare.
+  Two Groovy spellings Gradle refuses are read: `rootDir.resolve('x')` is read as `'x'`
+  (Groovy's `File` has no `resolve`, and Gradle fails the build), and a single-quoted
+  `'$rootDir/x'`, which Groovy does not interpolate, is read as an include whose directory
+  the reader cannot work out (Gradle fails the build: the directory `$rootDir/x` does not
+  exist).
 - A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
   `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
   `plugins` entry the reader does not read, gives no row unless that block's `plugins`
@@ -519,21 +538,56 @@ no file became unread).
   classpath may hold them; this withholds them too where the plugin is not the build's own
   (a plugin that a published jar an ancestor asks for holds).
 - A `plugins {}` entry with a version written, where the settings include a build the
-  reader cannot read (as above: `includeBuild(d)` of a local, a directory the clone does
-  not hold), has its version withheld, and the project is taken to apply a plugin of the
-  build's own logic (its descendants' entries with no version then give no row there):
-  that build may define the plugin, and Gradle declares no marker for a plugin an
-  included build defines, nor for a plugin its classpath carries. Where the plugin is a
-  published one, Gradle declares the written version and the descendants' markers, which
-  are withheld or left out here.
+  reader cannot read (since 0.29.322; as above: an `includeBuild` whose directory the
+  reader cannot work out, such as a local, an absolute path, a single-quoted
+  `'$rootDir/x'` or, since 0.29.324, a form followed by more than the argument's end
+  (`rootDir.resolve("x").resolve("y")`), or a directory the clone does not hold), has its version withheld, and the
+  project is taken to apply a plugin of the build's own logic (its descendants' entries
+  with no version then give no row there): that build may define the plugin, and Gradle
+  declares no marker for a plugin an included build defines, nor for a plugin its
+  classpath carries. A condition around the include plays no part: an include Gradle
+  does not take, because its condition is not met, withholds the same (17 plugin versions
+  in one measured real build). Where the plugin is a published one, Gradle declares the
+  written version and the descendants' markers, which are withheld or left out here. A
+  Kotlin DSL accessor whose argument the reader reads (`` `kotlin-dsl` ``,
+  `embeddedKotlin("x")`, `kotlin("x")`) names a plugin of the Gradle distribution or the
+  Kotlin project, never an included build's: its version is withheld there all the same,
+  but the project is not marked (since 0.29.323). One whose argument the reader does not
+  read (`kotlin("j" + "vm")`, `kotlin("$k")`) is an entry whose id it does not read, and
+  marks the project as below.
 - A `plugins {}` entry continued on the next line (`id("x")`, then `.version("1.0")` or
   `.apply(false)` on the line below; Kotlin and Groovy continue an expression over a line
-  end before a `.`) is read with its continuation. A continuation the reader does not
-  read (a call other than `.version(..)` and `.apply(..)`, such as `.also { }`) has the
-  entry's version withheld, never the one on its first line, `pluginManagement`'s or the
-  catalogue's, also where no version is written there and Gradle declares
-  `pluginManagement`'s. An entry ended by a `;` before such a line is read the same way,
-  where Gradle refuses the script.
+  end before a `.`) is read with its continuation. Since 0.29.323 so are a safe call
+  (`?.version("1.0")`, on the entry's line or the next; Gradle reads it as `.`), a line
+  that ends in `.` (`id("x").`, then `version("1.0")`), and, in Kotlin, a line that ends
+  in the infix `version` (`id("x") version`, then `"1.0"`). A continuation the reader
+  does not read (a call other than `.version(..)` and `.apply(..)`, such as `.also { }`,
+  on the entry's line (since 0.29.323) or the next) has the entry's version withheld,
+  never the one on its first line, `pluginManagement`'s or the catalogue's, also where no
+  version is written there and Gradle declares `pluginManagement`'s; the plugin is still
+  taken to be on the project's classpath, so its descendants' entries for it give no row,
+  as in Gradle. An entry whose id the reader does not read (`id("com.example." + "x")`)
+  gives no row and, since 0.29.323, the project is taken to apply a plugin of the build's
+  own logic (its descendants' entries with no version are withheld). Read where Gradle
+  refuses the script: an entry ended by a `;` before such a line; `id("x") version "2.0"`
+  with `.version("1.0")` on the next line (withheld); in Groovy, `id 'x'` with `.version('1.0')` on the next line, and
+  `id 'x' version '1.0'` with `.apply(false)` on the next line (each read with its
+  continuation; Gradle refuses a command expression continued so: "argument list must be
+  exactly 1 literal String"); and Groovy's `id 'x' version`, then `'1.0'` on the next
+  line (withheld). Since 0.29.324 a continuation stops at a line that begins another
+  entry (`id`, `alias`, `kotlin`, `embeddedKotlin` or a backtick accessor), and that line
+  is read as its own entry.
+- A statement of a project's Kotlin `plugins {}` block that is not an entry the reader
+  parses, such as a condition (`if (c) id("x") version "1.0"`, braced or not), a call
+  with a lambda (`run { id(..) }`, `listOf(..).forEach { id(it) }`,
+  `"x".also { id(it) }`) or a local, may request any plugin. Since 0.29.324 it gives no
+  row and the project is taken to apply a plugin of the build's own logic, so a
+  subproject's versionless entry is withheld instead of taking `pluginManagement`'s
+  version. Under a false condition Gradle declares that version; the reader does not
+  decide conditions. A Kotlin accessor written alone (`java`, `idea`, a `buildSrc`
+  precompiled plugin such as `calcite.fmpp`) changes nothing. Groovy refuses any such
+  statement ("only id(String), alias(Provider), or alias(ProviderConvertible) method
+  calls allowed").
 - In Kotlin, a precompiled script plugin of an included build applied by its accessor
   (`` plugins { `my-conv` } ``) is refused by Gradle ("Unresolved reference"; only
   `buildSrc`'s script plugins have accessors). The reader takes the accessor for Gradle's
@@ -697,7 +751,13 @@ no file became unread).
   name different libraries, give no row. Gradle refuses a `version.ref` to no version
   and a bundle that names no such library; in a `.toml` file what they declare is
   stored without a version (the settings DSL: below, where such a bundle or a plugin's
-  reference leaves the catalogue unread).
+  reference leaves the catalogue unread). Since 0.29.322 a `.toml` file of a shape Gradle
+  refuses is refused (a plain plugin string without exactly one `:`, a library string
+  that is not `group:name:version`, a value that is not a string, a bundle that is not a
+  list, `[[plugins]]`, an unknown table); other shapes the reader does not read leave the
+  catalogue unread, with every build file that names it: a value holding an escape
+  (`"a\u0062"`) or a multi-line string, and a quoted or subtable header (`["libraries"]`,
+  `[libraries.foo]`), which Gradle reads.
 - The settings DSL for catalogues reads `version`, `library`, `bundle`, `plugin` and
   `from` with literal arguments, with or without parentheses: a plugin with `.version(..)`
   or `.versionRef(..)` (plugins are not dependencies; its alias is checked as Gradle
@@ -710,8 +770,10 @@ no file became unread).
   then. These leave that catalogue unread, and every build file that names it is not
   read: a second `create(..)` or `register(..)` of a name the settings made already
   (Gradle refuses it); a `from(..)` beside any other statement of the catalogue, in its
-  block or another (Gradle builds both, which the reader does not model); an entry
-  declared twice where one of the two is under a condition the reader does not decide;
+  block or another (Gradle builds both, which the reader does not model); a block that
+  declares into the catalogue under a condition the reader does not decide (since
+  0.29.322; before, only an entry declared twice where one of the two was under such a
+  condition);
   a rich version (`strictly`, `prefer`, a `.version { }` block); an argument
   that is not a literal (a variable, an interpolated string, a list with type arguments
   such as `listOf<String>(..)`); a chained call written without parentheses (`plugin 'kt',
@@ -885,14 +947,32 @@ no file became unread).
   script runs as the project's, a file other than `build.gradle` or
   `build.gradle.kts` is not read as a manifest, and the default file beside it is not
   read as the project's build file: its rows have no version); a
-  name given as the root's or by a loop is the default again. Each file the settings named
-  in a form the reader evaluates, but which it does not read in this fallback, is reported as
-  a failed manifest, so its earlier rows are kept rather than deleted (since 0.29.322).
+  name given as the root's or by a loop is the default again. Each file a decided
+  `project(':x').buildFileName` named (the one form 0.29.316 followed), other than
+  `build.gradle` or `build.gradle.kts`, is reported as a failed manifest, so its earlier rows
+  are kept (since 0.29.322; since 0.29.323 only these), unless a later statement may
+  override that name (a later loop, a root name, or any later file-name mention the reader
+  does not apply): then it is not reported, and its earlier rows are deleted (since
+  0.29.324). A file named only by a loop or as the
+  root's is not reported, so its earlier rows are deleted: such a name may be stale, or name a
+  project Gradle never includes.
   Settings that write a name the reader holds in a form it does not apply (a closure, a
   method, `try`, `settings.with`, a literal-named `set`, `setProperty` or subscript, a typed
-  declaration, a call on a list other than a read, the list passed to another call) fall
-  back the same way, including an `ext` write inside a block with its own `ext`
-  (`dependencyResolutionManagement`, `buildCache`) and a `sort()` or `unique()` of a list.
+  declaration, a call on a list other than a read, the list passed to another call, a list or
+  map that reaches another value (`[mods]`, `(mods)`, a cast, a ternary, `def m = mods`,
+  `mods.&remove`, a closure's value, `each`'s value taken), a write through the script's
+  `binding`, an assignment inside `${..}`; since 0.29.324 also a keyed write (`set`,
+  `setProperty`, `put`, `setVariable`) or a subscript of the settings' `ext`, `extra` or
+  `binding` whose key is not a plain string literal, a call on the `binding` other than a
+  read, `evaluate(..)`, the settings object or its `ext` passed to a call or given to
+  `with`, a write or a setter in an iteration closure over a held list or map
+  (`cfg.each { it.value = .. }`), a write through a chained call's result, and an
+  interpolated string nested in another's `${..}`) fall back the same way, including an `ext` write
+  inside a block with its own `ext` (`dependencyResolutionManagement`, `buildCache`) and a
+  `sort()` or `unique()` of a list. A call on a string, a string passed to a call, a named
+  argument's key and a Kotlin `by settings` or `by extra` declaration change nothing, nor
+  (since 0.29.324) a read call with literal arguments or a literal index inside `${..}`,
+  `in` (`'a' in mods`), or a read continued on the next line (`mods`, then `.size()`).
   A `hasProperty` in the settings is known only for a `gradle.properties` name: of a local,
   or of a property set only under an undecided condition, it is undecided (since 0.29.322;
   before, it was taken as present). `new File(rootProject.projectDir, ..)` is taken from the
@@ -913,7 +993,7 @@ no file became unread).
   under the renamed project's (`a/c`) as Gradle places it; its build file there, by its
   default name or one the settings give, is read as that project's.
 - A hasProperty of a known-absent name in the settings file is not known either, except
-  for the build's `gradle.properties` and the settings' own names.
+  for the build's `gradle.properties`.
 
 ## Maven: read as a tree (0.29.178)
 

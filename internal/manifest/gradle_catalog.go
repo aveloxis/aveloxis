@@ -178,7 +178,8 @@ func gradleCatalogueVerdict(content string) gradleTOMLVerdict {
 // notation", "only supports 'group:artifact:version'", "Version for 'foo'
 // must not be empty"; the settings' library(alias, "g:a") is refused alike,
 // f31, f32), a plugin's id:version ("not a valid plugin notation": exactly
-// one ':'; an empty version is taken, u49b). Before this, "id:1.0:extra"
+// one ':' and the version not empty: "Empty version for plugin alias", u49b;
+// whole-branch review round 4, P-1). Before this, "id:1.0:extra"
 // gave the plugin at 1.0:extra, and "g:a:1.0:x" the library at 1.0.
 func gradleCatalogueValueAccepted(kind, raw string) bool {
 	if raw == "" {
@@ -196,7 +197,7 @@ func gradleCatalogueValueAccepted(kind, raw string) bool {
 	case kind == "libraries":
 		return strings.Count(s, ":") == 2 && !strings.HasSuffix(s, ":")
 	case kind == "plugins":
-		return strings.Count(s, ":") == 1
+		return strings.Count(s, ":") == 1 && !strings.HasSuffix(s, ":")
 	}
 	return true
 }

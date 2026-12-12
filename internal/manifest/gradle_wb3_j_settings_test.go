@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"errors"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -63,11 +64,14 @@ func TestWB3SettingsExtWrittenOutsideTheWalkUntrustsTheNames(t *testing.T) {
 }
 
 // J-2: a list the walk holds changed by a call it does not count. Gradle
-// 9.9.3 includes a and b only; the walk's list still held c.
+// 9.9.3 includes a and b only; the walk's list still held c. 0.29.316's
+// answer reads none of the loop-named files, and claims none (round 4 of
+// the review of 0.29.315 to 0.29.322, Q-1: 0.29.316 named no loop file;
+// a claimed c/c.gradle Gradle never reads was carried forever).
 func TestWB3SettingsListChangedByACallUntrustsTheNames(t *testing.T) {
 	const loop = "mods.each { include it }\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n"
 	abc := []string{"a/a.gradle", "b/b.gradle", "c/c.gradle"}
-	all := map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "FAIL"}
+	all := map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}
 	c := func(name, settings string) wb2hCase {
 		return wb2hCase{name: name, settingsFile: "settings.gradle", settings: settings, projects: abc, want: all}
 	}
@@ -94,11 +98,11 @@ func TestWB3SettingsListChangedByACallUntrustsTheNames(t *testing.T) {
 		// only: oracle-fx6b.txt).
 		{name: "J2_cmd_arg", settingsFile: "settings.gradle", projects: abc,
 			settings: "rootProject.name='p'\ndef mods = ['a', 'b']\nCollections.fill mods, 'a'\n" + loop,
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL", "c/c.gradle": "-"}},
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
 		// The held name passed to a call: the walk's list named c, never b.
 		{name: "J20_collections_children", settingsFile: "settings.gradle", projects: abc,
 			settings: "rootProject.name='p'\ndef mods = ['a', 'c']\nCollections.replaceAll(mods, 'c', 'b')\n" + loop,
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "-", "c/c.gradle": "FAIL"}},
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-", "c/c.gradle": "-"}},
 	})
 }
 
@@ -147,25 +151,32 @@ func TestWB3SettingsAppliedWritesAndReadsKeepTheNames(t *testing.T) {
 	})
 }
 
-// L-1: the cycle-2 shape (Spring's children loop and an unrelated
-// reassignment): Gradle 9.9.3 reads a/a.gradle and b/b.gradle; the
-// settings are untrusted, so neither is read, and both are claimed as
-// failed (0.29.321 left them silent: neither read nor failed, and their
-// earlier rows were deleted as fixed). A default-named file is read as
-// 0.29.316 read it (what is read is unchanged), and a root's dropped name
-// is claimed too. WB/fix6/fx/oracle-fx6a.txt.
+// L-1: untrusted settings claim the file a decided
+// project(':x').buildFileName named, the one name 0.29.316 followed, as a
+// failed manifest, so an earlier collection's rows are kept (Gradle 9.9.3
+// reads a/a.gradle: WB/r4-Q/fx/oracle1.txt lit_c2). Since round 4 of the
+// review of 0.29.315 to 0.29.322 (Q-1), the cycle-2 shape (Spring's
+// children loop and an unrelated reassignment; Gradle 9.9.3 reads
+// a/a.gradle and b/b.gradle) and a root's dropped name claim nothing: the
+// names were this reader's own, which 0.29.316 never gave, and a claim of a
+// stale or invented file was carried forever. A default-named file is read
+// as 0.29.316 read it (what is read is unchanged).
+// WB/fix6/fx/oracle-fx6a.txt.
 func TestWB3UntrustedSettingsClaimTheNamedFilesAsFailed(t *testing.T) {
 	const reassign = "rootProject.name='p'\ndef n = 'q'\nn = 'r'\n"
 	wb2hCheck(t, []wb2hCase{
 		{name: "L1_cycle2", settingsFile: "settings.gradle", projects: []string{"a/a.gradle", "b/b.gradle"},
 			settings: reassign + "include 'a', 'b'\nrootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n",
-			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "FAIL"}},
+			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-"}},
+		{name: "L1_literal_named", settingsFile: "settings.gradle", projects: []string{"a/a.gradle", "a/build.gradle"},
+			settings: reassign + "include 'a'\nproject(':a').buildFileName = 'a.gradle'\n",
+			want:     map[string]string{"a/a.gradle": "FAIL", "a/build.gradle": "com.example:lib:/not_a_project com.example:other:/not_a_project"}},
 		{name: "L1_default_named", settingsFile: "settings.gradle", projects: []string{"a/build.gradle"},
 			settings: reassign + "include 'a'\nproject(':a').buildFileName = 'build.gradle'\n",
 			want:     map[string]string{"a/build.gradle": wb3Read}},
 		{name: "L1_root_named", settingsFile: "settings.gradle", projects: []string{"main.gradle", "a/build.gradle"},
 			settings: reassign + "rootProject.buildFileName = 'main.gradle'\ninclude 'a'\n",
-			want:     map[string]string{"main.gradle": "FAIL", "a/build.gradle": wb3Read}},
+			want:     map[string]string{"main.gradle": "-", "a/build.gradle": wb3Read}},
 		// A default-named file a dropped root name gave is read as 0.29.316
 		// read it, versionless (oracle-fx6c.txt: Gradle reads it as the
 		// root's script; 0.29.316's answer stands, the operator's decision
@@ -195,8 +206,10 @@ func wb3Answers(t *testing.T, files map[string]string, rels []string) map[string
 		switch {
 		case !d.Claimed:
 			got[rel] = "-"
-		case d.Failure != nil:
+		case d.Failure != nil && errors.Is(d.Failure, errGradleNameUntrusted):
 			got[rel] = "FAIL"
+		case d.Failure != nil:
+			got[rel] = "BROKEN: " + d.Failure.Error() // round 4, Q-6, as wb2hAnswers
 		default:
 			var rows []string
 			for _, x := range d.Deps {

@@ -183,7 +183,12 @@ type gradleBuild struct {
 	// inPluginRow: pluginRow is adding a plugins {} entry's marker
 	// (noteClasspath tells it from one written as a classpath coordinate).
 	inPluginRow bool
-	decls       []gradleDecl
+	// pluginSpan: the tokens the last plugins {} entry pluginRow read
+	// took, its statement and every line pluginContinued followed; a line
+	// that begins inside it is part of that entry, never a statement of
+	// its own (pluginOther).
+	pluginSpan gradlePluginSpan
+	decls      []gradleDecl
 	// enforcing: the arguments being read are those of enforcedPlatform(...).
 	enforcing bool
 	// own are the names a file read as syntax (buildSrc constants)
@@ -962,11 +967,10 @@ func (b *gradleBuild) walk(toks []gradleTok, decls bool) {
 			b.mavenBom(toks, i)
 		case decls && (head == "bomProperty" || head == "bomProperties") && top() == "mavenBom":
 			b.bomProperty(toks, i)
-		case decls && top() == "plugins" && (head == "id" || head == "alias" || head == "kotlin" || head == "embeddedKotlin" || (head == "" && t.kind == 'p' && t.text == "`")):
-			if head == "id" {
-				b.plugin(toks, i)
-			}
-			b.pluginRow(toks, i)
+		case decls && top() == "plugins" && gradlePluginEntryHead(head, t):
+			b.pluginEntry(toks, i, head)
+		case decls && top() == "plugins":
+			b.pluginOther(toks, i)
 		case !decls && !inDeps && t.kind == 'i':
 			qual := ""
 			if len(quals) > 0 {
@@ -2817,28 +2821,36 @@ func (b *gradleBuild) plugin(toks []gradleTok, i int) {
 // accessor, gives a row: whether a versionless one is an ancestor's plugin
 // is not known, and no catalogue is read for alias(..).
 func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
+	if !b.pluginOwn() {
+		return
+	}
 	ev := b.ev
-	if ev == nil || ev.target == nil || ev.deferred > 0 {
-		return
-	}
 	alone := ev.e.alone
-	if !alone && ev.manifest != ev.target.buildFile {
-		return
-	}
 	stmt, next := b.statement(toks, i)
-	req := gradlePluginRequest(stmt)
-	if !req.ok {
-		return
-	}
-	// contUnread: the entry goes on past its line in a way the reader does
-	// not read (pluginContinued); its version is written and not read.
+	full, _, end := b.pluginContinued(toks, b.pluginSafeCalls(stmt), next)
+	b.pluginSpan = gradlePluginSpan{toks: &toks[0], lo: i, hi: end}
+	// contUnread: the entry goes on, on its line or past it
+	// (pluginContinued), in a way the reader does not read; its version is
+	// written and not read. The entry is then read as its head alone, the
+	// id(..), kotlin(..), alias(..) or `accessor` it starts with
+	// (pluginHead), so the plugin is on the project's classpath as Gradle
+	// puts it there (the whole-branch review of 0.29.315 to 0.29.322, round
+	// 4, O-3(a): id("x").version("1.0").also { } gave no row and left the
+	// child's versionless x at pluginManagement's 2.0, where Gradle 9.9.3
+	// declares the root's x and nothing in the child). An entry whose head
+	// is not read either (id("com.example." + "x")) may be any plugin: the
+	// project is marked, as for a plugin of the build's own logic, so a
+	// child's versionless entry is withheld.
+	req := gradlePluginRequest(full)
 	contUnread := false
-	if full, continued := b.pluginContinued(toks, stmt, next); continued {
-		if r := gradlePluginRequest(full); r.ok {
-			req = r
-		} else {
-			contUnread = true
+	if !req.ok {
+		if req = b.pluginHead(full); !req.ok {
+			if !alone {
+				ev.target.markLogicPlugin()
+			}
+			return
 		}
+		contUnread = true
 	}
 	id, version, reason := req.id, "", ""
 	written := req.version != nil
@@ -2854,7 +2866,13 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 			// No entry, or one the reader does not know (a catalogue it did
 			// not read: vscode-gradle's): its name is not known, so it has
 			// no row, and the file's other rows stand (a known difference).
+			// It may be any plugin, one on whose classpath a child's plugin
+			// is or an included build's: the project is marked, so a
+			// child's versionless entry is withheld (round 4, O-2: the
+			// child took pluginManagement's version where Gradle 9.9.3
+			// declares none).
 			b.decls = b.decls[:before]
+			ev.target.markLogicPlugin()
 			return
 		}
 		d := b.decls[before]
@@ -2920,6 +2938,12 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 			// pluginManagement statement, gradleSettingsOverridePlugins).
 			version, reason = "", model.VersionReasonValueNotRead
 		}
+		// A Kotlin DSL accessor (`kotlin-dsl`, embeddedKotlin(..),
+		// kotlin(..)) names a plugin of the Gradle distribution or the
+		// Kotlin project, never an included build's: no mark (round 4,
+		// O-1: `kotlin-dsl` under an unread include withheld a child's
+		// pluginManagement version). Its version is withheld all the same.
+		dslAccessor := req.embedded || req.accessor != "" || (full[0].kind == 'i' && full[0].text == "kotlin")
 		if written && b.ev.e.includeUnread {
 			// A version written, where the settings include a build the
 			// reader could not read: that build may define the plugin
@@ -2932,9 +2956,11 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 			// and the child's com.example.x at 1.0, where Gradle 9.9.3
 			// declares neither). The cost, a known difference: a published
 			// plugin's written version there is withheld where Gradle
-			// declares it, and so are the Kotlin DSL's own accessors' and
-			// embeddedKotlin's, whose versions are withheld anyway.
-			b.ev.target.markLogicPlugin()
+			// declares it, and so is a kotlin(..) entry's (the Kotlin DSL's
+			// own accessors' and embeddedKotlin's are withheld anyway).
+			if !dslAccessor {
+				b.ev.target.markLogicPlugin()
+			}
 			if reason == "" {
 				version, reason = "", model.VersionReasonValueNotRead
 			}
@@ -2977,6 +3003,135 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	}
 }
 
+// gradlePluginEntryWords are the heads of the plugins {} entries the reader
+// parses (gradlePluginRequest), besides a backtick accessor.
+var gradlePluginEntryWords = map[string]bool{"id": true, "alias": true, "kotlin": true, "embeddedKotlin": true}
+
+// gradlePluginEntryHead says whether the plugins {} statement that begins
+// with t, head its word ("" when t is no word), is an entry the reader
+// parses: id, alias, kotlin, embeddedKotlin, or a backtick accessor. The one
+// test, for both walks and for where pluginContinued stops.
+func gradlePluginEntryHead(head string, t gradleTok) bool {
+	return gradlePluginEntryWords[head] || (head == "" && t.kind == 'p' && t.text == "`")
+}
+
+// gradlePluginEntryTok is gradlePluginEntryHead for a line's first token.
+func gradlePluginEntryTok(t gradleTok) bool {
+	if t.kind == 'i' {
+		return gradlePluginEntryWords[t.text]
+	}
+	return gradlePluginEntryHead("", t)
+}
+
+// gradlePluginSpan is the tokens of toks (by its first token's address)
+// from lo to hi that one plugins {} entry took (pluginRow).
+type gradlePluginSpan struct {
+	toks   *gradleTok
+	lo, hi int
+}
+
+// pluginEntry is one entry of a plugins {} block that the walk found at a
+// line head (gradlePluginEntryHead): the build's plugin list, then its row.
+func (b *gradleBuild) pluginEntry(toks []gradleTok, i int, head string) {
+	if head == "id" {
+		b.plugin(toks, i)
+	}
+	b.pluginRow(toks, i)
+}
+
+// pluginOwn says whether a statement of the plugins {} block being walked
+// is one of the target project's own build file (or of a file read alone):
+// pluginRow and pluginOther read nothing else.
+func (b *gradleBuild) pluginOwn() bool {
+	ev := b.ev
+	if ev == nil || ev.target == nil || ev.deferred > 0 {
+		return false
+	}
+	return ev.e.alone || ev.manifest == ev.target.buildFile
+}
+
+// pluginOther is a statement at a line head of a project's plugins {}
+// block that is no entry the reader parses (the whole-branch review of
+// 0.29.315 to 0.29.323, round 5, S-2): a condition (if (c) id("x") version
+// "1.0", braced or not), a call with a lambda (run { id(..) },
+// listOf(..).forEach { id(it) }, "x".also { id(it) }), a local. It may ask
+// for any plugin, which then is on the project's classpath, and so may a
+// child's plugin be: the project is marked, as for a plugin of the build's
+// own logic (markLogicPlugin), so a child's versionless entry is withheld,
+// the answer an entry whose id is not read gives (O-3). It gave no row and
+// no mark, and the child stored pluginManagement's 2.0 where Gradle 9.9.3
+// declares the root's x and nothing in the child (WB/r5-S/out/oracle-s2.txt
+// c05, oracle-s3.txt d03-d06; WB/fix11/fx/oracle-f1.txt k05). Under a false
+// condition Gradle declares the child's 2.0 (d01, d02): undecided, withheld.
+// Groovy refuses every such statement ("only id(String), alias(Provider),
+// or alias(ProviderConvertible) method calls allowed in plugins {} script
+// block", oracle-f1.txt g01-g03), so the mark there costs nothing Gradle
+// declares.
+//
+// Not marked:
+//   - a line inside the span of the entry before it (pluginSpan): its
+//     continuation (.version(..), "1.0" after an infix version, "0" after
+//     "1." +), part of that entry;
+//   - an accessor written alone, a path of words and backtick names
+//     (java, application, idea, calcite.fmpp, calcite.`my-conv`) with no
+//     lambda after it: Kotlin has one for a core plugin and for a
+//     precompiled script plugin of buildSrc, and neither adds anything a
+//     child resolves (Gradle 9.9.3, oracle-f1.txt k01-k03, k07, k08;
+//     oracle-f2.txt v03: the child's pluginManagement 2.0 stands). One for
+//     a plugin of an ancestor's classpath does not exist (k04: "Unresolved
+//     reference"), nor one for an included build's script (K-6).
+//
+// Read alone (readGradleBuildAlone: its own one-project evaluation), the
+// mark reaches no child. Once the project is marked, there is nothing more
+// to find. Charged by the tokens it looks at.
+func (b *gradleBuild) pluginOther(toks []gradleTok, i int) {
+	if !b.pluginOwn() {
+		return
+	}
+	b.ev.e.charge(1)
+	if sp := b.pluginSpan; (sp.toks == &toks[0] && sp.lo < i && i < sp.hi) || b.ev.target.logicPlugin() {
+		return
+	}
+	stmt, next := b.statement(toks, i)
+	k := next
+	for k < len(toks) && toks[k].kind == 'n' {
+		k++
+	}
+	walked, path := gradleAccessorPath(stmt)
+	b.ev.e.charge(walked + k - next)
+	lambda := k < len(toks) && toks[k].kind == 'p' && toks[k].text == "{"
+	if path && !lambda {
+		return
+	}
+	b.ev.target.markLogicPlugin()
+}
+
+// gradleAccessorPath says whether stmt is a Kotlin accessor written alone:
+// words (a dotted word is one token) and backtick names joined by ".".
+// walked is the tokens it looked at (it stops at the first that is not).
+func gradleAccessorPath(stmt []gradleTok) (walked int, path bool) {
+	part := true // a word or a backtick name is expected next
+	for k := 0; k < len(stmt); k++ {
+		t := stmt[k]
+		switch {
+		case part && t.kind == 'i':
+			part = false
+		case part && t.kind == 'p' && t.text == "`":
+			for k++; k < len(stmt) && !(stmt[k].kind == 'p' && stmt[k].text == "`"); k++ {
+			}
+			if k >= len(stmt) {
+				return k, false
+			}
+			part = false
+		case !part && t.kind == 'p' && t.text == ".":
+			part = true
+		default:
+			return k + 1, false
+		}
+	}
+	return len(stmt), len(stmt) > 0 && !part
+}
+
 // pluginWrittenVersion is the version written in a plugins {} entry
 // (version <expr>, .version(<expr>)): "" when the reader cannot read it as
 // one version. The one reader of it, for an id and for an alias.
@@ -2995,34 +3150,123 @@ func (b *gradleBuild) pluginWrittenVersion(expr []gradleTok) string {
 // id("x") NEWLINE .version("1.0") is one entry, and Gradle 9.9.3 declares
 // the version on the continued line (the whole-branch review of 0.29.315
 // to 0.29.321, round 3, K-3: the statement ended at the newline and the
-// entry took pluginManagement's version). full is the entry with every
-// continuation, its line ends removed, for gradlePluginRequest; a fresh
-// slice, never the index's. Each token skipped or copied is charged. A ";"
-// is a line end to the tokenizer, so id("x"); NEWLINE .version("1.0") is
-// read as continued too, where Gradle refuses the script (a known
+// entry took pluginManagement's version). Also followed (round 4, O-3(b);
+// Gradle 9.9.3, WB/r4-O/out/oracle-o1.txt, oracle-o4.txt): a safe call on
+// the next line (NEWLINE ?.version("1.0"), read as "."; pluginSafeCalls),
+// a line that ends in "." (id("x"). NEWLINE version("1.0")), and in Kotlin
+// a line that ends in the infix word version (id("x") version NEWLINE
+// "1.0"; Groovy ends the statement there and Gradle refuses the script,
+// so a Groovy entry so split is read as its head, withheld). full is the
+// entry with every continuation, its line ends removed, for
+// gradlePluginRequest; stmt itself when it is not continued, else a fresh
+// slice, never the index's. Each token skipped or copied is charged. A
+// ";" is a line end to the tokenizer, so id("x"); NEWLINE .version("1.0")
+// is read as continued too, where Gradle refuses the script (a known
 // difference). The guard on after is against a statement that does not
-// advance, which gradleStatementSpan never returns.
-func (b *gradleBuild) pluginContinued(toks, stmt []gradleTok, next int) (full []gradleTok, continued bool) {
+// advance, which gradleStatementSpan never returns. end is the index after
+// the last statement taken.
+//
+// A line that begins an entry of its own (gradlePluginEntryTok: id, alias,
+// kotlin, embeddedKotlin, a backtick) ends the chain, after a trailing "."
+// or an infix version too (round 5, U-1): the walk reads it, as its own
+// entry (its version unread, as an entry that ends in "." or version is).
+// Followed, plugins { then n lines of id("pN"). was the chain from every
+// line, the square of the block (10,000 lines refused as too costly after
+// about 4 s; 0.29.322 read them in 40 ms). Gradle 9.9.3 refuses each such
+// chain (WB/r5-U/oq/out q1-q3: "Unresolved reference 'id' on receiver of
+// type 'PluginDependencySpec'", "Argument type mismatch", "only id(String)
+// ... allowed"); no entry Gradle reads goes on with one.
+func (b *gradleBuild) pluginContinued(toks, stmt []gradleTok, next int) (full []gradleTok, continued bool, end int) {
+	full, last := stmt, stmt
+	kotlin := strings.HasSuffix(b.ev.file, ".kts")
 	for {
 		k := next
 		for k < len(toks) && toks[k].kind == 'n' {
 			k++
 		}
 		b.ev.e.charge(1 + k - next)
-		if k >= len(toks) || toks[k].kind != 'p' || toks[k].text != "." {
-			return full, continued
+		if k >= len(toks) || gradlePluginEntryTok(toks[k]) {
+			return full, continued, next
+		}
+		lead := toks[k].kind == 'p' && (toks[k].text == "." ||
+			toks[k].text == "?" && k+1 < len(toks) && toks[k+1].kind == 'p' && toks[k+1].text == ".")
+		n := len(last)
+		trail := n > 0 && last[n-1].kind == 'p' && last[n-1].text == "."
+		infix := kotlin && n > 1 && last[n-1].kind == 'i' && last[n-1].text == "version"
+		if !lead && !trail && !infix {
+			return full, continued, next
 		}
 		if !continued {
 			full, continued = append([]gradleTok(nil), stmt...), true
 		}
 		more, after := b.statement(toks, k)
-		b.ev.e.charge(1 + len(more))
+		more = b.pluginSafeCalls(more)
 		full = append(full, more...)
+		last = more
 		if after <= k {
-			return full, continued
+			return full, continued, next
 		}
 		next = after
 	}
+}
+
+// pluginSafeCalls is stmt with each safe call "?." read as ".": Gradle
+// 9.9.3 declares id("x")?.version("1.0") as id("x").version("1.0"), in
+// Kotlin and in Groovy, on the entry's line or the next (round 4, O-3(b):
+// WB/r4-O/out/oracle-o1.txt o11, o11g; oracle-o4.txt r3, r4). stmt itself
+// when it holds none, else a fresh slice, never the index's. Charged by
+// its length (it walks every token).
+func (b *gradleBuild) pluginSafeCalls(stmt []gradleTok) []gradleTok {
+	b.ev.e.charge(1 + len(stmt))
+	var out []gradleTok
+	for k, t := range stmt {
+		safe := t.kind == 'p' && t.text == "?" && k+1 < len(stmt) && stmt[k+1].kind == 'p' && stmt[k+1].text == "."
+		switch {
+		case safe && out == nil:
+			out = append(make([]gradleTok, 0, len(stmt)-1), stmt[:k]...)
+		case safe:
+		case out != nil:
+			out = append(out, t)
+		}
+	}
+	if out == nil {
+		return stmt
+	}
+	return out
+}
+
+// pluginHead is the request of the plugins {} entry stmt's head alone:
+// id 'x', id(..), kotlin(..), embeddedKotlin(..), alias(..) or `name`,
+// without what follows it (round 4, O-3(a)). Not ok when stmt starts with
+// none of these or its head is not read; gradlePluginRequest, the one
+// reader of the form, reads it. Charged by the head's length.
+func (b *gradleBuild) pluginHead(stmt []gradleTok) gradlePluginReq {
+	end := 0
+	switch {
+	case len(stmt) >= 2 && stmt[0].kind == 'p' && stmt[0].text == "`":
+		for end = 1; end < len(stmt) && !(stmt[end].kind == 'p' && stmt[end].text == "`"); end++ {
+		}
+		end++
+	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "(":
+		depth := 0
+		for end = 1; end < len(stmt); end++ {
+			if stmt[end].kind == 'p' && stmt[end].text == "(" {
+				depth++
+			} else if stmt[end].kind == 'p' && stmt[end].text == ")" {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		end++
+	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 's':
+		end = 2
+	}
+	b.ev.e.charge(1 + end)
+	if end == 0 || end > len(stmt) {
+		return gradlePluginReq{}
+	}
+	return gradlePluginRequest(stmt[:end])
 }
 
 // gradleKotlinDslAccessors are the Kotlin DSL's own plugin accessors and

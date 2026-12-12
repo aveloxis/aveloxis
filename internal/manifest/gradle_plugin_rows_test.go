@@ -827,9 +827,11 @@ include ":app"
 	const withheld = "com.example.x:com.example.x.gradle.plugin:/value_not_read build"
 	// refreshVersions' "_" from pluginManagement is a withheld version too:
 	// no row under an unread included build (round 3, R3-1: the check runs
-	// after the "_" withhold; above it, the placeholder kept a row).
+	// after the "_" withhold; above it, the placeholder kept a row). The
+	// included build is absent from the clone, as Flutter's SDK is: since
+	// round 4 of the review of 0.29.315 to 0.29.322 (O-1), file('x') of a
+	// directory the clone holds is read, not unread.
 	k12 := map[string]string{"settings.gradle": "pluginManagement {\n  plugins { id 'com.example.x' version '_' }\n}\nincludeBuild(file('build-logic'))\ninclude 'a'\n",
-		"build-logic/settings.gradle": "rootProject.name = 'build-logic'\n", "build-logic/build.gradle": "\n",
 		"a/build.gradle": "plugins { id 'com.example.x' }\n"}
 	if got := pluginRows(t, k12, "a/build.gradle"); got != "" {
 		t.Errorf("k12 pluginManagement's version '_', an unread included build: %q; want no row", got)

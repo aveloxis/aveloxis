@@ -43,12 +43,36 @@ import (
 //     the race detector time is not judged (its slowdown is not uniform);
 //     the other two are.
 //
+// A third size (round 9, C9-3): a quadratic scan with a small constant is
+// fast at four times scalingN, and its ratio there is noise (one uncharged
+// scan of every 90th token to the end of the file from each annotation
+// took tens of milliseconds at 192 KB, passed, and costs about 250 s at
+// the 8 MiB a build file may be). So a family whose larger read was not
+// decisive (under costDecisive) is read once more at sixteen times
+// scalingN, judged against the larger read by the same three measures
+// (time measured once, three times only if it fails), as
+// TestBuildFileReadersScaleLinearly escalates (scalingEscalations): there
+// a quadratic scan is no longer fast, and a linear read of the family's
+// is about four times the larger's.
+//
+// Where it runs (round 9, C9-2): wall time is judged only without the race
+// detector, and every other CI step runs this package under it, so a
+// quadratic scan that is not charged passed every push (the reverted X-1
+// and Q7-1 passed all the families under -race). test.yml runs this test
+// without the detector on every push and pull request
+// (TestTheFullFormGuardRunsOnEveryPush pins the step),
+// as well as network-canary.yml's weekly manifest-speed job.
+//
 // The sizes: a quadratic scan of the three past kinds takes 0.3 s (X-1) to
 // 2.5 s (Q7-1, C8-1) at the larger size (their measured curves carried to
 // 192 KB), where the linear reader takes milliseconds; proven red by
 // reverting each of the three fixes in a scratch copy (WB/fix18/red-*).
+//
+// The families of the included-build walk (gradleCostWalkFamilies, round
+// 9, C9-1) are judged here too, by a fixed count of directories and files
+// rather than by bytes.
 func TestGradleHostileFamiliesScaleLinearly(t *testing.T) {
-	families := gradleCostFamilies()
+	families := append(gradleCostFamilies(), gradleCostWalkFamilies()...)
 	seen := map[string]bool{}
 	for _, f := range families {
 		if seen[f.name] {
@@ -67,45 +91,97 @@ func TestGradleHostileFamiliesScaleLinearly(t *testing.T) {
 	t.Logf("%d families in %s", len(families), time.Since(start).Round(time.Millisecond))
 }
 
-// costJudge measures one family at two sizes and judges the three measures
-// (time only when timed).
+// costJudge measures one family at two sizes, and at a third when the
+// second was not decisive, and judges the three measures (time only when
+// timed).
 func costJudge(t *testing.T, f costFamily, timed bool) {
-	n := costCalibrate(f)
-	small := costMeasure(t, f, n, timed)
-	big := costMeasure(t, f, 4*n, timed)
+	n := f.reps
+	if n == 0 {
+		n = costCalibrate(f)
+	}
+	runs := 1
+	if timed {
+		runs = 3
+	}
+	small := costMeasure(t, f, n, runs)
+	big := costMeasure(t, f, 4*n, runs)
 	if small.bytes == 0 || big.bytes == 0 {
 		return // a read past costReadTimeout: failed there
 	}
-	t.Logf("%7d -> %8d bytes  work %10d -> %11d (x%.1f)  time %9s -> %9s  failed %v -> %v",
-		small.bytes, big.bytes, small.work, big.work, float64(big.work)/float64(small.work+1),
-		small.time.Round(time.Microsecond), big.time.Round(time.Microsecond), small.failed, big.failed)
-	if small.failed != big.failed {
-		t.Errorf("%s: at %d bytes failed %v (%s), at %d bytes failed %v (%s): four times the input changed whether the build reads",
-			f.name, small.bytes, small.failed, small.why, big.bytes, big.failed, big.why)
+	if !costCompare(t, f, small, big) || !timed || f.untimed != "" {
+		return // time says nothing under the race detector (nor for an untimed family)
 	}
-	if ratio := float64(big.work) / float64(small.work+1); ratio > scalingLimit {
-		t.Errorf("%s: four times the input (%d -> %d bytes) cost %.1f times the work (%d -> %d); a linear reader costs about four times",
-			f.name, small.bytes, big.bytes, ratio, small.work, big.work)
-	}
-	if !timed {
-		return // time says nothing under the race detector
-	}
-	slow := func(s, b costRun) bool {
-		return b.time > costTimeFloor && float64(b.time)/float64(max(s.time, costTimeFloor/4)) > scalingLimit
-	}
-	if slow(small, big) {
+	if costSlow(small, big) {
 		if big.time < costDecisive {
 			// Once more before it fails: a ratio of times is the one
 			// measure here that a busy machine can move (not past
 			// costDecisive, which no load takes a linear read of these
 			// sizes to).
-			small, big = costMeasure(t, f, n, true), costMeasure(t, f, 4*n, true)
+			small, big = costMeasure(t, f, n, 3), costMeasure(t, f, 4*n, 3)
 		}
-		if slow(small, big) {
+		if costSlow(small, big) {
 			t.Errorf("%s: four times the input (%d -> %d bytes) took %.1f times as long (%s -> %s); a linear reader takes about four times",
 				f.name, small.bytes, big.bytes, float64(big.time)/float64(small.time+1), small.time, big.time)
+			return
 		}
 	}
+	// The third size (C9-3): only a family sized by bytes (a walk family's
+	// count of files is not scaled further), and only when the larger read
+	// did not decide it.
+	if f.reps != 0 || big.time >= costDecisive {
+		return
+	}
+	huge := costMeasure(t, f, 16*n, 1)
+	if huge.bytes == 0 || !costCompare(t, f, big, huge) {
+		return
+	}
+	if costSlow(big, huge) {
+		if huge.time < costDecisive {
+			big, huge = costMeasure(t, f, 4*n, 3), costMeasure(t, f, 16*n, 3)
+		}
+		if costSlow(big, huge) {
+			t.Errorf("%s: four times the input again (%d -> %d bytes) took %.1f times as long (%s -> %s); a linear reader takes about four times",
+				f.name, big.bytes, huge.bytes, float64(huge.time)/float64(big.time+1), big.time, huge.time)
+		}
+	}
+}
+
+// costCompare logs a pair of reads, four times apart, and judges the two
+// measures that do not depend on time: whether the build reads (it must
+// read at both for a family that must read, and four times the input must
+// not change it for any), and the work. It says whether both held.
+func costCompare(t *testing.T, f costFamily, small, big costRun) bool {
+	t.Helper()
+	t.Logf("%8d -> %8d bytes  work %10d -> %11d (x%.1f)  time %9s -> %9s  failed %v -> %v",
+		small.bytes, big.bytes, small.work, big.work, float64(big.work)/float64(small.work+1),
+		small.time.Round(time.Microsecond), big.time.Round(time.Microsecond), small.failed, big.failed)
+	ok := true
+	if f.mustRead {
+		for _, r := range []costRun{small, big} {
+			if r.failed {
+				t.Errorf("%s: at %d bytes the build was refused (%s); this shape must read", f.name, r.bytes, r.why)
+				ok = false
+			}
+		}
+	}
+	if small.failed != big.failed {
+		t.Errorf("%s: at %d bytes failed %v (%s), at %d bytes failed %v (%s): four times the input changed whether the build reads",
+			f.name, small.bytes, small.failed, small.why, big.bytes, big.failed, big.why)
+		ok = false
+	}
+	if ratio := float64(big.work) / float64(small.work+1); ratio > scalingLimit {
+		t.Errorf("%s: four times the input (%d -> %d bytes) cost %.1f times the work (%d -> %d); a linear reader costs about four times",
+			f.name, small.bytes, big.bytes, ratio, small.work, big.work)
+		ok = false
+	}
+	return ok
+}
+
+// costSlow: the larger read b took more than scalingLimit times the
+// smaller s, judged only when b took longer than costTimeFloor (the
+// smaller taken as at least a quarter of that: below it a ratio is noise).
+func costSlow(s, b costRun) bool {
+	return b.time > costTimeFloor && float64(b.time)/float64(max(s.time, costTimeFloor/4)) > scalingLimit
 }
 
 const (
@@ -125,6 +201,18 @@ type costFamily struct {
 	name  string
 	read  string
 	files func(n int) map[string]string
+	// reps, when set, is the smaller read's repetitions (a walk family is
+	// sized by its count of directories and files, not by bytes); the
+	// family is then not read at the third size.
+	reps int
+	// limit, when set, is the work bound in force for the family's reads
+	// (gradleEvalWorkLimit), in place of gradleEvalWorkMax.
+	limit int
+	// mustRead: a refusal at either size fails the family (the shape is one
+	// the reader must read, whatever its size).
+	mustRead bool
+	// untimed, when set, says why the family's time is not judged.
+	untimed string
 }
 
 type costRun struct {
@@ -159,15 +247,16 @@ func costCalibrate(f costFamily) int {
 
 // costMeasure reads the family at n repetitions: its size, the most work
 // of any evaluation, rows and failure (the first run's), and the median
-// time of three runs (one run when !timed, or when the first is past
-// costDecisive).
-func costMeasure(t *testing.T, f costFamily, n int, timed bool) costRun {
+// time of runs reads (one when the first is past costDecisive). The
+// family's limit, if it has one, is the work bound for the reads.
+func costMeasure(t *testing.T, f costFamily, n, runs int) costRun {
 	t.Helper()
 	files := f.files(n)
 	root := writeTree(t, files)
-	runs := 1
-	if timed {
-		runs = 3
+	if f.limit > 0 {
+		was := gradleEvalWorkLimit
+		gradleEvalWorkLimit = f.limit
+		defer func() { gradleEvalWorkLimit = was }()
 	}
 	var times []time.Duration
 	var out costRun
@@ -294,6 +383,13 @@ func gradleCostFamilies() []costFamily {
 	}
 	const dep = "dependencies { implementation 'g:r:1.0' }\n"
 	const depK = "dependencies { implementation(\"g:r:1.0\") }\n"
+	// settings families of round 9 (the settings audit of round 8): the
+	// root build beside them.
+	a9 := func(name string, settings func(n int) string) costFamily {
+		return costFamily{name: name, read: "build.gradle", files: func(n int) map[string]string {
+			return map[string]string{"settings.gradle": settings(n), "build.gradle": dep}
+		}}
+	}
 	interpLine := "println \"${n.size()} ${n} ${mods.remove(n)}\"\n"
 	return []costFamily{
 		// --- round 5, U (WB/r5-U/gen.py) ---
@@ -534,5 +630,25 @@ func gradleCostFamilies() []costFamily {
 		{name: "r8b-h1", read: "build.gradle.kts", files: func(n int) map[string]string {
 			return map[string]string{"settings.gradle.kts": "rootProject.name = \"h\"\n", "build.gradle.kts": "plugins { java }\n" + rep("@A(\n", n)}
 		}},
+		// --- round 9: the settings audit of round 8 (item 6;
+		// WB/fix19/audit), in scaling forms (a shape whose honest cost is
+		// charged and grows with the square of its input, a list and a
+		// block both growing, is read here with one of them fixed: its
+		// charges are pinned by TestGradleSettingsSitesChargeWhatTheyRead,
+		// its caps by TestGradleSettingsValuesStayInsideTheirCaps) ---
+		a9("r9a-pluginsids", func(n int) string { return "plugins {\n" + rep("id ", n) + "\n}\n" }),
+		a9("r9a-loopbody", func(n int) string { return costSettingsLoop(n, "foo", costWords("x", n)) }),
+		a9("r9a-loopplugins", func(n int) string { return costSettingsLoop(64, "plugins", costWords("x", n)) }),
+		a9("r9a-loopdrm", func(n int) string { return costSettingsLoop(64, "dependencyResolutionManagement", costWords("x", n)) }),
+		a9("r9a-listrefs", func(n int) string { return "def L = " + costSettingsList(64, "a") + "\n" + rep("L.each {}\n", n) }),
+		a9("r9a-listrefsinc", func(n int) string { return "def L = " + costSettingsList(64, "a") + "\n" + rep("include L\n", n) }),
+		a9("r9a-nest", func(n int) string {
+			return joinN(n, func(i int) string { return fmt.Sprintf("def L%d = %s'a'%s\n", i, rep("[", 64), rep("]", 64)) })
+		}),
+		a9("r9a-element", func(n int) string {
+			return costSettingsNested(64, "def L = "+costSettingsList(n, "a")+"\nL.each {}\n")
+		}),
+		a9("r9a-interp", func(n int) string { return costSettingsInterp(costLongScalar, n) }),
+		a9("r9a-plus", func(n int) string { return costSettingsPlus(costLongScalar, n) }),
 	}
 }

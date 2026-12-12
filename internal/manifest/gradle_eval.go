@@ -1531,7 +1531,7 @@ func (e *gEval) settings(root *gProject) {
 	sb.walk(x.toks, true)
 	e.t.noteRepositories(path, sb)
 	e.settingsRepo = sb.repos
-	s := &gSettingsEval{e: e, x: x, path: path, vars: map[string]gVal{}, listLimit: len(content)}
+	s := &gSettingsEval{e: e, x: x, path: path, vars: map[string]gVal{}, listLimit: len(content) + gradleInterpolatedLimit}
 	if !e.charge(len(x.toks)) || gradleSettingsOverridePlugins(x.toks) {
 		e.pmOverrides = true
 	}
@@ -3049,11 +3049,19 @@ type gSettingsEval struct {
 	// Round 8 of the review of 0.29.315 to 0.29.326, item 6 (the settings
 	// side's loops; each shape is 0.29.316's too, WB/fix19/audit):
 	// mentions, mentionsProjects' answer by statement (lo, hi), which
-	// depends on no run's names; listLimit, the bytes a list value may hold: the
-	// settings file's own (a list that holds more repeats a list by name,
-	// [L, L] doubling at every line: 555 MB for 432 bytes; it is then not
-	// known).
+	// depends on no run's names, kept inside a loop's runs only (inLoop: the
+	// runs under way), where a statement is read again (round 9, C9-6: a memo
+	// of every statement grew with the file, 8 MB of x; at the top level);
+	// listLimit, the bytes a list value may hold: the settings file's own (a
+	// list that holds more repeats a list by name, [L, L] doubling at every
+	// line: 555 MB for 432 bytes; it is then not known), and one value as long
+	// as an interpolation gives, gradleInterpolatedLimit (round 9, A9-4: a
+	// value that is not written in the file, $rootDir, a gradle.properties
+	// value or a local used twice, made the answer hang on the clone path's
+	// length: ["$rootDir/x"] in a 109-byte file). The doubling stops there
+	// too: 432 bytes, 3,136.
 	mentions  map[[2]int]bool
+	inLoop    int
 	listLimit int
 }
 
@@ -3335,6 +3343,11 @@ func (s *gSettingsEval) stmt(i int) ([]gradleTok, int) {
 // (item 6 of round 8: L.each { foo { x x .. } } read the statement on every
 // run, uncharged, 48 s at 100 KB; 0.29.316's too), and charged then.
 func (s *gSettingsEval) mentionsProjects(lo, hi int) bool {
+	if s.inLoop == 0 {
+		// Read once: no memo (C9-6).
+		s.e.charge(hi - lo)
+		return gradleMentionsProjects(s.x.toks, lo, hi)
+	}
 	key := [2]int{lo, hi}
 	if r, ok := s.mentions[key]; ok {
 		return r
@@ -4512,6 +4525,15 @@ func (s *gSettingsEval) scanRenames() bool {
 		switch t.kind {
 		case 'n':
 			lineHead = -1
+			// Round 9 (A9-2; Gradle 9.9.3 reads a/z.gradle, WB/r9-A/or-g2.txt
+			// H07, H20 to H26; none in the corpus): a command's arguments go
+			// on past a line that ends in a backslash or an operator (cfg.each
+			// true ? NEWLINE f : null, cfg.inject 0, NEWLINE f): its command
+			// stays open. Broad on purpose: any operator, so a name given
+			// over a line end untrusts, never the reverse.
+			if gradleLineContinues(toks, k) {
+				break
+			}
 			for n := len(cmds); n > 0 && cmds[n-1].level >= len(opens); n-- {
 				cmds = cmds[:n-1]
 			}
@@ -4574,13 +4596,26 @@ func (s *gSettingsEval) scanRenames() bool {
 						argOf = cmd.root
 					}
 				}
+				// Round 9 of the review of 0.29.315 to 0.29.327 (A9-1; Gradle
+				// 9.9.3 reads a/z.gradle, WB/r9-A/or-g2.txt H28 to H30; none in
+				// the 544 real settings files of the corpus): a read call's
+				// closure written on the next line (cfg.each NEWLINE { },
+				// cfg.each() NEWLINE { }, cfg.each \ NEWLINE { }) is its
+				// closure too. b: the token before the brace, over line ends
+				// and backslashes (a ";" is a line end to the tokens, so cfg.each;
+				// { } counts too: more untrusted, never a wrong name). Each run
+				// is walked back by the one brace after it: O(1) a token.
+				b := k - 1
+				for b >= 0 && (toks[b].kind == 'n' || toks[b].kind == 'p' && toks[b].text == "\\") {
+					b--
+				}
 				switch {
-				case t.text == "{" && (k-1 == readAt || k-1 == closeAt || argOf != ""):
+				case t.text == "{" && (b == readAt || b == closeAt || argOf != ""):
 					r := readRoot
 					switch {
-					case k-1 == closeAt:
+					case b == closeAt:
 						r = closeRoot
-					case k-1 != readAt:
+					case b != readAt:
 						r = argOf
 					}
 					m = &gReadMark{root: r, up: m}
@@ -4746,8 +4781,15 @@ func (s *gSettingsEval) scanRenames() bool {
 				}
 			}
 			// A command expression begins (A8-1, A8-3): its arguments, to the
-			// end of the line at this depth, are given to its call.
-			if k+1 < len(toks) && (toks[k+1].kind == 's' || toks[k+1].kind == 'i' && !gradleSettingsNotCalls[toks[k+1].text]) {
+			// end of the line at this depth, are given to its call. Its first
+			// argument may follow a backslash and a line end (round 9, A9-2:
+			// cfg.each \ NEWLINE f); each run is read by the one name before
+			// it, O(1) a token.
+			nx := k + 1
+			for nx+1 < len(toks) && toks[nx].kind == 'p' && toks[nx].text == "\\" && toks[nx+1].kind == 'n' {
+				nx += 2
+			}
+			if nx < len(toks) && (toks[nx].kind == 's' || toks[nx].kind == 'i' && !gradleSettingsNotCalls[toks[nx].text]) {
 				last := lastSeg(t.text)
 				switch {
 				case gradleSettingsReadCalls[last] && (rest != "" || chained):
@@ -4756,7 +4798,14 @@ func (s *gSettingsEval) scanRenames() bool {
 						g.root = readRoot
 					}
 					cmds = append(cmds, gCmd{level: len(opens), g: g})
-				case mark() != nil && k == lineHead && !gradleSettingsArgCall(last) && !gradleSettingsNotCalls[t.text] &&
+				// In a read closure, any name a name or a literal follows,
+				// wherever on its line (round 9, A9-3; Gradle 9.9.3 reads
+				// a/z.gradle, WB/r9-A/or-g8.txt S04 to S07, oracle-f21.txt
+				// F21_mark_case_cmd; none in the corpus): after a braceless
+				// if (..), else, for (..), while (..) or case ..:, and on the
+				// right of an assignment (x = g e). Broad on purpose: the line's
+				// first word only (0.29.327) missed each of them.
+				case mark() != nil && !gradleSettingsArgCall(last) && !gradleSettingsNotCalls[t.text] &&
 					!gradleModifiers[t.text] && !gradleTypeWord(t.text):
 					cmds = append(cmds, gCmd{level: len(opens), g: gGiven{call: true}})
 				}
@@ -4868,6 +4917,16 @@ func (s *gSettingsEval) scanRenames() bool {
 		}
 	}
 	return renames
+}
+
+// gradleLineContinues: the line end at k follows a backslash or an operator
+// (? : , + - * / % & | ^ < > = . ! ~), so the statement goes on past it
+// (round 9 of the review of 0.29.315 to 0.29.327, A9-2).
+func gradleLineContinues(toks []gradleTok, k int) bool {
+	if k < 1 || toks[k-1].kind != 'p' || len(toks[k-1].text) != 1 {
+		return false
+	}
+	return strings.Contains("\\?:,+-*/%&|^<>=.!~", toks[k-1].text)
 }
 
 // scanRenameAt: the token at k is a mention of a name (renamesAnywhere).
@@ -5008,7 +5067,9 @@ func (s *gSettingsEval) loop(list []gVal, end, next int, bind map[string]gVal, p
 			inner[k] = x
 		}
 		inner[param] = v
+		s.inLoop++
 		s.walk(lo, hi, inner, poison || !v.known)
+		s.inLoop--
 	}
 }
 

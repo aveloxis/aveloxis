@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.327 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.328 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=6f259888"></script>
+      <script src="../_static/documentation_options.js?v=873f3b4a"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,11 +2076,22 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.328: the ninth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>
+<ul>
+<li><p>A build with a large included build (for example an <code class="docutils literal notranslate"><span class="pre">includeBuild('..')</span></code> of the whole repository) is read again instead of failing at the work bound: the walk that looks for precompiled script plugins nested two or more levels down has its own budget, and past it, at a symbolic link, or at a directory it cannot list, the reader assumes such a plugin may exist and withholds the <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> versions of versionless plugin entries. A few versionless plugin rows may be withheld instead of stored.</p></li>
+<li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry the tokenizer reads as unclosed (a Kotlin nested block comment, for example) keeps its row with the version withheld; only an entry whose plugin id cannot be read withholds its descendants’ versions. A plugin request through a function reference (<code class="docutils literal notranslate"><span class="pre">map(this::id)</span></code>, <code class="docutils literal notranslate"><span class="pre">(this::id)(&quot;x&quot;)</span></code>) withholds a child’s versionless plugin version instead of storing the <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version.</p></li>
+<li><p>Settings that pass a held list’s read call a closure or an argument over a line break, or that run a command after a braceless <code class="docutils literal notranslate"><span class="pre">if</span></code>, <code class="docutils literal notranslate"><span class="pre">else</span></code>, <code class="docutils literal notranslate"><span class="pre">for</span></code>, <code class="docutils literal notranslate"><span class="pre">while</span></code> or <code class="docutils literal notranslate"><span class="pre">case</span></code> inside its closure, now get 0.29.316’s answer for custom build-file names. A short settings list built from <code class="docutils literal notranslate"><span class="pre">$rootDir</span></code> or <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code> values is read as in 0.29.316 whatever the clone’s path. The trust of the real settings files measured is unchanged.</p></li>
+</ul>
+</li>
+<li><p><strong>No operator action for CI:</strong> the test job runs one more step, the manifest readers’ scaling guard without the race detector.</p></li>
+</ul>
 <p><strong>0.29.327: the eighth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
 <ul class="simple">
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>
 <ul>
-<li><p>Build files with many unclosed annotations, and <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entries whose statement leaves a bracket open, are read in linear time; before, a crafted file could exhaust the analysis step’s CPU limit and lose the repository’s whole manifest pass. Such an entry is not read, and its project is taken to apply a plugin of the build’s own logic. Settings shapes whose lists, interpolations or project mentions cost super-linear time or memory are now charged against the work bound, so a crafted settings file stops at it.</p></li>
+<li><p>Build files with many unclosed annotations are read in linear time; before, a crafted file could exhaust the analysis step’s CPU limit and lose the repository’s whole manifest pass. <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entries whose statement leaves a bracket open are read in linear time too (before, such a file was refused at the work bound); such an entry is not read, and its project is taken to apply a plugin of the build’s own logic. Settings shapes whose project mentions, loops or nested values cost super-linear time are now charged against the work bound, so a crafted settings file stops at it; a settings list or interpolation past its cap is not known.</p></li>
 <li><p>A child’s versionless plugin entry takes <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>’s version where the root passes a property named like a request function as its version (<code class="docutils literal notranslate"><span class="pre">id(&quot;y&quot;)</span> <span class="pre">version</span> <span class="pre">libs.versions.kotlin</span></code>), and where an included library build nests projects but holds no script plugin. An included build’s script plugin two or more levels down withholds the version however its settings include that project.</p></li>
 <li><p>Settings that give a held list or map to a read call through a safe or continued chain (<code class="docutils literal notranslate"><span class="pre">cfg?.each(f)</span></code>), parentheses, a ternary or a command expression read custom build-file names as 0.29.316 did, and a <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> assignment written over a line break is taken for a write. The trust of the real settings files measured is unchanged.</p></li>
 </ul>

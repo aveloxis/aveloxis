@@ -4,7 +4,6 @@
 package manifest
 
 import (
-	"errors"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -2830,27 +2829,45 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	ev := b.ev
 	alone := ev.e.alone
 	stmt, next := b.statement(toks, i)
+	var req gradlePluginReq
+	full := stmt
+	contUnread := false
 	if b.unclosed(stmt) {
-		// A bracket of the entry is never closed: its statement runs to the
-		// end of the file, and Gradle refuses the script. The entry is not
-		// read, and the project is marked, as for an entry whose head is
-		// not read (below). Asked of the index, so each such entry costs
-		// O(1): every entry after it begins again inside it, and reading
-		// each to the end (pluginSafeCalls, pluginContinued,
-		// pluginLambdaAsks) was N squared work, charged (the scaling guard,
+		// A bracket of the entry is never closed as the reader reads it:
+		// its statement runs to the end of the file. Either Gradle refuses
+		// the script, or the tokenizer misread a comment or a string
+		// (Kotlin's nested /* a /* b */ ( */, a '{' in a ${..} template),
+		// and Gradle reads the entry. Its head (id(..), kotlin(..),
+		// alias(..), id 'x', `name`) read from the index, the entry is read
+		// as an entry continued in a way the reader does not read
+		// (contUnread: its row withheld) and the project is not marked; an
+		// entry whose head is not read either is marked, as below (the
+		// whole-branch review of 0.29.315 to 0.29.327, round 9, B9-1: the
+		// root's row was dropped and the project marked, where Gradle 9.9.3
+		// declares the root's y 1.0 and the child's x 2.0 and 0.29.326
+		// withheld y and kept 2.0, WB/r9-B/out/oracle-q1.txt u01, u10, u16).
+		// O(1) for each such entry (unclosedHead): every entry after it
+		// begins again inside it, and reading each to the end
+		// (pluginSafeCalls, pluginContinued, pluginLambdaAsks) was N
+		// squared work, charged (the scaling guard,
 		// TestGradleHostileFamiliesScaleLinearly r5-b_head_unclosed: x13.9
 		// for four times the input, where 0.29.316 was linear).
-		if !alone {
+		if req = b.unclosedHead(stmt); !req.ok {
+			if !alone {
+				ev.target.markLogicPlugin()
+			}
+			return
+		}
+		contUnread = true
+	} else {
+		var end int
+		full, _, end = b.pluginContinued(toks, b.pluginSafeCalls(stmt), next)
+		b.pluginSpan = gradlePluginSpan{toks: &toks[0], lo: i, hi: end}
+		if !alone && !ev.target.logicPlugin() && b.pluginLambdaAsks(toks, full, end) {
+			// A lambda of the entry asks for a plugin (round 6, W-3): marked,
+			// as a statement that is no entry is (pluginOther).
 			ev.target.markLogicPlugin()
 		}
-		return
-	}
-	full, _, end := b.pluginContinued(toks, b.pluginSafeCalls(stmt), next)
-	b.pluginSpan = gradlePluginSpan{toks: &toks[0], lo: i, hi: end}
-	if !alone && !ev.target.logicPlugin() && b.pluginLambdaAsks(toks, full, end) {
-		// A lambda of the entry asks for a plugin (round 6, W-3): marked,
-		// as a statement that is no entry is (pluginOther).
-		ev.target.markLogicPlugin()
 	}
 	// contUnread: the entry goes on, on its line or past it
 	// (pluginContinued), in a way the reader does not read; its version is
@@ -2864,8 +2881,9 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	// is not read either (id("com.example." + "x")) may be any plugin: the
 	// project is marked, as for a plugin of the build's own logic, so a
 	// child's versionless entry is withheld.
-	req := gradlePluginRequest(full)
-	contUnread := false
+	if !contUnread {
+		req = gradlePluginRequest(full)
+	}
 	if !req.ok {
 		if req = b.pluginHead(full); !req.ok {
 			if !alone {
@@ -3076,7 +3094,7 @@ func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
 			lambdas--
 		case gradleTemplateAsks(e, t):
 			return true
-		case gradlePluginRequestWord(t) && (lambdas > 0 || gradleRequestCalled(rest, k)):
+		case gradlePluginRequestWord(t) && (lambdas > 0 || gradleRequestCalled(rest, k)), gradleRequestRef(rest, k):
 			return true
 		}
 	}
@@ -3098,7 +3116,7 @@ func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
 			if depth--; depth == 0 {
 				return false
 			}
-		case gradlePluginRequestWord(t) || gradleTemplateAsks(e, t):
+		case gradlePluginRequestWord(t) || gradleRequestRef(toks, k) || gradleTemplateAsks(e, t):
 			return true
 		}
 	}
@@ -3121,6 +3139,30 @@ func gradleRequestCalled(toks []gradleTok, k int) bool {
 	}
 	return (toks[j].kind == 'p' && toks[j].text == "(") || (toks[k].text == "id" && toks[j].kind == 's')
 }
+
+// gradleRequestRef says whether the word at toks[k] is a reference to a
+// function of the plugins {} block's receiver: it follows "::" (this::id,
+// ::id) and its first part is a request word (id, alias, kotlin,
+// embeddedKotlin: this::id.invoke("x") is the word id.invoke). Called
+// through the reference, by map(this::id), let(this::id), (this::id)("x")
+// or invoke, it asks for a plugin as a call does, and a reference that is
+// not called withholds as well, an honest hold (the whole-branch review of
+// 0.29.315 to 0.29.327, round 9, B9-2 and B9-4: Gradle 9.9.3 declares the
+// root's x and nothing in the child, where the child stored
+// pluginManagement's 2.0, WB/r9-B/out/oracle-q1.txt r01-r03, r06). O(1).
+func gradleRequestRef(toks []gradleTok, k int) bool {
+	if k < 2 || toks[k].kind != 'i' || !gradleIsColon(toks[k-1]) || !gradleIsColon(toks[k-2]) {
+		return false
+	}
+	w := toks[k].text
+	if j := strings.IndexByte(w, '.'); j >= 0 {
+		w = w[:j]
+	}
+	return gradlePluginEntryWords[w]
+}
+
+// gradleIsColon says whether t is the punctuation ":".
+func gradleIsColon(t gradleTok) bool { return t.kind == 'p' && t.text == ":" }
 
 // gradleTemplateAsks says whether t, a double-quoted string, holds a
 // ${..} whose code has a word of a plugins {} block's receiver
@@ -3180,7 +3222,7 @@ func gradleTemplateAsks(e *gEval, t gradleTok) bool {
 			for j < len(src) && (gradleIdentPart(src[j]) || (src[j] == '.' && j+1 < len(src) && gradleIdentStart(src[j+1]))) {
 				j++
 			}
-			if gradlePluginRequestWord(gradleTok{kind: 'i', text: src[i:j]}) {
+			if gradlePluginRequestWord(gradleTok{kind: 'i', text: src[i:j]}) || gradleTemplateRef(src, i, j) {
 				return true
 			}
 			i = j - 1
@@ -3326,44 +3368,46 @@ func gradleSettingsMoveProjects(e *gEval, content string) bool {
 	return strings.Contains(content, "projectDir") || strings.Contains(content, "includeBuild")
 }
 
-// includedNestedScript walks the included build at dir (gradleWalk: one
-// pass, each name charged its steps from the clone's root, links not
-// followed, as findScriptPlugins's listings do not follow them; past the
-// work bound the walk stops and the evaluation ends, e.over) for a script
-// plugin whose project directory, the path before its src/main/groovy or
+// includedNestedScript walks the included build at dir (gradleWalkListed:
+// its own budget, never the evaluation's work bound) for a script plugin
+// whose project directory, the path before its src/main/groovy or
 // src/main/kotlin, is two or more levels below dir. A hidden directory is
-// passed over (.git, .gradle: no project's), and a directory that cannot
-// be listed is taken to hold one (an honest hold, SR-5). It stops at the
-// first (errGradleWalkStop ends the walk).
+// passed over (.git, .gradle: no project's). Taken to hold one, an honest
+// hold (SR-5): a directory that cannot be listed; a link, which
+// findScriptPlugins's listings and Gradle follow and the walk does not
+// (the whole-branch review of 0.29.315 to 0.29.327, round 9, B9-3: a
+// project directory reached through one, plugins -> ../shared/plugins,
+// let the child's pluginManagement 2.0 through where Gradle 9.9.3
+// declares none and 0.29.326 withheld it, WB/r9-B/bin/mkn.sh n01, n03);
+// and a tree larger than the reading's walk budget (C9-1: past the
+// evaluation's bound the walk refused the whole build). It stops at the
+// first. One answer per directory in a reading (fs.nested): every build
+// that includes the directory (examples that each includeBuild('..'))
+// asks the same walk.
 func (e *gEval) includedNestedScript(dir string) bool {
-	found := false
-	e.t.gradleWalk(dir, func(p string, isDir bool, err error) error {
-		if err != nil {
-			found = true
-			return errGradleWalkStop
+	key := filepath.Clean(dir)
+	if found, ok := e.t.fs.nested[key]; ok {
+		return found
+	}
+	var parts []string
+	done := e.t.gradleWalkListed(dir, func(names []string, name string, kind gradleEntryKind) (enter, stop bool) {
+		switch kind {
+		case gradleEntryLink:
+			return false, true
+		case gradleEntryDir:
+			return !strings.HasPrefix(name, "."), false
+		case gradleEntryFile:
+			parts = append(append(parts[:0], names...), name)
+			return false, gradleNestedScriptPath(parts)
 		}
-		rel, rerr := filepath.Rel(dir, p)
-		if rerr != nil || rel == "." {
-			return nil
-		}
-		parts := strings.Split(filepath.ToSlash(rel), "/")
-		if isDir {
-			if strings.HasPrefix(parts[len(parts)-1], ".") {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if gradleNestedScriptPath(parts) {
-			found = true
-			return errGradleWalkStop
-		}
-		return nil
+		return false, false
 	})
-	return found
+	if e.t.fs.nested == nil {
+		e.t.fs.nested = map[string]bool{}
+	}
+	e.t.fs.nested[key] = !done
+	return !done
 }
-
-// errGradleWalkStop ends a gradleWalk early: the answer is known.
-var errGradleWalkStop = errors.New("gradle walk: answered")
 
 // gradleNestedScriptPath says whether parts, a file's path below an
 // included build's directory, is a precompiled script plugin of a project
@@ -3670,6 +3714,60 @@ func (b *gradleBuild) pluginHead(stmt []gradleTok) gradlePluginReq {
 		return gradlePluginReq{}
 	}
 	return gradlePluginRequest(stmt[:end])
+}
+
+// unclosedHead is pluginHead for an entry whose statement leaves a bracket
+// open (unclosed), its head read from the index so that it costs O(1)
+// however far the statement runs (round 9, B9-1): a parenthesised head
+// (id(..), kotlin(..), alias(..)) ends at its parenthesis's partner, and
+// with none inside the statement the head is not read; id 'x' is its two
+// tokens; a backtick accessor ends at its closing backtick, and each such
+// scan ends at the next backtick, so the scans of every entry together
+// pass each token once.
+func (b *gradleBuild) unclosedHead(stmt []gradleTok) gradlePluginReq {
+	at, ok := b.idx.place(stmt)
+	if !ok || len(stmt) < 2 {
+		return gradlePluginReq{}
+	}
+	end := 0
+	switch {
+	case stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "(":
+		p := int(b.idx.partner[at+1])
+		if p < 0 || p >= at+len(stmt) {
+			b.ev.e.charge(1)
+			return gradlePluginReq{}
+		}
+		end = p - at + 1
+	case stmt[0].kind == 'i' && stmt[1].kind == 's':
+		end = 2
+	case stmt[0].kind == 'p' && stmt[0].text == "`":
+		end = gradlePluginHeadEnd(stmt)
+	}
+	b.ev.e.charge(1 + end)
+	if end == 0 {
+		return gradlePluginReq{}
+	}
+	return gradlePluginRequest(stmt[:end])
+}
+
+// gradleTemplateRef is gradleRequestRef inside a template's code: the
+// word src[i:j] follows "::" (spaces between passed) and its first part is
+// a request word ("${this::id.invoke("x")}"). The spaces it passes back are
+// the ones between the word and the token before it: each is passed by the
+// one word after it, linear in src, under gradleTemplateAsks's charge.
+func gradleTemplateRef(src string, i, j int) bool {
+	k := i
+	for k > 0 && (src[k-1] == ' ' || src[k-1] == '\t') {
+		k--
+	}
+	if k < 2 || src[k-2:k] != "::" {
+		return false
+	}
+	w := src[i:j]
+	if d := strings.IndexByte(w, '.'); d >= 0 {
+		w = w[:d]
+	}
+	return gradlePluginEntryWords[w]
 }
 
 // gradleKotlinDslAccessors are the Kotlin DSL's own plugin accessors and

@@ -609,12 +609,18 @@ release by release, and the rows they withhold are listed among the known differ
   in such a lambda is taken for a request too, so a
   child's version Gradle declares may be withheld. An annotation on the same line as the
   block (`@Suppress("DSL_SCOPE_VIOLATION") plugins {`) no longer hides it (since 0.29.326).
-  Since 0.29.327 a `plugins {}` entry whose statement leaves a bracket open is not read,
-  and the project is taken to apply a plugin of the build's own logic.
+  Since 0.29.327 a `plugins {}` entry whose statement leaves a bracket open is not read;
+  since 0.29.328, when its head is readable it keeps its row with the version withheld (a
+  tokenizer misread, such as a Kotlin nested block comment, can leave a bracket open), and
+  only an entry whose head cannot be read takes the project to apply a plugin of the
+  build's own logic. A request through a function reference (`map(this::id)`,
+  `(this::id)("x")`) counts as a request (since 0.29.328).
 - In the settings' own `plugins {}`, `this.id(..)` is read as `id(..)`, and an `alias`,
   `kotlin` or `embeddedKotlin` request withholds a subproject's versionless entry (since
-  0.29.326). For an included build, the reader walks its directory tree (charged against
-  the work bound): a versionless entry's `pluginManagement` version is withheld when a
+  0.29.326). For an included build, the reader walks its directory tree (since 0.29.328
+  with its own budget per reading, never charged to the evaluation: past the budget, at a
+  symbolic link, or at a directory it cannot list, it assumes such a plugin may exist; the
+  build is never refused for the walk): a versionless entry's `pluginManagement` version is withheld when a
   precompiled script plugin sits in a project two or more levels down, when the included
   settings mention `projectDir` or include a build, or when they cannot be read (since
   0.29.327; 0.29.326 withheld for any nested include path, also in a library build with no
@@ -1023,8 +1029,14 @@ release by release, and the rows they withhold are listed among the known differ
   through `?.` or a line break in the chain, in parentheses or a ternary, or as a command
   expression's argument; in such a call's closure the same holds for any call other than
   the settings' own. A `buildFileName` assignment written over a line break is taken for a
-  write. A settings list value holds at most the settings file's own bytes; a longer one (a
-  list repeated by name) is not known.
+  write. Since 0.29.328 the same holds for a read call's closure or arguments continued on
+  the next line (a closure after a line break, after `()` and a line break, or after a
+  backslash; arguments after a line that ends in `\`, `?`, `:`, `,` or another operator),
+  and, inside such a closure, for a command expression anywhere on its line (after a
+  braceless `if (..)`, `else`, `for (..)`, `while (..)` or `case ..:`). A settings list value
+  holds at most the settings file's own bytes plus 2,704 (the longest value an interpolation
+  gives), so a short list of a `$rootDir` path or `gradle.properties` values does not depend
+  on the clone's path; a longer one (a list repeated by name) is not known.
   A `hasProperty` in the settings is known only for a `gradle.properties` name: of a local,
   or of a property set only under an undecided condition, it is undecided (since 0.29.322;
   before, it was taken as present). `new File(rootProject.projectDir, ..)` is taken from the

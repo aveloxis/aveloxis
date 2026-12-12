@@ -6,10 +6,12 @@ package manifest
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -59,6 +61,11 @@ type gFS struct {
 	// build file to its build, stage A, a file's status).
 	charge  func(n int) bool
 	outside int
+	// walked is what the walks for nested script plugins have spent of
+	// the reading's own budget for them (gradleWalkLimit), and nested
+	// their answers by directory (includedNestedScript).
+	walked int
+	nested map[string]bool
 	// ids and idBuckets: the files gradleFileID has named.
 	ids       []os.FileInfo
 	idBuckets map[gFileBucket][]int
@@ -805,6 +812,147 @@ func (t *gradleTree) gradleWalk(dir string, fn func(path string, isDir bool, err
 		return fn(filepath.Join(t.root, rel, filepath.FromSlash(p)), d != nil && d.IsDir(), err)
 	})
 }
+
+// gradleWalkMax is what the walks for nested script plugins
+// (gradleWalkListed) may spend in one reading of a clone, in the work
+// bound's unit, apart from the evaluations' bound (gradleEvalWorkMax):
+// past it a walk stops and its answer is "may hold one", an honest hold,
+// and no build is refused for it (the whole-branch review of 0.29.315 to
+// 0.29.327, round 9, C9-1: charged to the evaluation, a 900-deep chain
+// under an included build refused the whole root build after 17 s, where
+// 0.29.326 read it in 4 ms). A quarter of the evaluation's bound: at most
+// about 4 s on the machine gradleEvalWorkMax was measured on, so a
+// reading costs at most a quarter more than it could before the walk
+// existed. Real readings spend far less: over the 74 clones of WB/r5-T
+// and the 64 trees of the lab (2026-12-12, WB/fix20/walks.txt), 38 walks,
+// the most one reading spent 50,489 (a whole repository's walk, from
+// examples that include it); those trees hold build files only, so a
+// clone with its sources costs more, about 1.3e7 for 5,000 directories
+// and 35,000 files.
+const gradleWalkMax = gradleEvalWorkMax / 4
+
+// gradleWalkLimit is the walk budget in force (a test lowers it).
+var gradleWalkLimit = gradleWalkMax
+
+// gradleWalkChunk is how many entries of a directory one read of its
+// listing takes (gradleWalkListed): what one read holds in memory, not a
+// bound on what is read (every entry is charged, and a directory is read
+// to its end a chunk at a time).
+const gradleWalkChunk = 256
+
+// gradleWalkSpend charges n to the reading's walk budget: false once it is
+// spent.
+func (t *gradleTree) gradleWalkSpend(n int) bool {
+	t.fs.walked += n
+	return t.fs.walked <= gradleWalkLimit
+}
+
+// gradleWalkListed walks the directory dir of the clone for the nested
+// script plugins of an included build (includedNestedScript), charged to
+// the reading's walk budget (gradleWalkSpend), never to the evaluation's
+// work bound. Each directory below dir is opened from dir, priced its
+// steps from dir's depth to its own (gradleSteps: os.Root resolves its
+// path name by name), and listed a chunk at a time, priced
+// gradleStepTokens an entry as gradleList prices a listing; a file costs
+// its entry and no call of its own (C9-1: every file was priced the full
+// steps from dir, about nine times what it costs). Measured 2026-12-12
+// (WB/fix20/bench): 6-11 us an entry listed, 7.5 us the price; a
+// directory 900 deep 27-31 ms to open, the price about 29 ms.
+//
+// fn is handed each entry with the names of its directory below dir
+// (names, reused: fn copies what it keeps), its name and its kind, and
+// says whether to enter a directory (enter) and whether to stop (stop).
+// Links are not followed: fn is handed a link as gradleEntryLink. The
+// directories still to list are kept as a name and their parent's place,
+// so memory grows with the entries charged, never with their paths'
+// lengths. done is false when the walk did not list every directory fn
+// entered: fn stopped it, the budget ran out, or one could not be opened
+// or listed.
+func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name string, kind gradleEntryKind) (enter, stop bool)) (done bool) {
+	rel, ok := t.gradleRel(dir)
+	if !ok || !t.gradleDirInClone(dir) {
+		return false
+	}
+	dr, depth, _, release := t.gradleDirRootAt(rel)
+	defer release()
+	if dr == nil {
+		return false
+	}
+	type pending struct {
+		parent int
+		name   string
+	}
+	nodes := []pending{{parent: -1}}
+	stack := []int{0}
+	var names []string
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		names = names[:0]
+		for k := n; k > 0; k = nodes[k].parent {
+			names = append(names, nodes[k].name)
+		}
+		slices.Reverse(names)
+		if !t.gradleWalkSpend(gradleSteps(depth, depth+len(names))) {
+			return false
+		}
+		p := "."
+		if len(names) > 0 {
+			p = filepath.Join(names...)
+		}
+		f, err := dr.Open(p)
+		if err != nil {
+			return false
+		}
+		for {
+			ents, err := f.ReadDir(gradleWalkChunk)
+			if !t.gradleWalkSpend(len(ents) * gradleStepTokens) {
+				_ = f.Close()
+				return false
+			}
+			for _, d := range ents {
+				kind := gradleEntryOther
+				switch typ := d.Type(); {
+				case typ&fs.ModeSymlink != 0:
+					kind = gradleEntryLink
+				case typ.IsDir():
+					kind = gradleEntryDir
+				case typ.IsRegular():
+					kind = gradleEntryFile
+				}
+				enter, stop := fn(names, d.Name(), kind)
+				if stop {
+					_ = f.Close()
+					return false
+				}
+				if enter && kind == gradleEntryDir {
+					nodes = append(nodes, pending{parent: n, name: d.Name()})
+					stack = append(stack, len(nodes)-1)
+				}
+			}
+			if err == io.EOF || (err == nil && len(ents) == 0) {
+				break
+			}
+			if err != nil {
+				_ = f.Close()
+				return false
+			}
+		}
+		_ = f.Close()
+	}
+	return true
+}
+
+// gradleEntryKind is what gradleWalkListed says an entry of a listing is:
+// a directory, a regular file, a link (not followed), or anything else.
+type gradleEntryKind int
+
+const (
+	gradleEntryOther gradleEntryKind = iota
+	gradleEntryDir
+	gradleEntryFile
+	gradleEntryLink
+)
 
 // gradleTooLargeWhy says which limit refused a file: the build-file cap, or
 // the memory the process has left (the read bound; review of 0.29.317,

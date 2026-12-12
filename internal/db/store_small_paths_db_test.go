@@ -10,8 +10,11 @@ import (
 	"log/slog"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // The store's small reads and purges that no DB-tier test reached
@@ -397,7 +400,7 @@ func TestVulnerabilityVectorsAndRepositoriesAreListedDistinct(t *testing.T) {
 		repo   int64
 		vector string
 	}{{a, vecB}, {a, vecA}, {b, vecA}, {b, ""}} {
-		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector) VALUES ($1, $2, 'zz-paths', $3)`, r.repo, fmt.Sprintf("%s-%d", tag, i), r.vector)
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector) VALUES ($1, $2, 'zz-paths', $3)`), r.repo, fmt.Sprintf("%s-%d", tag, i), r.vector)
 	}
 	vectors, err := store.ListDistinctVulnVectors(ctx)
 	if err != nil {
@@ -474,7 +477,7 @@ func TestRepositoriesForMetadataRefreshAreKeysetPagedOverForgeRepositories(t *te
 			t.Errorf("row %d is repository %d: not after the cursor, or not in order", i, r.RepoID)
 		}
 	}
-	if seen[first] != (RepoMetadataBackfillTarget{RepoID: first, Owner: owner, Name: name, PlatformID: 1}) {
+	if r := seen[first]; r.RepoID != first || r.Owner != owner || r.Name != name || r.PlatformID != 1 || !strings.HasSuffix(r.GitURL, "/"+owner+"/"+name) {
 		t.Errorf("the first repository is listed as %+v", seen[first])
 	}
 	if _, ok := seen[second]; !ok {

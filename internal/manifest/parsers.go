@@ -1416,50 +1416,71 @@ func (e *ManifestTooLargeError) Error() string {
 // held. The bound is on the bytes of the file: a UTF-16 file's text is
 // about half of them.
 func ReadManifestWithin(path string, max int64) ([]byte, error) {
-	var data []byte
-	if max <= 0 {
-		var err error
-		if data, err = os.ReadFile(path); err != nil {
-			return nil, err
-		}
-	} else {
-		f, err := os.Open(path)
-		if err != nil {
-			return nil, err
-		}
-		defer f.Close()
-		if info, err := f.Stat(); err != nil {
-			return nil, err
-		} else if info.Mode().IsRegular() && info.Size() > max {
-			return nil, &ManifestTooLargeError{Path: path, Size: info.Size(), Max: max}
-		}
-		if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
-			// A regular file is read into ONE buffer of its length (and a
-			// byte, to see that it grew). io.ReadAll grows its buffer by
-			// doubling and copying, which held two to three times the
-			// file between two looks of a memory watchdog (0.29.215,
-			// review round 8: 243 MiB read at a 256 MiB limit reached 828
-			// MiB resident).
-			data = make([]byte, info.Size()+1)
-			n, rerr := io.ReadFull(f, data)
-			if rerr == nil {
-				return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max} // it grew past the length it had
-			}
-			if !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
-				return nil, rerr
-			}
-			data = data[:n]
-		} else {
-			if data, err = io.ReadAll(io.LimitReader(f, max+1)); err != nil {
-				return nil, err
-			}
-			if int64(len(data)) > max {
-				return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max}
-			}
-		}
+	data, err := readBytesWithin(path, max)
+	if err != nil {
+		return nil, err
 	}
-	data = decodeIfUTF16(data)
-	return bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}), nil
+	return decodeManifestBytes(data), nil
+}
+
+// readBytesWithin is the package's one raw read of a file, under the bound of
+// ReadManifestWithin: the bytes as they are on disk. ReadManifestWithin
+// decodes them; gradle.properties is handed to Properties.load as bytes
+// (Gradle reads it so: review 46, H15).
+func readBytesWithin(path string, max int64) ([]byte, error) {
+	if max <= 0 {
+		return os.ReadFile(path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return readOpenedWithin(f, path, max)
+}
+
+// readOpenedWithin is readBytesWithin's reading of a file already open
+// (the Gradle reader opens its files through an os.Root: gradle_fs.go):
+// never more than max+1 bytes of it held, a regular file longer than max
+// refused from its length before any of it is read.
+func readOpenedWithin(f *os.File, path string, max int64) ([]byte, error) {
+	var data []byte
+	if info, err := f.Stat(); err != nil {
+		return nil, err
+	} else if info.Mode().IsRegular() && info.Size() > max {
+		return nil, &ManifestTooLargeError{Path: path, Size: info.Size(), Max: max}
+	}
+	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() {
+		// A regular file is read into ONE buffer of its length (and a
+		// byte, to see that it grew). io.ReadAll grows its buffer by
+		// doubling and copying, which held two to three times the
+		// file between two looks of a memory watchdog (0.29.215,
+		// review round 8: 243 MiB read at a 256 MiB limit reached 828
+		// MiB resident).
+		data = make([]byte, info.Size()+1)
+		n, rerr := io.ReadFull(f, data)
+		if rerr == nil {
+			return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max} // it grew past the length it had
+		}
+		if !errors.Is(rerr, io.ErrUnexpectedEOF) && !errors.Is(rerr, io.EOF) {
+			return nil, rerr
+		}
+		return data[:n], nil
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > max {
+		return nil, &ManifestTooLargeError{Path: path, Size: -1, Max: max}
+	}
+	return data, nil
+}
+
+// decodeManifestBytes is ReadManifestWithin's decoding: UTF-16 to UTF-8,
+// a UTF-8 byte-order mark dropped.
+func decodeManifestBytes(data []byte) []byte {
+	return bytes.TrimPrefix(decodeIfUTF16(data), []byte{0xef, 0xbb, 0xbf})
 }
 
 // decodeIfUTF16 detects UTF-16 BOM and converts to UTF-8. Some Windows-created
@@ -2425,16 +2446,32 @@ func parseMixExsDeps(content string) []string {
 	return deps
 }
 
-// ParsePomXMLVersions extracts groupId:artifactId with version from pom.xml.
-// Handles both multi-line and single-line XML formats.
+// ParsePomXMLVersions extracts groupId:artifactId with version from one
+// pom.xml that has no clone around it (readPomAlone): no parent, no command
+// line, and no file a <file> activator could be looked for, so such a
+// profile is one whose state is not known. The roster reads a pom of a
+// clone through pomTree.read, which has all three.
 func ParsePomXMLVersions(content string) []model.LibyearDep {
+	return pomNoReferenceStored(readPomAlone(content))
+}
+
+// parsePomVersions reads a pom BY ITS TEXT, with its profiles decided in
+// env: the reader of a file that is not well-formed XML, which the stages
+// cannot read (mvn_rows.go: readStaged, readPomAlone). A pom that Maven can
+// read is never read by it. kinds are the type and classifier of each dependency
+// returned, one for one: with the name they are what dependencyManagement
+// is asked for (pomDepKind).
+func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDep, kinds []pomDepKind) {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
 	// survived normalisation and reached the purl and the OSV scan).
 	content = stripXMLComments(content)
-	var deps []model.LibyearDep
-	props := pomPropertiesOf(content)
+	// A NUL is no character of a pom, and this reader stands for a value it
+	// does not know with one (pomUnsureValue): a pom that writes one could
+	// otherwise forge that reason (review 15b, F9). It is taken out.
+	content = strings.ReplaceAll(content, "\x00", "")
+	props := pomPropertiesOf(content, env)
 	// Process dependency blocks — works even when everything is on one line
 	// by scanning for <dependency>...</dependency> substrings.
 	rest := content
@@ -2444,6 +2481,18 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 	// v0.29.183: an entry of dependencyManagement is marked as one; what is
 	// done with it is the tree's decision (SettleMavenManaged).
 	managed := pomElementSpans(content, "dependencyManagement")
+	// 0.29.277: what a profile that is ON declares replaces the pom's own
+	// declaration of the same thing (Maven merges a profile's dependencies
+	// into the pom's by group, artifact, type and classifier, the profile's
+	// element whole). replaced are the keys such profiles declare; own are
+	// the places in deps of the pom's own declarations that are written
+	// with a version, each with its key.
+	replaced := map[string]bool{}
+	type ownDeclaration struct {
+		at  int
+		key string
+	}
+	var own []ownDeclaration
 	consumed := 0
 	for {
 		start := strings.Index(rest, "<dependency>")
@@ -2464,34 +2513,85 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 		// dogtagpki/pki "${project.groupId}"). A coordinate that stays
 		// unresolved is not sent to Maven Central; an unresolved version
 		// is left for NormalizeParsedVersion's unpinned pathway.
-		groupID := props.resolve(extractXMLValue(block, "groupId"), blockAt)
-		artifactID := props.resolve(extractXMLValue(block, "artifactId"), blockAt)
-		version := props.resolve(extractXMLValue(block, "version"), blockAt)
-		if strings.Contains(groupID, "${") || strings.Contains(artifactID, "${") {
+		// The dependency's own elements, its DIRECT children (0.29.309):
+		// the first <groupId> anywhere in the block was an <exclusion>'s
+		// when the exclusions are written first, which made a row of the
+		// excluded package (SR-6). One rule with the staged scanner
+		// (pomChildTexts, mvn_rows.go).
+		children := pomChildTexts(block)
+		child := func(tag string) string { return pomCharData(children[tag]) }
+		groupID := props.resolve(child("groupId"), blockAt)
+		artifactID := props.resolve(child("artifactId"), blockAt)
+		written := child("version")
+		version := props.resolve(written, blockAt)
+		// A coordinate written with a property that a profile whose state
+		// is not determined sets names nothing that is known, as an
+		// unresolved one does not.
+		if strings.Contains(groupID, "${") || strings.Contains(artifactID, "${") || pomUnsure(groupID+artifactID) {
 			continue
 		}
 		// v0.27.44 (summary/19 P1): Maven's own scope element.
 		// test → test; provided = compile-time-only, supplied by the
 		// runtime container → build. compile/runtime/absent → runtime.
 		depScope := "runtime"
-		switch extractXMLValue(block, "scope") {
+		switch child("scope") {
 		case "test":
 			depScope = model.ScopeTest
 		case "provided":
 			depScope = model.ScopeBuild
 		}
-		if plugins.contains(blockAt) {
+		inPlugin := plugins.contains(blockAt)
+		if inPlugin {
 			depScope = model.ScopeBuild
 		}
 		if groupID != "" && artifactID != "" {
 			name := groupID + ":" + artifactID
 			isManaged := managed.contains(blockAt)
-			deps = append(deps, model.LibyearDep{Name: name, Version: version, Requirement: name + ":" + version, Type: depScope, Manager: "maven",
+			kind := pomKindOf(child("type"), child("classifier"))
+			dep := model.LibyearDep{Name: name, Version: version, Requirement: name + ":" + version, Type: depScope, Manager: "maven",
 				ManagedEntry: isManaged,
-				BOMImport:    isManaged && extractXMLValue(block, "scope") == "import" && extractXMLValue(block, "type") == "pom"})
+				BOMImport:    isManaged && child("scope") == "import" && child("type") == "pom"}
+			if pomUnsure(version) {
+				// The version is written with a property that a profile
+				// whose state is not determined sets: it is the building
+				// machine's, and is withheld.
+				dep.Version, dep.Requirement = "", name+":"
+				dep.VersionReason = model.VersionReasonProfileNotDetermined
+			}
+			if !isManaged && !inPlugin {
+				switch profile := props.profiles.at(blockAt); {
+				case profile >= 0 && props.states[profile] == pomProfileOn:
+					replaced[kind.key(groupID, artifactID)] = true
+				case profile < 0 && written != "":
+					own = append(own, ownDeclaration{at: len(deps), key: kind.key(groupID, artifactID)})
+				}
+			}
+			deps, kinds = append(deps, dep), append(kinds, kind)
 		}
 	}
-	return deps
+	if len(replaced) == 0 {
+		return deps, kinds
+	}
+	// The pom's own declaration WITH a version of what such a profile
+	// declares is not a dependency of the build: the profile's is, in its
+	// place. (One with NO version stays, as the row that says the managed
+	// version was not given: model.VersionReasonProfileManaged.)
+	drop := map[int]bool{}
+	for _, o := range own {
+		if replaced[o.key] {
+			drop[o.at] = true
+		}
+	}
+	if len(drop) == 0 {
+		return deps, kinds
+	}
+	keptDeps, keptKinds := deps[:0], kinds[:0]
+	for i := range deps {
+		if !drop[i] {
+			keptDeps, keptKinds = append(keptDeps, deps[i]), append(keptKinds, kinds[i])
+		}
+	}
+	return keptDeps, keptKinds
 }
 
 // pomPropertyRe matches one <name>value</name> element; the closing name
@@ -2512,22 +2612,30 @@ type pomProps struct {
 	base     map[string]string
 	profiles pomSpans
 	own      []map[string]string
-	active   []bool
+	// states are the profiles' states in the default build
+	// (pomProfileStates, 0.29.277: until then a profile was on exactly when
+	// it was active by default). unsure are the names a profile whose state
+	// is not determined sets: their value is not known (pomUnsureValue).
+	states []pomProfileState
+	unsure map[string]bool
 }
 
 // resolve substitutes the references of v for a declaration written at
-// offset: inside a profile that is not active by default, that profile's
-// own properties come first. By the one bounded substitution a pom
+// offset: inside a profile that is not on, that profile's own properties
+// come first. By the one bounded substitution a pom
 // has (pomSubstitute, 0.29.209): it had its own loop, one reference per
 // turn with nothing bounding what it built.
 func (p *pomProps) resolve(v string, offset int) string {
 	var own map[string]string
-	if i := p.profiles.at(offset); i >= 0 && !p.active[i] {
+	if i := p.profiles.at(offset); i >= 0 && p.states[i] != pomProfileOn {
 		own = p.own[i]
 	}
 	return pomSubstitute(v, func(name string) (string, bool) {
 		if val, ok := own[name]; ok {
 			return val, true
+		}
+		if p.unsure[name] {
+			return pomUnsureValue, true
 		}
 		val, ok := p.base[name]
 		return val, ok
@@ -2538,10 +2646,11 @@ func (p *pomProps) resolve(v string, offset int) string {
 // <properties> element, plus project.groupId/artifactId/version (the
 // project's own coordinates, falling back to <parent>'s groupId and
 // version, as Maven inherits them) and their parent.* forms.
-func pomPropertiesOf(content string) *pomProps {
+//
+// env is where the profiles are decided (pomProfileStates).
+func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 	out := &pomProps{base: map[string]string{}, profiles: pomElementSpans(content, "profile")}
 	out.own = make([]map[string]string, len(out.profiles))
-	out.active = make([]bool, len(out.profiles))
 	props := out.base
 	// What a <build> or <reporting> element holds is no direct child of a
 	// profile: a <properties> element in a plugin's configuration is the
@@ -2598,21 +2707,40 @@ func pomPropertiesOf(content string) *pomProps {
 		}
 		rest, at = rest[start+end:], at+start+end
 	}
+	acts := make([]pomActivation, len(out.profiles))
 	for i, span := range out.profiles {
 		// The activation is the profile's own, wherever in the profile it
 		// is written (0.29.217: the text was cut at the first <properties>
 		// or <build>, so an activation written after one was not seen):
 		// the first <activation> element outside a <build> or <reporting>.
-		out.active[i] = false
 		for _, act := range pomElementSpans(content[span[0]:span[1]], "activation") {
 			if nested.at(span[0]+act[0]) < 0 {
-				out.active[i] = pomActiveByDefault(extractXMLValue(content[span[0]+act[0]:span[0]+act[1]]+"</activation>", "activeByDefault"))
+				acts[i] = pomActivationOf(content[span[0]+act[0] : span[0]+act[1]])
 				break
 			}
 		}
-		if out.active[i] {
+	}
+	// As the tree's reader puts profiles into a pom (injectProfiles): in
+	// the order written, a profile that is on over what is there, and what
+	// a profile that is not determined sets not known, unless it is the
+	// value the name has without it.
+	out.states = pomProfileStates(acts, env)
+	for i := range out.profiles {
+		switch out.states[i] {
+		case pomProfileOn:
 			for k, v := range out.own[i] {
 				props[k] = v
+				delete(out.unsure, k)
+			}
+		case pomProfileUnsure:
+			for k, v := range out.own[i] {
+				if cur, set := props[k]; set && cur == v && !out.unsure[k] {
+					continue
+				}
+				if out.unsure == nil {
+					out.unsure = map[string]bool{}
+				}
+				out.unsure[k] = true
 			}
 		}
 	}

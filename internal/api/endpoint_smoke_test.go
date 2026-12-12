@@ -66,6 +66,7 @@ var smokeRecipes = map[string]smokeRecipe{
 	"GET /api/v1/repos/{repoID}/scorecard":                  {},
 	"GET /api/v1/repos/{repoID}/traffic":                    {}, // v0.29.118
 	"GET /api/v1/repos/{repoID}/vulnerabilities":            {},
+	"GET /api/v1/repos/{repoID}/vulnerability-scores":       {},
 	"GET /api/v1/repos/{repoID}/contributions/identities":   {},
 	"GET /api/v1/repos/{repoID}/contributions/affiliations": {},
 	"GET /api/v1/repos/{repoID}/contributions/coverage":     {},
@@ -116,6 +117,8 @@ var smokeRecipes = map[string]smokeRecipe{
 	// materialized views, so this exercises the live fallback the store
 	// takes when the view is absent (42P01).
 	"GET /api/v1/supply-chain/packages":                       {auth: "user", query: "sort=repos&limit=5"},
+	"GET /api/v1/vulnerability-settings":                      {auth: "user"},
+	"GET /api/v1/advisories/{vulnID}":                         {auth: "user", wantStatus: []int{404}},
 	"GET /api/v1/supply-chain/packages/{ecosystem}/{name...}": {auth: "user", wantStatus: []int{404}},
 	"GET /api/v1/home/new-repos":                              {auth: "user"},
 	// v0.27.63 collections. Ordering via `after`: the group link and

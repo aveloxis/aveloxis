@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/srctest"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // v0.29.60: the supply-chain package view. The numbers the profile reports
@@ -36,17 +37,23 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 	r3 := seedRepoForDeps(t, store, ctx, "aveloxis-it", "exposure-three")
 	t.Cleanup(func() {
 		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1`, pkg)
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.advisories WHERE vuln_id IN ('GHSA-A', 'GHSA-B', 'GHSA-SELF')`)
 	})
 	mustExecRetry(ctx, t, store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1`, pkg)
+	// The advisories are this test's own: what another test left under the
+	// same identifiers (advisories are not one repository's rows) goes
+	// first, or its severity and CVE would be shown here.
+	mustExecRetry(ctx, t, store, `DELETE FROM aveloxis_data.advisories a WHERE a.vuln_id IN ('GHSA-A', 'GHSA-B', 'GHSA-SELF')
+		AND NOT EXISTS (SELECT 1 FROM aveloxis_data.repo_deps_vulnerabilities v WHERE v.vuln_id = a.vuln_id)`)
 
 	old := time.Now().Add(-60 * 24 * time.Hour)
 	recent := time.Now().Add(-10 * 24 * time.Hour)
 	seed := func(repo int64, vuln, cve, ver, sev string, cvss float64, fixed, kind string, first time.Time, resolved *time.Time) {
-		mustExecRetry(ctx, t, store, `
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			  (repo_id, vuln_id, cve_id, package_name, package_purl, ecosystem, severity, cvss_score,
 			   fixed_version, dependency_kind, first_detected_at, last_seen_at, resolved_at, tool_source, data_source)
-			VALUES ($1, $2, $3, $4, $5, 'npm', $6, $7, $8, $9, $10, NOW(), $11, 'aveloxis', 'test')`,
+			VALUES ($1, $2, $3, $4, $5, 'npm', $6, $7, $8, $9, $10, NOW(), $11, 'aveloxis', 'test')`),
 			repo, vuln, cve, pkg, "pkg:npm/"+pkg+"@"+ver, sev, cvss, fixed, kind, first, resolved)
 	}
 	yesterday := time.Now().Add(-24 * time.Hour)
@@ -68,11 +75,11 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 	// excludes it, and so must every figure here — or a repo that publishes
 	// a package would count as exposed to all its historical advisories.
 	r5 := seedRepoForDeps(t, store, ctx, "aveloxis-it", "exposure-publisher")
-	mustExecRetry(ctx, t, store, `
+	mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 		INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 		  (repo_id, vuln_id, cve_id, package_name, package_purl, ecosystem, severity, cvss_score,
 		   fixed_version, dependency_kind, first_detected_at, last_seen_at, resolved_at, tool_source, data_source)
-		VALUES ($1, 'GHSA-SELF', 'CVE-9', $2, $3, 'npm', 'CRITICAL', 9.8, '', 'self', $4, NOW(), NULL, 'aveloxis', 'test')`,
+		VALUES ($1, 'GHSA-SELF', 'CVE-9', $2, $3, 'npm', 'CRITICAL', 9.8, '', 'self', $4, NOW(), NULL, 'aveloxis', 'test')`),
 		r5, pkg, "pkg:npm/"+pkg, old)
 
 	check := func(label string, e *PackageExposure) {
@@ -80,11 +87,11 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 		if e.CohortRepos != 4 || e.ReposUnresolved != 4 || e.Findings != 7 || e.FindingsUnresolved != 6 {
 			t.Errorf("%s: repos=%d unresolved_repos=%d findings=%d unresolved=%d, want 4/4/7/6", label, e.CohortRepos, e.ReposUnresolved, e.Findings, e.FindingsUnresolved)
 		}
-		if math.Abs(e.PctUnresolved-85.7) > 0.05 || math.Abs(e.PctTransitive-85.7) > 0.05 {
-			t.Errorf("%s: pct_unresolved=%v pct_transitive=%v, want 85.7/85.7 (6 of 7 rows each)", label, e.PctUnresolved, e.PctTransitive)
+		if !(math.Abs(pf(e.PctUnresolved)-85.7) <= 0.05 && math.Abs(pf(e.PctTransitive)-85.7) <= 0.05) {
+			t.Errorf("%s: pct_unresolved=%v pct_transitive=%v, want 85.7/85.7 (6 of 7 rows each)", label, pf(e.PctUnresolved), pf(e.PctTransitive))
 		}
-		if e.WorstSeverity != "HIGH" || e.MaxCVSS != 7.5 || e.Advisories != 2 {
-			t.Errorf("%s: worst=%q max_cvss=%v advisories=%d, want HIGH/7.5/2", label, e.WorstSeverity, e.MaxCVSS, e.Advisories)
+		if ps(e.WorstSeverity) != "HIGH" || pf(e.MaxCVSS) != 7.5 || e.Advisories != 2 {
+			t.Errorf("%s: worst=%q max_cvss=%v advisories=%d, want HIGH/7.5/2", label, ps(e.WorstSeverity), pf(e.MaxCVSS), e.Advisories)
 		}
 		if e.DistinctVersionsInUse != 5 || e.ModalVersion != "3.1.2" || e.ModalVersionSharePct == nil || *e.ModalVersionSharePct != 50 {
 			t.Errorf("%s: versions=%d modal=%q share=%v, want 5 / 3.1.2 / 50 (2 of 4 repos with a current version)", label, e.DistinctVersionsInUse, e.ModalVersion, e.ModalVersionSharePct)
@@ -173,10 +180,7 @@ func TestPackageExposureProfileNumbers(t *testing.T) {
 	if err := CreateSupplyChainViews(ctx, store, slog.New(slog.NewTextHandler(io.Discard, nil))); err != nil {
 		t.Fatalf("building the supply-chain views: %v", err)
 	}
-	t.Cleanup(func() {
-		cleanupExecRetry(context.Background(), store, `DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_package_advisory`)
-		cleanupExecRetry(context.Background(), store, `DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_package_exposure`)
-	})
+	dropSupplyChainViewsAtEnd(t, store)
 	fleet, fleetLive, err := store.GetPackageExposure(ctx, "npm", pkg, nil)
 	if err != nil {
 		t.Fatalf("matview profile: %v", err)
@@ -262,10 +266,10 @@ func TestPackageVersionIsReadAfterTheLastAt(t *testing.T) {
 		{r2, "pkg:npm/@scope/" + pkg + "@1.0.0"},   // legacy raw scoped purl
 		{r3, "pkg:npm/@scope/" + pkg},              // legacy, versionless
 	} {
-		mustExecRetry(ctx, t, store, `
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			  (repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score, dependency_kind, tool_source, data_source)
-			VALUES ($1, 'GHSA-S', $2, $3, 'npm', 'HIGH', 7.0, 'direct', 'aveloxis', 'test')`, row.repo, pkg, row.purl)
+			VALUES ($1, 'GHSA-S', $2, $3, 'npm', 'HIGH', 7.0, 'direct', 'aveloxis', 'test')`), row.repo, pkg, row.purl)
 	}
 	vers, err := store.GetPackageVersionsInUse(ctx, "npm", pkg, nil)
 	if err != nil {
@@ -327,7 +331,7 @@ func TestLeaderboardAggregatesOnce(t *testing.T) {
 	pages := 0
 	for _, in := range keyedBuilders()["packageExposureListSQL"].domain {
 		source, _ := strconv.Atoi(in[0])
-		page, count, err := packageExposureListSQL(source, in[1] == "true", in[2] == "true", in[3])
+		page, count, err := packageExposureListSQL(source, in[1] == "true", in[2] == "true", in[3] == "true", in[4])
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -371,10 +375,10 @@ func TestPackageSearchIsLiteral(t *testing.T) {
 		}
 	})
 	for _, n := range names {
-		mustExecRetry(ctx, t, store, `
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 			INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			  (repo_id, vuln_id, package_name, package_purl, ecosystem, severity, dependency_kind, first_detected_at, last_seen_at, tool_source, data_source)
-			VALUES ($1, 'GHSA-L', $2, $3, 'pypi', 'HIGH', 'direct', NOW(), NOW(), 'aveloxis', 'test')`, r, n, "pkg:pypi/"+n+"@1.0")
+			VALUES ($1, 'GHSA-L', $2, $3, 'pypi', 'HIGH', 'direct', NOW(), NOW(), 'aveloxis', 'test')`), r, n, "pkg:pypi/"+n+"@1.0")
 	}
 	cohort := []int64{r}
 	for _, tc := range []struct {

@@ -31,10 +31,12 @@ type packageKeyFillStore interface {
 //
 // rows is collection.package_key_fill_rows (the rows of one step); 0 turns
 // the fill off. A failed step ends this run; the next start resumes it.
+// complete is called once when the run reaches the end of every table,
+// and never after a failed step, a shutdown or with the fill off.
 func runPackageKeyFill(ctx context.Context, store packageKeyFillStore, logger interface {
 	Info(msg string, args ...any)
 	Warn(msg string, args ...any)
-}, rows int, pause time.Duration) {
+}, rows int, pause time.Duration, complete func()) {
 	if rows <= 0 {
 		logger.Info("package-key fill is off (collection.package_key_fill_rows is 0)")
 		return
@@ -87,5 +89,11 @@ func runPackageKeyFill(ctx context.Context, store packageKeyFillStore, logger in
 		}
 		logger.Info("package-key fill complete", "table", string(table),
 			"rows_keyed_or_already_keyed", p.Filled, "rows_that_cannot_be_keyed", p.Unkeyable, "rows_per_step", rows)
+	}
+	// Every table's fill is at its end, by this run or an earlier one
+	// (0.29.253): the caller decides whether the supply-chain views were
+	// built before that and need a refresh to be matched to declarations.
+	if complete != nil {
+		complete()
 	}
 }

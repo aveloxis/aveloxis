@@ -39,7 +39,9 @@ func TestContributorResolverUsesDeterministicUUIDs(t *testing.T) {
 	}
 
 	// The function must consult PlatformUUID when userID > 0.
-	if !strings.Contains(body, "PlatformUUID(") {
+	// Through forgeUser.contributorID, the one derivation (forge_user.go),
+	// which is PlatformUUID for the one instance a database holds.
+	if !strings.Contains(body, "user.contributorID()") {
 		t.Error("ContributorResolver.Resolve must call PlatformUUID(platformID, userID) " +
 			"so cntrb_id is deterministic across independent collections. Using " +
 			"uuid.New() unconditionally breaks shadow-diff equivalence tests and " +

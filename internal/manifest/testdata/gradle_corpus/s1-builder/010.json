@@ -1,0 +1,22 @@
+{
+ "source": "s1-builder",
+ "index": 10,
+ "name": "a project the build includes has a settings file of its own: subprojects assigns on it",
+ "files": {
+  "build.gradle": "subprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'tool'\n",
+  "tool/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "tool/gradle.properties": "libVersion=3.0\n",
+  "tool/settings.gradle": "rootProject.name = 'tool'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "tool/build.gradle",
+   "module": ":tool",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

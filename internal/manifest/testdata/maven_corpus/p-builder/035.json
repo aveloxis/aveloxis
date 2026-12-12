@@ -1,0 +1,18 @@
+{
+ "source": "p-builder",
+ "index": 35,
+ "name": "P6b two properties that are each other",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>${b}</lib.version><b>${lib.version}</b></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] Resolving expression: '${lib.version}': Detected the following recursive expression cycle in 'lib.version': [lib.version, b] @ | [ERROR] Resolving expression: '${b}': Detected the following recursive e"
+}

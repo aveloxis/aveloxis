@@ -1,0 +1,32 @@
+{
+ "source": "r12-54",
+ "index": 13,
+ "name": "N N14 projectDir a0/c0, a0 4 links -> x, x/c0 5 links -> y (9 dir links)",
+ "files": {
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('a0/c0')\n",
+  "x/y/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x/y/gradle.properties": "v=2.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "x/y/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "a0": "a1",
+  "a1": "a2",
+  "a2": "a3",
+  "a3": "x",
+  "x/c0": "c1",
+  "x/c1": "c2",
+  "x/c2": "c3",
+  "x/c3": "c4",
+  "x/c4": "y"
+ }
+}

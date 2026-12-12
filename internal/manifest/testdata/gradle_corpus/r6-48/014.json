@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 14,
+ "name": "W O16 kotlin freeCompilerArgs-like list += and excludes +=",
+ "files": {
+  "build.gradle.kts": "plugins { java }\ngroup = \"io.fc\"\nversion = \"0.1.0\"\nval freeCompilerArgs = mutableListOf(\"-Xjsr305=strict\")\nfreeCompilerArgs += \"-Xcontext-receivers\"\nval excludes = mutableListOf<String>()\nexcludes += listOf(\"**/gen/**\")\ntasks.withType<Test> { exclude(excludes) }\ndependencies {\n    implementation(\"io.fc:fc-core:$version\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"fc\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "io.fc:fc-core",
+   "mode": "declared",
+   "tool": "0.1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

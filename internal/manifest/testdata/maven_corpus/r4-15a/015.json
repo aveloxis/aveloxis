@@ -1,0 +1,20 @@
+{
+ "source": "r4-15a",
+ "index": 15,
+ "name": "a16 three levels, middle overrides the property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>mid</module></modules><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "mid/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>mid</artifactId><packaging>pom</packaging><modules><module>app</module></modules><properties><lib.version>2</lib.version></properties></project>\n",
+  "mid/app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>mid</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "mid/app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

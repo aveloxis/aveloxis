@@ -77,11 +77,30 @@ type ManifestFailure struct {
 	NoCarry bool `json:"-"`
 	// TooLarge says the file was not read because reading it would have
 	// taken more memory than the reader had left (0.29.215): the one kind
-	// of failure that raising collection.manifest_read_memory_mb cures. Not
-	// part of the stored record (the reason there is ManifestFailedRead);
-	// it is how the lockfile phase knows to record that the lockfiles were
-	// not all read, and why.
-	TooLarge bool `json:"-"`
+	// of failure that raising collection.manifest_read_memory_mb cures. It
+	// is how the lockfile phase knows to record that the lockfiles were not
+	// all read, and why. Since 0.29.306 it is part of the stored record of
+	// a LOCKFILE (repo_dependency_coverage.lockfiles_failed, "too_large"):
+	// the file's size and the largest file of its format the reader then
+	// had room for, so that a page can say which lockfiles were too large
+	// and by how much. nil for every other failure, for every manifest (the
+	// declarations pass never sets it), and in every record written before
+	// 0.29.306, which a reader takes as not known.
+	TooLarge *FileTooLarge `json:"too_large,omitempty"`
+}
+
+// FileTooLarge is why one file was not read for its size (0.29.306): the
+// reader's own two numbers at the moment it refused the file.
+type FileTooLarge struct {
+	// SizeBytes is the file's length; nil when it is not known (the file
+	// grew while it was read, or it is not a regular file).
+	SizeBytes *int64 `json:"size_bytes"`
+	// LimitBytes is the largest file of the same format the reader then
+	// had room for: the memory it had left divided by the format's cost
+	// factor (collector.readableLength). 0 when no room was left, or 1
+	// when the refusal was the read bound's, which holds every bound at a
+	// byte at least (manifest.ReadManifest).
+	LimitBytes int64 `json:"limit_bytes"`
 }
 
 // Why a manifest failed.
@@ -202,13 +221,26 @@ const LockfileUnreadNotReached = "lockfiles_not_reached"
 // is.
 const LockfileUnreadTooLarge = "lockfiles_too_large"
 
+// LockfileUnreadRowsOverLimit (0.29.306) is why a lockfile reading is
+// recorded as not completed when the store refused the snapshot whole,
+// because the reading's lockfiles had more rows than one repository may
+// keep (db.LockfileSnapshotRows). Nothing of the reading is stored: the
+// lockfile rows are as earlier readings left them, and so is the record's
+// list of failed lockfiles, so lockfiles too large for memory that the
+// refused reading may also have skipped are not listed. From 0.29.216 to 0.29.305 this was
+// recorded as LockfileUnreadTooLarge, which now means only that some
+// lockfiles would take more memory to read than allowed.
+const LockfileUnreadRowsOverLimit = "lockfile_rows_over_limit"
+
 // LockfileUnreadReasons are the values LockfileReading.NotCompleted takes:
 // the four ways the process that reads a clone can end without a result,
 // the clone's root being unreadable, the reader being stopped before it
-// reached the lockfiles, and some lockfiles being too large to read.
+// reached the lockfiles, some lockfiles being too large to read, and the
+// snapshot having more rows than one repository may keep (0.29.306).
 func LockfileUnreadReasons() []string {
 	return []string{InventoryAttemptReadCPULimit, InventoryAttemptReadMemoryLimit, InventoryAttemptReadTimedOut,
-		InventoryAttemptReadFailed, InventoryAttemptRootUnreadable, LockfileUnreadNotReached, LockfileUnreadTooLarge}
+		InventoryAttemptReadFailed, InventoryAttemptRootUnreadable, LockfileUnreadNotReached, LockfileUnreadTooLarge,
+		LockfileUnreadRowsOverLimit}
 }
 
 // DependencyCoverage is a repository's stored coverage record.

@@ -67,7 +67,7 @@ docker run -d --name aveloxis-db -p 5432:5432 \
 aveloxis migrate
 ```
 
-This creates 173 tables and 22 materialized views across three PostgreSQL schemas (`aveloxis_data`, `aveloxis_ops`, and `aveloxis_scan`), plus the `aveloxis_augur_data` compatibility views for 8Knot; the 20 8Knot materialized views only when `collection.materialized_views` is enabled (the default), the two supply-chain views always. It is safe to run repeatedly -- all DDL uses `CREATE ... IF NOT EXISTS`.
+This creates 186 tables and 23 materialized views across three PostgreSQL schemas (`aveloxis_data`, `aveloxis_ops`, and `aveloxis_scan`), plus the `aveloxis_augur_data` compatibility views for 8Knot; the 20 8Knot materialized views only when `collection.materialized_views` is enabled (the default), the three supply-chain views always. It is safe to run repeatedly -- all DDL uses `CREATE ... IF NOT EXISTS`.
 
 ---
 
@@ -203,7 +203,7 @@ Once `aveloxis serve` is running, it continuously:
 
 1. Collects repos in priority order from the queue
 2. Re-collects repos after `days_until_recollect` (default: 1 day)
-3. Refreshes the 8Knot materialized views' data weekly (default Saturday; `collection.matview_rebuild_day`) and the two supply-chain views every `collection.supply_chain_refresh_hours` (default 24)
+3. Refreshes the 8Knot materialized views' data weekly (default Saturday; `collection.matview_rebuild_day`) and the three supply-chain views every `collection.supply_chain_refresh_hours` (default 24)
 4. Runs contributor breadth discovery every 6 hours
 5. Refreshes org membership every 4 hours
 

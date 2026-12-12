@@ -70,6 +70,13 @@ func TestMigrateCntrbIDsBatchEndToEnd(t *testing.T) {
 		bobTargetID             = "01000109-3200-0000-0000-000000000000" // PlatformUUID(1, 67890)
 		alice2OldID             = "33333333-3333-4333-8333-333333333333"
 		alice2TargetCollidingID = "01000186-9f00-0000-0000-000000000000" // PlatformUUID(1, 99999)
+		// The convergence seeds (IS-1): a GitLab account's own row at its
+		// derived id, and a GitLab row at a random id.
+		glHomeLogin  = "_av_mig_gl_home"
+		glHomeUserID = int64(4242)
+		glRandLogin  = "_av_mig_gl_rand"
+		glRandOldID  = "44444444-4444-4444-8444-444444444444"
+		glRandUserID = int64(4343)
 	)
 
 	// Cleanup any leftover state from a prior run. Order: children
@@ -83,7 +90,7 @@ func TestMigrateCntrbIDsBatchEndToEnd(t *testing.T) {
 	cleanup := func(sql string, args ...any) {
 		cleanupExecRetry(ctx, store, sql, args...)
 	}
-	for _, login := range []string{aliceLogin, bobLogin, alice2Login, collisionVictimLogin} {
+	for _, login := range []string{aliceLogin, bobLogin, alice2Login, collisionVictimLogin, glHomeLogin, glRandLogin} {
 		cleanup(`DELETE FROM aveloxis_data.issues WHERE reporter_id IN (
 			SELECT cntrb_id FROM aveloxis_data.contributors WHERE cntrb_login = $1
 		)`, login)
@@ -245,6 +252,66 @@ func TestMigrateCntrbIDsBatchEndToEnd(t *testing.T) {
 	if aliceNewCntrbID != aliceTargetID {
 		t.Errorf("idempotency: alice.cntrb_id changed on second run = %q, want unchanged %q",
 			aliceNewCntrbID, aliceTargetID)
+	}
+
+	// Convergence (SR-19; 0.29.309, review round 1, IS-1): the command
+	// runs batches until one migrates 0 rows. A GitLab account's own row
+	// (at its derived id) and a GitLab row at a random id, which the first
+	// batch moves to its derived id, are both done after that batch: before
+	// the fix each stayed a candidate whose new id was its old id, and every
+	// batch counted them again, so the loop never ended.
+	glHomeID := detID(int16(2), glHomeUserID)
+	glRandTargetID := detID(int16(2), glRandUserID)
+	t.Cleanup(func() {
+		for _, login := range []string{glHomeLogin, glRandLogin} {
+			cleanup(`DELETE FROM aveloxis_data.contributor_identities WHERE cntrb_id IN (
+				SELECT cntrb_id FROM aveloxis_data.contributors WHERE cntrb_login = $1
+			)`, login)
+			cleanup(`DELETE FROM aveloxis_data.contributors WHERE cntrb_login = $1`, login)
+		}
+	})
+	for _, s := range []seedRow{{glHomeLogin, glHomeID, glHomeUserID}, {glRandLogin, glRandOldID, glRandUserID}} {
+		mustExecRetry(ctx, t, store, `
+			INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login)
+			VALUES ($1::uuid, $2)`, s.oldID, s.login)
+		mustExecRetry(ctx, t, store, `
+			INSERT INTO aveloxis_data.contributor_identities
+				(cntrb_id, platform_id, platform_user_id, login, name, email, avatar_url, profile_url, node_id, user_type, is_admin)
+			VALUES ($1::uuid, 2, $2, $3, '', '', '', '', '', '', FALSE)`,
+			s.oldID, s.userID, s.login)
+	}
+	const batchesToDrain = 3 // the first moves the random row; the second must find nothing
+	drained := false
+	for batch := 1; batch <= batchesToDrain; batch++ {
+		n, err := MigrateCntrbIDsBatch(ctx, store, 1000)
+		if err != nil {
+			t.Fatalf("convergence batch %d: %v", batch, err)
+		}
+		if n == 0 {
+			drained = true
+			break
+		}
+	}
+	if !drained {
+		t.Errorf("migrate-cntrb-ids did not converge: %d batches in a row migrated rows, the loop never reaches a batch of 0", batchesToDrain)
+	}
+	for _, c := range []struct{ login, want string }{{glHomeLogin, glHomeID}, {glRandLogin, glRandTargetID}} {
+		var got string
+		if err := store.pool.QueryRow(ctx,
+			`SELECT cntrb_id::text FROM aveloxis_data.contributors WHERE cntrb_login = $1`, c.login).Scan(&got); err != nil {
+			t.Fatalf("read %s back: %v", c.login, err)
+		}
+		if got != c.want {
+			t.Errorf("%s.cntrb_id after the drain = %q, want %q", c.login, got, c.want)
+		}
+	}
+	var left int
+	if err := store.pool.QueryRow(ctx, candidateSetSQL+`
+		SELECT COUNT(*) FROM candidates WHERE cntrb_login = ANY($1)`, []string{glHomeLogin, glRandLogin}).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != 0 {
+		t.Errorf("%d candidates left for the two GitLab rows after the drain, want 0 (the plan says nothing to migrate)", left)
 	}
 }
 

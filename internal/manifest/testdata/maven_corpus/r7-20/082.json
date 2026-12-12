@@ -1,0 +1,21 @@
+{
+ "source": "r7-20",
+ "index": 82,
+ "name": "p20 nested aggregator with own .mvn -P !d, outer root without",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>inner</module></modules></project>\n",
+  "inner/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>inner</artifactId><version>1</version><packaging>pom</packaging><modules><module>m</module></modules></project>\n",
+  "inner/.mvn/maven.config": "-P\n!d\n",
+  "inner/m/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>m</artifactId><version>1</version><properties><v>20.0</v></properties><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>20.1</v></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "inner/m/pom.xml",
+   "module": "m",
+   "dep": "g:m",
+   "tool": "20.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

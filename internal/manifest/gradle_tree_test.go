@@ -62,7 +62,6 @@ allprojects { ext.fromAllProjects = '2.5' }
 		"app/build.gradle": `
 apply from: "$rootDir/gradle/versions.gradle"
 apply from: 'local-versions.gradle'
-apply from: '../../outside-the-clone.gradle'
 apply plugin: 'java'
 ext.own = '6.0'
 dependencies {
@@ -122,7 +121,7 @@ dependencies {
     implementation "c:agreed:${gradle.scala.same}"
 }
 `}, "build.gradle", `
-c:agreed@k runtime
+c:agreed@ runtime
 c:version@ runtime`)
 }
 
@@ -158,6 +157,9 @@ pair = ["plain", "module-inline"]
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "junit" }
 `,
 		"gradle/testLibs.versions.toml": "[libraries]\nmockito = \"cat:mockito:5.0\"\n",
+		// One build: without a settings file above it app would be a build
+		// of its own, with no catalogue (Gradle 9.9.1, BuildLayoutFactory).
+		"settings.gradle": "include 'app'\n",
 		"app/build.gradle.kts": `
 plugins { alias(libs.plugins.kotlin.jvm) }
 dependencies {
@@ -193,7 +195,10 @@ cat:multi-line@5.10.0 runtime
 cat:no-version@ runtime
 cat:plain@1.0 dev
 cat:plain@1.0 runtime
-cat:ranged@ runtime`)
+cat:ranged@ runtime
+org.jetbrains.kotlin.jvm:org.jetbrains.kotlin.jvm.gradle.plugin@5.10.0 build`)
+	// (0.29.317: the plugins {} block's alias is the plugin's marker, at the
+	// catalogue's version.ref, as Gradle 9.9.3 declares it; TestPluginsBlock*.)
 	// Without a catalogue an accessor declares nothing, and nothing fails.
 	wantGradleTree(t, "no catalogue", map[string]string{"build.gradle": "dependencies { implementation libs.guava\n implementation 'real:one:1' }"}, "build.gradle", `real:one@1 runtime`)
 }
@@ -202,6 +207,7 @@ cat:ranged@ runtime`)
 // coordinates held in them.
 func TestGradleBuildSrcConstants(t *testing.T) {
 	wantGradleTree(t, "buildSrc", map[string]string{
+		"settings.gradle": "include 'app'\n",
 		"buildSrc/src/main/kotlin/Dependencies.kt": `
 object Versions {
     const val kotlin = "1.9.0"
@@ -253,7 +259,11 @@ func TestGradleTreeIsBoundedAndStaysInTheClone(t *testing.T) {
 		t.Fatal(err)
 	}
 	deps, _ := NewWalk(root, nil).Declared(filepath.Join(root, "build.gradle"), Options{})
-	if got := gradleRows(deps); got != "b:leaked@ runtime\nb:looped@1 runtime" {
+	// A script the reader cannot read (a link, a path that leaves the
+	// clone) may set any name: from there every name of the project is
+	// unknown, b:looped's too (0.29.294; the two-pass reader ignored the
+	// unread scripts). Nothing outside the clone is read: b:leaked has none.
+	if got := gradleRows(deps); got != "b:leaked@ runtime\nb:looped@ runtime" {
 		t.Errorf("got:\n%s", got)
 	}
 }

@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 79,
+ "name": "K K11 extra with",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"1.0\"\nwith(extra) { set(\"v\", \"2.0\") }\ndependencies {\n    implementation(\"g:m:${extra[\"v\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not declared)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,21 @@
+{
+ "source": "r7-20",
+ "index": 72,
+ "name": "i26 parent's profile replaces the import the child inherits (fixed)",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>bom</module><module>bom2</module><module>app</module></modules><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>2</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>26.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bom2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>2</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>26.2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "26.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

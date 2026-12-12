@@ -1,0 +1,35 @@
+{
+ "source": "r6-19",
+ "index": 121,
+ "name": "c13 reactor: module named first in byte order holds the options file",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>zz</module><module>aa</module></modules><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "aa/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>aa</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "zz/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>zz</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=opts/o\n",
+  "opts/o": "-Dv=13.0\n",
+  "aa/opts/o": "-Dv=13.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "aa/pom.xml",
+   "module": "aa",
+   "dep": "g:m",
+   "tool": "13.0"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "13.0"
+  },
+  {
+   "manifest": "zz/pom.xml",
+   "module": "zz",
+   "dep": "g:m",
+   "tool": "13.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

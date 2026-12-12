@@ -184,6 +184,17 @@ SELECT a.repo_id,
 -- 9. explorer_contributor_actions  --  all contributor actions (big UNION ALL)
 --    Definitive version from Augur migration 25 (row_number ranking)
 -- ---------------------------------------------------------------------------
+-- The login column of this view, of explorer_new_contributors and of
+-- explorer_contributor_recent_actions is the contributor's DISPLAY login:
+-- the first non-empty of cntrb_login, gh_login and gl_username, and NULL for
+-- an action with no contributor row (the CASE). The expression is owned by
+-- contributorDisplayLoginSQL (contributor_display_login.go); this file
+-- is plain SQL, so it is written out at each site, and
+-- TestMatviewsSpellTheDisplayLoginAsItsOwnerDoes fails on any site that
+-- differs from the owner's text. A contributor whose cntrb_login is empty
+-- (a numbered forge user whose login another row holds) is labelled by its
+-- gh_login or gl_username instead of a blank. The column's name, type and
+-- position are unchanged.
 DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_contributor_actions CASCADE;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS aveloxis_data.explorer_contributor_actions AS
@@ -200,13 +211,14 @@ SELECT a.id AS cntrb_id,
                commits.cmt_author_timestamp AS created_at,
                commits.repo_id,
                'commit'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.commits
           LEFT JOIN aveloxis_data.contributors
             ON (contributors.cntrb_id)::text = (commits.cmt_ght_author_id)::text
          GROUP BY commits.cmt_commit_hash, commits.cmt_ght_author_id,
                   commits.repo_id, commits.cmt_author_timestamp,
-                  'commit'::text, contributors.cntrb_login
+                  'commit'::text, contributors.cntrb_id, contributors.cntrb_login,
+                  contributors.gh_login, contributors.gl_username
 
         UNION ALL
 
@@ -215,7 +227,7 @@ SELECT a.id AS cntrb_id,
                issues.created_at,
                issues.repo_id,
                'issue_opened'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues
           LEFT JOIN aveloxis_data.contributors
             ON contributors.cntrb_id = issues.reporter_id
@@ -228,7 +240,7 @@ SELECT a.id AS cntrb_id,
                pull_request_events.created_at,
                pull_requests.repo_id,
                'pull_request_closed'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests,
                (aveloxis_data.pull_request_events
                 LEFT JOIN aveloxis_data.contributors
@@ -244,7 +256,7 @@ SELECT a.id AS cntrb_id,
                pull_request_events.created_at,
                pull_requests.repo_id,
                'pull_request_merged'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests,
                (aveloxis_data.pull_request_events
                 LEFT JOIN aveloxis_data.contributors
@@ -259,7 +271,7 @@ SELECT a.id AS cntrb_id,
                issue_events.created_at,
                issues.repo_id,
                'issue_closed'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues,
                (aveloxis_data.issue_events
                 LEFT JOIN aveloxis_data.contributors
@@ -275,7 +287,7 @@ SELECT a.id AS cntrb_id,
                pull_request_reviews.submitted_at AS created_at,
                pull_requests.repo_id,
                ('pull_request_review_'::text || (pull_request_reviews.review_state)::text) AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests,
                (aveloxis_data.pull_request_reviews
                 LEFT JOIN aveloxis_data.contributors
@@ -289,7 +301,7 @@ SELECT a.id AS cntrb_id,
                pull_requests.created_at AS created_at,
                pull_requests.repo_id,
                'pull_request_open'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM (aveloxis_data.pull_requests
                 LEFT JOIN aveloxis_data.contributors
                   ON pull_requests.author_id = contributors.cntrb_id)
@@ -301,7 +313,7 @@ SELECT a.id AS cntrb_id,
                messages.msg_timestamp AS created_at,
                pull_requests.repo_id,
                'pull_request_comment'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests,
                aveloxis_data.pull_request_message_ref,
                (aveloxis_data.messages
@@ -317,7 +329,7 @@ SELECT a.id AS cntrb_id,
                messages.msg_timestamp AS created_at,
                issues.repo_id,
                'issue_comment'::text AS action,
-               contributors.cntrb_login AS login
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues,
                aveloxis_data.issue_message_ref,
                (aveloxis_data.messages
@@ -383,7 +395,7 @@ WITH branched AS (
                i.repo_id,
                'issue_opened'::text AS action,
                c.cntrb_full_name AS full_name,
-               c.cntrb_login AS login,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login,
                row_number() OVER (PARTITION BY c.cntrb_id, i.repo_id ORDER BY i.created_at DESC) AS br
           FROM aveloxis_data.issues i
           JOIN aveloxis_data.contributors c ON c.cntrb_id = i.reporter_id
@@ -419,7 +431,7 @@ WITH branched AS (
                    to_timestamp(co.cmt_author_date, 'YYYY-MM-DD'::text) AS created_at,
                    co.repo_id,
                    c.cntrb_full_name AS full_name,
-                   c.cntrb_login AS login
+                   CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
               FROM (
                 -- Phase 1: collapse 474M commit rows to distinct
                 -- (author_id, repo_id, date) groups using only
@@ -459,7 +471,7 @@ WITH branched AS (
                i.repo_id,
                'issue_closed'::text AS action,
                c.cntrb_full_name AS full_name,
-               c.cntrb_login AS login,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login,
                row_number() OVER (PARTITION BY c.cntrb_id, i.repo_id ORDER BY ie.created_at DESC) AS br
           FROM aveloxis_data.issues i
           JOIN aveloxis_data.issue_events ie ON ie.issue_id = i.issue_id
@@ -479,7 +491,7 @@ WITH branched AS (
                pr.repo_id,
                'open_pull_request'::text AS action,
                c.cntrb_full_name AS full_name,
-               c.cntrb_login AS login,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login,
                row_number() OVER (PARTITION BY c.cntrb_id, pr.repo_id ORDER BY pr.created_at DESC) AS br
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.contributors c ON pr.author_id = c.cntrb_id
@@ -495,7 +507,7 @@ WITH branched AS (
                pr.repo_id,
                'pull_request_comment'::text AS action,
                c.cntrb_full_name AS full_name,
-               c.cntrb_login AS login,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login,
                row_number() OVER (PARTITION BY c.cntrb_id, pr.repo_id ORDER BY m.msg_timestamp DESC) AS br
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.pull_request_message_ref prmr ON prmr.pull_request_id = pr.pull_request_id
@@ -513,7 +525,7 @@ WITH branched AS (
                i.repo_id,
                'issue_comment'::text AS action,
                c.cntrb_full_name AS full_name,
-               c.cntrb_login AS login,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login,
                row_number() OVER (PARTITION BY c.cntrb_id, i.repo_id ORDER BY m.msg_timestamp DESC) AS br
           FROM aveloxis_data.issues i
           JOIN aveloxis_data.issue_message_ref imr ON imr.issue_id = i.issue_id
@@ -922,19 +934,20 @@ SELECT a.id AS cntrb_id,
                cmt_author_timestamp AS created_at,
                repo_id,
                'commit'::text AS action,
-               cntrb_login AS login
+               login
           FROM (
             SELECT co.cmt_commit_hash,
                    co.cmt_ght_author_id,
                    co.cmt_author_timestamp,
                    co.repo_id,
-                   c.cntrb_login
+                   CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
               FROM aveloxis_data.commits co
               LEFT JOIN aveloxis_data.contributors c
                 ON c.cntrb_id::text = co.cmt_ght_author_id::text
              WHERE co.cmt_author_timestamp >= now() - interval '13 months'
              GROUP BY co.cmt_commit_hash, co.cmt_ght_author_id,
-                      co.cmt_author_timestamp, co.repo_id, c.cntrb_login
+                      co.cmt_author_timestamp, co.repo_id,
+                      c.cntrb_id, c.cntrb_login, c.gh_login, c.gl_username
           ) commit_collapsed
 
         UNION ALL
@@ -944,7 +957,7 @@ SELECT a.id AS cntrb_id,
                i.created_at,
                i.repo_id,
                'issue_opened'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues i
           LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = i.reporter_id
          WHERE i.pull_request IS NULL
@@ -957,7 +970,7 @@ SELECT a.id AS cntrb_id,
                pre.created_at,
                pr.repo_id,
                'pull_request_closed'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.pull_request_events pre ON pre.pull_request_id = pr.pull_request_id
           LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = pre.cntrb_id
@@ -972,7 +985,7 @@ SELECT a.id AS cntrb_id,
                pre.created_at,
                pr.repo_id,
                'pull_request_merged'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.pull_request_events pre ON pre.pull_request_id = pr.pull_request_id
           LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = pre.cntrb_id
@@ -986,7 +999,7 @@ SELECT a.id AS cntrb_id,
                ie.created_at,
                i.repo_id,
                'issue_closed'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues i
           JOIN aveloxis_data.issue_events ie ON ie.issue_id = i.issue_id
           LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = ie.cntrb_id
@@ -1001,7 +1014,7 @@ SELECT a.id AS cntrb_id,
                prr.submitted_at AS created_at,
                pr.repo_id,
                'pull_request_review_'::text || prr.review_state::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.pull_request_reviews prr ON prr.pull_request_id = pr.pull_request_id
           LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = prr.cntrb_id
@@ -1014,7 +1027,7 @@ SELECT a.id AS cntrb_id,
                pr.created_at AS created_at,
                pr.repo_id,
                'pull_request_open'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests pr
           LEFT JOIN aveloxis_data.contributors c ON pr.author_id = c.cntrb_id
          WHERE pr.created_at >= now() - interval '13 months'
@@ -1026,7 +1039,7 @@ SELECT a.id AS cntrb_id,
                m.msg_timestamp AS created_at,
                pr.repo_id,
                'pull_request_comment'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.pull_requests pr
           JOIN aveloxis_data.pull_request_message_ref prmr ON prmr.pull_request_id = pr.pull_request_id
           JOIN aveloxis_data.messages m ON m.msg_id = prmr.msg_id
@@ -1040,7 +1053,7 @@ SELECT a.id AS cntrb_id,
                m.msg_timestamp AS created_at,
                i.repo_id,
                'issue_comment'::text AS action,
-               c.cntrb_login AS login
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
           FROM aveloxis_data.issues i
           JOIN aveloxis_data.issue_message_ref imr ON imr.issue_id = i.issue_id
           JOIN aveloxis_data.messages m ON m.msg_id = imr.msg_id

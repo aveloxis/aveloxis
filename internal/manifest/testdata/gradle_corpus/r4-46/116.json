@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 116,
+ "name": "Y5 kotlin eager task sets project extra",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"1.0\"\ntasks.create(\"x\") { project.extra[\"v\"] = \"9.2\" }\nval vv = extra[\"v\"]\ndependencies {\n    implementation(\"g:m:$vv\")\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

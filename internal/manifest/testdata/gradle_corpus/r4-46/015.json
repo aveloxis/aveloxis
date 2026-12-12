@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 15,
+ "name": "S22 settings property interpolated include",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "gradle.properties": "modName=a\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude \"$modName\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

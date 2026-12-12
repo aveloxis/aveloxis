@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 85,
+ "name": "O8 sibling reads root ext changed by earlier sibling via subprojects",
+ "files": {
+  "a/build.gradle": "rootProject.ext.v = '2.0'\n",
+  "b/build.gradle": "",
+  "build.gradle": "ext.v = '1.0'\nsubprojects {\n    apply plugin: 'java'\n    dependencies { implementation \"g:m:${rootProject.v}\" }\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

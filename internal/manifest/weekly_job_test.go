@@ -32,9 +32,9 @@ var fullFormTests = []func(*testing.T){
 	TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt,
 	TestBuildFileReadersScaleLinearly,
 	TestGemLogicalLinesAnswersAsThePatternsDo,
-	TestThePomTreeAnswersAsTheNaiveReaderDoes,
-	TestTheGradleTreeAnswersAsTheNaiveReaderDoes,
-	TestTheGradleTreeAnswersAsTheIndependentReferenceDoes,
+	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
+	// Its wall-time judgement (0.29.294).
+	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
 }
 
 // TestTheWeeklyJobRunsEveryFullFormTest pins the manifest-speed job of

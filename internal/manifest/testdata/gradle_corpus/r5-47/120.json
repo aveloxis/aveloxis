@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 120,
+ "name": "V V33 providers.systemProperty",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = providers.systemProperty('x').getOrElse('1.0')\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "systemProp.x=2.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

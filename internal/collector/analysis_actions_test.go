@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/aveloxis/aveloxis/internal/advisory"
 	"github.com/aveloxis/aveloxis/internal/manifest"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/scantarget"
@@ -22,15 +23,15 @@ import (
 )
 
 // tj-actions/changed-files shape: introduced 0, fixed 46.0.1.
-func tjActionsAffected() []osvAffected {
-	var aff osvAffected
+func tjActionsAffected() []advisory.Affected {
+	var aff advisory.Affected
 	aff.Package.Name = "tj-actions/changed-files"
 	aff.Package.Ecosystem = "GitHub Actions"
-	aff.Ranges = []osvRange{{
+	aff.Ranges = []advisory.Range{{
 		Type:   "ECOSYSTEM",
-		Events: []osvEvent{{Introduced: "0"}, {Fixed: "46.0.1"}},
+		Events: []advisory.Event{{Introduced: "0"}, {Fixed: "46.0.1"}},
 	}}
-	return []osvAffected{aff}
+	return []advisory.Affected{aff}
 }
 
 func TestActionRefAffectedMatrix(t *testing.T) {
@@ -61,7 +62,7 @@ func TestActionRefAffectedMatrix(t *testing.T) {
 	}
 	// No-fix advisory: even branch refs are affected.
 	noFix := tjActionsAffected()
-	noFix[0].Ranges[0].Events = []osvEvent{{Introduced: "0"}}
+	noFix[0].Ranges[0].Events = []advisory.Event{{Introduced: "0"}}
 	if !actionRefAffected("main", noFix, name) {
 		t.Error("branch ref must be affected when the advisory has no fix at all")
 	}

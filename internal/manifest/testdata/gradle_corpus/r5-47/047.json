@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 47,
+ "name": "W W26 increment",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.n = 1\nn++\ndependencies {\n    implementation \"g:m:$n\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

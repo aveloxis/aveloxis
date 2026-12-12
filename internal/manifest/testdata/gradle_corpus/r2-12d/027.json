@@ -1,0 +1,23 @@
+{
+ "source": "r2-12d",
+ "index": 27,
+ "name": "G24 allprojects apply; subproject build file reads; root gradle.properties and app gradle.properties",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "app/gradle.properties": "libVersion=6.0\n",
+  "build.gradle": "allprojects {\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

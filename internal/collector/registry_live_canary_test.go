@@ -39,7 +39,13 @@ func skipUnlessNetwork(t *testing.T) {
 	}
 	prev := currentOutboundPolicy()
 	SetOutboundPolicy(nil) // the strict rule, resolving for real: the registries are public
-	t.Cleanup(func() { SetOutboundPolicy(prev) })
+	// The real OSV, in place of the package's stand-in (testmain_test.go).
+	prevBatch, prevVulns := osvBatchURL, osvVulnURLBase
+	osvBatchURL, osvVulnURLBase = realOSVBatchURL, realOSVVulnURLBase
+	t.Cleanup(func() {
+		SetOutboundPolicy(prev)
+		osvBatchURL, osvVulnURLBase = prevBatch, prevVulns
+	})
 }
 
 // liveNetworkEnabled is the gate's first half, apart so that it can be

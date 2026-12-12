@@ -82,7 +82,10 @@ func TestAMapOfTheSameSpellingDoesNotHideAPropertyOfTheProject(t *testing.T) {
 		"the map, an empty literal, one not read":  {"ext.x = [version: '9']\next['x.version'] = ''\next['x.version'] = computeIt()\n", "", notRead},
 		"the map and two different literals":       {"ext.x = [version: '9']\next['x.version'] = '2.17.2'\next['x.version'] = '2.18.0'\n", "", notRead},
 		"the map and the same literal twice":       {"ext.x = [version: '9']\next['x.version'] = '2.17.2'\next['x.version'] = '2.17.2'\n", "2.17.2", ""},
-		"the map and a literal inside subprojects": {"ext.x = [version: '9']\nsubprojects {\n ext['x.version'] = '2.17.2'\n}\n", "", notRead},
+		// subprojects does not run on the root (the harness's "subprojects
+		// block sets at its point"): the root has the map only, and the
+		// BOM's own version stands (0.29.294; withheld before).
+		"the map and a literal inside subprojects": {"ext.x = [version: '9']\nsubprojects {\n ext['x.version'] = '2.17.2'\n}\n", "2.14.1", ""},
 		"a literal, then a value that is not read": {"ext['x.version'] = '2.17.1'\next['x.version'] = computeIt()\n", "", notRead},
 		"a value that is not read, then a literal": {"ext['x.version'] = computeIt()\next['x.version'] = '2.17.1'\n", "", notRead},
 	} {

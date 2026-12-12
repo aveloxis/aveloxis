@@ -1,0 +1,22 @@
+{
+ "source": "r11-53",
+ "index": 29,
+ "name": "R R01 root gradle.properties -> /etc/hosts (absolute: a rule refusal), the property read from it",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('255.255.255.255') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r53'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "broadcasthost"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle.properties": "/etc/hosts"
+ }
+}

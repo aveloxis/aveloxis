@@ -121,7 +121,11 @@ func TestRefreshAllRepoAggregatesHoldsAnAdvisoryLock(t *testing.T) {
 	if strings.Contains(try, "pg_advisory_lock($1)") {
 		t.Error("the aggregate pass must TRY the lock, never block on it (a blocked waiter holds a snapshot — the v0.27.20 class)")
 	}
-	if !strings.Contains(srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (l *heldAdvisoryLock) release(")), "pg_advisory_unlock($1)") {
+	// The unlock is releaseChecked's since review round 1 of 0.29.301
+	// (B5R-1: the link lock says why an unlock was not confirmed); release
+	// is releaseChecked with the reason dropped.
+	if !strings.Contains(srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (l *heldAdvisoryLock) release(")), "l.releaseChecked()") ||
+		!strings.Contains(srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (l *heldAdvisoryLock) releaseChecked(")), "pg_advisory_unlock($1)") {
 		t.Error("a held lock's release must unlock it")
 	}
 	if DMAggregatesAdvisoryLockID == MigrateAdvisoryLockID {

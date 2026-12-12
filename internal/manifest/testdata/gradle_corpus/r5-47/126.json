@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 126,
+ "name": "V V39 assignment through call()",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ndef c = { v = '2.0' }\nc.call()\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

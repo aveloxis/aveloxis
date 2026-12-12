@@ -1,0 +1,25 @@
+{
+ "source": "r8-50",
+ "index": 19,
+ "name": "R R20 app/gradle.properties a link to the root's (self link dir)",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('w') ?: v\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "",
+  "gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app/gradle.properties": "here/../gradle.properties",
+  "app/here": "."
+ }
+}

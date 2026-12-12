@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 36,
+ "name": "a05 ${project.name} with a property project.name and <name>",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><name>5.1</name><properties><project.name>5.2</project.name></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.name}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "5.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

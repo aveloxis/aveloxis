@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 194,
+ "name": "y04 own scm without tag: ${project.scm.tag}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><scm><url>http://x</url></scm><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${project.scm.tag}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-HEAD"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

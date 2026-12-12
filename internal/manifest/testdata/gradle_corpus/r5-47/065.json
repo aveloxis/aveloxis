@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 65,
+ "name": "B B14 GString of a boolean compared",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.flag = true\next.v = (\"$flag\" == 'true') ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

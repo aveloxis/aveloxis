@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 54,
+ "name": "B B3 string compared with an integer",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = (n == 1) ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "n=1\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

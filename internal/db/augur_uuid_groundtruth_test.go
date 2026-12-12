@@ -61,9 +61,12 @@ func TestPlatformUUIDMatchesAugurAlgorithm(t *testing.T) {
 func TestPlatformUUIDOverflowExtensionStaysOutsideAugurSpace(t *testing.T) {
 	// Augur raises OverflowError here; our extension writes 8 bytes at
 	// offset 1. Every Augur-compatible UUID has bytes 5–15 zero for a
-	// bare user id — the extension MUST populate at least one of bytes
-	// 5–8, or it would masquerade as (and collide with) a truncated
-	// 4-byte id.
+	// bare user id. The extension does NOT always populate one of bytes
+	// 5–8: for a user id that is a multiple of 2^32 they are all zero.
+	// Until layout B' (summary/77) the id was then the 4-byte encoding of
+	// that id divided by 2^32 (2^32 was byte for byte the id of user 1);
+	// B' sets byte 15 to 0x01, which no Augur-compatible id has, so the
+	// extension is outside Augur's byte space for every number.
 	id := PlatformUUID(1, int64(4294967295)+1) // uint32 max + 1 = 0x1_00000000
 	b := [16]byte(id)
 	if b[0] != 1 {
@@ -85,5 +88,11 @@ func TestPlatformUUIDOverflowExtensionStaysOutsideAugurSpace(t *testing.T) {
 	}
 	if b[4] != 0x01 {
 		t.Errorf("byte 4 = %#x, want 0x01 (0x100000000 written big-endian over bytes 1–8)", b[4])
+	}
+	if b[15] != 0x01 {
+		t.Errorf("byte 15 = %#x, want 0x01 (layout B's marker: without it 2^32 is the id of user 1)", b[15])
+	}
+	if id == PlatformUUID(1, 1) {
+		t.Errorf("user 2^32 has the id of user 1 (%s)", id)
 	}
 }

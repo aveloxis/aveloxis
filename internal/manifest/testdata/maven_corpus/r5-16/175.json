@@ -1,0 +1,34 @@
+{
+ "source": "r5-16",
+ "index": 175,
+ "name": "k06 file profile with distributionManagement only, beside a default",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>d0</module><module>d1</module><module>d2</module></modules><properties><lib.version>1</lib.version></properties><profiles><profile><id>a</id><activation><file><exists>${basedir}/k</exists></file></activation><distributionManagement><site><id>s</id><url>file:///x</url></site></distributionManagement></profile><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><lib.version>5</lib.version></properties></profile></profiles></project>\n",
+  "d0/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d0</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "d1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "d2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "d0/k": ""
+ },
+ "subjects": [
+  {
+   "manifest": "d0/pom.xml",
+   "module": "d0",
+   "dep": "g:m",
+   "tool": "1"
+  },
+  {
+   "manifest": "d1/pom.xml",
+   "module": "d1",
+   "dep": "g:m",
+   "tool": "5"
+  },
+  {
+   "manifest": "d2/pom.xml",
+   "module": "d2",
+   "dep": "g:m",
+   "tool": "5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

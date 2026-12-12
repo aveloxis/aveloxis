@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 47,
+ "name": "Y Y04 scala binary version by replaceAll",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.scalaVersion = '2.13.12'\next.scalaBinary = scalaVersion.replaceAll(/\\.\\d+$/, '')\ndependencies {\n    implementation \"org.scala-lang:scala-library:$scalaVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.scala-lang:scala-library",
+   "mode": "declared",
+   "tool": "2.13.12"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

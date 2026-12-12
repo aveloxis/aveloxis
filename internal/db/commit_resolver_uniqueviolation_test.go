@@ -100,7 +100,11 @@ func TestUpsertContributorFullDoesNotWriteCntrbLoginOnRename(t *testing.T) {
 
 	// The rename must still reach gh_login — the fix removes the
 	// collision, it does not stop tracking the current name.
-	if !strings.Contains(rest, "gh_login = $2") {
+	// Since the login rules it reaches gh_login for the account the row's
+	// mirror describes (and for a call with no number), and the stored login
+	// is kept otherwise: TestTheCommitResolverUpsertWritesTheRowTheAccountLivesOn
+	// holds what that does to the rows.
+	if !strings.Contains(rest, "SET gh_login = CASE WHEN") || !strings.Contains(rest, "THEN $2 ELSE gh_login END") {
 		t.Error("UpsertContributorFull's 'Row exists by ID' branch no longer updates gh_login. " +
 			"Dropping cntrb_login must not also drop the current-display-name mirror, or renames " +
 			"become invisible (which is exactly what the v0.19.1 recovery path did by accident).")

@@ -1,0 +1,28 @@
+{
+ "source": "r6-48",
+ "index": 81,
+ "name": "V V acme.conv via plugins { id 'acme.conv' }",
+ "files": {
+  "build.gradle": "plugins { id 'acme.conv' }\napply plugin: 'java'\ndependencies {\n    implementation \"g:m:$version\"\n    implementation \"$group:n:1.0\"\n}\n",
+  "buildSrc/build.gradle": "plugins {\n    id 'groovy'\n    id 'java-gradle-plugin'\n}\ngradlePlugin { plugins { conv { id = 'acme.conv'; implementationClass = 'ConvPlugin' } } }\n",
+  "buildSrc/src/main/groovy/ConvPlugin.groovy": "import org.gradle.api.Plugin\nimport org.gradle.api.Project\nclass ConvPlugin implements Plugin<Project> {\n    void apply(Project p) { p.version = '7.7.7'; p.group = 'conv.g' }\n}\n",
+  "settings.gradle": "rootProject.name = 'v'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "7.7.7"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "conv.g:n",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

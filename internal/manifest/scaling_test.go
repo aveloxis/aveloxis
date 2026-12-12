@@ -720,10 +720,23 @@ var scalingNotLinear = map[string]string{
 }
 
 // scalingTimeout is how long one reading of a shape may take before the
-// shape is failed and passed over.
+// shape is failed and passed over. TestBuildFileReadersScaleLinearly gives
+// it six times as long under the race detector.
 var scalingTimeout = 2 * time.Minute
 
 func TestBuildFileReadersScaleLinearly(t *testing.T) {
+	if raceEnabled {
+		// Under the race detector time is not judged (only a hang is), and
+		// the reader runs about eleven times slower: "tree: projects at the
+		// bottom of a chain of nested directories" at 196 KB took 3.8 s, and
+		// 42 s under -race, on an Apple M-series core, and did not finish in
+		// two minutes on 72d4e9ab's CI runner (the migrate job, 2026-12-08).
+		// Six times as long, as the statement bounds allow
+		// (round7_statement_bounds_test.go).
+		was := scalingTimeout
+		scalingTimeout = 6 * was
+		t.Cleanup(func() { scalingTimeout = was })
+	}
 	shapes := scalingShapes()
 	// The count is stated where a reader looks for it (the ledger once said
 	// 28 for 26): change it with the list.

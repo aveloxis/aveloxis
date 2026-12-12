@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 82,
+ "name": "v13 options file then -Dv after it",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=.mvn/opts -Dv=13.2\n",
+  ".mvn/opts": "-Dv=13.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "13.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

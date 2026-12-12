@@ -1,0 +1,24 @@
+{
+ "source": "r10-52",
+ "index": 2,
+ "name": "N N03 projectDir lnk -> real/deep/app (directory link)",
+ "files": {
+  "build.gradle": "",
+  "real/deep/app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/deep/app/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('lnk')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/deep/app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "real/deep/app"
+ }
+}

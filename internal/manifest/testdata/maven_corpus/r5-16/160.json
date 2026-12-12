@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 160,
+ "name": "r10 ${project.version} where version is ${revision} from -Drevision",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Drevision=10.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "10.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,22 @@
+{
+ "source": "r4-46",
+ "index": 108,
+ "name": "Z43 buildSrc has its own properties",
+ "files": {
+  "build.gradle": "",
+  "buildSrc/build.gradle": "apply plugin: 'java'\ndependencies { implementation \"g:m:${findProperty('w') ?: '0.1'}\" }\n",
+  "gradle.properties": "w=1.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\n\n"
+ },
+ "subjects": [
+  {
+   "manifest": "buildSrc/build.gradle",
+   "module": ":buildSrc",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "0.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "tool_note": "recorded by review 46"
+}

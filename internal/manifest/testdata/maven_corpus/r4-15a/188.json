@@ -1,0 +1,21 @@
+{
+ "source": "r4-15a",
+ "index": 188,
+ "name": "b81 fetched BOM with a fetched parent; BOM overrides the parent's property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rb81</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rb81/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>rb81</groupId><artifactId>rparent</artifactId><version>1</version></parent><artifactId>rbom</artifactId><packaging>pom</packaging><properties><lib.version>4</lib.version></properties></project>\n",
+  "repo/rb81/rparent/1/rparent-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rb81</groupId><artifactId>rparent</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

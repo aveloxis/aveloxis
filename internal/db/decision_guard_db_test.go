@@ -62,7 +62,7 @@ func TestAnOlderAnswerDoesNotAct(t *testing.T) {
 	}
 	closeWith := func(asked time.Time, reasons map[string]string) int64 {
 		t.Helper()
-		n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, reasons,
+		n, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, reasons,
 			model.DecisionGuard{TargetsReadAt: t3, AnswerAskedAt: map[string]time.Time{"pkg:pypi/p@1.0": asked}})
 		if err != nil {
 			t.Fatal(err)
@@ -131,7 +131,7 @@ func TestAStaleTargetReadDoesNotAct(t *testing.T) {
 	}
 	closeGone := func(targets time.Time) int64 {
 		t.Helper()
-		n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, nil, model.DecisionGuard{TargetsReadAt: targets})
+		n, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, nil, model.DecisionGuard{TargetsReadAt: targets})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestAFindingWithNoDecisionTimesIsActedOn(t *testing.T) {
 	if got := readDecision(t, store, ctx, repoID, "legacy"); got.Severity != "MEDIUM" || got.Asked == nil || !got.Asked.Equal(long) {
 		t.Errorf("a write with no times: %+v; want it applied and the stored times kept", got)
 	}
-	if n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 1 {
+	if n, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 1 {
 		t.Errorf("a close with no guard closed %d (err %v), want 1", n, err)
 	}
 }
@@ -207,7 +207,7 @@ func TestGetFindingsDecidedAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Closed rows count too: the reopen direction.
-	if _, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil {
+	if _, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.GetFindingsDecidedAfter(ctx, repoID, map[string]time.Time{

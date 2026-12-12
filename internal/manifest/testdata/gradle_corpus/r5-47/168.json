@@ -1,0 +1,24 @@
+{
+ "source": "r5-47",
+ "index": 168,
+ "name": "Y Y3 included project dir moved onto a link",
+ "files": {
+  "build.gradle": "",
+  "real/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a'\nproject(':a').projectDir = file('lnk')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "real"
+ }
+}

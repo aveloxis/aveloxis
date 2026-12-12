@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/config"
+	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
@@ -108,9 +109,13 @@ func TestPoolDemandIsTheSumOfEveryConsumer(t *testing.T) {
 	cfg.Collection.BreadthFetchConcurrency = 5
 
 	demand, attrs := PoolDemand(cfg, 120, 2)
-	want := 120*perSlotConnections + (10 + 1) + (8*2 + len(mailingListDBLoops)) + 3*2 + 0 + 0 + 4 + 5 + len(backgroundDBLoops)
+	// bg: one per singleton, the re-linker's second (its link lock
+	// session, B5R-2) and the source loader's (its source lock session,
+	// R3P-6).
+	bg := len(backgroundDBLoops) + 2
+	want := 120*perSlotConnections + (10 + 1) + (8*2 + len(mailingListDBLoops)) + 3*2 + 0 + 0 + 4 + 5 + bg
 	if demand != want {
-		t.Fatalf("PoolDemand = %d, want %d (slots %d×%d + dist 10+dispatcher + ml 8×2+%d loops + drain 3×2 + history 4 + breadth 5 + bg %d)", demand, want, 120, perSlotConnections, len(mailingListDBLoops), len(backgroundDBLoops))
+		t.Fatalf("PoolDemand = %d, want %d (slots %d×%d + dist 10+dispatcher + ml 8×2+%d loops + drain 3×2 + history 4 + breadth 5 + bg %d)", demand, want, 120, perSlotConnections, len(mailingListDBLoops), bg)
 	}
 	if perSlotConnections != 5 {
 		t.Fatalf("perSlotConnections = %d, want 5: three staged phases + heartbeat + long-jobs watchdog", perSlotConnections)
@@ -130,7 +135,7 @@ func TestPoolDemandIsTheSumOfEveryConsumer(t *testing.T) {
 	off.Collection.ActivityHistoryConcurrency = 1
 	off.Collection.BreadthFetchConcurrency = 1
 	d2, _ := PoolDemand(off, 1, 5)
-	if d2 != perSlotConnections+(6+len(jiraDBLoops))+1+1+len(backgroundDBLoops) {
+	if d2 != perSlotConnections+(6+len(jiraDBLoops))+1+1+bg {
 		t.Fatalf("disabled subsystems (distribution, mailing list, scancode) must contribute 0, and an enabled one carries its singletons: got %d", d2)
 	}
 
@@ -159,5 +164,36 @@ func TestPoolDemandIsTheSumOfEveryConsumer(t *testing.T) {
 	base, _ := PoolDemand(&config.Config{}, 0, 0)
 	if dNoSys != base {
 		t.Fatalf("mailing list enabled with zero systems must add nothing: got %d vs %d", dNoSys, base)
+	}
+}
+
+// B5R-2 (review round 1 of 0.29.301): a singleton counted as more than one
+// connection is one of the singletons, and the re-linker is counted as two
+// (its link's statements and its repository's link lock session). R3P-6
+// (review round 3 over 0.29.303): so is the source loader (a load's
+// statements and its source's lock session, held idle across the fetch).
+func TestTheExtraConnectionsAreSingletons(t *testing.T) {
+	loops := map[string]bool{}
+	for _, l := range backgroundDBLoops {
+		loops[l] = true
+	}
+	for label, extra := range backgroundExtraConnections {
+		if !loops[label] || extra < 1 {
+			t.Errorf("backgroundExtraConnections[%q] = %d: not a background singleton, or not an extra connection", label, extra)
+		}
+	}
+	if backgroundExtraConnections["advisory-relinker"] != 1 {
+		t.Errorf("the re-linker is counted as %d connection(s); it holds two during a link", 1+backgroundExtraConnections["advisory-relinker"])
+	}
+	if backgroundExtraConnections["advisory-sources"] != 1 {
+		t.Errorf("the source loader is counted as %d connection(s); it holds two during a load", 1+backgroundExtraConnections["advisory-sources"])
+	}
+}
+
+// B5R-3: the link lock's share of the pool is one lock per collection
+// slot's charge: db.LinkLockSlotDivisor is perSlotConnections.
+func TestTheLinkLockShareIsServesSlotCharge(t *testing.T) {
+	if db.LinkLockSlotDivisor != perSlotConnections {
+		t.Errorf("db.LinkLockSlotDivisor = %d, perSlotConnections = %d: the link lock's share of a pool is one lock per collection slot's charge", db.LinkLockSlotDivisor, perSlotConnections)
 	}
 }

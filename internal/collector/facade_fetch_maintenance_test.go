@@ -159,7 +159,17 @@ func TestFetchCancelKillsItsMaintenance(t *testing.T) {
 	dir := t.TempDir()
 	marker, survived := filepath.Join(dir, "maintenance-started"), filepath.Join(dir, "survived")
 	const hookSleep = 3 * time.Second
-	fx := newMaintenanceFixture(t, "touch '"+marker+"'\nsleep 3\ntouch '"+survived+"'")
+	// The hook's child is RUNNING when the marker appears (0.29.258). The
+	// hook used to write the marker and then start sleep, and the test
+	// cancels the moment it sees the marker: the group signal then landed
+	// while the shell was forking sleep. A process being forked at that
+	// instant is not yet in the group's process list, so the signal misses
+	// it, it holds the fetch's stderr until it exits, and the fetch returned
+	// after the hook's own 3 seconds: 1 run in 40 here, 11 in 150 with a
+	// 1 ms poll, 0 in 150 with this shape (the ledger has the experiment).
+	// That residual is real and bounded (groupSignalled's comment); what
+	// this test is about is a maintenance in flight.
+	fx := newMaintenanceFixture(t, "sleep 3 &\ntouch '"+marker+"'\nwait\ntouch '"+survived+"'")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 40,
+ "name": "W W19 kts two delegated vars on one line",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nvar a by extra(\"x\"); var v by extra(\"1.0\")\nv = \"2.0\"\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"r50\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 93,
+ "name": "K13 kotlin allprojects extra",
+ "files": {
+  "a/build.gradle.kts": "plugins { java }\n\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "build.gradle.kts": "extra[\"v\"] = \"1.0\"\nallprojects { extra[\"v\"] = \"8.0\" }\n",
+  "settings.gradle.kts": "rootProject.name = \"rv\"\ninclude(\"a\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle.kts",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "8.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

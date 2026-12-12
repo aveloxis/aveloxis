@@ -1,0 +1,21 @@
+{
+ "source": "r4-15a",
+ "index": 214,
+ "name": "c13 fetched BOM with its own revision property, -Drevision",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rc13</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rc13/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rc13</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><revision>1</revision></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></dependencyManagement></project>\n",
+  ".mvn/maven.config": "-Drevision=7\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "7"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

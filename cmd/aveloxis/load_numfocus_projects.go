@@ -114,6 +114,7 @@ func runLoadNumfocusProjects(cfgPath string, opts numfocusLoadOpts) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 	// The one service this command writes its groups through (stage 1 of
 	// summary/59; the CLI has no caches, so no hooks).
 	svc := admin.New(store, admin.Options{GitHubAPIBase: cfg.GitHub.GitHubAPIBase(), GitLabAPIBase: cfg.GitLab.BaseURL}, nil, logger)

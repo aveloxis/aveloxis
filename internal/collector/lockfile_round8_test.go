@@ -143,7 +143,8 @@ func TestALockfileTooLargeToReadIsOneFailureAndTheReadingSaysSo(t *testing.T) {
 
 	// The second lockfile grows past what a 64 MiB reader can take a
 	// package-lock.json of (2.6 times its length); the first changes.
-	f.write(t, "big/package-lock.json", honestLockfile("package-lock.json", 40<<20))
+	bigLock := honestLockfile("package-lock.json", 40<<20)
+	f.write(t, "big/package-lock.json", bigLock)
 	f.write(t, "package-lock.json", strings.ReplaceAll(goodNpmLock, "4.18.2", "4.19.0"))
 	SetManifestLimits(limitsFromConfig(t, `"manifest_read_memory_mb": 64`))
 	t.Cleanup(func() { installedManifestLimits.Store(nil) })
@@ -156,7 +157,7 @@ func TestALockfileTooLargeToReadIsOneFailureAndTheReadingSaysSo(t *testing.T) {
 	}
 	var tooLarge []string
 	for _, fl := range locks.Failed {
-		if fl.TooLarge && fl.Reason == model.ManifestFailedRead {
+		if fl.TooLarge != nil && fl.Reason == model.ManifestFailedRead {
 			tooLarge = append(tooLarge, fl.Path)
 		}
 	}
@@ -201,6 +202,19 @@ func TestALockfileTooLargeToReadIsOneFailureAndTheReadingSaysSo(t *testing.T) {
 	}
 	if n := len(rec.got); n != 2 || rec.got[n-1] != (LockfileReading{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true}) {
 		t.Errorf("the readings recorded: %+v; want the second not completed, its lockfiles too large, with lockfiles", rec.got)
+	}
+	// The coverage record names it with its size and the largest
+	// package-lock.json the 64 MiB reader then had room for (0.29.306),
+	// from the configuration file's value through the real child to the
+	// store.
+	cov, _, err := f.store.GetRepoDependencyCoverage(ctx, f.repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cov.LockfilesFailed; len(got) != 1 || got[0].Path != "big/package-lock.json" || got[0].TooLarge == nil ||
+		got[0].TooLarge.SizeBytes == nil || *got[0].TooLarge.SizeBytes != int64(len(bigLock)) ||
+		got[0].TooLarge.LimitBytes < 0 || got[0].TooLarge.LimitBytes > (64<<20)/readCostFactor("package-lock.json") {
+		t.Errorf("the record's failed lockfiles: %s; want big/package-lock.json at %d bytes, with a limit of at most %d", failuresString(got), len(bigLock), (64<<20)/readCostFactor("package-lock.json"))
 	}
 	said := false
 	for _, line := range log.lines {
@@ -460,5 +474,44 @@ func TestTheGoClassifierAtItsFileBound(t *testing.T) {
 	link(maxGoFilesClassified)
 	if got := classifyGoModTestOnlyDeps(dir, deps()); got[0].Type != model.ScopeRuntime {
 		t.Errorf("with one .go file more than the bound the module is %q; want nothing relabelled", got[0].Type)
+	}
+}
+
+// What the parent holds a refusal's numbers to (0.29.306): they are stored
+// as the child sends them, so a length or a limit that is not a length, a
+// size on a failure that is not a lockfile not read, and a size on a
+// manifest (the declarations pass never refuses one with a size, and its
+// failures are stored in manifests_failed) are refused with the pass.
+func TestTheParentHoldsATooLargeRefusalToWhatTheReaderSends(t *testing.T) {
+	ten, neg := int64(10), int64(-1)
+	for _, c := range []struct {
+		name   string
+		pass   string
+		failed model.ManifestFailure
+		ok     bool
+	}{
+		{"a size and a limit", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+			TooLarge: &model.FileTooLarge{SizeBytes: &ten, LimitBytes: 9}}, true},
+		{"no size, no room", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+			TooLarge: &model.FileTooLarge{}}, true},
+		{"a negative size", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+			TooLarge: &model.FileTooLarge{SizeBytes: &neg, LimitBytes: 9}}, false},
+		{"a negative limit", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+			TooLarge: &model.FileTooLarge{SizeBytes: &ten, LimitBytes: -1}}, false},
+		{"too large to parse", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedParse,
+			TooLarge: &model.FileTooLarge{SizeBytes: &ten, LimitBytes: 9}}, false},
+		{"too large at a path never read", manifestPassLockfiles, model.ManifestFailure{Path: "a/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead,
+			NoCarry: true, TooLarge: &model.FileTooLarge{SizeBytes: &ten, LimitBytes: 9}}, false},
+		{"a manifest not read", manifestPassDeclarations, model.ManifestFailure{Path: "a/requirements.txt", Kind: "requirements.txt", Reason: model.ManifestFailedRead}, true},
+		{"a manifest with a size", manifestPassDeclarations, model.ManifestFailure{Path: "a/requirements.txt", Kind: "requirements.txt", Reason: model.ManifestFailedRead,
+			TooLarge: &model.FileTooLarge{SizeBytes: &ten, LimitBytes: 9}}, false},
+	} {
+		check := newManifestCheck("/clone")
+		pending := newManifestPending(c.pass)
+		err := check.part(c.pass, &manifestPart{Failed: []manifestWireFailure{wireFailure(c.failed)}}, pending)
+		pending.discard()
+		if (err == nil) != c.ok {
+			t.Errorf("%s: %v; want accepted %v", c.name, err, c.ok)
+		}
 	}
 }

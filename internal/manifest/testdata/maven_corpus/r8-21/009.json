@@ -1,0 +1,21 @@
+{
+ "source": "r8-21",
+ "index": 9,
+ "name": "zc05 imports x then y; two on-profiles: p1 makes x plain, p2 makes it an import again",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rzc05</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>rzc05</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>p1</id><activation><property><name>!nope</name></property></activation><dependencyManagement><dependencies><dependency><groupId>rzc05</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency></dependencies></dependencyManagement></profile><profile><id>p2</id><activation><property><name>!nope2</name></property></activation><dependencyManagement><dependencies><dependency><groupId>rzc05</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc05/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc05</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>35.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc05/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc05</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>35.2</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "35.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

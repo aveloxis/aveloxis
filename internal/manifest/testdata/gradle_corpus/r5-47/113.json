@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 113,
+ "name": "V V26 setProperty of version",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\nsetProperty('version', '2.0')\ndependencies {\n    implementation \"g:m:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

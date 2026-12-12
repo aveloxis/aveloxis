@@ -83,7 +83,7 @@ func TestEnteredExposureIsSetWhenTheClassBecomesExposure(t *testing.T) {
 	}
 
 	// By reopening: closed, then reported again.
-	if _, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil {
+	if _, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, nil, model.DecisionGuard{}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(10 * time.Millisecond)
@@ -117,7 +117,7 @@ func TestEnteredExposureIsCarried(t *testing.T) {
 	// Reopened AND the target of a carry (a bump, then a revert): the
 	// carried time wins over "now".
 	upsertOne(t, store, ctx, repoID, model.VulnerabilityRow{VulnID: "reverted", PackagePurl: "pkg:pypi/c@1.0", DependencyKind: "direct", VersionResolution: "locked"})
-	if _, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, []string{"carried|pkg:pypi/a@2.0", "carried-unknown|pkg:pypi/b@2.0"}, nil, false, nil, model.DecisionGuard{}); err != nil {
+	if _, err := closeStaleUnderLock(ctx, t, store, repoID, []string{"carried|pkg:pypi/a@2.0", "carried-unknown|pkg:pypi/b@2.0"}, nil, false, nil, model.DecisionGuard{}); err != nil {
 		t.Fatal(err)
 	}
 	upsertOne(t, store, ctx, repoID, model.VulnerabilityRow{VulnID: "reverted", PackagePurl: "pkg:pypi/c@1.0", DependencyKind: "direct", VersionResolution: "locked",
@@ -173,7 +173,7 @@ func TestTheDigestReadsEnteredExposure(t *testing.T) {
 	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET entered_exposure_at = NULL
 		WHERE repo_id = $1 AND vuln_id LIKE 'DG-pre-release-%'`, repoID)
 
-	items, err := store.GetNewVulnerabilityFindings(ctx, since, "LOW", true, true)
+	items, err := store.GetNewVulnerabilityFindings(ctx, since, time.Now().Add(time.Hour), "LOW", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,22 +201,42 @@ func TestExposurePredicateHasOneSpelling(t *testing.T) {
 	}
 }
 
-// The upsert spells its three class expressions as text (the write-policy
-// analyzer cannot read a concatenated statement); each is the builder's.
-func TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes(t *testing.T) {
+// The finding writes spell their class expressions as text (the
+// write-policy analyzer cannot read a concatenated statement); each is the
+// builder's. The upsert's entry into exposure and the refused-answer
+// update's (R7W-7) are one rule, enteredExposureCaseSQL, the update with its
+// one more arm for a finding it leaves closed.
+func TestTheFindingWritesSpellTheEntryIntoExposureAsOneRule(t *testing.T) {
 	body := srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (s *PostgresStore) InsertVulnerabilityBatch("))
-	for name, expr := range map[string]string{
-		"the class an inserted row has":      enteredNewClassInsertSQL,
-		"the class an updated row will have": enteredNewClassUpdateSQL,
-		"the class an updated row had":       enteredOldClassSQL,
+	flat := strings.Join(strings.Fields(body), " ")
+	if n := strings.Count(body, enteredNewClassInsertSQL); n != 1 {
+		t.Errorf("the class an inserted row has appears %d time(s) in the insert, want 1:\n%s", n, enteredNewClassInsertSQL)
+	}
+	for name, rule := range map[string]string{
+		"the upsert, which reopens a closed finding": enteredExposureCaseSQL(enteredNewClassUpdateSQL, "$22::boolean", "$23::timestamptz", false),
+		"the refused-answer update, which does not":  enteredExposureCaseSQL(enteredNewClassRefusedSQL, "$10::boolean", "$11::timestamptz", true),
 	} {
-		if n := strings.Count(body, expr); n != 1 {
-			t.Errorf("%s appears %d time(s) in the upsert, want 1:\n%s", name, n, expr)
+		if n := strings.Count(flat, rule); n != 1 {
+			t.Errorf("%s: the entry into exposure appears %d time(s), want 1:\n%s", name, n, rule)
 		}
 	}
-	if n := strings.Count(body, "<> 'self'"); n != 3 {
-		t.Errorf("the upsert spells the predicate %d times; the three above are all it may", n)
+	if n := strings.Count(body, "<> 'self'"); n != 5 {
+		t.Errorf("the finding writes spell the predicate %d times; the insert's one and the two rules' two each are all they may", n)
 	}
+}
+
+// enteredExposureCaseSQL is entered_exposure_at for a write of an existing
+// finding: kept when the row is not exposure after the write, or was open
+// exposure before it (and, staysClosed, when the write leaves it closed);
+// otherwise the predecessor's carried time when one is handed in, else now.
+func enteredExposureCaseSQL(newClass, carried, carriedAt string, staysClosed bool) string {
+	const keep = " THEN repo_deps_vulnerabilities.entered_exposure_at"
+	rule := "CASE WHEN NOT (" + newClass + ")" + keep +
+		" WHEN repo_deps_vulnerabilities.resolved_at IS NULL AND (" + enteredOldClassSQL + ")" + keep
+	if staysClosed {
+		rule += " WHEN repo_deps_vulnerabilities.resolved_at IS NOT NULL" + keep
+	}
+	return rule + " WHEN " + carried + " THEN " + carriedAt + " ELSE NOW() END"
 }
 
 // exposureExprSQL is the predicate itself, over the three operands it reads.
@@ -224,7 +244,7 @@ func TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes(t *testing.T) {
 // built from them); TestExposurePredicateHasOneSpelling holds them equal to
 // this. The upsert spells the class a row HAD and the class it is ABOUT TO
 // HAVE as text (entered_exposure_at, 0.29.166), and
-// TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes holds that text
+// TestTheFindingWritesSpellTheEntryIntoExposureAsOneRule holds that text
 // equal to this, so those cannot drift from the reads.
 func exposureExprSQL(kind, resolution, ecosystem string) string {
 	return `COALESCE(` + kind + `, '') <> 'self' AND NOT (COALESCE(` + resolution + `, '') = 'unpinned' AND COALESCE(` + ecosystem + `, '') <> 'githubactions')`
@@ -234,7 +254,7 @@ func exposureExprSQL(kind, resolution, ecosystem string) string {
 // from exposureExprSQL. The statement spells them out as text, because the
 // write-policy analyzer reads SQL literals and cannot see through a Go
 // concatenation (a concatenated statement is not judged at all);
-// TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes holds the text equal
+// TestTheFindingWritesSpellTheEntryIntoExposureAsOneRule holds the text equal
 // to these. The class a row is about to have reads the incoming
 // kind and resolution; the ecosystem is never updated, so on a conflict it is
 // the stored one.
@@ -242,4 +262,68 @@ var (
 	enteredNewClassInsertSQL = exposureExprSQL("$19::text", "$18::text", "$6::text")
 	enteredNewClassUpdateSQL = exposureExprSQL("EXCLUDED.dependency_kind", "EXCLUDED.version_resolution", "repo_deps_vulnerabilities.ecosystem")
 	enteredOldClassSQL       = exposureExprSQL("repo_deps_vulnerabilities.dependency_kind", "repo_deps_vulnerabilities.version_resolution", "repo_deps_vulnerabilities.ecosystem")
+	// The refused-answer update's (R7W-7): the incoming kind and
+	// resolution are its $6 and $5.
+	enteredNewClassRefusedSQL = exposureExprSQL("$6::text", "$5::text", "repo_deps_vulnerabilities.ecosystem")
 )
+
+// R7W-7 (review round 1 of 0.29.301, pre-existing since 0.29.171): an
+// answer older than the one that last decided a finding is refused by the
+// upsert, and the UPDATE ahead of it still takes the target's
+// classification. A finding that was not exposure (no version declared)
+// and becomes exposure there (a version is locked) entered exposure then;
+// with entered_exposure_at left NULL the digest read its old first
+// detection and no digest ever listed it.
+func TestARefusedAnswerThatMakesAFindingExposureTimesItsEntry(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	repoID := vulnRepo(t, store, ctx, "refused-entry")
+	longAgo := time.Now().Add(-90 * 24 * time.Hour)
+	decided := time.Now().Add(-time.Minute)
+	older := decided.Add(-time.Hour)
+	base := model.VulnerabilityRow{PackagePurl: "pkg:pypi/a", DependencyKind: "direct", Severity: "CRITICAL",
+		DependencyScope: "runtime", FirstDetectedAt: longAgo}
+	for _, id := range []string{"DG-refused-entry", "DG-refused-closed"} {
+		v := base
+		v.VulnID, v.VersionResolution, v.AskedAt = id, "unpinned", decided
+		upsertOne(t, store, ctx, repoID, v)
+	}
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET resolved_at = NOW()
+		WHERE repo_id = $1 AND vuln_id = 'DG-refused-closed'`, repoID)
+	since, err := store.DatabaseNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"DG-refused-entry", "DG-refused-closed"} {
+		v := base
+		v.VulnID, v.VersionResolution, v.AskedAt = id, "locked", older
+		upsertOne(t, store, ctx, repoID, v)
+	}
+	var resolution string
+	if err := store.pool.QueryRow(ctx, `SELECT version_resolution FROM aveloxis_data.repo_deps_vulnerabilities
+		WHERE repo_id = $1 AND vuln_id = 'DG-refused-entry'`, repoID).Scan(&resolution); err != nil {
+		t.Fatal(err)
+	}
+	if resolution != "locked" {
+		t.Fatalf("the refused answer's classification was not taken (version_resolution %q): the premise of this test is gone", resolution)
+	}
+	if at := enteredExposure(t, store, ctx, repoID, "DG-refused-entry"); at == nil || at.Before(since) {
+		t.Errorf("an open finding that became exposure through the refused-answer update entered exposure at %v, want a time at or after %v", at, since)
+	}
+	// A closed finding is not in exposure, whatever its class: it keeps no
+	// time, and enters exposure when a write reopens it.
+	if at := enteredExposure(t, store, ctx, repoID, "DG-refused-closed"); at != nil {
+		t.Errorf("a closed finding was given an entry into exposure %v by the refused-answer update", at)
+	}
+	items, err := store.GetNewVulnerabilityFindings(ctx, since, time.Now().Add(time.Hour), "LOW", true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := false
+	for _, it := range items {
+		listed = listed || (it.RepoID == repoID && it.VulnID == "DG-refused-entry")
+	}
+	if !listed {
+		t.Error("the finding that entered exposure is in no digest's window: the next digest must list it")
+	}
+}

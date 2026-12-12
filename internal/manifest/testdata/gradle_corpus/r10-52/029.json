@@ -1,0 +1,31 @@
+{
+ "source": "r10-52",
+ "index": 29,
+ "name": "H H07 included build whose build file is a hard link of the root's",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "inc/gradle.properties": "v=2.0\n",
+  "inc/settings.gradle": "rootProject.name = 'inc'\n",
+  "settings.gradle": "rootProject.name = 'r52'\nincludeBuild 'inc'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "inc/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "hard": {
+  "inc/build.gradle": "build.gradle"
+ }
+}

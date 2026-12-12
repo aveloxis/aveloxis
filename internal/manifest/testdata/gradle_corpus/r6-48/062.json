@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 62,
+ "name": "G G04 setGroup and version command form",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\nsetGroup('x.y')\nversion '2.0'\ndependencies {\n    implementation \"$group:m:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'g4'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "x.y:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

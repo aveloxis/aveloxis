@@ -117,24 +117,25 @@ func TestDocsPinsFixtures(t *testing.T) {
 }
 
 // docsRecipe is README's "Build docs" recipe, one entry per shell fence,
-// pinned verbatim (comments aside). It rebuilds the tracked docs/_build in
-// place, so it must install only from the pinned docs/requirements.txt,
-// delete the search index and rebuild every page with -E (an in-place
-// build keeps the old index's keys as empty lists, which stops the page's
-// partial-match fallback). Pinned verbatim rather than parsed: a parser of
-// the recipe's shell was escaped in more ways than the recipe has lines
-// (the v0.29.57 docs-pin review). A change that keeps those three
-// properties updates this list with the README.
+// pinned verbatim (comments aside). It must install only from the pinned
+// docs/requirements.txt and build through scripts/build-docs.sh (0.29.305),
+// which checks the installed toolchain against the pins, builds every page
+// with -E from nothing beside the tracked tree, and swaps the result in
+// only after a clean build (the recipe before it deleted the tracked search
+// index and built in place, so a build that stopped left the tracked tree
+// broken; TestReadmeDocsRecipeRunsTheScript). Pinned verbatim rather than
+// parsed: a parser of the recipe's shell was escaped in more ways than the
+// recipe has lines (the v0.29.57 docs-pin review). A change that keeps
+// those properties updates this list with the README.
 var docsRecipe = [][]string{
 	{
-		"cd docs",
-		"pip install -r requirements.txt",
-		"rm -f _build/html/searchindex.js",
-		"sphinx-build -E -W --keep-going -b html . _build/html",
-		"open _build/html/index.html",
+		"python3 -m venv ~/.cache/aveloxis/docsvenv",
+		"~/.cache/aveloxis/docsvenv/bin/pip install -r docs/requirements.txt",
+		"bash scripts/build-docs.sh",
+		"open docs/_build/html/index.html",
 	},
 	{
-		"pip install -r docs/requirements.txt && rm -f docs/_build/html/searchindex.js && sphinx-build -E -W --keep-going -b html docs docs/_build/html && open docs/_build/html/index.html",
+		"bash scripts/build-docs.sh && open docs/_build/html/index.html",
 	},
 }
 
@@ -144,7 +145,7 @@ func TestReadmeDocsRecipeIsPinned(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.EqualFunc(fences, docsRecipe, slices.Equal) {
-		t.Errorf("README's \"Build docs\" shell fences are\n%q\nwant\n%q\nThe recipe rebuilds the tracked docs/_build: it must install only from docs/requirements.txt, delete _build/html/searchindex.js and build with -E. If the change keeps that, update docsRecipe too.", fences, docsRecipe)
+		t.Errorf("README's \"Build docs\" shell fences are\n%q\nwant\n%q\nThe recipe rebuilds the tracked docs/_build: it must install only from docs/requirements.txt and build through scripts/build-docs.sh. If the change keeps that, update docsRecipe too.", fences, docsRecipe)
 	}
 }
 

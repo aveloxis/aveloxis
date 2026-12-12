@@ -111,7 +111,10 @@ func TestCreateEmailOnlyContributorRepairsMissingAlias(t *testing.T) {
 func TestCreateEmailOnlyContributorPropagatesAliasError(t *testing.T) {
 	body := srctest.StripGoComments(srctest.FuncBody(t,
 		srctest.Read(t, "internal/db/mailinglist_sender_resolve_store.go"),
-		"func (s *PostgresStore) CreateEmailOnlyContributor("))
+		// The one writer both CreateEmailOnlyContributor and the git author
+		// batch run: the body moved here unchanged when the batch form
+		// was added, and the properties pinned below moved with it.
+		"func ensureEmailOnlyContributorTx("))
 	// Round 28 (PR #193): the alias write moved into the transaction
 	// (ensureAliasTx) under a per-email advisory lock. It must still be
 	// error-propagating on both the existing-by-email and create paths, and

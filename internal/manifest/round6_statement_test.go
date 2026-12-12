@@ -82,8 +82,8 @@ func TestTheStatementIndexIsTheStatementReader(t *testing.T) {
 			}
 			// A line of a plugins block: its id, its version, whether it is
 			// applied.
-			with := &gradleBuild{idx: b.idx, own: map[string]string{}, conflicted: map[string]bool{}, reads: map[string]gradleRead{}}
-			without := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}, reads: map[string]gradleRead{}}
+			with := &gradleBuild{idx: b.idx, own: map[string]string{}, conflicted: map[string]bool{}}
+			without := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}}
 			with.plugin(toks, i)
 			without.plugin(toks, i)
 			if !reflect.DeepEqual(with.plugins, without.plugins) {
@@ -136,7 +136,7 @@ func TestTheStatementIndexIsTheStatementReader(t *testing.T) {
 	}
 	// set(name, value) takes two arguments and no more.
 	three := gradleTokens("ext {\n  set('n', '5', '6')\n  set('m', '7')\n}\n")
-	if b := readGradleWith(three, newGradleIndex(three), nil, nil); b.own["n"] != "" || b.own["m"] != "7" {
+	if b := r6SyntaxRead(three, newGradleIndex(three), nil, nil); b.own["n"] != "" || b.own["m"] != "7" {
 		t.Errorf("set with three arguments assigned %q, and with two %q; want nothing and 7", b.own["n"], b.own["m"])
 	}
 	// A slice that is not the file's own tokens is read the slow way, and
@@ -273,19 +273,19 @@ func r6InOrderOnce(list []string) []string {
 // applying skips.)
 func TestAGradleFileIsReadTheSameWithAndWithoutItsIndex(t *testing.T) {
 	rng := rand.New(rand.NewSource(20261121))
-	outer := (*gradleVars)(nil).push(map[string]string{"v": "7.7", "libs.versions.k": "1"}, nil)
+	outer := map[string]string{"v": "7.7", "libs.versions.k": "1"}
 	libs := &gradleLibs{own: map[string][]gradleDecl{"libs.x": {{group: "g", artifact: "x", version: "1", written: "g:x:1"}}}}
 	const files = 4000
 	decls, statements := 0, 0
 	for k := 0; k < files; k++ {
 		content := r6GradleFile(rng)
 		toks := gradleTokens(content)
-		with := readGradleWith(toks, newGradleIndex(toks), outer, libs)
-		without := readGradleWith(toks, nil, outer, libs)
+		with := r6SyntaxRead(toks, newGradleIndex(toks), outer, libs)
+		without := r6SyntaxRead(toks, nil, outer, libs)
 		decls += len(with.decls)
 		statements += len(toks)
-		wOwn, wGone := with.result()
-		oOwn, oGone := without.result()
+		wOwn, wGone := r6Result(with)
+		oOwn, oGone := r6Result(without)
 		for what, pair := range map[string][2]any{
 			"declarations": {with.decls, without.decls}, "platforms": {with.boms, without.boms}, "repositories": {with.repos, without.repos},
 			"plugins": {with.plugins, without.plugins}, "assignments": {wOwn, oOwn}, "names assigned twice": {wGone, oGone},
@@ -294,12 +294,6 @@ func TestAGradleFileIsReadTheSameWithAndWithoutItsIndex(t *testing.T) {
 		} {
 			if !reflect.DeepEqual(pair[0], pair[1]) {
 				t.Fatalf("file %d: the %s differ\n with the index:    %+v\n without the index: %+v\n%s", k, what, pair[0], pair[1], content)
-			}
-		}
-		// What the reading took from outside: nothing the other did not.
-		for name, r := range with.reads {
-			if o, ok := without.reads[name]; !ok || o != r {
-				t.Fatalf("file %d: with the index the reading looked up %q (%+v); without, %+v (%v)\n%s", k, name, r, o, ok, content)
 			}
 		}
 	}
@@ -328,7 +322,7 @@ func TestAStatementThatBeginsAgainInsideItselfIsNotReadAgain(t *testing.T) {
 			content = "plugins {\n" + content
 		}
 		toks := gradleTokens(content)
-		b := readGradleWith(toks, newGradleIndex(toks), nil, nil)
+		b := r6SyntaxRead(toks, newGradleIndex(toks), nil, nil)
 		// With two from parts a line, every line named 'b' again for every
 		// line after it: four hundred million names. Each is listed for the
 		// statement that first reads it, and once more per line for the
@@ -337,4 +331,26 @@ func TestAStatementThatBeginsAgainInsideItselfIsNotReadAgain(t *testing.T) {
 			t.Errorf("%s: %d applied scripts listed for 20,000 lines", name, len(b.applies))
 		}
 	}
+}
+
+// r6SyntaxRead reads a file's tokens as syntax, with or without its index:
+// the statement walker over the assignments, then over the declarations
+// (what the index must not change). Test-only since 0.29.294: the reader
+// evaluates in one pass (gradle_eval.go); this compares the index's
+// answers with the slow reading of the same statements.
+func r6SyntaxRead(toks []gradleTok, idx *gradleIndex, consts map[string]string, libs *gradleLibs) *gradleBuild {
+	b := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}, idx: idx, libs: libs, consts: consts}
+	b.walk(toks, false)
+	b.walk(toks, true)
+	return b
+}
+
+func r6Result(b *gradleBuild) (map[string]string, map[string]bool) {
+	own := map[string]string{}
+	for k, v := range b.own {
+		if !b.conflicted[k] {
+			own[k] = v
+		}
+	}
+	return own, b.conflicted
 }

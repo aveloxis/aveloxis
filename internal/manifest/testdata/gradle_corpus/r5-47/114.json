@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 114,
+ "name": "V V27 single-quoted dollar",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ndependencies {\n    implementation 'g:m:$v'\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "$v"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

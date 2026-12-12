@@ -1,0 +1,19 @@
+{
+ "source": "r4-15a",
+ "index": 40,
+ "name": "a45 -f in maven.config",
+ "files": {
+  ".mvn/maven.config": "-f\nsub/pom.xml\n-Dlib.version=8\n",
+  "sub/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>sub</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "sub/pom.xml",
+   "module": "sub",
+   "dep": "g:m",
+   "tool": "8"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

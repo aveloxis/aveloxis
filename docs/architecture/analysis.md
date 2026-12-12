@@ -234,76 +234,686 @@ Each stored row also carries the registry-reported `license` (normalized to SPDX
 
 ## Gradle build files
 
-A Gradle build file is a program. Aveloxis does not run it; from 0.29.192 it reads the file
-as tokens and takes the declarations of every `dependencies` block, including
-`buildscript { dependencies { ... } }` and blocks inside `subprojects`, `allprojects` or a
-condition.
+A Gradle build file is a program, and Aveloxis does not run it: the repositories it reads
+are untrusted. From 0.29.294 the reader follows **Gradle's own evaluation order** and
+evaluates every statement whose effect Gradle's code fixes, without running anything. The
+rules below were read in Gradle 9.9.1's source (shipped with the distribution) and checked
+against a running Gradle 9.9.1 by the build-tool harness and a corpus of build trees
+recorded with it (`internal/manifest/testdata/gradle_corpus`).
 
-- **Every configuration** is read (`implementation`, `api`, `compileOnly`, `runtimeOnly`,
-  `kapt`, `annotationProcessor`, `classpath`, a variant's such as `debugImplementation`, a
-  custom one). The scope follows from the name: a configuration with `test` in its name is
-  `dev`; `classpath`, an annotation processor, `kapt` and `ksp` are `build`; the rest are
-  `runtime`.
-- **Each notation**: `'group:artifact:version'`; `group: 'g', name: 'a', version: 'v'`;
-  Kotlin's `group = "g", name = "a", version = "v"`; with or without parentheses, over
-  several lines, several on a line, with a closure after. A classifier and an `@aar`
-  extension are not part of the version.
-- **`platform(...)` and `enforcedPlatform(...)`** are marked as a BOM.
-- **Variables.** `"g:a:$v"`, `"g:a:${versions.lib}"` and `version: v` are looked up among
-  what the file assigns: `ext.v = ...`, an `ext { }` block, `def`/`val`, `ext['v']`,
-  `extra["v"]`, `set("v", ...)`, `val v by extra(...)`, a map (`versions = [lib: '1']`), and
-  a project property set at the top of the file (`version = '1.0'`, read back as
-  `${project.version}`).
-- **The rest of the build**, from 0.29.193, read in the clone only and never run:
-  `gradle.properties` in each directory from the clone's root down to the build file (the
-  nearest wins); `settings.gradle(.kts)` (`gradle.ext.x = ...`); the build files of the
-  directories above; a file applied with `apply from:` (relative, or from `$rootDir`; a URL
-  is not opened); version catalogues, `gradle/*.versions.toml`, with their accessors
-  (`libs.guava`, `libs.bundles.testing`, `libs.versions.kotlin.get()`); and constants in
-  `buildSrc` sources (`object Versions { const val kotlin = "1.9" }` is
-  `Versions.kotlin`, and `Deps.guava` may hold a whole coordinate). A symbolic link, or a
-  path that leaves the clone, is not followed.
-- **Platforms supply versions**, from 0.29.194. A dependency written with no version takes
-  the version its platform manages. A platform is a Maven BOM. It is fetched from the configured Maven
-  repositories (`collection.maven_repositories`), with its own parents and imports. From
-  0.29.216 it is never taken from a `pom.xml` of the repository, because Gradle asks its
-  repositories for a platform's coordinates and reads no pom of the checkout for them
-  (see "Gradle" below). The
-  build's BOMs are the `platform(...)` and `enforcedPlatform(...)` it declares, those a
-  build file above declares for `allprojects` or `subprojects`, Spring's
-  `dependencyManagement { imports { mavenBom "g:a:v" } }`, and
-  `spring-boot-dependencies` at the Spring Boot plugin's version when the
-  `io.spring.dependency-management` plugin is applied in the same `plugins` block. Such a
-  row has `version_source` `managed` and records the repository hosts it came through. A
-  dependency the build gave a version to is never answered for by a platform, read or not.
-  When a platform cannot be obtained, each dependency it might have managed says why
-  (`version_reason`). A platform read whole, its own imports included, leaves the
-  inventory with a `managed_unused` note, as a pom's BOM import does; one that was not
-  obtained whole stays a row.
-- **Repositories blocks are recorded**, from 0.29.195, in `repo_declared_repositories`
-  like a pom's: `maven { url ... }` in each spelling, `google()`, `mavenCentral()`
-  (recorded as Maven Central's address, which is the configured repository when you have
-  not removed it) and `gradlePluginPortal()`. A block of a build file serves its
-  dependencies; `buildscript { repositories }` and a settings file's `pluginManagement`
-  serve plugins and are recorded and not used; `allprojects`, `subprojects` and a settings
-  file's `dependencyResolutionManagement` serve the projects below. `mavenLocal()`,
-  `flatDir`, `ivy`, `jcenter()` (shut down), an address that is not https, one with
-  credentials (which are never stored) and one that cannot be read are recorded with the
-  reason and never fetched from. A platform's BOM is asked of the configured repositories
-  first, then of the build's own fetchable ones (the build file's, then those shared from
-  above), under `collection.declared_repository_fetch` and never from a distrusted host.
-- **Two values are no value.** A variable the same file assigns twice with different
-  values (one per branch of a condition, usually) is not known: choosing one would be a
-  guess, and in a name it would be another package.
-- **What is not a dependency declares nothing**: `project(':core')`, `files(...)`,
-  `fileTree(...)`, `gradleApi()`, a `constraints { }` block (a constraint pins a version
-  for something else to use; it is not a dependency), anything outside a `dependencies`
-  block.
-- **A version that cannot be read is unknown.** A variable the file does not assign, a
-  dynamic version (`1.+`, `latest.release`) or a range leaves the row with no version and
-  with what was written in its requirement. An expression is never stored as a version. A
-  coordinate whose group or artifact cannot be read in full is not recorded: half a name
-  is another package's name.
+**What a stored version means.** The reader gives the version a build file *declares*,
+never the one Gradle *resolves*. In Gradle a plain version (`implementation
+'g:a:1.0'`) is a required minimum: conflict resolution selects the greatest version
+in the dependency graph, so a dependency of another dependency, a platform or a BOM
+can raise it (with Gradle 9.9.1, a declared `1.0` resolved to `2.0` through another
+dependency's requirement, and to `3.0` through a `platform(..)`). Only `strictly`
+pins a version. Read a stored Gradle version as the lowest version the build accepts.
+Where a repository commits a `gradle.lockfile`, the lockfile's resolved version is
+used instead (`version_source` `locked`).
+
+**The order.**
+
+1. **The build.** A build file belongs to the build Gradle would start for it: the nearest
+   directory above it with a settings file (`settings.gradle`, then `settings.gradle.kts`;
+   the first that exists is used), a `buildSrc` directory, or, with no settings file, its
+   own directory as a one-project build (a settings file that is a link inside the clone
+   counts, as Gradle follows it). A directory with a settings file of its own that
+   an outer build includes is read as the outer build's project (the build started at the
+   repository's root).
+2. **The settings file**, evaluated in one pass: `include` (in every spelling: several
+   paths, lists, variables, loops over a literal list, Kotlin's `listOf(...).forEach`),
+   `project(':x').projectDir` and `buildFileName`, `rootProject.name`, `gradle.ext`,
+   `gradle.allprojects { }`, `includeBuild`, and version catalogues written with the
+   settings DSL (`versionCatalogs { libs { version(..); library(..).versionRef(..) } }`,
+   `from(files(..))`). A nested project's directory is its parent's at the moment it is
+   included.
+3. **Properties.** `gradle.properties` is read as Java's `Properties.load` reads it
+   from bytes (each byte one ISO-8859-1 character; continuations, escapes, trailing
+   blanks kept). A project's properties are the build
+   root's file, then the file in the project's own directory; `version`, `group`,
+   `status`, `buildDir` and `description` are the project's own properties, the rest are
+   the defaults of its extra properties.
+4. **Projects, in Gradle's order**: by depth, then by path, comparing names as Java's
+   `compareToIgnoreCase` does; `evaluationDependsOn` is honoured. Each script runs in
+   Gradle's two phases: `buildscript { }` and `plugins { }` first, then the rest top to
+   bottom. An assignment takes effect where it is written; a declaration reads the values
+   as they are at that point; `allprojects`, `subprojects`, `project(':x') { }` and
+   `configure([...])` run their body on each target project where they are written;
+   `apply from:` runs the script there (resolved against the project's directory; a link
+   is followed while it stays inside the clone);
+   `afterEvaluate { }` runs after the script. A precompiled script plugin of the build's
+   own `buildSrc` runs its script where the plugin is applied.
+5. **Lookup**, as Gradle's dynamic properties look a name up: the script's locals, then the
+   project's own properties, its extra properties, its property defaults, then each parent
+   project's extra properties and defaults (not its own properties such as `version`),
+   then the build's catalogues and `buildSrc` constants. `rootProject.x`, `gradle.x`,
+   `findProperty`, `hasProperty`, `property`, `?:` and `a ? b : c` are evaluated, a
+   condition by Groovy truth (a non-empty string is true, `"false"` included; `==`
+   between a string and a boolean is false).
+6. **Lock state decides.** Where a project's configuration has locking activated
+   (`dependencyLocking { lockAllConfigurations() }` reaching the project, or
+   `activateDependencyLocking()` on the configuration), the version is the one the
+   project's own lock file holds (`<project>/gradle.lockfile`, the file `lockFile` names,
+   or the legacy `gradle/dependency-locks/<configuration>.lockfile`), for the declaring
+   configuration's compile classpath (its runtime classpath for `runtimeOnly`), with
+   `version_source` `locked`. A lock file is not read where locking is not activated, and
+   a lock file of another directory (the root's) never answers for a project. In
+   `LENIENT` mode a static declaration above the lock stands; a dependency the lock state
+   does not hold while locking is on, a lock file Gradle refuses, and `STRICT` with no
+   state for the configuration have no version (the build would fail). Where it cannot be
+   decided whether locking is on (a condition, a plugin of the build's own), the lock
+   decides only when it agrees with the declaration. The statements take effect in the
+   order they run: `lockAllConfigurations()` and `unlockAllConfigurations()` (and
+   `configurations.all { resolutionStrategy.(de)activateDependencyLocking() }`) set every
+   configuration, a later `(de)activateDependencyLocking()` on one configuration (written
+   `configurations.x.resolutionStrategy..`, `configurations.named('x') { .. }`,
+   `configurations.getByName('x')..`, `configurations { x { resolutionStrategy { .. } } }`,
+   Groovy or Kotlin) sets that one; `ignoredDependencies` (`group:module`, either part ending
+   in `*`) takes a module out of the lock state and its validation. A reference to the
+   lock DSL in any other shape, or in code that runs later or never (a task's closure,
+   `plugins.withId`, a closure stored in a variable), leaves lock state not known for the
+   projects it can reach (every project when the reader cannot tell which), also after an
+   activation (a later deactivation, mode or ignore list the reader cannot read may undo
+   it); a `lockFile`
+   whose value the reader cannot work out leaves it not known, and the default file is
+   then not read. A module line that is not `group:name:version` refuses only the lock ids
+   it lists; a line not of two parts by `=`, a byte-order mark before the first line's
+   text, or a byte that is not UTF-8 refuses the file (Gradle reads it as UTF-8, line by
+   line). A lock file that is a link inside the clone is followed.
+   `gradle/verification-metadata.xml` does not decide versions: Gradle's choice of version
+   does not consult it.
+7. **Platforms and BOMs** (`platform`, `enforcedPlatform`, Spring's dependency-management
+   plugin) are applied per project, with the platforms, BOMs and repositories declared for
+   that project in any file of the build, then the settings file's repositories (see
+   "Gradle" in "A pom that is not known" below for their rules).
+
+**Writes the reader does not model.** The evaluator reads the sure forms of a write: a
+plain `=` that begins a statement onto a name, a dotted name or `ext['..']`, the setters it
+knows (`ext.set`, `setProperty`, `setVersion`, `setGroup`, `version '..'`). Every other
+write is found by a scan of the file's text, independent of the statement's shape: a
+compound operator (`+=`, `-=`, `<<=`, `++` ..), a write in control flow without braces (`if
+(c) v = ..`, `else`, `while`, `for`, `switch`, Kotlin `when`), `this.v`, `project?.v`,
+`project(':x').v`, a multiple or chained assignment, an assignment inside an expression, a
+map's subscript, `put`, `putAll`, `replace`, `replaceAll`, `<<` or `with` (`replace` on a
+receiver known to be a string, `version`, `group`, a literal or a `toString()`, makes a new
+string and writes nothing), a write through a local alias of a map,
+`binding.setVariable`, `def (v, w) = ..`, a computed key (`ext["${..}"]`, which may be
+any name), a Kotlin `var x by ..` delegate. A receiver word (`it`, `this`, `extensions`,
+`extraProperties` ..) is trusted only in the forms the evaluator reads (`ext`, `extra`,
+`project`, `rootProject` and those combined, a closure parameter's `ext`). The names such a
+write can reach are not known for the rest of the
+build from the moment its file is read (a read before it in the same file included). A
+write into `properties` (of the project or of `ext`) sets nothing: the map is a copy.
+`"${-> v}"` is read when the string is used, which is not modelled (not known); `\$` in a
+string is a dollar; a Kotlin template `"$a.b"` is `a` then `.b`, a Groovy one the property
+path `a.b` (a part that is not there fails the build). A project's `version` and `group`
+are "unspecified" only while no plugin other than Gradle's own was applied to it (a plugin
+may set them); Gradle's own are the 86 ids its distribution declares
+(`META-INF/gradle-plugins` of its jars), by id or under `org.gradle.`, and any other id,
+one without a dot included, is not Gradle's. An included build (`includeBuild`, also in `pluginManagement`) is the
+repository's own code: its precompiled script plugins (at any depth under `src/main/groovy`
+or `src/main/kotlin`) run where they are applied, as `buildSrc`'s do, and any other plugin of it is code the reader does not run. A project
+directory that is a link inside the clone (or a `projectDir` moved onto one) is the project
+of the file the link leads to; a build file that is a link to another project's build file
+has that file's rows.
+
+**What is not evaluated, and what it leaves.** A statement the reader cannot evaluate
+makes unknown only the names it could set, for the projects it applies to, from that
+point: a computed value (a method call, a file read, a date), a condition on what the
+repository cannot give (an environment variable, a system property) for the names its
+branches set, a setter whose name is computed (`ext.set(expr, ..)`), an applied script
+that cannot be read or lies outside the clone, a plugin class of the build's own logic, an
+extra-property write in a shape the reader does not know (any name of any project). A row
+whose version depends on such a name has no version, with `version_reason`
+`value_not_read`. A build file that no build evaluates (no `include` names its directory,
+the project was moved with `projectDir`, `buildFileName` names another file, or a
+`build.gradle.kts` beside a `build.gradle`) keeps its rows with no version and
+`version_reason` `not_a_project`. A directory whose project status the settings file
+leaves undecided (an `include` from a directory listing, a computed name, a settings
+plugin outside a short list of known ones) gives `value_not_read`. Either kind of file is
+read on its own, and a declaration the reader holds there (a loop, a list, a variable or an
+expression it cannot read) leaves the whole file unread, as it does a project's build file:
+the file is reported as not read and keeps its earlier rows, instead of its rows with no
+version (0.29.320). Where a build's settings cannot be evaluated (a malformed
+`gradle.properties`, the work bound, a settings file past the read bound), which files the
+settings name is not known, so every `.gradle` and `.gradle.kts` file under that build other
+than a settings file is reported as not read: a file the settings would name, and also a
+script applied with `apply from`, an init script kept in the repository or a test
+resource. Such a file keeps the rows it had; one that had none gets none, and only its
+report as a manifest not read is new. Settings that evaluate but name files in a way the
+reader does not trust leave those files unread and unreported, as before 0.29.317. Init
+scripts, `-P`, `ORG_GRADLE_PROJECT_*`, the user's `~/.gradle/gradle.properties` and the
+distribution's are taken to be empty: the answer is for the build as the repository
+defines it.
+
+**Notations** are read as before: every configuration (the scope follows from its name: a
+configuration with `test` in it is `dev`; `classpath`, annotation processors, `kapt` and
+`ksp` are `build`; the rest `runtime`); `'group:artifact:version'`, the map and Kotlin
+named-argument forms; catalogue accessors (`libs.guava`, `libs.bundles.x`,
+`libs.versions.x.get()`), with catalogue aliases checked as Gradle checks them (a catalogue
+Gradle refuses refuses the build); constants of `buildSrc` sources
+(`object Versions { const val kotlin = "1.9" }`). What is not a dependency declares
+nothing: `project(':core')`, `files(...)`, `fileTree(...)`, `gradleApi()`, `constraints { }`.
+A dynamic version (`1.+`, `latest.release`) or a range leaves the row with no version and
+with what was written in its requirement, unless lock state decides it. Repositories
+blocks are recorded in `repo_declared_repositories` as before.
+
+**Bounds.** A build is evaluated within 400 million tokens walked and lookups made, 1.8
+million extra-property names across its projects, and project directories no longer than
+4096 bytes; past any of them nothing is taken from the build and the file is reported as
+not read (derived from the reading process's 180 s and 2048 MiB limits, a quarter of each,
+and pinned by hostile inputs under 1 MB).
+
+**Forms read since 0.29.317** (checked against Gradle 9.9.3 on fixtures of each form, and
+measured by an oracle run of Gradle 9.9.3 on 16 real builds: no right row became wrong or withheld, and
+no file became unread).
+
+- **Kotlin's positional dependency arguments.** `implementation("g", "n", "1.0")` (the
+  Kotlin DSL's `group, name, version, configuration, classifier, ext` and a configuring
+  lambda, named arguments among them) is read as `implementation(group = "g", name = "n",
+  version = "1.0")`: the same row, version and reason. It is read only where a
+  configuration's own name calls it: `implementation`, `api`, `compileOnly`,
+  `runtimeOnly`, `annotationProcessor`, `kapt`, `ksp`, a source set's `<set>Implementation`
+  and the like, and the string-invoked `"implementation"(..)`. A call of another name (a
+  helper the build defines, `logger.lifecycle(..)`) declares nothing. One notation followed
+  by a lambda in the parentheses (`implementation(libs.x, { .. })`), or by a trailing
+  comma, is that one dependency. A group or name the reader cannot read is read as in the
+  string form `"g:n:1.0"`, in the named form too: a catalogue's entry, or a name of no
+  value known (a loop's variable, a local given two values, a Groovy local holding `null`), leaves
+  the build file unread; any other (an expression, `grp as String`) gives no row, never a
+  row with no group. A literal `null` is an argument not given, in every form; in Kotlin a
+  `null` group or name gives no row (Gradle refuses the build). A `.kts` file is
+  read as Kotlin also where it is read on its own (the name inventory, a file whose project
+  is not known). In a Groovy build file the same text is several notations, which Gradle
+  refuses, and gives no row.
+- **Build files the settings name.** A project's build file whose name the settings give it
+  is read as that project's build file: `project(':a').buildFileName = 'a.gradle'`,
+  `rootProject.buildFileName = 'main.gradle'`, and the loop Gradle's documentation shows,
+  `rootProject.children.each { p -> p.buildFileName = "${p.name}.gradle" }` (Kotlin:
+  `forEach { it.buildFileName = "${it.name}.gradle.kts" }`), which names the root's direct
+  children included before it (not a grandchild, not a project included after the loop,
+  as Gradle runs it). Any other mention of the word `name` in such settings (a rename by
+  `name =`, `setName(..)` or a loop assigning names, among others; `rootProject.name = ..`
+  alone is read) leaves the whole loop unread, for every child: each child's default
+  `build.gradle` is read, as before 0.29.317 (the known difference below on loops and the
+  word `name`). A literal name in the loop (`it.buildFileName = 'custom.gradle'`) names
+  every child's file. A file the settings name is a manifest like `build.gradle` (it is
+  recorded as not read when it is too large). Settings that name build files in a way the
+  reader does not evaluate (a scan of the file tree, a helper function, any other loop
+  body) leave those files unread, as before 0.29.317. The name inventory
+  (`repo_dependencies`) still counts only files named `build.gradle` and
+  `build.gradle.kts`.
+- **`plugins {}` entries are rows**, as `buildscript { dependencies { classpath .. } }`
+  ones are: Gradle puts each plugin's *marker*, `<id>:<id>.gradle.plugin`, on the
+  project's build-script classpath. The row is that coordinate, in build scope, at the
+  version written (`id 'x' version '1.0'`, `id("x").version("1.0")`, `kotlin("jvm")
+  version ".."` for `org.jetbrains.kotlin.jvm`), `apply false` or not; or, with no
+  version written, at the version the settings' `pluginManagement { plugins { } }` gives
+  (a `val v: String by settings` there is the settings' property `v`); or the
+  catalogue's entry for `alias(libs.plugins.x)` (its `version`, `strictly` or `require`;
+  a `prefer` alone is no version, as for Gradle). Gradle's own plugins (`java`,
+  `` `java-library` ``, `org.gradle.*`) give no row. An entry gives no row when the
+  project or an ancestor already asks for that plugin (it is on that classpath; Gradle
+  configures every ancestor first, `evaluationDependsOn` included), a version written or
+  not; an entry gives none either when it names a precompiled script plugin of `buildSrc`
+  or of an included build, a version written or not, and an entry with no version gives
+  none when nothing gives it a version (a plugin of an included build). The
+  Kotlin DSL's own `` `kotlin-dsl` ``, `` `embedded-kotlin` ``, `` `kotlin-dsl-base` ``
+  and `` `kotlin-dsl-precompiled-script-plugins` ``, and `embeddedKotlin("x")`, are rows
+  whose version, the one that ships with the Gradle that runs the build, is withheld; so
+  is a version the reader cannot read, and one that is not one version (`1.+`, a range).
+  A marker is published on the Gradle Plugin Portal, not Maven Central: its libyear is not
+  looked up there.
+
+**Known differences from Gradle.**
+
+- `alias(libs.plugins.x)` into a catalogue the reader does not read (a version under a
+  condition, as in `plugin('x', 'id').version(cond ? '1' : '2')`) gives no row: the
+  plugin's id is not known. The build file's other rows are read.
+- A `plugins {}` entry with no version, where the settings include a build (`includeBuild`,
+  at the top or in `pluginManagement`) whose directory the reader cannot work out or the
+  clone does not hold, gives no row when its version is withheld too (`pluginManagement`
+  holds what the reader does not read, a resolution strategy or refreshVersions' `_`; an
+  `alias(libs.plugins.x)` whose catalogue entry has no version; or a
+  build-script classpath or `buildSrc` may hold the plugin): that build may define
+  the plugin, and Gradle declares no marker for a plugin an included build defines (Flutter
+  3.16's app template, whose `flutter_tools/gradle` build lives in the Flutter SDK). Where
+  such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's
+  `property("…")?.let { includeBuild(it) }`), or where Gradle includes the build but the
+  version is withheld for one of those reasons, this leaves out a marker Gradle does declare.
+- A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
+  `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
+  `plugins` entry the reader does not read, gives no row unless that block's `plugins`
+  list names it (then its version is withheld). This leaves out plugins Gradle does declare
+  there, rather than giving rows for plugins the build's own `buildSrc` or included builds
+  define, which Gradle never declares. A non-core settings plugin whose jar also holds
+  another plugin a project applies without a version is not seen: that entry takes
+  `pluginManagement`'s version, though Gradle declares no marker for it. So is a plugin an
+  ancestor project requests whose jar also holds another plugin a child applies without a
+  version: the child's entry takes `pluginManagement`'s version (which ids a jar holds is not
+  read; a root's `alpha version '1.0' apply false` beside a child's `beta`, where Gradle does
+  declare `beta`, has the same shape). An entry
+  with a version written there is withheld only where the settings mention
+  `resolutionStrategy`, `eachPlugin`, `useVersion` or `useModule` anywhere (a
+  `settingsEvaluated` hook too), or hold any `apply` (a script applied in any spelling may
+  hold one; `apply false` and Kotlin's `.apply { }` withhold too): those override a
+  written version, and a version `pluginManagement`'s `plugins` give an entry with none. A
+  script run without the word `apply` (`evaluate`, `invokeMethod`) is not seen. Where a
+  hook or an applied script holds the strategy or a `pluginManagement { plugins }`, an
+  entry with no version that the settings' own block does not list gives no row. A settings plugin applied through the settings'
+  `plugins { }` that sets one is not seen: the written version is stored. refreshVersions'
+  placeholder (`version '_'`) is withheld wherever it is written (the build file, a
+  catalogue entry, `pluginManagement`). So is one where a jar on a build-script classpath of the
+  project or above, or on the settings' own build script classpath (anything in the
+  settings' `buildscript { }` but its repositories), may be the plugin, and one in a build
+  whose `buildSrc` has a `dependencies` or `configurations` block, an applied script, a
+  plugin of its own (`gradlePlugin { }`, a plugin descriptor), a plugin applied that is not
+  Gradle's, its `sourceSets` or `jar` configured, or a build file or descriptor the reader
+  may not read (a link out of the clone) (any of them may put the plugin on every project's
+  classpath; a `buildSrc` of `compileOnly` dependencies alone is withheld too). A plugin
+  the settings' own `plugins { }` block applies gives no row in any project. Gradle
+  declares the settings' version, or no marker at all. A project that applies a plugin the
+  reader takes for the build's own logic (an entry it reads as having no version and that
+  `pluginManagement` does not list, or a precompiled script plugin of an included build)
+  has the versions of its descendants' entries with no version withheld, as that build's
+  classpath may hold them; this withholds them too where the plugin is not the build's own
+  (a plugin that a published jar an ancestor asks for holds).
+- A `plugins {}` entry with a version written, where the settings include a build the
+  reader cannot read (as above: `includeBuild(d)` of a local, a directory the clone does
+  not hold), has its version withheld, and the project is taken to apply a plugin of the
+  build's own logic (its descendants' entries with no version then give no row there):
+  that build may define the plugin, and Gradle declares no marker for a plugin an
+  included build defines, nor for a plugin its classpath carries. Where the plugin is a
+  published one, Gradle declares the written version and the descendants' markers, which
+  are withheld or left out here.
+- A `plugins {}` entry continued on the next line (`id("x")`, then `.version("1.0")` or
+  `.apply(false)` on the line below; Kotlin and Groovy continue an expression over a line
+  end before a `.`) is read with its continuation. A continuation the reader does not
+  read (a call other than `.version(..)` and `.apply(..)`, such as `.also { }`) has the
+  entry's version withheld, never the one on its first line, `pluginManagement`'s or the
+  catalogue's, also where no version is written there and Gradle declares
+  `pluginManagement`'s. An entry ended by a `;` before such a line is read the same way,
+  where Gradle refuses the script.
+- In Kotlin, a precompiled script plugin of an included build applied by its accessor
+  (`` plugins { `my-conv` } ``) is refused by Gradle ("Unresolved reference"; only
+  `buildSrc`'s script plugins have accessors). The reader takes the accessor for Gradle's
+  own plugin or a script plugin, gives it no row, and reads the build's other rows.
+- A plugin an included build defines itself (`gradlePlugin { }` there) is taken from
+  that build, and Gradle declares no marker for it: the reader gives a marker row with the
+  version written or the settings' version.
+- In Kotlin, a positional or named-argument call inside `constraints { }`
+  (`implementation("g", "n", "1.0")`, `implementation(group = "g", name = "n", ..)`)
+  is the dependency handler's, not the constraint handler's: Gradle declares a dependency.
+  The reader gives no row. Nor does the positional form of a configuration the build
+  creates itself (`jooqRuntime("g", "n", "1.0")`), a `dependencyNotation =` argument, a
+  call through `dependencies.` or `this.`, or a helper function the build defines. A
+  notation followed by a configuring action held in a `val` (`implementation("g:n:1.0",
+  noTx)`) leaves the build file unread. Two arguments are read as group and name only when
+  the second is a written string, the first a written string with no `:`, or the second a
+  `name =` argument; otherwise they are a notation and its configuring action
+  (`implementation(grp, art)` gives no row). A positional call whose first argument is a
+  call (`property("g") as String`) gives no row, and `platform(..)` followed by a
+  configuring action gives no row for the platform.
+- A settings file that applies a script (`apply from: 'gradle/names.gradle'`) is read
+  without it: projects or build-file names the script sets are not seen.
+- Where the settings name the children's files in a loop (by `${p.name}`, or one literal
+  name for every child), any other mention of the word `name` in the settings (a rename
+  of any form, `['name']`, a repository's or an included build's `name`,
+  `gradle.ext.name`, `rootProject.setName`, a read of `project.name`), any
+  `buildFileName` or `projectDir` outside the loop itself, and any `apply` in them leave
+  the loop unread, as before 0.29.317: a rename is not followed, so none is assumed
+  absent. The files the loop would name are not read, nor a file named before the loop;
+  a child's default `build.gradle` is read, as before 0.29.317, though Gradle reads the
+  named one. `rootProject.name = ..` alone is read as the root's name. A rename that never
+  writes the word (a name built from strings, reflection,
+  `Eval`, a local named `rootProject`) is not seen.
+- In an interpolated coordinate, a bare `$name` followed by more text in another string
+  (`"com.x:$n" + "x:1.0"`) is read as the longer name (`$nx`), and Kotlin's `"$n.core"` is
+  read as Groovy's property path: a wrong value where that name is known, no row where it
+  is a loop's variable. The same as before 0.29.317.
+- A build-file name the settings give in a form the reader does not read (a value it
+  cannot read, `setBuildFileName(..)`, a loop over a file tree, a `findProject(..)`
+  result) is not seen: the project's `build.gradle`, where there is one beside the named
+  file, is read as its build file, as before 0.29.317. An unread build script of the root
+  or of a parent is read as declaring nothing for its subprojects (the same as any build
+  file the reader leaves unread above them).
+- A map entry by subscript in a dependency's named arguments (`group: lib['group']`)
+  is not read: the dependency gives no row.
+- In a process with a memory limit, a Gradle file the evaluation opens is refused when
+  reading it could pass the memory left (`collection.manifest_read_memory_mb`), and the
+  build files depending on it are reported not read. Files other than `*.gradle`
+  (`*.gradle.kts`, catalogues, `gradle.properties`) are priced at the costliest
+  unmeasured manifest, so at a limit far below the default they are refused sooner than
+  their real cost would need.
+- Map notation given as one argument (`implementation([group: 'g', name: 'n', version:
+  '1.0'])`, a list of such maps, or a map held in a variable: `def m = [..];
+  implementation m`) gives no row.
+- A dependency given as a quoted entry of a map held in a variable
+  (`Map m = rootProject.ext.deps; implementation m.'json'`) gives no row: the form is not
+  read (found by an oracle run of Gradle 9.9.3 on Open-MBEE's sync-service, whose build
+  files are all of this form).
+- A plugin published on a repository is taken to set no project property a declaration
+  reads; only the build's own plugins (in `buildSrc`) are treated as unknown code.
+- A declaration under a condition the reader cannot decide is stored with its version, as a
+  declaration of the file (Gradle may or may not make it).
+- Both branches of an undecided condition setting the same value leave the name unknown.
+- The dependencies a precompiled script plugin of `buildSrc` declares are not stored as
+  rows of the build files that apply it.
+- Every `gradle/*.versions.toml` is read as a catalogue; Gradle imports
+  `libs.versions.toml` alone unless the settings file names the others.
+  `defaultLibrariesExtensionName` is read when it is a literal (assigned, or given to
+  its `.set(..)`, `.value(..)` or `.convention(..)`, the last only when no name is set;
+  inside `dependencyResolutionManagement { }`, `settings.dependencyResolutionManagement
+  { }` or its `versionCatalogs { }`): `libs.versions.toml` is imported under that name,
+  and `libs` is not imported then (unless the settings create a `libs` catalogue). A name
+  the reader cannot read (a variable, a concatenation, a provider such as
+  `providers.gradleProperty(..)`, or a literal set under a condition it does not decide)
+  may be `libs` or any other: a build file that names `libs`, or one of the other
+  `gradle/*.versions.toml` catalogues, is not read; so is one that names, as a
+  dependency, a name of a catalogue's form that no local, project property or other
+  catalogue answers and whose entry `libs.versions.toml` has (`coords.kx` beside a file
+  that declares `kx`; `coords.w` beside one with no `w` is read as what holds `coords`,
+  since Gradle fails where `coords` is the catalogue). A catalogue the settings create
+  may then be the default one: it is read as its block says, unless it declares a
+  library or a bundle alias the file declares too, a plugin the file declares too whose
+  `.versionRef` names no version of its block, a bundle member or a plugin's
+  `.versionRef` that only the file has, or is itself a `from(..)`; each of these leaves
+  every build file that names it unread. A build file that names through it an entry
+  only the file has is not read either. A library of its block whose `.versionRef` names
+  a version only the file has is stored without a version (`value_not_read`; Gradle
+  takes the file's version if the catalogue is the default one, and refuses it
+  otherwise); its other rows are read. A catalogue the settings create under the default
+  catalogue's name is the one Gradle adds `libs.versions.toml` to, and it is read as
+  Gradle builds the two: a version both declare is the block's, a library, a bundle or a
+  plugin both declare is the file's (aliases normalized), and a bundle's members and a
+  plugin's `.versionRef` are looked up in the two together. Gradle adds the file's
+  libraries and plugins before its versions, and resolves the block's entry it replaces
+  then: one with a `.versionRef` that the block's own versions do not declare (a version
+  only the file has among them) makes Gradle refuse the catalogue, and every build file
+  that names it is not read. One that is itself a `from(..)` (Gradle refuses it) leaves
+  every build file that names it unread.
+- A catalogue answers for a name only when nothing Gradle looks at first holds it. In a
+  Groovy script that is a local variable in scope where the name is read (one declared
+  inside an earlier block is not; a typed declaration such as `Map libs = ..` is a local
+  as `def`'s is; a loop's variable and a closure's parameter are locals of their block,
+  and a closure that runs later, such as `afterEvaluate`, does not see a local declared
+  after it), or the project's own extra property or `gradle.properties` entry. The same
+  holds for a name read through the project (`project.libs.x`, `it.`, a block's
+  parameter), locals aside. A catalogue Gradle imports (`libs.versions.toml`,
+  under the name `defaultLibrariesExtensionName` gives it, or one the settings file
+  creates) is an extension of each project from that project's evaluation on: an
+  ancestor's extra property comes after it, but in a block the root runs on a child
+  before the child is evaluated, the child has no catalogue yet and the root's own extra
+  property answers first. A closure Gradle runs later is read where it is written, but
+  which projects are evaluated is what holds when it runs: in one Gradle runs once every
+  project is configured (`gradle.projectsEvaluated`, `gradle.taskGraph.whenReady`,
+  `gradle.buildFinished`, a task's `doFirst` and `doLast`, and a block run from one) the
+  project's own extra property comes first, then the catalogue; in another
+  (`plugins.withId`, `pluginManager.withPlugin`, `plugins.withType`, lazy task
+  configuration, `gradle.afterProject`, a closure kept in a variable) the same. Such a
+  closure read in the project's own script, or in an `afterEvaluate` (an `afterEvaluate`
+  inside such a closure too), runs once the project's evaluation has begun, and no
+  ancestor's property answers for the catalogue there. One a block of another project
+  runs on a project whose evaluation has not begun (the root's `subprojects { }`) may run
+  before it, where an ancestor's property of the name answers: an extra property or a
+  `gradle.properties` entry the reader read leaves the build file unread, and so does a
+  write the reader does not model that may have set one (a computed name such as
+  `ext["${k}"] = v` or `props.each { k, v -> ext[k] = v }`, or a write it does not read
+  onto the name itself), said in its own words. A task's configuration closure
+  (`tasks.register`, `named`, `withType`, `configureEach`) keeps that rule wherever it is
+  read: when, and whether, Gradle runs it is not modelled. The properties such a closure
+  sees are the ones the projects held where the reader read it, not when Gradle runs it:
+  a child's own extra property that the child's script sets is not seen from the root's
+  `gradle.projectsEvaluated` block, and the catalogue answers there instead. In
+  `afterEvaluate { p -> .. }` the parameter is the project: `p.dependencies { }` is its
+  dependencies block and `p.libs` its catalogue. A closure that names its parameter has
+  no `it` of its own: `it` there is an enclosing closure's, and where none gives one
+  Gradle fails ("Could not get unknown property 'it'"), so a block written on `it`
+  inside such a closure (`afterEvaluate { p -> it.dependencies { } }`) leaves the build
+  file unread. In `gradle.projectsLoaded { g -> }` the parameter is the Gradle object,
+  not a project. A dependency written as a
+  catalogue's entry that the reader cannot resolve leaves the build file unread: through
+  a receiver it does not know (a closure's parameter inside a closure of another object,
+  as in `p.afterEvaluate { }`, `p.plugins.withId { }` or `gradle.afterProject { p -> }`),
+  or whose catalogue's name is held by a value it does not read as a coordinate (a loop's
+  element, a closure's parameter, a local or property of that name). An entry no
+  catalogue has names nothing (Gradle fails on it).
+  An ancestor's extra property hides a `gradle/*.versions.toml` that Gradle would not
+  import, so such a file never overrides a real property of the same name. An imported
+  catalogue the reader does not read as Gradle does (a settings block in a form it does
+  not read; the renamed default catalogue beside a `gradle/*.versions.toml` of the new
+  name; the cases of the default catalogue's name above) leaves every build file that
+  names it unread. In a Kotlin script the accessor is a static extension property, and
+  only a Kotlin local hides it. A catalogue version is read only through `.get()`:
+  `${libs.versions.x}` without it is a provider, not a version, and the dependency is
+  stored with no version (`value_not_read`). Aliases are matched as Gradle normalizes
+  them (`-`, `_` and `.` alike). Gradle accepts two aliases
+  that normalize alike, with a warning, and keeps one of them by an order of its own,
+  not the file's. Which one it kept is left unknown: two versions that disagree leave
+  what names them without a version; two libraries of one coordinate keep their row,
+  without a version when they disagree or when either has a `version.ref` (Gradle
+  refuses such a catalogue only when the alias it drops has the `version.ref`, and
+  builds it otherwise); two libraries of different coordinates, and two bundles that
+  name different libraries, give no row. Gradle refuses a `version.ref` to no version
+  and a bundle that names no such library; in a `.toml` file what they declare is
+  stored without a version (the settings DSL: below, where such a bundle or a plugin's
+  reference leaves the catalogue unread).
+- The settings DSL for catalogues reads `version`, `library`, `bundle`, `plugin` and
+  `from` with literal arguments, with or without parentheses: a plugin with `.version(..)`
+  or `.versionRef(..)` (plugins are not dependencies; its alias is checked as Gradle
+  checks it), a bundle's list as Groovy's `[..]` or Kotlin's `listOf`, `mutableListOf` or
+  `arrayListOf`. Every block of one catalogue's name (`tools { }` twice, or
+  `create('tools') { }` then `tools { }`) is read into the one catalogue Gradle builds,
+  in the order they run: a version declared twice (aliases normalized) keeps the first;
+  a library, a bundle or a plugin declared twice keeps the last, and Gradle refuses the
+  catalogue when the one it replaces has a `.versionRef` to a version not declared by
+  then. These leave that catalogue unread, and every build file that names it is not
+  read: a second `create(..)` or `register(..)` of a name the settings made already
+  (Gradle refuses it); a `from(..)` beside any other statement of the catalogue, in its
+  block or another (Gradle builds both, which the reader does not model); an entry
+  declared twice where one of the two is under a condition the reader does not decide;
+  a rich version (`strictly`, `prefer`, a `.version { }` block); an argument
+  that is not a literal (a variable, an interpolated string, a list with type arguments
+  such as `listOf<String>(..)`); a chained call written without parentheses (`plugin 'kt',
+  'id' version '1.0'`); a plugin with neither `.version` nor `.versionRef`, or with
+  `.withoutVersion()`, a bundle that names no library of the catalogue, and a plugin's
+  `.versionRef` to no version of it (Gradle refuses each; for the default catalogue's
+  name the catalogue is the block with `libs.versions.toml` added); any other statement
+  (a condition, a loop, a variable). A catalogue made by a form the reader does not read
+  (`maybeCreate('x')`, `create('x', { .. })` with the closure as an argument) is not read
+  either. An alias Gradle refuses refuses the build, and so does a catalogue file that
+  declares a key or a table twice (Gradle's TOML parser refuses it).
+- A loop in a dependencies block whose body can declare an external dependency
+  (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`),
+  and a Groovy list held by a local or an extra property
+  and given to a configuration (`def deps = ['g:a:1.0']; implementation deps`), leave
+  the build file unread. Gradle declares a row for each element; the reader does not
+  iterate (0.29.314 read such loops and lists once per element, and 0.29.315 takes that
+  out: elements holding a `:`, elements differing only in version, expressions over the
+  element, `return` or `break` in the body and lists changed through another name gave
+  wrong or dropped rows). The loops recognised are `each`, `forEach`, `eachWithIndex`,
+  `forEachIndexed` and `times` followed by their closure. A `for` with a braced body is
+  entered once, with its variable unknown: a group or name through the variable (`for (d in
+  ['a', 'b']) { implementation "g:$d:1.0" }`) leaves the build file unread, a version
+  through it (`implementation "g:a:$d"`) leaves that row with its version withheld, and a
+  declaration that does not use it is read.
+  **Known gaps** (their rows can be missing, with no reason recorded): other loop forms
+  (`collect`, `upto`, `reverseEach`, Kotlin's `repeat`, `map` and `run`, `with`,
+  `.each({ .. })` and `.each() { .. }`, a `for` without braces), a statement that
+  declares through `println`, `print`, `def`, `val`, `var`, `return` or `assert`
+  directly in a `dependencies { }` block or in a braced `for` body (`println(implementation
+  'g:a:1.0')`, `def d = implementation 'g:a:1.0'`), a helper function of the build that
+  declares, called directly in a `dependencies { }` block or a braced `for` body,
+  `configure(project(..)) { implementation .. }`, and a `switch` or `synchronized`
+  block directly in a `dependencies { }` block or a `for` body (its block is not
+  entered). A loop body, local or extra property
+  that gives a configuration the repository's own `project(..)`, `files(..)` or
+  `fileTree(..)` is read as declaring nothing, but can still declare: through a
+  configuring closure after the call, a function or closure of the build named like the
+  configuration, `project` or `files`, or a call inside the arguments; those rows can be
+  missing. Also missing: a list read by element,
+  spread or interpolated (`deps[0]`, `deps.first()`, `implementation(*deps)`,
+  `implementation "$deps"`), a whole coordinate held by a name and interpolated alone
+  (`def x = 'g:a:1.0'; implementation "${x}"`), an entry of a local that is not a
+  literal map (`new HashMap()`, `mutableMapOf<..>()`, `.toMutableMap()`), a map read by
+  a method (`v.get('kx')`, `v.kx.toString()`, Kotlin's `getValue`), and map notation
+  whose name or group the reader cannot evaluate (`name: n` with `n` computed; since
+  0.29.317 no row is given then, never one with no group). **Known wrong values**: a value
+  holding a `:` interpolated into one part of a coordinate (`def g = 'g:q';
+  implementation "${g}:2.0"`) is split where the text is, not where Gradle splits the
+  result; a write into a local map's entry inside a configuring block (`dependencies {
+  v.kx = 'g:q:2.0'; implementation v.kx }`) is not seen, and the entry's earlier value
+  is read; and a local map's entry written inside `ext { }` is taken as the project's
+  `ext` map's, so `project.v.kx` reads it where Gradle reads the project's own. A local map's entry is the map's own: where the map is visible and its entry
+  is not known (a computed key), the file is not read, and the project's value of the
+  same name is never taken.
+- A dependency held by a value the reader does not read leaves the build file unread: a
+  local, or an extra property whose write it read, with no value known (`def lib =
+  libs.kx`, `ext.lib = libs.kx`, Kotlin's `val lib = libs.kx`, a local of a closure
+  Gradle runs later), a loop's variable or a loop over values it does not iterate, or
+  whose body can declare an external dependency, in a dependencies block, a closure's
+  parameter, a Groovy list given to a configuration, Kotlin's list given to a
+  configuration (Gradle refuses it), an expression over a catalogue's entry
+  (`libs.kx.get().toString()`, a call given one), and a string that interpolates a
+  catalogue's entry, or a name whose value it does not read, where its group or name
+  stands (`"${libs.kx.get()}"`, `"g:$d:1.0"` in a loop it does not iterate). A value
+  that can hold no external coordinate is read as declaring none: a local or an extra
+  property that is the repository's own project or files (`project(..)`, `files(..)`,
+  `fileTree(..)`), and a loop (`each`, `forEach` and the others above) whose body only
+  gives a configuration those, or is empty (a control-flow word such as `if` or `when`
+  over them, a `return` or an `assert` is not a configuration, and holds the file). Anything else in such a body may declare,
+  and leaves the file unread: `apply from:` (the script can declare anything), a
+  statement led by `def`, `val`, `var`, `return` or `assert` (`def d = implementation
+  "g:a:1.0"` declares), and any `println` or `print` (a template, a command expression
+  in parentheses such as `println(implementation 'g:a:1.0')`, a getter or a local
+  closure named `println` can declare). An entry of a
+  map is read (`coords['w']`, Kotlin's `coords["w"]!!`). Any other value gives no row,
+  as before: a name only a write the reader does not model may hold, one nothing holds
+  (`projects.core`, a plugin's extension), a call (`project(..)`, `files(..)`, a helper
+  function of the build), and a string whose group or name is a value it cannot read
+  and that no local or property holds (a group a plugin may set, a name given two
+  values).
+- Lock state answers for the configurations of the Java plugins
+  (`implementation`, `api`, `compileOnly`, `runtimeOnly`, the test ones,
+  `annotationProcessor`); a configuration of another plugin (Android variants, Kotlin
+  multiplatform) keeps its declared version. The script classpath's
+  `buildscript-gradle.lockfile` is not read.
+- A Spring BOM's property that the project was given more than one value, or one not read,
+  is not known (`value_not_read`): when Spring's plugin reads it is not modelled.
+- A name written `$x.y` with no map `x` is read as the property `x.y` (Gradle fails).
+- Project names with letters whose case mapping differs between Java's and Go's Unicode
+  tables may order differently.
+- A `.gradle.dcl` (declarative) script is not read.
+- `hasProperty`, `findProperty` and `property` of a name the project's extra properties
+  and property files do not hold are not known (the name may be a task, an extension or a
+  convention of the project): a condition or a fallback written with them leaves what it
+  decides unknown.
+- A declaration in a closure Gradle runs later or never (`plugins.withId`,
+  `pluginManager.withPlugin`, `tasks.register`, `named`, `withType`, `configureEach`,
+  `doFirst`, `doLast`, a closure assigned to a name) has no version; what it sets is not
+  known from there.
+- A plain assignment in a closure of another object (`java { }`, `dependencies { }`,
+  `configurations { }`, a task's closure) to a name the project holds leaves that name
+  unknown: Gradle sets the closure's delegate's property when it has one, else the
+  project's. A write through an object the reader does not know (a loop's element, a
+  receiver that is not the project) leaves that name unknown on every project that holds
+  it; a statement that reaches the extra properties another way
+  (`extensions.getByName('ext').set(..)`, `getExtensions().getExtraProperties()`,
+  `metaClass`) leaves every name of the project unknown.
+- A declaration that a block runs on several projects is one row: when the projects give
+  it different versions, the row has none.
+- `providers.gradleProperty(..)` is not read.
+- A name a write the reader does not model can reach is not known for the whole build
+  once that write's file is read, even where Gradle would still have the value before it
+  (a read earlier in the file, another project); a closure stored in a variable and
+  called later is not run (what it sets and declares is not known).
+- A project's `version` with no write is not known once a plugin other than Gradle's own
+  is applied to it, even a plugin that leaves it alone.
+- `replace`/`replaceAll` on a name not known to be a string (an extra property holding a
+  version, say) is taken to change it.
+- Every file and directory of the build is reached through Go's `os.Root` on the clone's
+  root: the kernel resolves links (its own `ELOOP`, `ENOTDIR`, `..` as it defines it) and
+  `os.Root` refuses any name or link that leaves the root, without looking at anything
+  outside. A directory reached through a link is opened from the clone's root in one call
+  (at most 8 links, Go's `rootMaxSymlinks`) and a name in it is one more call, so a path
+  follows at most 16 links, under the kernel's 32 (macOS) or 40 (Linux). Refused, so not
+  read: a path that goes out of the clone and comes back in, an absolute link (even to a
+  file inside the clone), a path through more links than that, a path longer than the
+  platform's `PATH_MAX` (1024 on macOS, 4096 on Linux), and anything the kernel refuses.
+  Only a name that is not there is absent, and a file where a directory is asked for is
+  not there as a directory; any other error (a descriptor limit, a permission, an I/O
+  error) leaves the build unread. A file is one project's build file by its path; when
+  the path goes through a symbolic link, by the file it leads to (the clone's root says
+  which file that is, so a read through up to 16 links has its file). Known difference:
+  one build file that two projects reach, one of them through a symbolic link (a link to
+  another project's build file, or a link and a hard link: git never checks out hard
+  links), is given to the first of them in Gradle's order, where Gradle tells the two
+  paths apart.
+- The directories lookups land on are kept open while the build is read, so a deep
+  directory is not walked again for each name in it. A directory held open holds every
+  directory above it in the kernel (a vnode on macOS, a dentry on Linux), so the bound
+  counts the directories held, each once (the directories on the way to one are kept
+  too: they are held by it anyway, and the walk up from a build file to its build then
+  opens each directory once): at most 4,096 per reading (fewer when the
+  process may hold fewer than 16,384 descriptors). A directory reached through a link is
+  never kept. On macOS the vnodes come from one table for the whole machine
+  (`kern.maxvnodes`, 263,168 on the machine measured): the manifest children running at
+  once on one host hold at most children x 4,096 of it (40 children: 163,840), and the
+  host's other processes need the rest; on Linux there is no such table, and 4,096 dentries
+  are a small amount of kernel memory. A reader that kept every directory it opened ran a
+  macOS machine out of vnodes (3,000 projects each 120 directories deep), and every
+  process on it got `ENFILE`.
+- Every step of that resolution (an open of one name) is charged to the build's work
+  bound at its measured price, which grows with the directory's depth; past the bound the
+  build is not read at all, as for the other bounds. A call that follows a link is priced
+  before it is made by walking it as `os.Root` will (each link's target, `..` restarting
+  from the root), so a short path whose links re-walk a deep tree is charged for what it
+  costs; that walk only prices, it decides nothing about which file a path names. A
+  directory walked below (`buildSrc/src`) is opened once and every name below it reached
+  from there. The calls made before a build is evaluated (the walk up from a build file to its
+  build, finding the build's root, a file's place in the build) are charged to the same
+  bound for the whole reading.
+- `replaceAll` with two arguments on a name not known to be a string, and `it` inside
+  `with` on the project's extra properties, are taken to write.
+- A project's build file named with `buildFileName` other than `build.gradle` or
+  `build.gradle.kts` is read only where the settings name it in a form the reader
+  evaluates (since 0.29.317) and change it nowhere else: any other `buildFileName`,
+  `setBuildFileName`, `projectDir` or `setProjectDir` in the settings (a `findProject`, a
+  setter, an undecided `if`, a hook, a loop the reader does not read, a later run of the
+  same statement it cannot decide), an `apply` or a `return` makes the reader read the
+  names as 0.29.316 did: only `project(':x').buildFileName` counts (its
+  script runs as the project's, a file other than `build.gradle` or
+  `build.gradle.kts` is not read as a manifest, and the default file beside it is not
+  read as the project's build file: its rows have no version); a
+  name given as the root's or by a loop is the default again. Each file the settings named
+  in a form the reader evaluates, but which it does not read in this fallback, is reported as
+  a failed manifest, so its earlier rows are kept rather than deleted (since 0.29.322).
+  Settings that write a name the reader holds in a form it does not apply (a closure, a
+  method, `try`, `settings.with`, a literal-named `set`, `setProperty` or subscript, a typed
+  declaration, a call on a list other than a read, the list passed to another call) fall
+  back the same way, including an `ext` write inside a block with its own `ext`
+  (`dependencyResolutionManagement`, `buildCache`) and a `sort()` or `unique()` of a list.
+  A `hasProperty` in the settings is known only for a `gradle.properties` name: of a local,
+  or of a property set only under an undecided condition, it is undecided (since 0.29.322;
+  before, it was taken as present). `new File(rootProject.projectDir, ..)` is taken from the
+  build's root, not a moved root project's directory.
+- A `.gradle` file under an included build's `src/main/groovy` (or a `.gradle.kts` under
+  `src/main/kotlin`) is taken for a precompiled script plugin of that build whether or not
+  the build applies `groovy-gradle-plugin` or `kotlin-dsl`: a `plugins {}` entry with that
+  id then gives no row, where Gradle declares the published plugin. An included build's own
+  `buildSrc` is not taken for that build's plugins.
+- A `rootProject.name` the settings assign a value the reader does not read, or assign
+  under a condition it cannot decide, leaves the root's name as its directory's: a build
+  file that reads `rootProject.name` takes that name.
+- A build-file or project name set through a member name the settings build at run time
+  (`project(':a')."buildFile${'Name'}" = ..`, a computed subscript key, `invokeMethod`) is
+  not seen: the settings are read as if it were not there.
+- A project included under a renamed project's new path (`include 'b:c'` after
+  `project(':a').name = 'b'`) is placed in the new path's default directory (`b/c`), not
+  under the renamed project's (`a/c`) as Gradle places it; its build file there, by its
+  default name or one the settings give, is read as that project's.
+- A hasProperty of a known-absent name in the settings file is not known either, except
+  for the build's `gradle.properties` and the settings' own names.
 
 ## Maven: read as a tree (0.29.178)
 
@@ -380,13 +990,13 @@ Manifests and lockfiles are written by whoever owns the repository. A file can b
 |---|---|---|---|
 | the names or the declarations | stays as it was | the lockfile phase still runs, with nothing read: rows of lockfiles still in the clone stay, and when the names pass had listed the clone's lockfiles before the stop, rows of lockfiles that are gone are removed | `last_attempt_result` is `manifest_read_cpu_limit`, `manifest_read_memory_limit`, `manifest_read_timed_out` or `manifest_read_failed`; and, because the lockfiles went unread too, `lockfiles_unread_reason` is `lockfiles_not_reached` (0.29.215: no reading of them began, so none of the four reasons above is said of them), with the caution as in the row below |
 | the lockfiles | replaced; a dependency keeps the locked version its stored lockfile row gives it, if that lockfile is still in the clone | rows of lockfiles still in the clone stay; rows of lockfiles that are gone are removed | `lockfiles_unread_reason` on the coverage record (0.29.214), an ERROR in the log naming the limit, and a caution on the repository's page; `last_attempt_result` is untouched, because the inventory was replaced |
-| nothing: the reading finished, and one or more lockfiles were too large for the memory left (0.29.215) | replaced | replaced: every other lockfile's rows are this reading's, and each lockfile left unread keeps the rows of its last reading | `lockfiles_unread_reason` is `lockfiles_too_large` (0.29.216; 0.29.215 recorded `manifest_read_memory_limit`), `lockfiles_read_at` is kept, an ERROR in the log names the lockfiles and the setting, and the caution is the third sentence below |
+| nothing: the reading finished, and one or more lockfiles were too large for the memory left (0.29.215) | replaced | replaced: every other lockfile's rows are this reading's, and each lockfile left unread keeps the rows of its last reading | `lockfiles_unread_reason` is `lockfiles_too_large` (0.29.216; 0.29.215 recorded `manifest_read_memory_limit`), `lockfiles_read_at` is kept, `lockfiles_failed` names each lockfile left unread with its size and the largest lockfile of its format the memory then left allowed (`too_large`, 0.29.306), an ERROR in the log names the lockfiles and the setting, and the caution is the third sentence below |
 
-There is a second way to the third row's reason (0.29.216): a repository whose lockfiles would store more than 4,000,000 rows. That snapshot is refused whole, so every stored lockfile row is the previous reading's, `lockfiles_unread_reason` is `lockfiles_too_large`, and the log names the row limit. The page shows the same sentence as for a lockfile too large to read, though here it is about every lockfile of the repository, memory is not the cause, and no setting raises the limit.
+A repository whose lockfiles would store more than 4,000,000 rows has a reason of its own (0.29.306): `lockfile_rows_over_limit`. That snapshot is refused whole, so nothing of the reading is stored: the lockfile rows and `lockfiles_failed` are as earlier readings left them, and lockfiles too large for memory that the refused reading may also have skipped are not listed; the log names the row limit, and no setting raises it. Its caution is the dated one of the other reasons, dated as for any of them: by the last reading that completed (or, when none is recorded, by when the stored rows were written); after a `lockfiles_too_large` reading some stored rows are newer than that date. From 0.29.216 to 0.29.305 this case was recorded as `lockfiles_too_large` and took that reason's sentence, about some lockfiles and memory, which was not true of it.
 
 The reading is tried again at the repository's next collection, not sooner. The first lockfile reading that completes sets `lockfiles_read_at` and clears the reason, and the caution goes.
 
-While a caution is up, no surface says the repository has no vulnerabilities: `clean_result` is false, and the counts are unchanged (0.29.216). The caution has three sentences. For `lockfiles_too_large` with lockfile rows stored: "Some lockfiles could not be read (reading them would take more memory than allowed). Their versions and transitive dependencies may be out of date.", with no date, because no one date is true of the stored rows. With no lockfile row stored that reason takes the "could not be read" sentence below, since nothing stored can be out of date (0.29.217). For every other reason there are two, and which one is said is decided from what is stored (0.29.215). With lockfile rows stored for the repository: "Lockfiles last read <date>; the latest read did not finish (...). Versions and transitive dependencies may be out of date.", the date being when those rows were read (rows stored before 0.29.214 carry their own snapshot's date). With none stored: "Lockfiles could not be read (...). Transitive dependencies are not checked." The reason in the parentheses is the latest reading's.
+While a caution is up, no surface says the repository has no vulnerabilities: `clean_result` is false, and the counts are unchanged (0.29.216). The caution has three sentences. For `lockfiles_too_large` with lockfile rows stored: "Some lockfiles could not be read (reading them would take more memory than allowed). Their versions and transitive dependencies may be out of date.", with no date, because no one date is true of the stored rows. With no lockfile row stored that reason takes the "could not be read" sentence below, since nothing stored can be out of date (0.29.217). For every other reason there are two, and which one is said is decided from what is stored (0.29.215). With lockfile rows stored for the repository: "Lockfiles last read <date>; the latest read did not finish (...). Versions and transitive dependencies may be out of date.", the date being when those rows were read (rows stored before 0.29.214 carry their own snapshot's date). With none stored: "Lockfiles could not be read (...). Transitive dependencies are not checked." The reason in the parentheses is the latest reading's. The sentences name no lockfile; the API's `coverage.lockfiles_unread.lockfiles` lists, for `lockfiles_too_large`, each lockfile too large with its size and limit (0.29.306), for a client to draw.
 
 **Which program the child is.** On Linux the child is started from the running program's own image (`/proc/self/exe`), which stays what it was when the file on disk is replaced; if the link can be read and cannot be started, the file on disk is started and one WARN says so (a Linux host with no procfs at all cannot start the reader: the program's own path is read from the same place). On other systems it is started from the file on disk. The request carries the asking program's version and, when the child was started from a file on disk, its build (the file's length and time; 0.29.216: not asked on Linux, where the running image itself is started, so a `touch` of the file no longer matters there; elsewhere a `touch` reads as another build until `serve` is restarted); a child that is another version or another build refuses, the reading fails as `manifest_read_failed`, and the log says once, at ERROR, that the manifest reader is another version and `serve` must be restarted. At start, `serve` runs the reader once on an empty directory and logs `manifest reader ok` with the program, version, build and limits, or `manifest reader self-test FAILED` at ERROR with advice; `serve` goes on either way. The self-test has 30 seconds (0.29.216); past that it fails with "the reader did not answer about an empty directory within 30s". `manifest reader ok` is logged at Info.
 
@@ -399,7 +1009,7 @@ While a caution is up, no surface says the repository has no vulnerabilities: `c
 | scc's rows (one a file) | bounded | 5,000,000 rows, about 1 GiB. A report of more files fails the scan through its usual failure path and nothing is written |
 | A scancode report | bounded | 256 MiB, held about two and a half times over while it is ingested. The number comes from an estimate, not from a real report. Past it the run fails |
 | A scorecard report | bounded | 16 MiB. Past it the run fails |
-| A repository's lockfile rows (lockfiles, packages, edges, the Go closure, carried rows) | bounded in rows | 4,000,000 for one repository: four times the largest snapshot of the fleets it was sized on (920,550 rows). A snapshot over it is refused whole: the previous rows stand, the reading is recorded `lockfiles_too_large` and the caution shows. No setting raises it |
+| A repository's lockfile rows (lockfiles, packages, edges, the Go closure, carried rows) | bounded in rows | 4,000,000 for one repository: four times the largest snapshot of the fleets it was sized on (920,550 rows). A snapshot over it is refused whole: the previous rows stand, the reading is recorded `lockfile_rows_over_limit` (0.29.306; `lockfiles_too_large` before) and the caution shows. No setting raises it |
 | One lockfile's parsed entries and edges | NOT bounded by a number of its own | Grows with the largest lockfile the reader's memory limit lets it read. Measured before 0.29.216: 556 MiB for a 60 MB `pnpm-lock.yaml`; a limit of 1024 MiB reads a `pnpm-lock.yaml` of at most about 22 MiB, and the 2048 default of 0.29.217 one of about 44.5 MiB, at which nothing was measured |
 | The names and declarations of a repository's manifests | NOT bounded by a number of its own | Held whole until the analysis ends. Grows with the count of manifests and declarations. Measured at a limit of 1024 MiB, the default until 0.29.217 (not measured at 2048): 507 MiB of names, 347 MiB of declarations |
 | One batch of the git log (500 commits) | NOT bounded in bytes | A commit holds a row for every file it touched. Measured: 963 MiB for one batch |
@@ -413,6 +1023,27 @@ Bounding a worker's memory as a whole (SBOM generation, the scan's targets, code
 **A pom that is not known.** A managed version is taken from a parent or a BOM only if every pom Maven would consult before it is known not to manage the artifact. A parent or BOM is looked for at its `relativePath` and then by its coordinates, before any package repository is asked. From 0.29.216 the lookup by coordinates is only among the poms of a build: the poms joined by `<modules>` entries, in either direction. Two builds are looked in: the build of the pom that names the coordinates, and (0.29.217) the build of the pom being read. The second matters for a parent that is used through `relativePath` and that no pom lists as a module: by the first rule alone it is a build of its own, and a BOM it imports from the build its child belongs to was not found. This stands for what Maven resolves without a repository, the projects of the build being run; which build Maven is run on is not known here. When the two builds together hold two poms with the coordinates, neither is taken. A pom elsewhere in the repository (a test fixture, an example, an archetype template, a vendored build) is never taken, whatever coordinates it gives itself; 0.29.215 took any one pom of the repository with the coordinates, and a fixture that called itself a published parent had its versions stored. A pom fetched from a repository is part of no build of the clone, so its parent and its imports are asked of the repositories and nothing of the clone is taken for them. A repository whose parent or BOM sits in the clone without being a module of the build now gets the published pom, or `inherited_not_found`.
 
 A pom whose content is not known withholds: its lookup failed; its repository is refused; it was never asked for (a snapshot, a version range, `LATEST` or `RELEASE`, a coordinate that cannot be resolved or that no request can be built from, no repository configured, a repository the build declares that is not asked: `http`, credentials, `mavenLocal`, or `collection.declared_repository_fetch` off); it is in the build and could not be read (poms declared ISO-8859-1, Windows-1252, US-ASCII or XML 1.1 are read; other declared encodings, such as ISO-8859-15, are not, and withhold); two poms of the build carry its coordinates; it lies beyond a chain of 32 parents or 32 nested imports, or in a parent or import cycle. So does a pom that manages the artifact at a version it cannot give. The dependency then has no version and `version_reason` says why. A pom that every repository answered "not found" for does not withhold: that is an answer. A tree in which anything was withheld is reported not whole.
+
+**Profiles since 0.29.286.** The rules below were checked against Maven itself, and four of them were wrong before. (1) A profile is evaluated: one activated by a property is decided on the assumption that no `-D` property is given (`!x` is active, a named value is not); one activated by a file is decided from the clone, in the directory of the pom being built, and never by following a path or a link out of the clone. (2) A default profile is off when another profile of the same pom is active; a child's active profile leaves its parent's default on. (3) A profile activated by the JDK, the operating system or a property of the building machine cannot be decided from a repository: what it would change, and what a default profile beside it sets, has no version and the reason `profile_not_determined`. (4) The `<modules>` of a default profile are joined into the build. A dependency managed by type or classifier takes only an entry of the same type and classifier. The paragraph that follows describes 0.29.216 to 0.29.285.
+
+**The build's command line and the model's fields (the staged reader).** The build that is read is the one started at the root pom of the pom's build, with the `.mvn` directory that applies there. Its `maven.config` is read as Maven reads it (`-D`, `-P`, `-f`; a settings file it names makes the build unread): when a `-D` holds an `=` after the first character, its name is the text before that `=` with the characters at or below U+0020 trimmed from both ends, as Maven trims it (`-Dv =3.0` and `-D v=3.0` set `v`; a no-break space is kept), and its value is the rest as written; otherwise its name is the whole text trimmed and its value `true` (`-D==x` sets `=x`); a name that trims to nothing (`-D=`, `-D =3.0`) is one Maven does not start with, and the build is not read (logged); a one-letter option written with `=` against it takes what follows the `=` (`-D=v=3.0`, `-P=p`); an option whose value line is itself an option (`--define`, then `-Dv=3.0`) has no value, and Maven does not start; a reference in a `-D` value resolved, as Maven does when it starts, against the other `-D` options and then the JVM's properties of `jvm.config` (a reference to neither is left for the pom); `${session.topDirectory}` and `${session.rootDirectory}` in a `-D` value are resolved first, as Maven resolves them, to directories of the building machine: such a `-D` is set, its value is not written into a version (`value_not_read`), and a `<file>` activation by it is withheld; a `-D` whose value refers back to itself, directly or through others (other `-D` options, and the JVM's properties of `jvm.config` that a `-D` refers to, a `-D` of the same name standing over the JVM's), or reaches such a cycle among the JVM's properties, is a cycle Maven does not start with, and the build is not read (`value_not_read`, logged; the log names the first 32 names of the cycle and how many more there are); a cycle among the JVM's properties that no `-D` refers to is none; its `jvm.config` as the `mvn` script hands it to the JVM (line ends to spaces, `${MAVEN_PROJECTBASEDIR}` to the build's directory, words split at white space, each a pattern the shell may expand); an options file that `jvm.config` names with `-XX:VMOptionsFile` is read as the JVM reads it when it is a file of the clone no larger than a build file. A flags file that `jvm.config` names with `-XX:Flags` (the last one it names, which is the one the JVM reads) holds JVM flags and never a property (since 0.29.314; until then it was taken for a source of properties the reader does not know): one of the clone is read as the JVM reads it, and the build is not read (`value_not_read`, logged) when the file is not there, when it holds a word other than `+` or `-` before one of the flags the reader knows every JDK from 8 on takes (`UseSerialGC`, `UseParallelGC`, `UseG1GC`, `HeapDumpOnOutOfMemoryError`, `AlwaysPreTouch`, `UseNUMA`, `TieredCompilation`, `UnlockDiagnosticVMOptions`, `UnlockExperimentalVMOptions`), or when it names a collector and, with the command line's collector flags after it, not exactly one collector is on (two are refused; none, with one switched off, is refused on a machine that would choose that one); a flags file outside the clone, behind a link, larger than a build file, a directory, or named with a pattern is not read, and whether Maven starts then depends on what it holds, so the build is not read. A context whose options file or toolchains file is named by a path of the start directory is that directory's alone, not every directory's below the `.mvn`. A build whose `maven.config` names a settings file (`-s`, `--settings`, `-gs`, `--global-settings`, in any of the forms the reader's option parser takes, with any value or none, the first or a later one), or moves where Maven looks for its own (`-Duser.home`, `-Dmaven.conf`, by any spelling of `-D`), is not read: every row that rests on its command line is withheld (`value_not_read`, logged, the log naming the option that did it). A settings file is interpolated whole against the command line, the JVM's properties and the building machine's environment before it is parsed, and what it decides depends on all three; every attempt to model it stored versions Maven does not give, so the reader does not read one. A pom such a build and another build both build is read with each, and what they do not give alike is withheld. The settings of the building machine (`~/.m2/settings.xml`, the installation's `conf/settings.xml`) are not read by this reader, which answers for a build that has none of its own: what they would change is the building machine's. A build Maven does not start with gives no row a version (`value_not_read`, logged): an option `mvn --help` marks UNSUPPORTED (`-llr`), a builder other than `singlethreaded` and `multithreaded`, a `--color` other than `auto`, `always`, `never`, a `-T` of 0 or less, a toolchains file that is not there, an `extensions.xml` Maven's reader refuses (text between its elements, an element it does not know, an extension without a version), a pattern in an option whose value the JVM refuses as written (`--add-opens=*`, `--add-modules=ALL-*`, `-esa*`; `-ea:*`, `-verbose:gc*` and `--enable-native-access=ALL-*` are taken), `-Duser.dir`, an options file that is missing or that the JVM refuses, and a `jvm.config` `-D` (in its own words, in an options file of the clone, or with a pattern) of `java.home`, `java.system.class.loader`, `java.nio.file.spi.DefaultFileSystemProvider` or `jdk.module.main`, with any value, an empty one included (the JVM or Maven does not start; since 0.29.313). A `jvm.config` `-D` with which whether the JVM starts depends on the JDK the build runs on withholds every row that rests on the build's command line (`value_not_read`, logged; since 0.29.313): `java.security.manager` with any value or none (Maven 3.10.0 runs on JDK 8 and later; JDK 8 and 11 load any value but an empty one or `default` as a class, `allow` and `disallow` included, and JDK 24 and later refuse every value but `disallow`), and `java.ext.dirs` or `java.endorsed.dirs` with a value that is not empty (JDK 9 and later refuse it wherever it stands; one written empty, with no value, or as two double quotes, `""`, which the JVM takes for empty, is taken; two single quotes are refused). The two double quotes are the property's value then, which Maven refuses in a version: such a property is set, and a version that rests on it is withheld (since 0.29.314). A `-Dmaven.conf` or `-Duser.home` of `jvm.config` moves where Maven looks for its configuration and its own settings files (Maven may start with another `conf` directory, and reads the settings under it or under the other home): what such a build decides is withheld. What only the JVM's properties decide is withheld when the options file is outside the clone, a link or larger than a build file, or a `-D` name holds a pattern, and then a `-D` of `maven.config` whose value refers, at once or through what `jvm.config` sets, to a name that such a file or pattern may set withholds the build (`value_not_read`, logged with the `-D` and the name; since 0.29.313): what is not read may set that name to a value that refers back, a cycle Maven does not start with. A name is not one of those (since 0.29.314) when a `-D` of `maven.config` sets it, when it is `${session.topDirectory}`, `${session.rootDirectory}` or a name the machine sets after `jvm.config` (below), when `jvm.config` sets it after every file and pattern that may set it (the JVM takes the last `-D` of a name, and takes an options file's options and a pattern's expansion at its word's place; the value written there is followed for a cycle, as written), or when no pattern's literal start begins it (`-Dz*` makes only names that begin with `z`; an options file that is not read may make any name); a later word that the JVM refuses on every machine (`-version`, a word that is no option, `-Duser.dir`, a value option followed by a word that starts with a dash, `--add-modules=-x` and the like, `-cp=x`, `--source`) still withholds the build. A backslash in `jvm.config` makes the build's command line the machine's: the `mvn` script writes the file with the shell's `echo`, which reads a backslash as an escape in some shells and not in others, each its own way, so everything that rests on the command line is withheld (`value_not_read`) and logged; the words before it are read for a refusal; a pattern in a word that cannot become a `-D` (`-Xlog:gc*:file=gc.log`) changes nothing; a `-D` whose value is the build's directory, or holds a pattern after its first character, is set on every machine (one whose pattern is its first character may be set to nothing), and in each case the references written around the directory or the pattern are still followed for a cycle, as Maven follows them (the shell leaves a pattern that no file matches as written). A property that the `mvn` script sets after `jvm.config`'s options (`maven.home`, `classworlds.conf`, `library.jline.path`, `org.jline.terminal.exec.redirectPipeCreationMode`, `maven.multiModuleProjectDirectory`), or that the JVM sets after its command line on every machine (`java.version`, `java.class.path`, `sun.java.command`), is the building machine's whatever `jvm.config` writes: such a `-D` sets nothing and is no step of a cycle, and a version that rests on the property is withheld (`value_not_read`). `maven.conf` is set on every machine (Maven's launcher sets it to the installation's `conf` directory): a profile activated by its presence is on, and one activated by its absence off (since 0.29.314; both were not determined before). A property the JDK sets again on some virtual machines but that is not shown to be set again on every one (`java.vm.version`, `java.vm.name`, `java.vm.vendor`, `java.vm.info`, `java.vm.compressedOopsMode`, `java.vm.specification.version`, `java.vm.specification.vendor`, `java.vm.specification.name`, `jdk.debug`, `java.runtime.version`, `java.runtime.name`, `java.version.date`, `java.class.version`, `java.specification.version`, `java.specification.vendor`, `java.specification.name`, `java.vendor`, `java.vendor.version`, `java.vendor.url`, `java.vendor.url.bug`, `native.encoding`, `sun.jnu.encoding`, `sun.management.compiler`, `sun.java.launcher`, `sun.boot.library.path`; another `java.vm.` or `java.vendor` name keeps the value `jvm.config` gives it), or that Maven sets to its own after it has resolved `maven.config`'s `-D` options and before it builds the model (`maven.version`, `maven.build.version`: set on every machine, also when `jvm.config` writes it empty; since 0.29.313), is set by such a `-D` to a value that is not known: it is never the version, and its references are still followed for a cycle. A pom two builds list, each started at its own root with its own `.mvn`, is read with what the two agree on; a property they give different values is withheld, and the pom is read with each of those builds whole, a row being the one every build gives (the builds are read one at a time, and what is held is the merged context's rows, the first build's and the one being read, whatever the number of builds: since 0.29.313, 0.29.312 held every build's rows at once, 14.3 GB for 1,024 tops over a pom of 32,000 dependencies); the modules an aggregator's profiles list are decided in the context of the build that reaches it, and a root that may list the module through a profile whose activation is not known is one of those builds. Builds whose whole contexts are the same are read once; a pom several builds reach is read in their merged context, and two merged contexts are the same only when the builds they merge are. The modules a build reaches are followed over the modules it lists for sure first and then over those a profile of unknown state adds, so the answer does not depend on the order they are listed in; a profile's module that the list already holds is merged into it, as Maven merges it. A top whose modules form a cycle, or whose reactor holds one pom twice (the same file by two paths, the same file listed twice, two poms the build gives the same coordinates), is a build Maven refuses and gives no answer; a second way to a pom through a profile of unknown state is not counted. Coordinates are compared as the build started at the root gives them: a group, artifact or version written as a property is worked out in that build's context (a pom's own `.mvn` is not read from there), and only for a pom that can be the same project as another of the repository at all (no part written out differs). A part that context does not give (a machine value, a profile of unknown state, a property of a pom one of whose parents was not found, even one the command line or the pom itself sets: a known over-withholding) leaves the question open only when another pom the build reaches has the same known parts; then the build's answers are withheld rather than refused or given. The work this costs is bounded at about a million profile decisions in one analysis, past which a part written as a property is not known. A pom no top builds for sure (one listed only by an aggregator in that aggregator's own directory, or only by a build that is refused) is started at in its own directory's context; which of those starts count depends only on what reaches what, never on the names of the directories: a start that another counted start reaches for sure does not count, and starts that reach each other for sure all count (they disagree, and are withheld). Those starts are bounded together at about a million poms visited; past that no pom of the repository has its command line known. A pom still left is read in its own directory's context. A module that a profile switched off in the aggregator's own directory lists is a top of its own: what it gives that the build started above it would give differently is withheld, never given wrong. A pom reached in more than 1,024 contexts, or past about a million pom-and-context pairs in one analysis, has its command line withheld (builds that differ only in the directory `${project.rootDirectory}` falls back to are contexts of their own for both bounds); past that bound every pom a later top reaches has it withheld, whether or not that top would have changed its answer. When the repository's contexts are more than a BOM may be read in within one analysis, each profile is decided by each build and what they decide alike is kept, for every pom alike; the CI-friendly names (`revision`, `sha1`, `changelist`) they give different values are not known in the BOMs they import. An unprefixed reference to a field of the model (`${name}`, `${version}`, `${parent.version}`) is the `-D` property, then the poms' properties, then the JVM's, and the field only after them (`${packaging}` is the field before a property, not before `-D`); `${project.name}` is the field. `organization` (its name and url), `scm`, `issueManagement`, `ciManagement` and the list of licenses are inherited whole: the nearest pom that writes one decides, a field it leaves out is not taken from a parent, and an `scm` without a tag has the tag `HEAD`. A profile's managed entry takes the place of the pom's entry of the same group, artifact, type and classifier whatever their scopes: a profile can make an import an entry of compile scope, and back; and an entry of a nearer pom takes the place of a parent's import of the same key before any import is read. Whether an entry of `dependencyManagement` is a BOM import is decided on its type and scope as interpolated in each model; where either rests on a value that is not known, nothing after it is taken as the answer. A `<file>` activation's `${project.rootDirectory}` is the nearest directory from the pom being built upwards that has a `.mvn` directory, else the nearest directory with a `.mvn` from the directory the build is started in upwards, else that directory itself; builds that differ only in that directory are different builds, so a pom two such builds list has such an activation decided by each build, and what they decide differently is withheld. A dependency's coordinates are its own elements, whatever order they and its `<exclusions>` are written in. An import that a profile whose activation is not known adds, removes, changes or shadows is asked each way (with every alternative a profile of unknown state may put there), once per question anywhere in the tree of imports, with a bound on how many and how long, and the version every way gives, past the same reasons, is the version. A value is trimmed as Maven trims it: the characters at or below U+0020, and no other space (a version ending in a no-break space keeps it). A dependency whose managing entry writes a version nothing gives is withheld with `value_not_read`.
+
+**When the Maven reader withholds a version (0.29.293).** A withheld version is stored as no version, with its reason; the reader never guesses. The conditions, all described above, in one place:
+
+| Condition | What is withheld | Why |
+|---|---|---|
+| The build's `.mvn/maven.config` names a settings file (`-s`, `--settings`, `-gs`, `--global-settings`, in any form, with any value), or moves where Maven looks for its own (`-Duser.home`, `-Dmaven.conf`; in `jvm.config` too) | Every row that rests on that build's command line (`value_not_read`; the log names the option) | Maven interpolates a settings file against the command line, the JVM's properties and the building machine's environment before it parses it; every attempt to model that stored versions Maven does not give |
+| A command line Maven does not start with: an UNSUPPORTED option, an unknown builder or `--color` value, a `-T` of 0 or less, a missing toolchains file, an `extensions.xml` Maven refuses, a JVM option the JVM refuses, `-Duser.dir`, a `-D` whose name is empty, an option whose value line is itself an option | Every row of that build (`value_not_read`) | Maven gives no answer for it |
+| A backslash in `jvm.config` | Every row that rests on the command line (`value_not_read`) | The `mvn` script writes the file with the shell's `echo`, which differs from shell to shell |
+| A value only the building machine gives: a JVM property from an options file outside the clone, behind a link or too large, or under a `-D` name holding a pattern; a JDK, operating-system or environment value | The values it decides | It depends on the machine that builds |
+| A pom that two root builds reach, where the builds give a value differently | The values they disagree on | The answer depends on which build is started |
+| A reactor Maven refuses (a cycle, one pom twice, two poms with the same coordinates) | No answer from that build; its poms are read from their own directories | Maven refuses that build |
+| A pom with a parent that was not found | The parts of its coordinates written as properties, even one the command line or the pom sets (a known over-withholding) | A missing parent might set them |
+| A pom read in more than 1,024 contexts, or past about a million pom-and-context pairs, profile decisions or poms visited in one analysis | The command line of the poms past the bound | The bounds keep a hostile repository inside the reader's limits |
+| A pom whose content is not known (its lookup failed; its repository is refused; it was never asked for, such as a snapshot or a version range) | What that pom decides | Its content is not known |
+| A managing entry that writes a version nothing gives | That dependency's version (`value_not_read`) | Nothing gives the value |
+
+**Known differences of the staged reader (0.29.293).** Each was found against Maven 3.10.0 and is kept as a case for a later version. A build started inside a module that a root builds is not modelled: the reader answers for the build started at the root. A pom whose parent chain has a gap (a parent not found) has every property part of its coordinates treated as not known, even one the command line or the pom itself sets, so it can be withheld where Maven builds it. A build whose `maven.config` names a settings file is withheld (above). A build Maven refuses for a reason in a pom (a version written `${}`, a profile activated by a property with no name) is still answered. In `maven.config`: a value line written with three dashes before an option name (`---D=x`), or with only an opening quote (`"-Dv=3.0`), or following a `--` line, is read as a value where Maven takes it for an option and refuses the build; `-f` followed by `--` is read where Maven refuses; `-f` followed by `-pom.xml` reads `pom.xml` where Maven builds `-pom.xml`; `--color` followed by `-Dv=3.0` is withheld where Maven builds it (its argument is optional). A `<file>` activation through a `-D` that holds a session directory or `maven.multiModuleProjectDirectory` is withheld where Maven decides it on the building machine; `${project.rootDirectory}` followed by a name with no separator, at the top of the repository, names a directory beside the repository and is withheld. A pom that more than 1,024 tops with no `.mvn` list is past the context bound (each top is a context of its own by the directory it starts in) and its command line is withheld, where Maven gives its value. In `jvm.config`: a file of the start directory whose name a pattern of a `-D` matches (`-Db=${a*}` beside a file named `-Db=${a}`) changes what the shell hands the JVM; the reader reads the word as written, so a cycle such a file makes is not found and the version is given where Maven refuses the build; a `-D` of a property the JDK may set again (above) is withheld where the JDK the build runs on would give a value; a `-D` of `maven.config` that refers to `maven.version` or `maven.build.version` while `jvm.config` sets it is withheld where Maven gives `jvm.config`'s value (it resolves the `-D` before it sets its own); `-Djava.security.manager=disallow` (the last of the name) is withheld where a JDK of 12 or later builds; and where `jvm.config`'s JVM properties are not all read, a `-D` of `maven.config` that refers to a name an options file that is not read sets plainly, a name the JDK sets again, or a name a pattern's literal start begins when no file of the start directory matches the pattern (`-Db*`, `-Db=1 -D*`, `-D?b`: the reader compares the literal start alone), is withheld where Maven builds; and a flags file (`-XX:Flags`) outside the clone, a directory named as one, a flag the reader does not know every JDK takes (a flag with a value, a flag of 64-bit JVMs alone, one the JVM is told to ignore with `-XX:+IgnoreUnrecognizedVMOptions`), and one that switches a collector off with none on, withhold the build where Maven, on the machine the cases were run on, builds.
 
 **Profiles (0.29.216).** The build that is read is Maven's default build. A profile with `<activeByDefault>true</activeByDefault>` is applied as Maven applies it: its properties, its managed entries and its imports. Any other profile changes nothing, because which profiles a build activates (by property, JDK, operating system or file) is not known here. 0.29.215 withheld every version a profile might manage; those versions are back. `profile_managed` means one thing: a pom's own profile that is active by default declares the dependency with a version, so that pom's own declaration of it with no version is not given the managed version. A module below that declares the dependency itself is not affected (0.29.217; 0.29.215 and 0.29.216 withheld its version too). The `<modules>` of a default profile are not joined into the build, so a parent or BOM listed only there is not found by its coordinates. A `<properties>` element inside a profile's `<build>` or `<reporting>` is a plugin's: it is not the profile's and not the pom's, and is not read (0.29.218; 0.29.217 took it for a property of the pom, so it stood over the pom's own properties written after `<profiles>`). The reader of a single file finds where a profile, its `<build>` and its `<reporting>` end by the first closing tag of that name, so this holds up to that tag only (see the known differences). `<activeByDefault>` is read wherever it stands in the profile and in any case (0.29.217). Maven also deactivates default profiles when another profile of the same pom is activated; that cannot be known, and the default build is what is modelled.
 
@@ -428,9 +1059,9 @@ What 0.29.216 changed:
 - **Scope.** What `subprojects { }` declares (a platform, a `mavenBom`, a `dependencyManagement` entry) is for the subprojects and not for the root project's own dependencies; `allprojects { }` is for both. Management written for one configuration (`dependencyManagement { <configuration> { ... } }`) is for that configuration's rows only.
 - **Apply order, one sure case.** A script's assignment stands over the file's own only when the file's assignment is a top-level `ext`/`extra` property written before its first `apply from:`, every `apply from:` is a top-level statement, and the script's assignment is a top-level property too. In every other arrangement the file's own value is read, as before 0.29.215.
 
-Known differences from Gradle: a written version is not raised or replaced by a platform's; `overriddenByDependencies = false` is not read; the apply-order shapes outside the sure case keep the file's value; a project property that a Spring BOM uses and that the build file sets twice, in a block or under a condition is not read (Gradle takes the value the build ends with), and the dependencies managed through it have no version (`value_not_read`), also in the root project when the assignment stands inside `subprojects { }` and is not the root's at all. A Spring BOM property that a project takes from a build file above it, or from an applied script, is read by the looser rule that the file itself followed until 0.29.216: set there to something that is not a literal, or twice, the BOM's own version is stored with no reason; set there under a condition or inside another block, the value is taken as if unconditional; set there as an entry of a map (`ext.log4j2 = [version: '...']`), it is taken for the property `log4j2.version`. A property named like an entry of a map in the build file being read (and given no quoted-key assignment there) is not taken from `gradle.properties` or from a build file above, where Gradle would take it: the BOM's own version is stored. A dotted assignment is read as the property `log4j2.version` when no map in the file gives that entry a value that is read: with no map of that name (`ext.log4j2.version = '...'` alone), with an empty map, or with a map that does not list the key or gives it a value that is not a literal. Gradle, when a map of that name exists at all, puts the value into that map and the BOM's own version stands; with an empty map, or one that does not give the key a literal, this reader differs.
+Known differences from Gradle (platforms and Spring's plugin): a written version is not raised or replaced by a platform's; `overriddenByDependencies = false` is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (`value_not_read`), because when the plugin reads it is not modelled; an entry of a map (`ext.log4j2 = [version: '...']`) is no property `log4j2.version`, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.294 a Spring BOM's property is the project's own as Gradle's evaluation leaves it (its file, the blocks of other files run on it, its `gradle.properties`, its parents'), not a reading of the directories above.
 
-These Maven and Gradle rules are from the tools' documentation; they were not checked against a running Maven or Gradle.
+These Maven rules are from the tool's documentation. The Gradle rules for platforms and Spring's plugin are too; Gradle's evaluation order, which feeds them, was checked against Gradle 9.9.1 ("Gradle build files" above).
 
 ## Code complexity via scc
 

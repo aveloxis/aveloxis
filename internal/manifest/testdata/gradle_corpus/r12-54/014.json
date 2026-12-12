@@ -1,0 +1,23 @@
+{
+ "source": "r12-54",
+ "index": 14,
+ "name": "N N15 gradle -> conf, conf/libs.versions.toml",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation libs.m\n}\n",
+  "conf/libs.versions.toml": "[libraries]\nm = \"g:m:2.0\"\n",
+  "settings.gradle": "rootProject.name = 'r54'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(build failed)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle": "conf"
+ }
+}

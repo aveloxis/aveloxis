@@ -1,0 +1,22 @@
+{
+ "source": "r8-21",
+ "index": 21,
+ "name": "zc17 fetched parent imports x then y; child plain g:x:pom",
+ "files": {
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>rzc17</groupId><artifactId>pp</artifactId><version>1</version><relativePath/></parent><artifactId>app</artifactId><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rzc17</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc17/pp/1/pp-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc17</groupId><artifactId>pp</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>rzc17</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>rzc17</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc17/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc17</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>47.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc17/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc17</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>47.2</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

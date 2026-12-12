@@ -1,0 +1,27 @@
+{
+ "source": "r6-48",
+ "index": 6,
+ "name": "W O07 groovy versions map filled entry by entry",
+ "files": {
+  "build.gradle": "ext.versions = [:]\nversions.guava = '33.0.0-jre'\nversions.junit = '5.10.1'\next.libs = [guava: \"com.google.guava:guava:${versions.guava}\"]\nsubprojects {\n    apply plugin: 'java'\n    tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }\n}\n",
+  "settings.gradle": "rootProject.name = 'vm'\ninclude 'svc'\n",
+  "svc/build.gradle": "dependencies {\n    implementation libs.guava\n    testImplementation \"org.junit.jupiter:junit-jupiter:${versions.junit}\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "svc/build.gradle",
+   "module": ":svc",
+   "dep": "com.google.guava:guava",
+   "mode": "declared",
+   "tool": "33.0.0-jre"
+  },
+  {
+   "manifest": "svc/build.gradle",
+   "module": ":svc",
+   "dep": "org.junit.jupiter:junit-jupiter",
+   "mode": "declared",
+   "tool": "5.10.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

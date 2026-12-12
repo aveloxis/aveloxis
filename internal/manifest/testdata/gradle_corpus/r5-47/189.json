@@ -1,0 +1,24 @@
+{
+ "source": "r5-47",
+ "index": 189,
+ "name": "D D1 included build-logic convention plugin sets ext",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my.conv'\n}\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build-logic/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "build-logic/settings.gradle": "rootProject.name = 'build-logic'\n",
+  "build-logic/src/main/groovy/my.conv.gradle": "ext.v = '2.0'\n",
+  "build.gradle": "",
+  "gradle.properties": "v=1.0\n",
+  "settings.gradle": "pluginManagement { includeBuild('build-logic') }\nrootProject.name = 'rw'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

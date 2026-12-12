@@ -1,0 +1,41 @@
+{
+ "source": "r10-52",
+ "index": 8,
+ "name": "N N09 link sum 16 (past os.Root's 8 per path, under the kernel's) (2 dirs x 5 + gradle.properties link + 5 = 16 links)",
+ "files": {
+  "build.gradle": "",
+  "r0/k": "",
+  "r0/r1/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "r0/r1/k": "",
+  "r0/r1/p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('l0_0/l1_0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "r0/r1/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "l0_0": "l0_1",
+  "l0_1": "l0_2",
+  "l0_2": "l0_3",
+  "l0_3": "l0_4",
+  "l0_4": "r0",
+  "r0/l1_0": "l1_1",
+  "r0/l1_1": "l1_2",
+  "r0/l1_2": "l1_3",
+  "r0/l1_3": "l1_4",
+  "r0/l1_4": "r1",
+  "r0/r1/f0": "f1",
+  "r0/r1/f1": "f2",
+  "r0/r1/f2": "f3",
+  "r0/r1/f3": "f4",
+  "r0/r1/f4": "p.properties",
+  "r0/r1/gradle.properties": "f0"
+ }
+}

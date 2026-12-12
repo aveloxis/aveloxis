@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 27,
+ "name": "M M01 named args one a line",
+ "files": {
+  "build.gradle.kts": "plugins { java }\ndependencies {\n    implementation(\n        group = \"g\",\n        name = \"m\",\n        version = \"1.0\"\n    )\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"r49\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

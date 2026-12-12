@@ -1,0 +1,33 @@
+{
+ "source": "r10-40",
+ "index": 59,
+ "name": "k04 file profile mk v=${x}; mk in m1 only; t1 -Dx=1.5, t2 -Dx=1.5 -Pq (states equal for mk, q is extra)",
+ "files": {
+  "c/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>c</artifactId><version>1</version><packaging>pom</packaging><properties><v>1.0</v></properties></project>\n",
+  "t1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r1</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m1</module><module>../z</module></modules></project>\n",
+  "t2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r2</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m2</module><module>../z</module></modules></project>\n",
+  "m1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d1</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "m2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d2</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "z/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>z</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>dz</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "t1/.mvn/maven.config": "-s\n../shared/s.xml\n-Dx=1.5\n",
+  "t2/.mvn/maven.config": "-s\n../shared/s.xml\n-Dx=1.5\n-Pq\n",
+  "shared/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>f</id><activation><file><exists>mk</exists></file></activation><properties><v>${x}</v></properties></profile><profile><id>q</id><properties><w>1</w></properties></profile></profiles></settings>\n",
+  "m1/mk": "x"
+ },
+ "subjects": [
+  {
+   "manifest": "m1/pom.xml",
+   "module": "m1",
+   "dep": "g:d1",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "m2/pom.xml",
+   "module": "m2",
+   "dep": "g:d2",
+   "tool": "1.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

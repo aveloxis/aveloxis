@@ -165,6 +165,21 @@ var ErrPRBatch = errors.New("graphql PR batch")
 // ClassFatal-equivalent (v0.17.2 regression — see issue 4 / heudiconv).
 var ErrWrongEntityKind = errors.New("wrong entity kind")
 
+// ErrOptionalListingFailed marks the failure, after the client's retries,
+// of a listing the job is complete enough without: a client wraps it
+// around the failure ("%w: %w"), and the caller records the failure (a
+// WARN with the error's kind, and a count) instead of failing the job.
+// Today the one such listing is GitLab's git contributors, the second half
+// of its ListContributors (gitlab/client.go; 0.29.310, review round 2,
+// ID2-F2). It lives here, beside the error classes, so the collector
+// decides with errors.Is on a platform error and not on one client
+// package's (0.29.311, review round 3, I3-F3, L18).
+//
+// Deliberately not in ClassifyError's ladder: the error's class is its
+// cause's (a wrapped ErrTransient stays ClassTransient), which the record
+// reports as the kind.
+var ErrOptionalListingFailed = errors.New("optional listing failed")
+
 // ClassifyError returns the class a caller should use to decide what to
 // do with err. Nil errors are ClassOK; unknown errors are ClassFatal.
 //

@@ -72,8 +72,8 @@ coming from, and `aveloxis deploy-checklist --since <version>` prints the
 steps after it.
 
 `--skip-views` skips only the 8Knot materialized-view batch (hours at
-fleet scale); everything else — the schema, the ledgered backfills, the
-two supply-chain views — runs either way (v0.29.61). `aveloxis
+fleet scale); everything else — the schema, the ledgered backfills,
+the three supply-chain views (since 0.29.253) — runs either way (v0.29.61). `aveloxis
 refresh-views` is not one of the four steps: a release whose heals fed a
 materialized view lists it in its own checklist (the "standard ladder"
 below shows where it sits when a release asks for it). Since v0.29.68 `web`,
@@ -165,6 +165,883 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 ```
 
 ## What to watch for in the migrate output
+
+**0.29.322: the third round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - Settings that write a value the custom build-file reading depends on, in any form the reader does not apply, are read as 0.29.316 read them. That covers an `ext` write in a closure, a method or `try`, a write through `set`, `setProperty` or a subscript, a list changed by any call that is not a read or passed to another call, and a typed declaration. Each file the settings named is reported as failed, so its earlier rows are kept; before, it went silent and its rows were deleted.
+  - A settings `hasProperty` is known only for a `gradle.properties` name. Of a local, it is undecided (before, it was taken as present).
+  - A `plugins {}` entry continued on the next line (`id("x")` then `.version("1.0")`, `.apply(false)`) is read with its continuation. One continued by a call the reader does not parse has its version withheld; before, it took `pluginManagement`'s or the catalogue's version.
+  - Under an `includeBuild` the reader cannot read (a directory it cannot work out, or an include under a condition), a written plugin entry's version is withheld: that build may define the plugin. This withholds 17 plugin versions in one measured real build, whose include is under a condition Gradle does not meet.
+  - An included build's own `buildSrc` is not taken for that build's plugins, and a script plugin's origin (`buildSrc` or an included build) is recorded when it is listed, not guessed from its path.
+  - A version catalogue holding a TOML escape (`\u..`) or a multi-line string, or a settings catalogue block under an undecided condition, is unread. Before, such a catalogue could give a fabricated id or a wrong version.
+  - A catalogue Gradle refuses is refused: a plain plugin string without exactly one `:`, a library string that is not `group:name:version`, a value that is not a string, a bundle that is not a list, `[[plugins]]`, an unknown table, or a quoted or subtable header (`[libraries.foo]`, `["libraries"]`).
+
+**0.29.321: the second round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - Settings that reassign or change a value the custom build-file reading depends on (a plain `n = 'z.gradle'`, `mods -= 'c'`, `mods.remove(..)`, `<<`, a write inside a loop or an `ext {}` block) are read as 0.29.316 read them. Before, the first value was used, so a file Gradle does not read (`a/a.gradle`, or `c/c.gradle` of a project the build never includes) could be read as a project's build file, with versions.
+  - An entry naming a precompiled script plugin of `buildSrc` or of an included build gives no row, with a version written or not (Gradle declares none for it), and one of an included build withholds the versions of its descendants' versionless entries, as 0.29.320 did for one without a version.
+  - A script plugin under `buildSrc` no longer withholds descendants' versions: whether `buildSrc` adds runtime to the classpath is decided as before.
+  - `alias(libs.plugins.x) version "2.0"` keeps the version withheld when the catalogue entry is withheld (a missing or ranged `version.ref`).
+
+**0.29.320: the review of 0.29.315 to 0.29.319, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - A build file the reader reads on its own, because its project is not known (a `projectDir` it cannot follow, an `include` it cannot evaluate) or because it is no project's (a stray file, one given `not_a_project`), is left unread when it holds any declaration the reader holds (a loop, a list, a variable or an expression it cannot read), as a project's build file already is. Its earlier rows are carried. Before, its other rows were kept with no version, the held declaration was dropped, and the file looked fully read.
+  - A Kotlin loop variable named `it` (`for (it in listOf(..)) { implementation(it) }`) leaves the build file unread, as a loop variable with any other name does. Before, its rows were dropped silently.
+  - `alias(libs.plugins.x) version "2.0"` (also `.version("2.0")`) stores the version written, as Gradle declares it, not the catalogue's. A catalogue entry whose version the reader withholds stays withheld (a `version.ref` to no version, which Gradle refuses, or to a range).
+  - A `plugins {}` entry naming a precompiled script plugin of `buildSrc` or of an included build gives no row, a version written or not (`id 'my-conv' version '1.0'` gave a `my-conv` marker Gradle does not declare).
+  - A versionless `plugins {}` entry below a project that applies a plugin of the build's own logic (a plugin of an included build, or any entry with no version that `pluginManagement` does not list) has its `pluginManagement` version withheld: that build's dependencies are then on the project's classpath, and Gradle may declare no marker. A precompiled script plugin of `buildSrc` does not count: whether `buildSrc` adds to every project's classpath is judged from `buildSrc` itself.
+  - In a build whose settings cannot be evaluated (a malformed `gradle.properties`, the work bound, a settings file past the read bound), every `.gradle` or `.gradle.kts` file under the build other than a settings file is reported as failed, because which files the settings name is not known: a file they name (`a/a.gradle`), and also a script applied with `apply from`, an init script or a test resource. A failed file's earlier rows are carried; one that had none (a script, an init script, a test resource) gets none, and only its report as a failed manifest is new. Before, a named file was neither read nor reported, and its rows were deleted. Settings that evaluate but name files in a way the reader does not trust leave those files unread and unreported, as before.
+  - An `alias(..)` of a catalogue bundle in a `plugins {}` block is charged against the work bound (a crafted build took 42 s).
+
+**0.29.319: Go 1.26.12 and golang.org/x/net 0.64.0, for five published vulnerabilities. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- The binary is built with Go 1.26.12 (`go.mod`'s toolchain) and golang.org/x/net 0.64.0 (crypto, sync, sys and text follow), which fix GO-2026-7037, GO-2026-7039, GO-2026-7049, GO-2026-7051 and GO-2026-7052: vulnerabilities in net/http, its HTTP/2 code, mime/multipart and the IDNA host-name conversion, reached from the HTTP servers serve, web and api run and from every outbound request. A host whose own Go is 1.27.0 to 1.27.4 builds with that instead (`GOTOOLCHAIN=auto` takes the newer), so update it to 1.27.5 or later before the build (`go version`).
+
+**0.29.318: one Gradle plugin row Gradle does not declare, removed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle plugin rows go at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - A `plugins {}` entry with no version, whose version the reader withholds too (`pluginManagement` holds what it does not read, a resolution strategy, refreshVersions' `_`, or a build-script classpath or `buildSrc` that may hold the plugin), gives no row where the settings include a build (`includeBuild`, at the top or in `pluginManagement`) whose directory the reader cannot work out or the clone does not hold: that build may define the plugin, and Gradle declares no marker for a plugin an included build defines. Flutter 3.16's app template lists `dev.flutter.flutter-gradle-plugin` in `pluginManagement` and supplies it from the SDK's `flutter_tools/gradle`, which no clone holds; its app no longer gets that marker's row. An included build the reader lists keeps a listed entry's row, and an entry `pluginManagement` gives a version the reader stores keeps it under any `includeBuild` (`includeBuild(file('build-logic'))`, `"$rootDir/build-logic"`).
+  - What it costs: a version-withheld marker of a plugin Gradle does declare is no longer stored where such an `includeBuild` sits under a condition Gradle does not meet (Apache Calcite's `property("…")?.let { includeBuild(it) }`; 2 rows over the 64 real builds and lab repositories measured), or where Gradle includes the build but the version is withheld for another reason. 0.29.316 stored none of these rows, and no stored version changes.
+
+**0.29.317: Gradle rows an oracle run of Gradle 9.9.3 on real builds found missing. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Gradle rows are added at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline, on fixtures of each shape).
+  - Kotlin's positional dependency arguments, `implementation("g", "n", "1.0")` (the Kotlin DSL's `group, name, version, configuration, classifier, ext`), are read as the named ones (`group = "g", name = "n"`), under a configuration's own name. A group or name the reader cannot read is read as in the string form, in the named form too: a catalogue's entry, a variable or a loop's variable leaves the build file unread; any other (a call) gives no row (the named form gave a row with no group). In a Groovy file the same text is several notations, which Gradle refuses: no row, as before.
+  - A project's build file whose name the settings give it is read as its build file where the reader can trust the settings (otherwise as 0.29.316): `project(':a').buildFileName = 'a.gradle'`, `rootProject.buildFileName = 'main.gradle'`, and the documented loop `rootProject.children.each { p -> p.buildFileName = "${p.name}.gradle" }` (Kotlin: `forEach { it.buildFileName = "${it.name}.gradle.kts" }`), which names the root's direct children included so far. Before, such files were never read. Settings that name build files in a way the reader does not evaluate leave them unread, as before.
+  - An entry of a project's `plugins {}` block is a row where Gradle declares one: the plugin's marker, `<id>:<id>.gradle.plugin`, in build scope, at the version written, the settings' `pluginManagement` version, or the catalogue's (`alias(libs.plugins.x)`). Gradle's own plugins, and an id an ancestor project already asks for, give no row. A version the reader cannot read (the Kotlin DSL's own `` `kotlin-dsl` ``, an id the `pluginManagement` `plugins` list names with a version the reader cannot read) is withheld. An entry with no version whose version only a `pluginManagement` statement the reader cannot read could give (a helper, a `resolutionStrategy`) gives no row, so plugins of the build's own `buildSrc` and included builds are not listed on that account (one the `pluginManagement` `plugins` list names, or one written with a version, still is: see the known differences in the analysis guide).
+
+**0.29.316: the review of 0.29.315, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.1).
+  - An entry of a local map is that map's own. Where the map is visible and the reader cannot answer its entry, the build file is not read. The cases: a computed or variable key (`[('k' + 'x'): ..]`, `[(k): ..]`); Kotlin's inner `val v` shadowing an outer one; an entry written by index (`v['kx'] = ..`); a nested entry (`v.a.b`); an entry written inside a configuring block (`java { }`, `configurations { }`, `ext { }`). 0.29.315 took the project's `ext` value of the same name (a wrong version), gave no row, or, for an entry written inside `ext { }`, gave the right value by accident (that row is now withheld). Where such an entry is only the version part (`"g:q:${v.ver}"`), the row is kept with its version withheld.
+  - A loop whose body prints anything (`println c.name`, Kotlin's `println(it)`) leaves the build file unread. A `println` can declare in ways a static reader cannot rule out: a template, a command expression in parentheses (`println(implementation 'g:a:1.0')`), a getter or a Kotlin `by lazy` behind a name, a local closure named `println`. 0.29.315 read a bare `println` of plain values; those rows are now withheld. So is a loop whose body returns or asserts the repository's own project or files, and one whose body holds `if`, `while`, `switch` or `when` over them (`if (project(':core')) { implementation .. }` declares, and 0.29.315 dropped it in silence).
+- **Documentation.** The analysis page lists the reader's known gaps and known wrong values for Gradle loops, lists and map entries.
+
+**0.29.315: Gradle's loop and list reading taken out. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.1).
+  - A loop in `dependencies { }` whose body can declare an external dependency (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`), and a Groovy list given to a configuration (`def deps = ['g:a:1.0']; implementation deps`), leave the build file unread. A braced `for` loop is entered once with its variable unknown: a group or name through the variable leaves the build file unread, and a version through it is withheld. 0.29.313 held such loops too, and gave no row for such a list, in silence. 0.29.314 read them once per element and gave wrong or dropped rows for elements holding a `:`, elements differing only in version, expressions over the element, `return` or `break` in the body, and lists changed through another name; a large list given many times could take gigabytes.
+  - A loop whose body gives only the repository's own projects or files, prints a value, or is empty is still read. An `apply from:` in such a body leaves the file unread (the applied script can declare anything), and so do a statement led by `def`, `val`, `var`, `return` or `assert` (its value can be a declaration: `def d = implementation "g:a:1.0"`) and a `println` of anything but plain values (`println "${implementation(..)}"`), which 0.29.314 dropped in silence.
+  - A build file of many nested blocks no longer looks a name no block declares up through every one of them (1.6 MB of unclosed `mapOf(` blocks: 1.6 s, now 0.2 s).
+- **Documentation.** The analysis page says what a stored Gradle version is: the version the build declares, which Gradle treats as a minimum (conflict resolution, a platform or a BOM can resolve a higher one).
+
+**0.29.314: the whole-branch review's sixth round, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle and Maven rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Gradle** (checked against Gradle 9.9.1).
+  - Two settings blocks of one catalogue name (`tools { }` twice, or `create('tools') { }` then `tools { }`) are read as the one catalogue Gradle builds: a version declared twice keeps the first, a library, bundle or plugin the last (0.29.313 kept only the last block).
+  - A catalogue Gradle refuses is not read: a second `create` of one name, an entry replaced before its `versionRef` is declared, or a block entry the default file replaces whose `versionRef` names only the file's version. A `from()` beside other statements leaves the catalogue unread, and so does a catalogue `.toml` file that declares a key or table twice (Gradle's TOML parser refuses it).
+  - A `gradle/<name>.versions.toml` no longer answers for a catalogue the settings create under that name (Gradle does not import it).
+  - Loops in `dependencies { }` over literal string lists are read once per element. A Groovy list held by a local or ext and given to a configuration declares each element; a list the build changes, or a Kotlin list, leaves the file unread.
+  - Loops and values that can give no external coordinate (`project(..)`, `files(..)`, `fileTree(..)`, `println`, an empty body) no longer leave the file unread. A `for` loop over values the reader does not iterate leaves the file unread instead of dropping its row in silence.
+  - `afterEvaluate { p -> it.dependencies { } }` leaves the file unread (Gradle fails there). An unknown default-catalogue name reports its own reason.
+  - The catalogue scans that took 79 s and 44 s on crafted settings files take under 0.2 s, and their work is charged against the bound.
+- **Maven** (checked against Maven 3.10.0).
+  - When `jvm.config`'s JVM properties are not all read (an options file outside the clone, a pattern in a `-D` name), a `maven.config` `-D` that refers to a name withholds the build only when an unread source may set that name. A name `jvm.config` sets after every such source (the JVM takes the last `-D` of a name), or a name no pattern's literal start begins (`-Dz*` makes only `z…` names), is read. A cycle through what `jvm.config` sets after them is still refused.
+  - A `-XX:Flags` file sets no property. One in the clone is read as the JVM reads it. The build is not read when the file is missing, holds a word other than `+` or `-` and one of nine flags every JDK from 8 on takes, or leaves not exactly one collector on. One outside the clone, a directory, or a name with a pattern withholds the build, because what it holds decides whether Maven starts.
+  - `-Djava.ext.dirs=""` and `-Djava.endorsed.dirs=""` (two double quotes, which the JVM takes as empty) no longer withhold the build. A version made of the property is withheld.
+  - `maven.conf` is set on every machine: a profile activated by its presence is on, and one activated by its absence is off.
+- **Web GUI.** On the Dependencies page, the severity cell keeps the space between the pill and the CVSS ("CRITICAL 10.0"). The drawn gap is back to 6 px above 640 px, and the layout is identical to 0.29.312's at every width from 320 to 1440 px. The layout harness's breakpoint control now shows its overflow at 1161 and 1162 px, so a run proves both the max-width and the min-width sampling.
+- **Documentation.** The unreleased 0.29.313 entry and start note were corrected:
+  - the start note names the rows 0.29.312 gave that 0.29.313 withholds;
+  - the entry now says a value-held Gradle dependency leaves the whole build file unread;
+  - with an unknown default-catalogue name, a created catalogue that refers to an alias it does not declare, or a build file that names through it an entry only the default file has, is not read;
+  - a dependency in a `plugins.withId`-style closure has no version;
+  - the `jvm.config` refusals and the opaque-reference rule withhold the build's command-line rows (a version the pom writes out is still given).
+- **Tests only:** the advisory lock census also refuses:
+  - a write in another package that names the table with a quoted schema or after a comma;
+  - a lock that skips or limits rows, unless the write is handed the rows it returned;
+  - a lock handed only its context, unless the write is handed the rows it returned.
+
+  A call of a function whose callers lock is now paired on the transaction and the identifiers it is handed. The store's reading for the census and the write-policy tests is made once per test process.
+
+**0.29.313: the whole-branch review's fifth round, fixed (the readers' conservative rules narrowed to what is truly ambiguous). No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle and Maven rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Gradle** (checked against Gradle 9.9.1). A catalogue the settings create under the default catalogue's name is read as Gradle builds it with `gradle/libs.versions.toml`: a version both declare is the block's, a library or bundle both declare is the file's, and bundles and plugin `versionRef` may refer to the file (0.29.312 left such build files unread). With a default-catalogue name the reader cannot read, a created catalogue is read unless it shares a library or bundle alias with the file, or one of its bundles or plugin `versionRef` refers to an alias it does not declare itself (one only the file has); a build file that names through it an entry or version only the file has (`coords.w`, where the block has no `w` and the file has one) is not read, and `coords.w` is read where the default file has no `w`. A catalogue named in a `plugins.withId`-style closure in the project's own script, or in an `afterEvaluate`, is read; a dependency declared in a `plugins.withId`-style closure has no version, as every declaration there has none (one in an `afterEvaluate` has its version). Withholding remains for a block one project runs on another not yet evaluated, and for task-configuration closures. `afterEvaluate { p -> p.dependencies { … } }`, `settings.dependencyResolutionManagement`, `defaultLibrariesExtensionName.value(…)`/`.convention(…)`, the name set inside `versionCatalogs { }` and map entries such as `coords['w']` are read. A dependency held by a value the reader does not read (a local or ext property holding a catalogue entry, a loop, a closure parameter, an expression or string over a catalogue entry) now leaves the build file unread, its other rows with it (0.29.312 gave those rows, and no row for that dependency, in silence); so do catalogues made by `maybeCreate` or `create(name, closure)`.
+- **Maven** (checked against Maven 3.10.0). A pom that many builds list (up to the 1,024-context bound) is read one build at a time: memory no longer grows with builds × dependencies (1,024 builds over 32,000 dependencies: 14.3 GB before, 118 MB now); the rows are unchanged. A `jvm.config` `-Dmaven.version` or `-Dmaven.build.version` no longer gives a version or decides a profile (Maven sets its own before reading the poms); rows resting on it are withheld. A build whose `jvm.config` sets `java.home`, `java.system.class.loader`, `java.nio.file.spi.DefaultFileSystemProvider` or `jdk.module.main` (Maven does not start with it), or sets `java.security.manager`, or `java.ext.dirs`/`java.endorsed.dirs` to a value (whether the JVM starts depends on the JDK), has its command-line rows withheld (a version the pom writes out is still given). A property activation by `stdin.encoding` is the building machine's and is withheld. When `jvm.config`'s JVM properties are not read (an options file outside the clone, `-XX:Flags`, a pattern in a `-D` name), a `maven.config` `-D` that refers to a name `maven.config` does not set (other than `session.topDirectory`, `session.rootDirectory` and a property the machine sets after `jvm.config`, such as `maven.home` or `java.version`) has the build's command-line rows withheld, since Maven may refuse it as a cycle.
+- **Web GUI.** The Dependencies page writes an EPSS score that rounds to 0.0% but is above 0 as "<0.1%", and one that rounds to 100.0% but is below 1 as ">99.9%"; the severity cell's text separates the pill from the CVSS. The layout harness fails when the frames it measured are not exactly the widths it meant to measure.
+- **Documentation.** The upgrading guide's `--skip-views` paragraph says "the three supply-chain views (since 0.29.253)", which the count test checks; the census fails on an entry of its unread list whose phrase it reads. The unreleased 0.29.312 entry and start note were corrected (some rows 0.29.311 gave rightly are withheld there; plugin and `listOf` settings catalogues are "now read"; the configured-closure rule holds as far as the reader has read the project).
+- **Tests only:** the advisory lock census judges the statements the store's registered SQL builders produce, and requires each multi-row advisory write to follow a byte-order lock of the same rows on the same transaction.
+
+**0.29.312: the whole-branch review's fourth round, fixed (the readers' memory bounded again; honest withholding over a wrong value). No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle and Maven rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Gradle** (checked against Gradle 9.9.1). An `afterEvaluate` closure no longer copies every scope in reach: a crafted build took 10 GB in 0.29.311 and takes 54 MB now. In a closure Gradle runs after configuration (`gradle.projectsEvaluated` and the like), the project's own property, as far as the reader has read it, comes first, then the catalogue; a property the project's own script sets later is not seen. In `plugins.withId`, `pluginManager.withPlugin`, `plugins.withType`, `gradle.afterProject` and the like, a parent project's property of the catalogue's name leaves the build file unread, where 0.29.311 gave that property or no row. A `defaultLibrariesExtensionName` that is not a literal leaves unread every build file that names `libs`, any catalogue or an unresolved name of a catalogue's form (0.29.311 took `libs` as no catalogue). A settings catalogue that declares a plugin (`.version`, `.versionRef`), or a bundle written with Kotlin's `listOf`, is now read (0.29.310 dropped its entries silently; 0.29.311 left the build file unread). A typed declaration (`Map libs = …`) is a local, as `def`'s is. A catalogue entry reached through an unresolved receiver, or whose name a local of unknown value holds, leaves the build file unread instead of dropping the row in silence.
+- **Maven** (checked against Maven 3.10.0). The context bound of 0.29.310 is back: a pom listed by more than 1,024 builds with no `.mvn` of their own is withheld (`value_not_read`), and reading it no longer grows memory with the number of builds (a crafted tree took 6.4 GB in 0.29.311). A `.mvn/jvm.config` `-D` of a property that the `mvn` script or the JVM sets again after it (`maven.home`, `classworlds.conf`, `library.jline.path`, `maven.multiModuleProjectDirectory`, `java.version`, `java.class.path`, `sun.java.command`, …) no longer refuses the build as a cycle, and its value is never used as a version; a property the JDK may set again (`java.vm.*`, `java.runtime.*`, `java.vendor*`, …) is never the version either.
+- **Advisories.** Clearing a pending not-found, clearing failed refreshes, and the finding writer's derivation of the advisories it creates now lock their rows first, in the same byte order (`COLLATE "C"`) as every other advisory locker; under an en_US collation each could deadlock on a pair such as `openSUSE-*`/`OSV-*` (the data was always right after the retry).
+- **Web GUI.** On the Dependencies page a package's EPSS probability is its own line under the severity pill: with the widest legal value the package table was cut off by its card just above the 640, 720 and 1124 px column tiers. The layout harness measures each page at both sides of every width breakpoint it names.
+- **Documentation.** The overview's and the Augur migration guide's view counts name the 8Knot set, and the README names the three supply-chain views, so the count tests check them; the `aveloxis_augur_data` view counts are checked against the schema.
+
+**0.29.311: the whole-branch review's third round, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle and Maven rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Gradle** (checked against Gradle 9.9.1). `defaultLibrariesExtensionName` written as a literal is honoured: `libs` is no longer taken as imported, and the renamed catalogue is `libs.versions.toml`'s. `project.libs.x`, `it.libs.x` and a block parameter's `p.libs.x` resolve a catalogue as a plain name does; a catalogue becomes a project's extension only once that project is evaluated, so in a block the root runs on a child the root's own extra property answers first. A `def`/`val`/`var` inside `dependencies {}`, `repositories {}` or a management block is a local of that block. A loop's variable and a closure's parameter are locals of their block (a dependency named through one had no row; from 0.29.312 its build file is reported not read), and `afterEvaluate` no longer sees locals declared after it. The settings forms `versionCatalogs.create(...)`, `dependencyResolutionManagement.versionCatalogs…` and calls without parentheses (`from files(...)`) are read, and a build file naming a settings catalogue the reader cannot read is reported not read instead of taking an ancestor's property or dropping the row. A duplicate catalogue alias with a `version.ref` stays without a version: Gradle refuses that catalogue only when the alias it drops has the ref, by an internal order the reader does not model.
+- **Maven** (checked against Maven 3.10.0). A `.mvn/jvm.config` `-D` whose value holds a pattern the shell may expand, or the build's directory, is still followed for a `maven.config` cycle through its references, and such a build is withheld (`value_not_read`), as Maven does not start.
+- **Advisory locks.** Every statement that locks several advisories locks them in byte order (`ORDER BY vuln_id COLLATE "C"`), the order the advisory writer writes in: the CVSS rescore, a catalogue load's fact derivation, the digest fill and the likely-band reset. Under a non-C database collation (en_US) a writer and a locker meeting on a mixed-case pair such as `OSV-*` / `openSUSE-*` deadlocked (one side stalled for `deadlock_timeout`, then retried; the end state was correct). The likely-band reset reads each window in the database's order and locks it in byte order in the same transaction; its walk and recorded place are unchanged.
+- **Logs.** The contributor batch's "observations skipped" line counts an identity of a platform that is not a forge under its own label, `identities_not_of_a_forge` (0.29.310 counted it under `second_accounts_inside_one_entry`). The GitLab git-contributors WARN's error now reads "git contributors: optional listing failed: <cause>".
+- **Documentation.** The [Vulnerability Scanning and SBOM Generation](../architecture/vulnerability-and-sbom.md) page ("The package-centred views") says `explorer_package_usage` is built from the dependency inventory. `merge-cntrb-collisions`' WARN is described as naming the first 20 skipped pairs and counting them all. The Gradle known differences describe `defaultLibrariesExtensionName` and the settings forms as now read.
+
+**0.29.310: the whole-branch review's second round, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Maven and Gradle rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Before deploying**, on each database: `SELECT platform_id, count(*) FROM aveloxis_data.contributor_identities WHERE platform_user_id > 0 GROUP BY 1` should list only 1, 2 and 100–199 (see the identity bullet). In the old `aveloxis.log`, `grep "failed to fetch git contributors"` shows how often the GitLab listing in the GitLab bullet fails today.
+- **Gradle** (checked against Gradle 9.9.1). An ancestor project's extra property named like an imported version catalogue (`libs`, or one the settings file creates) no longer hides it; 0.29.309 let it. In a Kotlin build script only a Kotlin local hides a catalogue, and a local declared inside an earlier block (an `if`, a closure) no longer does. Two library aliases that normalize alike keep their row only when they name one coordinate, and then without a version when they disagree or when one has a `version.ref` (Gradle refuses that catalogue when the alias it drops has the `version.ref`, and otherwise builds it with one of the two, chosen by its own internal order and not by their order in the file); two aliases of different coordinates give no row. Two bundles with the same members in another order keep theirs. A build file of no project whose status cannot be read (a descriptor limit, a permission) is reported as not read.
+- **Maven** (checked against Maven 3.10.0). Two builds started in different directories that list one pom and differ only in the directory `${project.rootDirectory}` falls back to are read as two builds; a version they disagree on is withheld (`profile_not_determined`). A `maven.config` `-D` that reaches a cycle through `.mvn/jvm.config`'s properties is a build Maven does not start, and is withheld (`value_not_read`); the log names the first 32 names of a cycle. A `>` inside a quoted attribute value no longer ends a tag. Stored parent and BOM pom extracts that may have lost a BOM import's scope are fetched again once (development databases only).
+- **Contributor identities of a platform that is not a forge.** An identity on anything but github.com (1), GitLab (2) or a GitLab server (100–199), or on a platform value past the database's range, is no longer a contributor's key and gets no identity row; the forge identity after it is used. `migrate-cntrb-ids` and `merge-cntrb-collisions` never take such an identity row, and the migration leaves out any row that carries one. No collector produces one.
+- **`aveloxis merge-cntrb-collisions` ends at the first batch that merges nothing.** A WARN names the first 20 pairs that batch skipped and counts them all, and the final line counts them too (`left_skipped_by_the_last_batch`); run the command again to retry them.
+- **GitLab: a failed git-contributors listing no longer fails the collection.** 0.29.309 made it fail, which would stall `last_collected` on projects whose listing times out. It is a WARN with the error's kind, counted on the job's closing line (`optional_listings_failed`). The project members were listed before it, and the authors come from the commits as well.
+- **A rescore** locks the advisories it will change before it reads them: one that a fetch rewrites while the rescore waits is rescored from the rewritten record, and that record is the form its history keeps.
+- **Logs:** `refresh-views` and serve's scheduled refresh name a supply-chain view that is not built (a warning) while the others are refreshed; before, it was skipped silently.
+- **Web GUI:** on the Dependencies page a newer sort falls back to the default only when the server's 400 refuses that sort ("invalid sort"); a 400 for an invalid group is shown as an error. At 320 px the version rows no longer run past the profile card.
+- **Documentation:** the supply-chain views are no longer called "two" or "the pair". The package profile's cost reads eight queries (seven when no repository is exposed) plus one or two reads of the key-fill markers. `not_a_project` is dated 0.29.295. More references to internal review material are removed.
+
+**0.29.309: the whole-branch review's first round, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views` (one new idempotent step). Some Maven and Gradle rows change at each repository's next analysis. Deploy the backend before the web GUI.**
+
+- **Maven** (checked against Maven 3.10.0). A dependency's coordinates are its own elements, whatever order they and its `<exclusions>` are written in. Before, exclusions written first made a row of the excluded package, in the staged reader and in the reader of a pom that is not well-formed XML. A tag written `<groupId >` is read. Whether a `dependencyManagement` entry is a BOM import is decided on its type and scope as interpolated: a `${…}` that is `pom`/`import` is followed, and one that cannot be known withholds what comes after it. `${project.rootDirectory}` in a `<file>` activation is resolved as Maven 3.10 does. A `maven.config` `-D` naming `${session.rootDirectory}` or `${session.topDirectory}` is treated as set to a value of the building machine. A build whose `maven.config` `-D` values refer back to themselves is refused, as Maven refuses it.
+- **Gradle** (checked against Gradle 9.9.1). In a Groovy build script, a local in scope or the project's own extra property or `gradle.properties` entry named like a version catalogue answers before the catalogue, as in Gradle; in a Kotlin script only a local does. `${libs.versions.x}` without `.get()` is not a version. Catalogue references and bundle members spelled with another separator (`foo_ver` for `foo-ver`) resolve. Which of two aliases that normalize alike Gradle kept is left unknown instead of chosen by map order. A build file that belongs to no project and is over 8 MiB is again reported as not read, as before 0.29.294. A `buildSrc` directory that cannot be listed marks the build unread.
+- **`aveloxis migrate-cntrb-ids` finishes.** A contributor row already at the id derived from one of its own identities (a GitLab account's own row) is no longer a candidate; before, every batch rewrote it onto itself, so a run without `--limit` never ended. Such a row is left out with all its identities, so one that also carries a GitHub identity stays where it is. No other row's candidates change.
+- **Contributor ids** are derived only for a forge platform (github.com 1, GitLab 2, another GitLab server 100–199), and the commit resolver's write refuses an id that is not the GitHub account's own when a number is given. No collector produces anything else today.
+- **A rescore** (`heal-vulnerabilities --rescore-only`) that waits on an advisory being rewritten no longer writes the old vector's score over the new record, and records history and owes a stamp only for an advisory it changed.
+- **The migrate** makes `advisory_settings.likely_upper`/`likely_lower` nullable where they are not (databases created by 0.29.240–0.29.243, which were development builds only); on such a database the re-link switch failed on every start.
+- **GitLab:** profile enrichment reads past contributors that are resting after an unanswered lookup, so a batch of them no longer blocks everyone behind it. A repository-contributors listing that fails after the client's retries is logged as a WARN with its kind and counted, instead of being dropped silently; from 0.29.310 it does not fail the collection.
+- **Advisories:** an EUVD load whose walk fails adds what it read only while it still holds its source lock. serve's warning for a failed enrichment load says how far the load got ("nothing was cleared" only before the apply). The package-key fill stamps the repositories whose inventory rows it keys, so their cached vulnerability pages show `libyear_status`.
+- **REST API:** `/repos/{id}/vulnerabilities` no longer sends `introduced_by` on an open finding whose advisory was withdrawn. `/advisories/{id}`'s `text_complete` is true for an advisory the source stopped serving if it had been fetched before. The reference names `UNKNOWN` as a finding's severity when the advisory has none, and gives the package profile's cost as eight queries (seven when no repository is exposed) plus one or two reads of the key-fill markers.
+- **Web GUI:** an answer with no coverage object reads "coverage not known" everywhere a count or a scan state is shown, and a zero is blank, never 0 and never "not yet scanned". The Dependencies page falls back from a newer sort only when the server refuses it (400). A long package name in the repository page's vulnerability preview wraps.
+- **Documentation:** the supply-chain views are described as three, with their real sources. The overview counts 23 materialized views. The diagnostic contributor queries treat a user id of 0 as none. References to internal planning material are removed.
+
+**0.29.308: the docs script's env rule made portable, and the row cap's date wording corrected. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **`scripts/build-docs.sh` reads an env first line the same way on macOS and Linux.** Linux passes everything after the interpreter to env as one argument, and macOS passes each word separately. A `sphinx-build` whose first line has more than one word after env is therefore followed only in the `#!/usr/bin/env -S …` form, which both read alike (inside it: `-u NAME`, `-i`/`-`, `-v`, `--`, `NAME=value`). Any other such line is refused before anything runs, suggesting `-S` and naming `AVELOXIS_DOCS_VENV`. env's `-P` is refused (GNU env has none), as are any other option, a second `-S`, a word with quotes, `$`, `\` or a control character (a CRLF first line), and a cleared `PATH` with no `PATH=` setting. A one-word line (`#!/usr/bin/env python3`) is read as before.
+- **It reads the Python's version past what that Python says as it starts**: only standard output, and in it the `pyversion=` line, so an unparsable `PYTHONWARNINGS`, `-X importtime` or `-v` no longer refuses a working Python.
+- **Ctrl-C stops a cleanup command that hangs.** The cleanup still survives the signal, says what it could not remove, and removes its lock last.
+- **A run removes only its own lock**; one replaced by hand while it ran is left, and the run says so. The refusal says when the lock's owner file cannot be read, notes that `kill -0` also fails for another user's process, and its `ps` hint no longer matches its own `grep`.
+- **The date on `lockfile_rows_over_limit`'s caution**, corrected in the REST API reference and the docs: it is the date of the last reading that completed (or, when none is recorded, of when the stored rows were written), not of the latest stored row. After a `lockfiles_too_large` reading, some stored rows are newer than that date. The sentence for `last_read_at` itself is corrected the same way.
+
+**0.29.307: the docs script's cleanup and interpreter rule, and corrections to 0.29.306's notes. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **`scripts/build-docs.sh` always finishes its cleanup.** A second signal, or a build directory that cannot be removed, no longer leaves `docs/_build/.build-docs.lock` behind; the run says what it could not remove and how, and removes the lock last.
+- **It checks the pins in the Python that really runs Sphinx.** For `#!/usr/bin/env python3` that is the `python3` env finds (env's own settings applied to the check), and the check runs with the first line's own flags (`-E`, `-s`, `-I`) before `-P -B`. A first line that names another program (`#!/usr/bin/env bash`) with no `python3` beside it is refused, naming `AVELOXIS_DOCS_VENV`. A Python older than 3.11 is refused by its version.
+- **The lock records its owner** (pid and start time). A refused run names them, says how to tell a stale lock (`kill -0 <pid>`), gives `rm -rf docs/_build/.build-docs.lock`, and names any `.html-build.*/previous` a stopped run left. A lock left by 0.29.306 is an empty directory: `rm -rf` or `rmdir` removes it.
+- **Corrections to 0.29.306's notes on `lockfile_rows_over_limit`.** Not every lockfile need have been read in that reading: lockfiles too large for memory may also have been skipped, and they are not listed. Its caution is dated as for any other reason: by the last reading that completed (or, when none is recorded, by when the stored rows were written); after a `lockfiles_too_large` reading some stored rows are newer than that date. The REST API reference now says `coverage.lockfiles_unread.lockfiles` is absent on a server older than 0.29.306.
+
+**0.29.306: the per-lockfile detail, the row cap's own reason, and the docs script's fixes. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Deploy the backend before the web GUI, with the GUI's new wording.**
+
+- **A lockfile too large to read is recorded with its size.** `repo_dependency_coverage.lockfiles_failed` gains `too_large`, with `size_bytes` (null when not known) and `limit_bytes` (the largest lockfile of that format the reader's memory then allowed). The REST API sends them as `coverage.lockfiles_unread.lockfiles` for the reason `lockfiles_too_large`; the key is null under every other reason and until a repository's next analysis.
+- **A repository whose lockfiles would store more than 4,000,000 rows has its own reason, `lockfile_rows_over_limit`.** From 0.29.216 to 0.29.305 that case was recorded as `lockfiles_too_large`, which now means only that some lockfiles would take more memory to read than allowed. Its caution is the dated one ("Lockfiles last read <date>; the latest read did not finish (they hold more rows than are kept for one repository)…"), because every stored row is the previous reading's; the same date now appears in the SBOM marker. Repositories recorded with the old reason for this case keep it until their next analysis. No repository is known to be near the cap (the largest snapshot measured is 920,550 rows).
+- **`scripts/build-docs.sh` runs one build at a time.** A run holds `docs/_build/.build-docs.lock` until it ends, and a second run refuses while it is there (before, two runs at once could nest the site inside itself and both report success). A run killed with SIGKILL leaves the lock: remove it with `rmdir` once no run is going.
+- **The script checks the pins in the Python that runs `sphinx-build`** (the interpreter on the first line of the script a link resolves to; a `python3` beside it only when that line names none), and the check and the build see one environment (`PYTHONPATH`, `PYTHONHOME` and `PYTHONUSERBASE` removed, the user site off). Before, Homebrew's layout could get a correct toolchain refused, and a `PYTHONPATH` holding another version of a pinned package passed the check and rewrote the site.
+- **When the previous site cannot be put back**, the script keeps it in `docs/_build/.html-build.*/previous` and prints the path and the command to restore it, instead of "nothing was changed".
+- **Advisory locks:** a deadline that expires between taking a lock and turning its idle timeout off is treated as a shutdown, not as a server refusal.
+- **Docs:** the REST API reference names aveloxis-gui (not the built-in GUI) as showing an unknown `version_reason` as "version not determined"; the troubleshooting guide says exactly what runs on a lock's own session (a link's close; a load is confirmed before its apply and before its record, but the apply itself uses other connections).
+
+**0.29.305: the narrow check's items for 0.29.304, and a safe docs build. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Lost-lock WARNs after a stop.** The WARN "the repository's link lock was not held when the link ended" is logged at DEBUG only when stopping `serve` itself ended the lock's session (by cutting off a statement on it). A lock lost first (terminated, timed out, its connection broken) is a WARN even if `serve` is stopped afterwards; 0.29.304 logged that at DEBUG. An enrichment source's lock follows the same rule, so a stop during a catalogue load no longer logs "the source's lock was not held when its load ended".
+- **`idle_session_timeout` refusals.** Every role may set `idle_session_timeout`, so 0.29.304's "a role that may not change it" was wrong. The WARN now says what a refusal means: a server before PostgreSQL 14, which has no such setting, or a proxy that refuses `SET`. It is logged once per database connection pool, later locks at DEBUG (before, once per lock: once per repository scan on such a server).
+- **Crashed hosts.** Lock sessions ignore a server `idle_session_timeout`, so a crashed host's lock sessions are reaped only by the server's TCP keepalive. Set `tcp_keepalives_idle` (with `tcp_keepalives_interval` and `tcp_keepalives_count`) on the server to reap them sooner than the operating system's default (2 hours on Linux). See troubleshooting, "Advisory lock sessions and `idle_session_timeout`".
+- **Docs build.** README's "Build docs" recipe is `bash scripts/build-docs.sh`: it checks the installed toolchain against `docs/requirements.txt` and refuses, changing nothing, when anything is missing or at another version, builds beside the tracked site, and replaces `docs/_build/html` only after a clean `-E -W --keep-going` build.
+- **API docs.** `version_reason`: a value a client does not know is best shown as a neutral "version not determined" (as the built-in GUI does), not as the raw code.
+
+**0.29.304: the closing items of the review loop of 0.29.301–0.29.303. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Lock sessions and `idle_session_timeout`.** A session that holds one of Aveloxis's advisory locks (a repository's link lock, an enrichment source's lock, the aggregate rebuild's lock, the API's re-warm list) turns `idle_session_timeout` off for as long as it holds the lock, and back on before its connection returns to the pool. Before, a server, role or database `idle_session_timeout` shorter than a catalogue fetch (minutes for the CVE list) or a long link ended the session: every load of that catalogue failed with SQLSTATE 57P05 and applied nothing, and long links had their close refused at every try (0.29.302 and 0.29.303). If a role cannot change the setting, `serve` logs a WARN naming the lock and keeps the lock.
+- **Stopping `serve` during a link** no longer logs the WARN "the repository's link lock was not held when the link ended"; that case is logged at DEBUG. A lock lost while the link is still running is still a WARN.
+- **Connection demand.** The enrichment-source loader is counted as two pool connections (it holds its source's lock session for the whole load), so a derived pool (`database.pool_max_conns: 0`) is one connection larger.
+
+**0.29.303: the second review round's fixes for 0.29.301 and 0.29.302. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **The digest's clock.** `last_run_at` keeps the clock at which a run read its window, not its commit's (later by the run's length, which made each digest one hourly check late in 0.29.302). A digest is due half an hour (half the hourly check) before a whole interval has passed, so a check that falls on the interval is not missed by a moment; after a `serve` restart moves the hourly checks, one digest can come up to half an hour early. After a rollback to 0.29.301, or an upgrade straight from a deployed 0.29.301, one digest can come early: 0.29.301 writes only a window end, not `last_run_at`.
+- **The link lock's slots.** A link waiting for one of the process's lock slots (all held) is bounded and logged like a link waiting for the lock: one WARN after 60 s with the slots held and their number, and the advisory re-linker skips that repository for the pass.
+- **The close on the lock's session.** The close of findings runs on the link lock's own database session, right after confirming it there; a session lost in between fails only the close, which the next scan makes.
+- **The enrichment sources' lock.** A catalogue load (KEV, EPSS, CVE, EUVD) confirms its source's lock held before it applies its file and again before it records the file as applied; a load whose lock was lost applies or records nothing, fails, and is tried again, and the release logs a WARN naming the source.
+
+**0.29.302: the first review round's fixes for 0.29.301. One new column; no configuration change; `aveloxis migrate --skip-views`.**
+
+- **The digest's cadence.** Whether a vulnerability digest is due is decided by the clock of the last digest that was sent, kept in the new column `vuln_digest_state.last_run_at`, not by the window's end. In 0.29.301 a transaction left open for hours (the weekly materialized-view rebuild is one) made every hourly check send a digest. The window now ends at the oldest open transaction's start or the run's clock less one second (PostgreSQL publishes a transaction's start a moment after it fixes it). With `track_activities` off on the server no open transaction can be seen, so a window ends at its run's clock; `serve` says so at WARN once. The first digest after upgrading from a release before 0.29.301 can list a few findings a second time.
+- **The link lock.** A process holds at most one repository link lock per five connections of its pool (at least one), so lock sessions cannot take a throttled pool. A wait longer than 60 s is logged at WARN with the holding session's pid; a scan keeps waiting, and the advisory re-linker skips that repository for the pass and retries it after its backoff. The lock is confirmed held before findings are closed: if its database session was lost (terminated, timed out, a broken connection), nothing is closed, the scan fails and is retried, and the release logs a WARN naming the repository.
+- **Rolling deploys.** A process still on 0.29.300 links without the lock, so a scan there and a link here can still interleave until every process runs 0.29.301 or later. A second catalogue entry loaded by a 0.29.300 process while an advisory has no digest yet is taken as the baseline by the next fill, so that advisory's pages are not refreshed for it until it next changes.
+- **Exposure time.** A finding whose stored decision moves it into exposure through the refused-answer path now gets its `entered_exposure_at`, as a written finding does; before, it had none and never reached the digest's ordinary section.
+
+**0.29.301: one linker per repository, the digest window, the assertions digest. One new column; no configuration change; `aveloxis migrate --skip-views`.**
+
+- **One linker per repository.** Every link of a repository's vulnerability findings (a scan's, a re-link's, `heal-vulnerabilities`') holds a per-repository advisory lock from its first read of the open findings to its last write. Before, a scan could close a finding a re-link had written moments earlier. A link waits for another link of the same repository by retrying once a second; it holds one extra database connection while it links.
+- **The digest window.** The weekly vulnerability digest covers `[the previous run's end, end)`, where `end` is the start of the oldest transaction still open in the database (Aveloxis's own role), or now. A finding written by a transaction that was open while a digest ran is in the next digest; before, it was in none. The first digest after the upgrade starts where the last one before it ended.
+- **`advisories.assertions_digest`.** A digest of the catalogue entries and rejected-CVE records behind each advisory (what the REST API sends as `source_values`). A second catalogue's entry about an advisory that is already flagged now refreshes the cached answers of its repositories. The migrate fills the column for every advisory with today's assertions, so the upgrade itself owes no refresh; it runs at every migrate and touches only rows without a digest.
+- **CI** installs zsh, so the docs' shell-example rule is compared with a real zsh on every push.
+
+**0.29.300: the third review round's Low items. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Case variants off the configured GitLab instance, added at once.** Two case spellings of a GitLab URL on another host (stored as generic git) added at the same moment are now one repository too: such an add waits for any other add of the same URL in any letter case. During a rolling deploy a process still on 0.29.299 adds without that wait, so such adds at the same moment can still become two rows until every process runs 0.29.300. A failed lookup of the stored spelling now fails the add instead of writing a row. Duplicates can come from 0.29.296–0.29.299 (one after the other on 0.29.296–0.29.298, at the same moment on 0.29.299). `dedup-repos` does not merge them (they are generic git to it); if you ran those builds, find them with `SELECT lower(repo_git), array_agg(repo_id ORDER BY repo_id) FROM aveloxis_data.repos WHERE platform_id = 3 GROUP BY 1 HAVING count(*) > 1` and remove the extra one by hand (a generic-git host can be case-sensitive, so check each pair is a GitLab host first).
+- **The host-guard line** now also appears for `register-mailing-list`, `load-apache-lists` and `mark-gone-repos`, which look repositories up by URL; their lookups now answer as `serve`, the web and the API do for a GitLab URL off the configured instance.
+
+**0.29.299: the second review round's Low items. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **Case variants off the configured GitLab instance.** A GitLab URL on another host is stored as generic git (0.29.296); two spellings of it that differ only in letter case, added one after the other, are now one repository, as on the configured instance. Two spellings added at the same moment could still become two rows on this release (0.29.300 closes that).
+- **`backfill-repo-metadata`** skips a GitLab repository off the configured instance (`skipped_gitlab_off_instance`, one ERROR line per run) instead of counting it as failed.
+- **The host-guard line** now also appears for `start`, `deploy-checklist --pending` and the advisory-source commands, which open the database through a helper.
+- **`heal-collection-gaps --dry-run`** names the off-instance candidates apart in its last line.
+
+**0.29.298: the review round's fixes for 0.29.296 and 0.29.297. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **One start line.** Every process that adds or collects repositories logs `GitLab host guard: …` with `gitlab_instance`, the instance the guard compares against (or `none` when `gitlab.base_url` is empty).
+- **A redirect to another host.** When prelim follows a redirect of a GitLab repository to a host that is not the configured instance, the same job collects it git-only (as for a stored row on such a host); before, that one job still called the configured server's API.
+- **`heal-collection-gaps`.** A GitLab repository off the configured instance is skipped with one ERROR line per run and counted as `skipped_off_instance`, not as a failure, so a run that is otherwise clean exits 0. `--dry-run` says it would be skipped.
+- **A case variant** of a GitLab repository an earlier release stored on another host is now that row, not a second one.
+- **The `gl_*` columns.** An account on a GitLab server other than the configured one never changes the `gl_*` columns of a row that holds an account on the configured server (no such server is collected yet; this is for 0.30.0).
+- **CI.** One database-backed lockfile test moves to the integration workflow, where the database is; the comment-strip ratchet tracks values (its baseline is regenerated: 1,082 sites).
+
+**0.29.297: tests and CI, and one log line. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **The re-linker's wait line.** `advisory re-linker: waiting for the package-key fills` is logged once each time the re-linker starts waiting, not on every pass. When `collection.package_key_fill_rows` is `0` the fills never complete on their own, and the line is a WARN that names the setting.
+- **Nothing else changes at run time.** The rest is tests (tests still owed for earlier releases and for mutants that had survived, the neighbour-row sweep, the listing fixtures, migrate over duplicate list rows), two CI steps (the collector's race-reduced tests without the race detector; an allowed-to-fail scancode install without the pluggy bound) and shell examples in the docs reworded so zsh accepts them.
+
+**0.29.296: contributors from several servers, the storage step. No new table or column, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **GitLab on another host is git-only.** A GitLab repository URL whose host is not the configured GitLab instance (`gitlab.base_url`; gitlab.com by default) is stored as a generic git repository on every add path, with a warning. A repository an earlier release stored as GitLab on such a host is collected git-only: prelim and the API phases are skipped, its job is recorded not successful with the reason in `last_error`, `force_full_collect` is set, and it is never marked gone. Find such rows before upgrading: `SELECT repo_id, repo_git FROM aveloxis_data.repos WHERE platform_id = 2 AND repo_git NOT ILIKE 'https://gitlab.com/%'` (adjust the host for a self-hosted instance). Detail: [collection pipeline](../guide/collection-pipeline.md#a-gitlab-repository-off-the-configured-instance).
+- **Contributor ids above 2³².** A user number above 2³²−1 derives an id whose last byte is `0x01` (layout B′). No stored id changes: every id for a number below 2³² is byte for byte what it was, and no row of the measured databases was in the earlier eight-byte layout.
+- **Mirror columns.** Each `gh_*` and `gl_*` mirror column of `contributors` has a registered write policy; what the writers do is unchanged for github.com and the configured GitLab server.
+
+**0.29.295: the Gradle reader follows Gradle's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. This release completes the Maven and Gradle corrections to 0.29.286.**
+
+- **What changes.** Each Gradle build is evaluated the way Gradle evaluates it: the settings file first (which directories are projects), `gradle.properties` as Java reads them, then each project, root first, in one pass from top to bottom. `allprojects`, `subprojects`, `project(':x')` and `apply from:` take effect where they are written; `afterEvaluate` runs last. A statement the reader cannot evaluate makes only the names it could set unknown. Detail and the known differences: the Gradle section of [Analysis](../architecture/analysis.md).
+- **Lockfiles.** Where dependency locking is on, the lock state decides the version; the static reading is not used for that dependency.
+- **`not_a_project`.** A build file that no build evaluates (not included by any settings file) keeps its rows without a version, with the new `version_reason` `not_a_project`. The REST API lists it with the other reasons.
+- **Files and links.** Every file the reader opens goes through `os.Root` on the clone: nothing outside the clone is read, and links are followed as the kernel follows them, within bounds (refused: links that leave the clone, absolute links, more than 16 links on one path).
+- **What you will see.** At each Gradle repository's next analysis its dependency versions move toward what Gradle builds; some versions stored before are now withheld, with their reason.
+- **Tests.** The per-package test timeout is 120 minutes.
+
+**0.29.294: tests and CI only. No schema or configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the Gradle corrections to 0.29.286 follow.**
+
+- Nothing changes in what Aveloxis collects or stores. The contributor tests draw their GitLab account numbers from one allocator that never hands out a number already in the database, and the test suite's per-package timeout is 60 minutes.
+
+**0.29.293: the Maven reader follows Maven's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the Gradle corrections to 0.29.286 follow.**
+
+- **What changes.** Each Maven build is read the way Maven builds it: the build's command line (`.mvn/maven.config`, `.mvn/jvm.config`) first, then profile activation, inheritance, one interpolation, then imports, started at the root pom of each build. A pom that two builds reach is read with each; a value they do not give alike is withheld (`value_not_read`). Detail and the full rules: the "Maven: read as a tree" section of [Analysis](../architecture/analysis.md).
+- **Settings files.** A build whose `maven.config` names a settings file (`-s`, `--settings`, `-gs`, `--global-settings`), or moves where Maven looks for its own (`-Duser.home`, `-Dmaven.conf`), is not read: its rows are withheld and the log names the option. The building machine's own settings are never read.
+- **Stored extracts.** A fetched parent or BOM stored in the old shape is fetched again at the next analysis.
+- **What you will see.** At each Maven repository's next analysis its dependency versions move toward what Maven builds; some versions that were stored before are now withheld, with their reason. The known differences from Maven are listed in the same section.
+- **Gradle** is unchanged in this release.
+
+**0.29.292: login is not identity. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Still not for deployment: the corrections to 0.29.286 follow.**
+
+- **What changes.** Every contributor write that has a forge user number decides by the number. A login decides only where there is no number. A numbered account whose login another row holds (a login GitHub handed on, or a GitHub and a GitLab account with the same username) now gets its own row at its derived id, with an empty `cntrb_login`, instead of being attached to that row. The REST API and 8Knot show such a row's `gh_login` or `gl_username` (0.29.291). Detail: [Login is not identity](../architecture/contributor-resolution.md#login-is-not-identity).
+- **Existing rows are not rewritten.** A row that already carries a second account keeps it; see [What is not closed](../architecture/contributor-resolution.md#what-is-not-closed).
+- **`aveloxis merge-cntrb-collisions`** never merges a pair whose loser is another account's row (another user number in its mirror, its identity rows or its derived id). It counts those pairs in its plan line, on a dry run too, and in its final line (`left_loser_carries_another_account`). Each pair is merged in its own transaction and checked again under its locks; a pair that changed since it was sampled is skipped and counted (`batch_skipped_changed_since_sampled`).
+- **New counters** in the commit resolver's line (`aliases_not_written_row_merged`, `canonicals_not_written_row_merged`) and in the mailing-list sender pass's line (`row_merged_away_retried_next_tick`). Each counts a write refused because a merge soft-deleted its row; nothing is written to a soft-deleted row by these paths.
+- **`aveloxis migrate-cntrb-ids`**: run it with collection stopped. Processes running meanwhile can keep a moved contributor id in their caches until they are dropped.
+
+**0.29.291: one rule for the login shown for a contributor. This release changes three 8Knot view definitions, so it needs a PLAIN `aveloxis migrate` (not `--skip-views`). Still not for deployment: the corrections to 0.29.286 follow.**
+
+- **What changes.** The login shown for a contributor is the first non-empty of `cntrb_login`, `gh_login` and `gl_username`. Before, a contributor whose `cntrb_login` was empty and who had a GitLab username showed an empty login in the REST API, and showed an empty `login` in 8Knot whatever other login it had. Nothing changes for a contributor with a `cntrb_login`.
+- **Where.** The REST API (the contributor list, top contributors, contributors elsewhere, contributor activity) and the `login` column of `explorer_contributor_actions` (and its alias `augur_new_contributors`), `explorer_new_contributors` and `explorer_contributor_recent_actions`. Column names, types and order are unchanged; row counts are unchanged; an action with no contributor row keeps a NULL `login`.
+- **The migrate.** Run `aveloxis migrate` with no `--skip-views`, on every database, with the processes stopped. It drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild: allow that time. With `--skip-views`, and with `refresh-views`, nothing fails and the three views keep the old definition. The checklist carries a check that prints 3 when the new definitions are in place.
+- **Hide automation accounts** (top contributors) tests the login that is shown, so a machine account known only by its GitLab username is hidden by the same rules as any other.
+- **The automation-phantom heal** (a once-only step) no longer takes a row that carries a forge user number, on the row or on an identity row. It could soft-delete a real account whose three login columns were empty and whose address looked automated. On a database that has already run the heal this changes nothing: the step does not run again, and nothing detects a row it took earlier.
+- **Why now.** A later release in this series gives a forge account its own contributor row when its login is already held by another account's row; that row has an empty `cntrb_login`. This release makes every reader show such a row correctly first.
+
+**Known and unchanged.** A program that reads `aveloxis_data.contributors.cntrb_login` itself, and not through these views, still sees the empty value. In the issue-comment action of two of the views the `login` is the commenter's while `cntrb_id` is the issue reporter's; that is older than this release.
+
+**0.29.290: tests only. Nothing changes for a running installation; still not for deployment (the corrections to 0.29.286 follow).**
+
+- The test of the lock bound of the contributor steps needs a database role that may change `deadlock_timeout` inside a transaction. Where the role may not, the test now fails and says what to ask for (`GRANT SET ON PARAMETER deadlock_timeout TO <role>`, PostgreSQL 15 or later, run by a superuser); it used to skip. This concerns the role the tests run as. The collection code only reads the setting and needs no new privilege.
+
+**0.29.289: the correction to 0.29.284. No new table or column; nothing to run by hand. Still not for deployment: the corrections to 0.29.286 follow.**
+
+- **What 0.29.284 got wrong.** It kept a later address as a contributor's alias when the forge's user id was linked to that contributor. But that link is itself made by a matching login: when a different person is observed under a login an existing row holds (a recycled GitHub login, or the same username on GitLab), the first observation links their account to the row, and the second wrote their address as that row's alias. A review proved it with a test.
+- **The rule now.** An address or a replaced login is kept only for the contributor row that was created for that forge user id. A row reached by a matching login keeps neither. The 0.29.284 entry below is rewritten to say this and what it excludes, and its two measurement queries apply the rule.
+- **Do not run `aveloxis migrate-cntrb-ids` to widen this.** That command moves a row to the id of any forge account linked to it and does not test how the link was made, so it can move a row onto another person's id; from then on that person's addresses are kept for the row. If the command has been run on a database, check that database before deploying.
+- A deleted merge-loser's alias in another letter case no longer costs seven statements and a warning at every observation; it is left alone, silently.
+- The lock bound of these steps no longer lengthens a shorter `lock_timeout` already in force.
+- A replaced login is counted as kept only once its step has succeeded.
+
+**Not closed, and known.** When a different person is observed under an existing row's login, two older writes still happen: the login is recorded in that row's login history as an observation, and the row's empty GitHub or GitLab user id is filled with the other person's. An email-only contributor linked to a GitHub account by address search, and then observed in a listing, ends as two rows. Both predate these releases and belong to the work on login matching.
+
+**0.29.288: a GitLab git author is no longer stored under a human name. No new table or column; nothing to run by hand. Not for deployment yet: the corrections to 0.29.284 and 0.29.286 are still to come.**
+
+- **What was wrong.** GitLab lists the people who committed to a project by git author name and address only: no username, no user id. Aveloxis stored the NAME in `cntrb_login`, the column that means "forge username". Such a row was looked up on GitHub as if the name were a login, and a later GitHub user whose login equalled the name was merged into it.
+- **What happens now.** A git author is stored by its address: `cntrb_login` empty, the name in `cntrb_full_name`, the address in `cntrb_email`. It is found again by that address, in any letter case, never by its name. Two people who share a name are two rows. A GitHub user whose login equals an author's name gets a row of its own.
+- **No address, no row.** An entry whose address is blank, a noreply address or an automation address makes no contributor row; before, it made one under the name. A name longer than 1,344 bytes is not stored (the row is made without it): the full-name column is indexed, and an index entry has a size limit.
+- **Existing rows are not written.** A row that already holds the address is found and left exactly as it is, name-as-login included. Rows that hold a name in `cntrb_login`, and rows already merged with a GitHub account that way, are not corrected by this release.
+- **Counts can rise for GitLab repositories.** Commits are attributed to people by address when a page is read. An address that had no contributor row before, such as a person's second address, or the second of two people who shared one name row, now has one, so its commits count for a person. Addresses that already had a row are unchanged.
+- **Cost.** One statement per batch of 500 authors when all are known. A new author costs five statements, 32 authors to a transaction.
+- The mailing-list path, which also makes email-only contributors, sends the statements it sent before.
+
+**Known and not fixed.** Two writers that record one address in two letter cases at the same moment can leave two rows for it. An address that is a registered mailing list still gets a contributor row, as before.
+
+**0.29.287: fixes from the review of 0.29.285, and tests. No new table or column; nothing to run by hand. Not for deployment: see the first point.**
+
+- **Do not deploy 0.29.284 to 0.29.287.** A review found that 0.29.284 can keep one person's address as another contributor's alias when the two share a login, and that 0.29.286 made some Gradle and Maven answers worse than before it. The releases after this one correct both. Nothing below changes that.
+- **A GitLab user whose lookup gets no answer is not asked again at every tick.** Such a lookup is not recorded in the database, so that a rate limit is never mistaken for "this user has no profile", and it was therefore repeated at every tick, each time through ten retries. That user now rests for one hour, then four, then nine, up to a week, for as long as `serve` runs; an answer forgets the count. Two lookups in a row with no answer end the tick's pass, since that is the instance not answering. (0.29.285 ended the pass at the first, which let one such user block everyone behind it.)
+- **The GitLab instance guard of 0.29.285 could lock itself out.** With `gitlab.base_url` set to an empty value and GitLab keys loaded, its first tick recorded a blank instance, and every real one was then refused. No blank instance is recorded now. The instance is compared without `http://` or `https://`, so the same host under the other scheme is the same instance. The contributor page says how to record a new address for the same instance, and that the same row switches the GitLab lookup off.
+- **`collect --analysis` log lines.** A phase cancelled by something of its own while the run was alive was logged nowhere; it is logged as failed. A missing clone is a warning whether or not a stop followed, and the line says the SBOMs and the scan ran only when the scan returned.
+- **Tests.** Every block the Maven reader gained in 0.29.286 is now executed by a test that reads a pom tree and checks the answer.
+
+**0.29.286: the Maven and Gradle readers are corrected against Maven and Gradle themselves. No new table or column; nothing to run by hand. Dependency versions of Maven and Gradle repositories change at their next collection.**
+
+Aveloxis reads Maven and Gradle builds from rules, without running the tools. 0.29.280 added a harness that runs the real tools over generated builds and compares. This release corrects what it found.
+
+**Maven**
+
+- **A default profile is switched off when another profile of the same pom is active.** The reader kept it on, and so used the default profile's property or managed version where Maven uses the pom's own.
+- **Profiles activated by a property or a file are now evaluated.** A profile activated by `!name` (active when the property is not set) was ignored; its properties, managed versions, imports and modules now apply. A file activation is decided from the clone, in the directory of the pom being built, and never follows a path or a link out of the clone. The reader assumes no `-D` property is given.
+- **A profile that depends on the machine is not guessed (new reason `profile_not_determined`).** A profile activated by the JDK, the operating system or a property of the building machine cannot be decided from a repository. What such a profile would change, and what a default profile beside it sets, now has **no version** and the reason `profile_not_determined`. Before, the reader gave a version as if the profile were off and the default on. **This layout is common** (a default profile beside JDK or operating-system profiles), so expect versions to fall there, and with them the findings that rested on those versions.
+- **A dependency with a `<type>` or `<classifier>`** takes a managed version only from an entry of the same type and classifier. It took the plain jar's.
+- A pom and an active profile that both declare a dependency with versions give one row, the profile's, as Maven builds one dependency. A BOM in a default profile's `<modules>`, or in a module pom with another file name, is now found.
+
+**Gradle**
+
+- **`gradle.properties` against `ext`.** A name looked up in a project is taken, nearest first, from the project's own script; from assignments made on it by a parent's `allprojects` or `subprojects` block; from its own `gradle.properties`; from the root's `gradle.properties`, which Gradle sets on every project; and then from its parent project. The reader let a root `ext` value beat the root's `gradle.properties` in a subproject, and let a `subprojects {}` assignment reach the root project.
+- A version written with a name the build assigns twice has no version and the reason `value_not_read`. It had neither.
+
+**Still different from the tools, and listed in the harness:** a dependency that only a switched-off profile declares is still a row (the inventory is of what the files declare); a module pom not named `pom.xml` is not read for its own dependencies; a version catalogue written inside `settings.gradle` is not read; a clone's `.mvn/maven.config` can carry `-D` and `-P` and is not read; a parent pom fetched from a repository keeps the earlier rule for its profiles.
+
+The API reference, the schema page and the analysis page describe `profile_not_determined`.
+
+**0.29.285: fixes from the review of 0.29.283. No new table or column; nothing to run by hand.**
+
+- **The GitLab profile lookup asks one GitLab instance only.** A GitLab user id is a number of one GitLab instance, and nothing on a contributor row says which instance it came from. The lookup added in 0.29.283 asked whatever `gitlab.base_url` named. After that setting is pointed at another instance the same numbers are other people there, and their company and location would have been written. The lookup now records the instance it first asks and asks no other; with another instance configured it stays off, with one warning in the `serve` log, and collection is not affected. **If you changed `gitlab.base_url` on a database before this release**, its contributors already carry GitLab ids of two instances and this release cannot tell them apart: the lookup will ask the instance configured at its first tick, for all of them. On such a database the lookup can write another person's company and location onto a GitLab member, and this release has no switch for the GitLab lookup alone: do not run it there until the ids of the instance no longer configured have been dealt with.
+- **An unreachable GitLab no longer holds the GitHub lookup back.** The GitLab half runs after the GitHub half, and ends its pass at the first lookup that gets no answer.
+- **Digest.** The sentence added in 0.29.283 under the top section, that waiting findings new since the last digest are "listed first below", was false for a finding below the severity floor, for one past the ordinary section's 50 lines, and when there is no ordinary section. It is removed; the configuration page has the conditions.
+- **`collect --analysis`**: when a repository has no clone and a stop comes before the SBOMs and the scan, the log no longer says they ran.
+- A stored empty company or location stays an empty string when the GitLab lookup finds nothing (0.29.283 turned it into NULL).
+
+**Not closed, and known.** "Requires GitHub evidence" does not stop evidence being attached by a login collision. A GitLab git author stored under the name `alex` has no forge evidence; when a GitHub commit later resolves to the GitHub login `alex`, the commit resolver finds that row by its login and writes GitHub's `alex` onto it, and from then on the row has GitHub evidence. The row is found by login because a contributor row is a person and logins are one namespace across forges; that predates these releases. The cure is to stop storing a git author's name as a login.
+
+**Capacity.** The GitLab lookup takes 100 contributors a tick, newest first. At the default 30-minute tick that is 144,000 lookups in the 30-day cooldown; a database with more GitLab members without a company and a location than that never reaches the oldest.
+
+**Corrections.** Four places still described the enrichment as GitHub-only or `collect --analysis` as running after a "successful" collection (the collection pipeline page, three passages of the contributor page, the `enrich_interval_minutes` row, the command reference and the start-up log line). The API guide's "stuck ticker" rule now says that a contributor that is never looked up stays pending for good.
+
+**0.29.284: later addresses and replaced logins of a contributor are kept. No new table or column. Run the two measurement queries below before deploying.**
+
+- **What changes.** A contributor's `cntrb_email` is the first address observed and is never replaced. Until now a later, different address a forge reported for the same contributor was dropped. It is now kept as a row of `contributors_aliases`. A login that an observation replaces (a rename on the forge) is kept in `contributor_login_history` with the source `replaced`.
+- **Only for the row at that forge user's deterministic id.** The alias and the history row are written only when `contributor_identities` already holds the forge's numeric user id for that contributor and the contributor's `cntrb_id` is the deterministic id of that platform and user id, which is the id a row gets when it is created for a forge user. The identity row alone is not enough: one is also made for whichever contributor an observed login reached, so another person under a recycled GitHub login, or under the same username on the other forge, would have had their address kept as the stored contributor's alias.
+- **What that excludes.** A contributor matched by a name alone, such as a GitLab git author, gets neither. Neither does a contributor whose row is not at the deterministic id of the observed forge user, although it may be the same person: a row with a random id (written before deterministic ids, or made from a name or a commit author) that a login match linked to a forge user; a row linked to a second forge account by its login, for that account; and an email-only row the commit resolver's address search linked to a GitHub user, together with the second row the batch upsert then creates for that user. A row the commit resolver creates for a GitHub user is at the deterministic id and keeps a new address from the second batch observation on. A contributor created by an observation takes that observation's address as its `cntrb_email`; a later, different one is kept from the next observation on.
+- **Do not run `aveloxis migrate-cntrb-ids` to widen this.** A row at a deterministic id is not certainly that forge user's. That command moves a row to the deterministic id of an identity row that points at it and does not test how the identity was linked. It therefore also moves a row that a login match linked to another person's forge account onto that account's id, and from then on that person's addresses and replaced logins are kept for the row. This is a known residual; a database on which the command has already been run can hold such rows.
+- **An address somebody else holds is left.** If another live contributor holds the address, as an alias or as their own `cntrb_email`, nothing is written and the batch logs one warning with a count and the first pair of ids. One exception, as before this release: an alias whose owner is a merge's deleted loser moves to the live contributor the address is observed for, when the alias row is for exactly that address. A deleted loser's alias in another letter case is left as it is; nothing is sent or logged for it.
+- **Never kept:** a blank address, a noreply address, an automation address.
+- **These steps cannot fail a collection.** Each runs in its own savepoint and waits for a lock no longer than the server's `deadlock_timeout`. One that cannot have its lock, or fails, is skipped, counted and reported in one warning per batch.
+- **Cost.** An observation with nothing new sends the statements 0.29.283 sent. The contributor upsert returns two more columns. For a contributor observed with a forge user id they cost it one probe of the identity table and one of the contributors primary key, and a second probe of the identity table when the observed address is not the stored one and the row is the one at that user id's deterministic id. An address or a replaced login that is new and can be written costs five more statements in a batch and four in the resolver, once. When the alias insert finds the address taken (a deleted loser's row to move, or a concurrent writer), one or two more statements follow it.
+- **What follows from the new alias rows.** A commit authored with an address a forge reported for a contributor now resolves to that contributor through the alias, and the affiliation map gains those addresses' domains. That is the purpose, and it moves attribution. The first collection cycle after the deploy writes the backlog.
+- **Not changed:** `cntrb_email` and `cntrb_canonical`, the affiliation rule, merges, the mailing-list path, and every alias a contributor already has.
+
+**Before deploying, on each database (read-only; they need the two `lower()` address indexes of 0.29.141):**
+
+How many contributors would gain an alias when next observed, as far as stored data shows. It cannot show addresses that were never stored. The third condition is the rule above: the contributor is the row at the deterministic id of the identity row's forge user. Both queries still count a row that `migrate-cntrb-ids` moved onto another user's id.
+
+```sql
+SET statement_timeout = '15min';
+SELECT count(DISTINCT c.cntrb_id) AS contributors_that_would_gain_an_alias,
+       count(*) AS identity_rows_with_such_an_address,
+       count(DISTINCT c.cntrb_id) FILTER (WHERE btrim(COALESCE(c.cntrb_email, '')) = '') AS of_them_with_no_stored_address,
+       count(DISTINCT c.cntrb_id) FILTER (WHERE i.platform_id = 1) AS of_them_github,
+       count(DISTINCT c.cntrb_id) FILTER (WHERE i.platform_id = 2) AS of_them_gitlab
+FROM aveloxis_data.contributor_identities i
+JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id
+WHERE i.platform_user_id > 0
+  AND COALESCE(c.cntrb_deleted, 0) = 0
+  AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
+              THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
+              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
+  AND btrim(COALESCE(i.email, '')) <> ''
+  AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
+  AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'
+  AND NOT aveloxis_data.is_automation_email(btrim(i.email))
+  AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases a
+                  WHERE lower(a.alias_email) = lower(btrim(i.email)))
+  AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors e
+                  WHERE lower(e.cntrb_email) = lower(btrim(i.email))
+                    AND e.cntrb_id <> c.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0);
+```
+
+How many observations would be logged and left because another live contributor holds the address, and the two standing populations behind that. The first figure is roughly the number of warnings' worth of pairs every collection cycle will count.
+
+```sql
+SET statement_timeout = '15min';
+SELECT
+  (SELECT count(*)
+   FROM aveloxis_data.contributor_identities i
+   JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id
+   WHERE i.platform_user_id > 0
+     AND COALESCE(c.cntrb_deleted, 0) = 0
+     AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
+                 THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
+                 ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
+     AND btrim(COALESCE(i.email, '')) <> ''
+     AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
+     AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'
+     AND NOT aveloxis_data.is_automation_email(btrim(i.email))
+     AND (EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases a
+                  JOIN aveloxis_data.contributors o ON o.cntrb_id = a.cntrb_id
+                  WHERE lower(a.alias_email) = lower(btrim(i.email))
+                    AND a.cntrb_id <> c.cntrb_id AND COALESCE(o.cntrb_deleted, 0) = 0)
+          OR EXISTS (SELECT 1 FROM aveloxis_data.contributors e
+                     WHERE lower(e.cntrb_email) = lower(btrim(i.email))
+                       AND e.cntrb_id <> c.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0))
+     AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases mine
+                     WHERE mine.cntrb_id = c.cntrb_id AND lower(mine.alias_email) = lower(btrim(i.email)))
+  ) AS observations_that_would_be_logged_and_left,
+  (SELECT count(*)
+   FROM aveloxis_data.contributors_aliases a
+   JOIN aveloxis_data.contributors o ON o.cntrb_id = a.cntrb_id AND COALESCE(o.cntrb_deleted, 0) = 0
+   JOIN aveloxis_data.contributors e ON lower(e.cntrb_email) = lower(a.alias_email)
+                                     AND e.cntrb_id <> a.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0
+   WHERE a.alias_email <> ''
+  ) AS aliases_that_are_another_live_contributors_own_address,
+  (SELECT count(*) FROM (
+     SELECT lower(cntrb_email)
+     FROM aveloxis_data.contributors
+     WHERE COALESCE(cntrb_deleted, 0) = 0 AND btrim(COALESCE(cntrb_email, '')) <> ''
+     GROUP BY 1 HAVING count(*) > 1) d
+  ) AS addresses_that_are_the_own_address_of_two_or_more_live_contributors;
+```
+
+**Known and not fixed.** Two sessions that write the same address in different letter cases at the same moment can both succeed (the unique index compares bytes). A reader that matches an alias by exact text does not find one kept in another letter case. A collection cycle logs the "left" warning again for the same pairs every time; nothing remembers a pair was reported. The larger contributor upsert was not timed against a production-sized database.
+
+**0.29.283: fixes from a fresh review of 0.29.277 to 0.29.282. No new table or column; nothing to run by hand.**
+
+- **The GitHub profile lookup now requires GitHub evidence.** 0.29.278 said it had stopped GitLab contributors being looked up on GitHub. It had not, for the largest group: a GitLab project's git contributors, which GitLab lists by git author name and address only. Aveloxis stores that name in the login column, the row carries no forge evidence, and 0.29.278 still offered such rows. A commit author named `alex` was looked up as GitHub's `alex`, and that account's profile and GitHub identity were written onto the row. A contributor is now offered for the GitHub lookup only when its row carries a GitHub login or a GitHub identity for that login. A contributor with no forge evidence is no longer looked up; it still gets its identity from the commit resolver and the address search.
+- **Rows already written with another person's GitHub profile are not corrected, and they still count as having GitHub evidence**, so they go on being looked up under that login. This release does not find or count them.
+- **GitLab members are looked up on GitLab.** A contributor with a GitLab user id, no GitHub evidence, no company and no location is looked up on the configured GitLab instance by that numeric id. Only the company and the location are written, only where they are empty, and only onto the row that carries that id. **This is new traffic**: up to 100 requests per enrichment tick, with a GitLab key, against the budget collection uses. The figure of 100 is provisional.
+- **The enrichment work directory is one `serve` made itself.** If a directory of this process's name already existed and could not be removed, `serve` logged it and used the directory anyway. On a temporary directory other users can write to, someone else could have made it first and replaced a downloaded file before it was read. `serve` now removes the name, makes the directory anew, and on any failure uses the system's temporary files. A link named like a work directory is no longer treated as one.
+- **`collect --analysis` runs after every collection, as `serve`'s job does.** The 0.29.281 note, the flag's help and the command reference said "after a collection that succeeded". `collect` has no such notion: it counts its phases' failures and goes on. The words are corrected; what runs is unchanged, except that a phase that had failed before a stop is now logged.
+- **Digest wording.** When flagged findings wait, the top section said they "are not named here", which was false for those listed first in the ordinary section; it now says they are not named in that section. The configuration page says what the ordinary section's 50 lines go to first, and that a waiting finding listed below is counted twice in the subject.
+
+**Corrections.** The 0.29.278 note said identity rows with user id 0 "are read by nothing"; two readers take them. The digest paragraph of the configuration page still said a mail itemizes up to 50 findings (it is 50 per section), that findings enter by first detection (it is the time they entered exposure), and that a failed first run pins its window in the stamp file (it is the database).
+
+**0.29.282: a failed analysis clone is cleaned up. No new table or column; nothing to run by hand.**
+
+- For each job `serve` makes a temporary full clone for the dependency analysis and keeps it for the scorecard phase, which removes it. When that clone failed, the scorecard phase never received it, and whatever git had written stayed in the temporary directory. git removes its own target when it fails by itself, so in practice this was a clone cut short by a stop of `serve`. The analysis now removes any clone it does not hand on.
+- Directories left by earlier releases are named `repo_<id>_<number>` in `aveloxis-analysis` under the system's temporary directory; with `serve` stopped they can be deleted by hand.
+
+**0.29.281: `aveloxis collect --analysis`. No new table or column; nothing to run by hand.**
+
+- **New flag, off by default.** `aveloxis collect <url> --analysis` also runs, after each repository's collection, the three analysis-side phases `serve` runs for every job, in its order: dependency analysis, SBOM generation and the vulnerability scan, with the same collection settings. Without the flag `collect` does what it did.
+- **It contacts the package registries and OSV.dev** from the host it runs on. OpenSSF Scorecard is not run by `collect`.
+- A repository whose clone could not be made is not analysed; the coverage record says so, and the SBOMs and the scan still run on what is stored.
+- **`aveloxis data-test`** now passes the flag to each side whose binary has it (it asks the binary's own `collect --help`), so its collecting runs fill the dependency, SBOM and vulnerability tables. When one side is a release without the flag, the report says that those tables are not compared like for like. A comparison made minutes apart can still differ where a registry or OSV changed its answer between the two runs.
+- `serve` is unchanged in what it does: its three phases now read their settings from the one place `collect --analysis` reads them.
+
+**0.29.280: test tooling only. Nothing changes for a deployment.** A harness for contributors runs the real Maven and Gradle over generated build trees and compares their answers with Aveloxis's readers (`docs/contributing/testing.md`). It found layouts where the reader stores a version the tool does not give; they are listed in the harness and are corrected in a later release.
+
+**0.29.279: EUVD's whole list is read from its one file as well as its pages. No new table or column; nothing to run by hand. Only for a deployment that lists `euvd` in `collection.exploited_catalogues`.**
+
+- **One more request per load, to the same host.** EUVD publishes its whole exploited list as one file (about 270 KB). Each load now reads it first and then walks the pages as before. The file gives every entry by its CVE and its EUVD identifier. The pages are still what give an entry's other identifiers, its GHSA identifier above all.
+- **A walk that fails part-way no longer loses entries.** Before, a failed walk added only what its pages had shown. Now the whole file is added as well, so every entry is at least matched by its CVE; only the other identifiers of the unread pages are missing until a walk completes. Nothing is cleared by a failed walk, and the load is still reported as failed.
+- **A file that cannot be read does not fail the load.** The walk alone decides it, as before this release; the log has one warning and the "enrichment source loaded" line carries a note.
+- A page followed by more data is now refused, as the catalogue and the file are.
+- What `euvd` means is unchanged: every entry of the list is shown as known exploited under that name, whichever list EUVD took it from.
+
+**0.29.278: two contributor corrections and three lint findings. No new table or column; nothing to run by hand.**
+
+- **The GitHub profile lookup leaves out contributors with GitLab evidence.** The periodic enrichment looks a contributor's stored login up on GitHub. A contributor whose row carried a GitLab id, a GitLab username or a GitLab identity, and no GitHub evidence, was looked up too, and when a GitHub account had the same login, that other person's company, location, address and GitHub identity were written onto the row. Such a contributor is no longer offered. **This did not close the whole class: see 0.29.283**, which requires GitHub evidence. Rows already written that way are not corrected by this release, and this release does not count them.
+- **A contributor identity with no forge user id gets no identity row.** The batch upsert wrote one with user id 0, so every such identity of a platform shared a single row. `migrate` deleted those rows once, at v0.27.108, and the batch went on writing them, so a database can hold some again. This release stops writing them and does not delete them. (Corrected in 0.29.283: an earlier wording said nothing reads them; the commit resolver's mirror of GitHub columns and the login-history fill do.)
+- `aveloxis heal-messages` makes one request fewer for each pull request it heals on the review side: a review listing was started and abandoned at its first item, its answer and its error unread.
+- The linter reports nothing (three findings had been carried from earlier releases).
+
+**0.29.277: the digest's sections, the enrichment's work directories and EUVD's terms. No new table or column; nothing to run by hand.**
+
+- **Each section of the digest has its own 50 lines.** A digest named at most 50 findings in all, and the malicious and known-exploited section took them first, so a full top section left the ordinary section no line. Each section now names up to 50; one mail names at most 100.
+- **A flagged finding that waits is named in the ordinary section too.** When more than 50 malicious or known-exploited findings are new, the rest wait for the next digests. One that is also new in the digest's window, at or above the severity floor and inside the two include settings is now listed first in the ordinary section, with a line saying what it is flagged as. Before, it was only counted there, and if its flag cleared before its turn no mail ever named it. One that is outside the window or below the floor is still named only at its turn.
+- **`serve` removes the enrichment work directories of dead processes.** A `serve` that was killed during the weekly CVE load left `aveloxis-enrich-<pid>` in the system's temporary directory, up to about 1.5 GB; it was reported and left. At its start `serve` now removes each such directory whose process id no process has, and logs what it removed, what it left and what it could not remove. A directory whose id belongs to a running process is left: that may be another `serve`, or an unrelated process the system gave the same id, in which case the directory stays until that process ends and a later start finds it. **If two containers share one temporary directory**, each sees the other's `serve` as dead and removes its directory, which fails that `serve`'s running load until its next interval: give each container its own `TMPDIR`.
+- **EUVD's terms are recorded** in the configuration page (`collection.exploited_catalogues`). The catalogue stays off by default.
+
+**0.29.276: fixes from a review of 0.29.271 to 0.29.275. No new table or column; nothing to run by hand.**
+
+- A refresh of the package views that succeeds, on its schedule or on request, now ends the rest that a failed requested refresh was taking. In 0.29.273 only a requested success ended it, so after a fault had passed the views could still lag re-linked findings for hours.
+- When re-linking was interrupted in a batch taken at its full size, an advisory change that joined the batch late went unseen. It is seen now, and the batch is walked again.
+
+**0.29.275: a test only. Nothing changes for an operator.**
+
+It adds the end-to-end test that a digest run names no more malicious or known-exploited findings than one mail holds, records only those, and names the rest in the next run.
+
+**0.29.274: the data test of the migration from 0.29.235, and the one thing it found. No new table or column; nothing to run by hand.**
+
+- **A second migrate is a no-op again.** Each `aveloxis migrate` rewrote the time on the row of `aveloxis_ops.program_markers` that says whether the package views are keyed, although nothing had changed. Nothing read that time; the row is now written only when its state changes.
+- **What the data test compared.** A database of three real, analysed repositories (2,508 dependency rows, 168 findings) was migrated by the release on `main` (0.29.235) and by this build, and the two results compared row by row and object by object. No existing row of any table differs. The new build adds thirteen new tables (the advisory store and the digest's and the sources' state), two empty columns on the findings, a foreign key from each finding to its advisory, four indexes and two marker rows, and seeds 114 advisories from the findings' own copies. The upgrade migrate took under half a second on that database; that says nothing about a fleet-sized one.
+- **What it did not cover.** A scan, the feed, re-linking, the digest and the enrichment loads: the data test runs migrations only.
+
+**0.29.273: the remaining open findings of the review rounds. No new table or column; nothing to run by hand.**
+
+- **The advisory feed tolerates a line out of place.** `serve` read OSV's lists of modified advisories from the top and stopped at the first line older than what it had seen. One old line among newer ones hid every line below it. It now reads every line of the part it has downloaded and stops after a part whose last line is older.
+- **A line dated in the future no longer stalls the feed.** The feed's place only moves forward. A line dated in the future used to move it past every real line, for good. The place is never set past the present now. A database whose place is already in the future is not repaired by this; none is known.
+- **A failed refresh of the package views rests before it is tried again.** A refresh asked for after advisory changes, and failing, was tried again every five minutes for as long as the fault lasted. It now rests 1, 4, 9 hours and so on, and never longer than the scheduled refresh's interval. The log says so at WARN each time.
+- When re-linking was interrupted and an advisory change that had not finished being written joined the unfinished batch, the repositories already passed were not looked at for it. The batch is now walked again from its first repository.
+
+**For an operator with `collection.advisory_drain` off**: an advisory the feed tried to fetch and could not is kept as an empty row, and with the drain off nothing asks for it again once it is more than 24 hours old in OSV's list; a scan of a repository that holds it does. The configuration reference says so now.
+
+**0.29.272: two open findings of the first review round, closed. No new table or column; nothing to run by hand.**
+
+- **A scan no longer hangs or closes a finding on a crash inside an advisory read.** Before a scan closes a finding that OSV's answer left out, it reads the advisory to see whether it was withdrawn. If that read crashed (a record this build cannot decode), the crash was caught, but the advisory was treated as read, so its finding closed with no answer behind it. After six such crashes in one scan the check never returned and the scan hung. Each read is now caught on its own: the advisory counts as not read, its finding stays open for this cycle, and the log has the crash with its stack.
+- **The EPSS score file is bounded by what it unpacks to.** Only the compressed download was bounded. A file that unpacks to more than 256 MB is refused; the real file is about 13 MB. A file with anything after its gzip stream is refused too. A refused file is logged and tried again after the source's backoff (1, 4, 9 hours and so on), and the scores of the last load stay.
+- When the CVE record file holds two record files for one identifier, the first in the file's order is used and the log says how many were passed over. Which of the two was stored used to depend on the order of a batch.
+
+**0.29.271: fixes from the seventh review round, the fourth in a row with nothing above Low. No new table or column; nothing to run by hand.**
+
+- **`aveloxis advisory-sources confirm SOURCE` exits non-zero when the source is busy.** If `serve` is loading the same source at that moment, nothing is applied. The command said so and exited 0, which a script using `--yes` read as success. It now exits non-zero; run it again when the load has ended. Declining at the prompt still exits 0.
+- With two `serve` processes on one database, the digest's last-sent time can no longer move backwards when the two commit out of order. It used to mail the window between them again.
+- With two `serve` processes on one database and the "likely" band changed twice in quick succession, the first reset could mark the second as done. Each reset now writes only to its own record.
+- `GET /api/v1/advisories/{id}` answers 404 for an identifier that is not valid text, where it answered 500 and logged an error.
+
+**Correction to the 0.29.270 note.** To redo an interrupted reset of the "likely" band from an earlier release, change `collection.likely_lower_percent` and back, not the upper value. Both end in the right state, but the upper value flips every advisory's "likely" twice across the fleet and shows wrong values between the two starts.
+
+**Known, as old as the digest, and now stated.** A finding whose scan was still writing while a digest ran is in no digest's ordinary section: that digest did not see it, and the next one starts after it. The top section and the vulnerabilities pages are not affected. See the digest section of the configuration reference.
+
+**0.29.270: fixes from the sixth review round, the third with nothing above Low. No new table or column; nothing to run by hand.**
+
+- **A change of the "likely" band that is interrupted is finished at the next start.** Changing `collection.likely_upper_percent` or `collection.likely_lower_percent` makes `serve` set every advisory's "likely" value again. If that start was stopped or failed part-way, the new band was already stored and later starts saw nothing to do: an advisory whose score lies inside the new band kept the old band's value for as long as its score stayed there. `serve` now records the reset as begun and a later start goes on from where it stopped. The error it logs says so; it used to say the old band was kept, which was wrong.
+- **If that happened to you on an earlier release**, this release cannot tell: nothing recorded the unfinished reset. To redo it, change `collection.likely_lower_percent` and start `serve`, then change it back and start again. Each start logs `the facts of the likely band were set again`. Use the lower value, not the upper one: the reset reads only the upper value, so a change of the lower one corrects the stale facts and moves no other, while a change of the upper one and back flips every fact twice across the fleet and shows wrong values between the two starts.
+- **A stop during the weekly CVE record read ends the read.** `aveloxis stop serve` during that read used to exit before the downloaded and unpacked files were removed, leaving about 1.4 GB in the work directory, as a kill does. The read now stops within the shutdown's wait and removes them.
+- The start-up warning about leftover enrichment work directories lists directories only.
+
+**In the web GUI** (deploy after the backend): the package list's count no longer says "packages with findings" (it has also listed flagged-only and declared-only packages since 0.29.252); a sort that an older server refuses falls back to the default order and says so, where the page used to fail and keep failing on reload; and a long advisory identifier in the package profile's figures wraps on a narrow screen.
+
+**0.29.269: fixes from the fifth review round, the second with nothing above Low. No new table; nothing to run by hand.**
+
+- **A rollback past 0.29.252 needs the older release's migrate.** Since 0.29.252 the package view can hold rows with no percentage and no severity (a package that is only flagged). A release before 0.29.252 cannot read such a row, and its `api` answers 500 on every fleet package page that contains one. If you roll back that far, run the older release's `aveloxis migrate` before starting it: it rebuilds the view in the older form.
+- **Leftover enrichment work directories are reported.** `serve` keeps its bulk downloads in `aveloxis-enrich-<pid>` under the system's temporary directory and removes it on a graceful stop. A `serve` that is killed, or a host that goes down, during the weekly CVE load leaves it, with up to about 1.5 GB in it. At start `serve` now logs a WARN that lists such directories of other processes. It does not remove them, because one may belong to another running `serve`: delete those that belong to none.
+- A package locked at two versions is no longer listed in both sections of one digest.
+- A database that ran a build between 0.29.240 and 0.29.243 gets a column it lacked (`advisory_settings.relink_on`). No released or committed version is affected.
+
+**Corrections.**
+
+- A flagged finding that waits for a later digest is counted in that digest's ordinary section only when it is also new in the digest's window. The 0.29.268 note left that condition out.
+- `withdrawn_at` on a package's advisory row: the API reference still said "always null"; it is set when the advisory was withdrawn after its findings had closed.
+- The architecture page still said unconsumed re-link work is deleted "after two recollection cycles"; it is 12 intervals by default.
+
+**Not verified.** The EPSS file's address answers with a redirect to the day's file. Whether that redirect goes to another host was not checked for these notes; on a filtering network, a failing EPSS load with the listed host allowed means it does.
+
+**0.29.268: fixes from the fourth review round, the first with nothing above Low. No new table or column; nothing to run by hand.**
+
+- **One more host to allow for the CVE records.** The weekly CVE file is a GitHub release download, and GitHub redirects that to its file host. The 0.29.242 host table did not list it. The host's name is GitHub's to choose and was not captured for this note (it has been a name under `githubusercontent.com`): find it in your proxy's or firewall's log of the refused request. On a network that allows only the listed hosts the CVE load fails each week (logged, retried, nothing lost; no new rejected CVE is learned).
+- An error about a failed download whose text is withheld now says which network operation failed (a TLS alert reads `"remote error"`, a proxy's refusal `"proxyconnect"`).
+- A flagged finding that waits for a later digest waits by its oldest detection; a newly locked version of the same package no longer sends it to the back.
+
+**Corrections to the 0.29.267 note.**
+
+- A flagged finding that waits is **counted** in that digest's ordinary section, not named there (the top section has taken all 50 lines), and only when it is also new in that digest's window and above the severity floor. One that is not, which is the usual case for an old finding a catalogue has just listed, shows only in the count of findings to follow. If its flag clears before its turn, no mail names it. The note said it could be named twice.
+- The log line about a catalogue with no completed load is written at the run that first records a finding, once, not at every run.
+- With a source switched off, scores and CVE record states are kept only for the CVEs the store already held; an advisory for a CVE first seen later gets none.
+
+**0.29.267: fixes from the third review round. No new table or column; nothing to run by hand.**
+
+- **The digest says when flagged findings are waiting.** A digest names at most 50 malicious or known-exploited findings. When more are new, the subject and the body now say how many wait (0.29.266 said so only in the `serve` log), and the next digests name them, longest detected first. A finding that waits and is above the severity floor is named in the top section when its turn comes. In the digest it waits through, it is counted (not named: the top section has taken all 50 lines) in the ordinary section only if it is also new in that digest's window and passes `mail.vuln_digest_include_transitive` and `mail.vuln_digest_include_dev`; otherwise its only sign there is the count of findings to follow. If its flag clears before its turn, no mail names it.
+- **A catalogue that keeps failing part-way is reported.** A catalogue that adds entries and never completes a load (an EUVD walk that fails part-way each time) has its findings recorded and not mailed, run after run. At a digest run that records such findings for the first time, `serve` logs how many (at INFO, after the run is recorded); later runs say nothing more about them.
+- **A stale mark from 0.29.248 to 0.29.265 is removed at start.** Those releases could mark a catalogue as loaded when it had only timed out, and its first real load would then be mailed as a backlog.
+- An error about a failed download no longer carries another address through a nested cause.
+
+**Corrections to earlier notes. Behaviour did not change; the text was wrong.**
+
+- **Switching a source off removes nothing.** Removing a catalogue from `collection.exploited_catalogues`, or setting `collection.epss_scores` to `false` or `collection.cve_records_days` to `0`, stops the loads. What the last load recorded stays. A catalogue's entries are still applied to new advisories and, when the catalogue had completed a load, still mailed by the digest. Scores and CVE record states are kept only for the CVEs the store already held at that load, so an advisory for a CVE first seen later gets none. No command clears any of it.
+- The advisory feed reads about 2 MB every 15 minutes, not "a few hundred kilobytes".
+- Unconsumed re-link work is deleted after 12 recollection intervals by default (2 × `collection.archived_recollect_multiplier`), not two.
+- With `collection.package_key_fill_rows: 0`, re-linking never starts.
+- The limits of the digest stamp's owner file are now listed in the 0.29.266 note.
+
+**0.29.266: fixes from the second review round, most of them in the vulnerability digest. No new table or column; nothing to run by hand.**
+
+- **The digest's stamp file belongs to one database.** `~/.aveloxis/vuln-digest-last` now has a companion, `vuln-digest-last.owner`, that names the database the time belongs to (a digest of the cluster's identifier and the database's name; nothing about the host is readable in it). `serve` takes the stamp's time only when the owner file names its own database. A stamp with no owner file, which is what a release before this one leaves, only seeds a database that has no digest state yet. Do not delete either file. Three limits of this. The owner file says which database last wrote under 0.29.266 or later, not who wrote the stamp: while ANY database of the same host user runs a release that writes a bare stamp (any release before 0.29.248, and 0.29.264 or 0.29.265; 0.29.248 to 0.29.263 wrote none), a restart of another database's `serve` can take that release's time. The owner file is first written by the first digest run under this release, so a rollback and re-upgrade before that run mails again what the older release mailed. And a database restored into a new cluster, upgraded with `pg_upgrade`, or renamed has a new name for this purpose: the stamp is not used at its next start (the log says it was written for another database) and the next digest run writes the owner again; nothing is lost by that.
+- **If you ran 0.29.264 or 0.29.265 with two databases under one host user**: those two releases read the stamp at every start, so each `serve` could take the other database's later time. Findings first detected between the two times were then never mailed in the ordinary section. Aveloxis has no command that lists them; each `vuln digest sent` log line carries its `window_since`, and a finding's first detection is stored, so the logs of both `serve` processes are enough to work out the gap. The vulnerabilities pages show every current finding.
+- **A catalogue that loads late no longer floods the digest.** A catalogue whose first load took longer than `collection.advisory_first_fill_hold_hours` (a blocked address, say) had every long-standing finding it flags mailed when it loaded at last. The run that first sees a catalogue's facts records them without mailing, however late the load.
+- **A digest names at most 50 malicious or known-exploited findings, and the rest follow.** Past 50, findings used to be counted in that digest ("and N more") and recorded as mailed, so no mail ever named them. They are now left for the next digests, 50 at a time, and the log says how many are waiting.
+- **A stamp time in the future is taken as now.** It used to keep any digest from being due until that time.
+- `aveloxis advisory-sources confirm epss` is refused when `collection.epss_scores` is off, as `confirm` already was for a catalogue that is not listed.
+- A failed build of a supply-chain lookup index no longer fails `aveloxis migrate`: the views are built and answer without it, slower, and the log says so.
+- The re-link of repositories after an advisory change could use an OSV answer older than the change, when the answer was stored while the pass was running its retries. The repositories concerned were corrected by a later scan.
+
+**0.29.265: more fixes from the first review round. No new table; the migrate rebuilds the three supply-chain views.**
+
+- A log line or error about a failed download names the address that was asked for. It used to carry the address the request was redirected to, which for a release file can include a signed query string.
+- `aveloxis advisory-sources confirm SOURCE` refuses a catalogue that `collection.exploited_catalogues` does not list, before contacting it. EUVD is off by default, and confirming it used to contact it anyway.
+- An EUVD answer that states no entry is refused; it used to clear every EUVD assertion.
+- An SBOM rating that carries a vector carries that vector's own score, or none. It could carry a score from an earlier vector of the same advisory.
+- A package's advisory rows carry `published_at`.
+- The upgrade note for 0.29.256 now lists eight purl shapes whose stored version differs from the old one, not four. The most common is a GitHub Action pinned to a branch.
+- Two `serve` processes on one database both mail a digest that is due. That was always so; the documentation said otherwise and is corrected.
+
+Nothing to run by hand.
+
+**0.29.264: fixes from the first review round of this series. No new table; the migrate rebuilds the three supply-chain views and adds one index.**
+
+- **The digest's stamp file is written again.** `~/.aveloxis/vuln-digest-last` is written after every digest, as before 0.29.248. This release keeps the time in the database and does not need the file; a release before 0.29.248 reads only the file, and started after a rollback it would otherwise mail again everything since the upgrade. Do not delete the file. If an older release ran for a while and mailed, the next start of this release takes the file's newer time, so those findings are not mailed twice in the ordinary section; one whose advisory marks a malicious package or is known exploited is mailed once more, in the top section, which goes by its own record. Since 0.29.266 the file's time is taken only when the file is this database's own (see the 0.29.266 note).
+- **The CVE list load fails when it cannot remove the file it unpacked**, and the error names the file to delete by hand. The 0.29.263 notes said this; that release did not do it.
+- **Re-linking after an advisory change** continues where it stopped when `serve` is restarted in the middle, and asks OSV each question once per pass. Before, a restart began the whole pass again, and every repository that holds a package asked the same questions.
+- **The package list and a package's profile are cheaper**: a profile is index lookups again, and a list filter reaches the stored views. The exposure view gains an index on the package key.
+- A re-link no longer closes a finding of a package that is declared without a version in one place and locked in another.
+
+Nothing to run by hand.
+
+**0.29.263: the CVE list load reports a temporary file it could not remove. No schema change.**
+
+The CVE list load unpacks an archive of several hundred megabytes into its work directory and removes it afterwards. A failure of that removal was discarded, so a file could be left behind at every load without a word. The load now fails in that case, and its error names the file to delete by hand.
+
+Nothing to run by hand.
+
+**0.29.262 adds a test. No schema change and no change in behaviour.**
+
+The order in which `serve` claims queued repositories (lowest priority number first, then the job due longest, never a job not yet due) was not held by any test. It is now.
+
+Nothing to run by hand.
+
+**0.29.261 changes one optional script. No schema change and no change in what Aveloxis does.**
+
+`scripts/enable_perf_telemetry.sql` used to accept a misspelt database name: it changed three server settings, reloaded them, and only then failed to connect, leaving the extension uncreated. It now checks the name against the server's databases first and changes nothing when there is no such database. Every refusal (no name, an empty name, an unknown name) ends `psql` with exit status 3; it used to end with 0.
+
+Nothing to run by hand.
+
+**0.29.260: the weekly live checks now include the enrichment sources. No schema change.**
+
+Nothing changes in the running system. The weekly network-canary workflow gains a check that the KEV catalogue, the EPSS score file and the CVE list's release entry can still be fetched and read by the loaders. The test existed since 0.29.242 and was in no workflow; a new test fails the build when any network-gated test is not scheduled, or when a workflow line selects no test.
+
+Nothing to run by hand.
+
+**0.29.259: a finding's declared requirement no longer depends on the order the database returned rows. No schema change.**
+
+When a repository declares one package in several manifests with different version ranges, a finding on that package shows the requirement of one of them. Which one was decided by the order the database happened to return the rows in, so two scans of the same inventory could disagree. The scan now reads the declarations in a fixed order (by name, package manager, the manifest's path, then the requirement), and the first one decides.
+
+On the first scan of a repository after the upgrade, some findings on such packages may show a different `declared_requirement` than before. Nothing to run by hand.
+
+**0.29.258: the package list's order is the same on every request. No schema change.**
+
+Two ecosystems can hold a package of the same name. Where every other key of a sort was equal, their order in `GET /api/v1/supply-chain/packages` was left to the database and could differ between two requests, so one of them could appear on two pages or on none. Every sort now ends on the package's name and then its ecosystem.
+
+Nothing to run by hand.
+
+**0.29.257: the built-in repository page and the showcase alert on malicious packages and known-exploited advisories. No schema change.**
+
+- The vulnerability tile of the built-in web GUI shows, in words and ahead of the critical count, how many current findings are on a malicious package and how many on a known-exploited advisory, whether at a known version or where no version is declared. Under it: the findings by tier, and a line when an advisory against the repository's own published package is flagged. The number turns red for the alert or for a critical finding, and the words always say which.
+- The public showcase pages lead with the same alert, on the tile and in the security line. A malicious-package record carries no severity, so a page that led with critical counts read clean for a repository whose only finding was one.
+- The repository statistics in the API carry these counts in a new `vulnerability_counts` object ("Changes for API clients in 0.29.257").
+
+Nothing to run by hand. Regenerate the showcase as you normally do.
+
+**0.29.256: a finding stores the version it was matched at. One new column; the package views are rebuilt by the migrate.**
+
+`repo_deps_vulnerabilities` gains `scanned_version`, written with each finding and, for existing findings, by the background key fill. The package list and profile read it. The version shown is the same as before except for purls of the shapes below (four were listed here at first; a review found four more, the first of them common), where the stored value is the more exact one:
+
+- a purl with a qualifier (`...@1.2.3?arch=x86`): the version is `1.2.3`; it used to include the qualifier;
+- a purl with a subpath (`...@1.2.3#lib/x`): the version is `1.2.3`; none was read before;
+- a purl of a type Aveloxis does not build, and a string that is not a purl: no version; the text after the last `@` was read before;
+- a version that holds a `/`, such as a GitHub Action pinned to a branch (`actions/checkout@releases/v1`) or a git reference (`foo@github:a/b`): the version is that text; none was read before, so the package's version breakdown gains rows it did not show;
+- an npm alias (`foo@npm:bar@1.0.0`): the version is `npm:bar@1.0.0`; `1.0.0` was read before;
+- an escaped `@` in a version (`1.0.0%40beta`): the version is `1.0.0@beta`; the escaped text was read before.
+
+A finding the fill has not reached yet reads its version from the purl as before. The version on a row of a repository's vulnerability list (`scanned_version` in the API) is still read from the purl by its own, older rule, so a closed finding never loses it; for the shapes above the API row and the package pages can therefore show different versions for one finding.
+
+Nothing to run by hand.
+
+**0.29.255: a finding says what the registry lookup of its package found. No schema change.**
+
+A finding on a direct dependency now carries `libyear_status`, the dependency inventory's own field. On a malicious-package finding, `not_on_registry` means the package is not on the public registry now: either the registry removed it as malicious, or it is a private package that shares the name. It does not weaken the finding. Details: "Changes for API clients in 0.29.255" in the REST API guide.
+
+Nothing to run by hand.
+
+**0.29.254: the package profile shows which advisories are malicious or exploited, which repositories are flagged only where no version is declared, and time to close. No schema change.**
+
+- Each advisory on a package's profile says whether it marks a malicious package or is listed as exploited. A flagged advisory that the scope holds only on dependencies with no declared version is listed too, after the others.
+- The repository list leads with repositories flagged at a known version.
+- A second list, "version not determined", names the repositories behind the package's two undetermined counts, with its own limit and total.
+- The profile carries time to close, over the package's findings in scope.
+
+Details: "Changes for API clients in 0.29.254" in the REST API guide. Nothing to run by hand.
+
+**0.29.253: the package list shows how many repositories declare each package, and lists packages that are only declared. One new supply-chain view; the migrate builds it.**
+
+- Each package shows "repositories declaring": repositories whose manifests name it, whether or not it has an advisory. It counts direct declarations, so a package that arrives only through lockfiles shows 0 beside its repositories with findings.
+- Packages with no finding at all are now in the list, sorted last under every measured key. The list's total is therefore much larger.
+- A new sort key, `declaring`.
+- A third supply-chain view, `explorer_package_usage`, built by `aveloxis migrate` (with or without `--skip-views`) and refreshed with the other two.
+
+**For a while after the upgrade the count reads "not known" and no declared-only package is listed.** Matching a package to its declarations needs the package keys of the findings and of the inventory, which `serve` fills in the background after an upgrade (the log says `package-key fill complete` for each table). When the fill completes `serve` asks for a refresh of the views, and the fleet-wide list shows the counts after it. A group's or a user's list shows them as soon as the fill completes.
+
+Three cases where it stays "not known" longer. With `collection.package_key_fill_rows: 0` the fill is off and the count is never known. A fill step that fails ends the fill until the next restart of `serve`. And the line `package-key fill complete` is written only by the start that did the last of the work: if the fill finished under an earlier start, it is not written again, so do not wait for it: a group's list showing the counts is the sign that the fills are complete.
+
+If `collection.supply_chain_refresh_hours` is `0`, that refresh does not happen by itself: run `aveloxis refresh-views --set supply-chain` once after the fill completes.
+
+**0.29.252: the package list shows packages flagged only where no version is declared, exposure by evidence, and the most urgent advisory. The supply-chain views are rebuilt by the migrate.**
+
+- A package that is malicious or exploited only on dependencies with no declared version is now in the package list and has a profile. It has no figure at a known version, so its shares, median age, severity and score are shown as not applicable (`null` in the API: a type change for four fields, described in "Changes for API clients in 0.29.252").
+- Each package shows how many repositories are exposed now by how sure the matched version is: the version in use, the lowest a range allows, a moving GitHub Actions ref, or not classified.
+- Beside the existing lead advisory (the most widespread), each package has a second: the most urgent current advisory, by tier. Both carry the advisory's publication date and its earliest detection.
+
+The views are rebuilt by `aveloxis migrate`, with or without `--skip-views`. Between the start of the new binary and that migrate, a fleet-wide package read is computed live and is slower.
+
+Nothing to run by hand.
+
+**0.29.251: a `data-verify` check for the finding copies; SBOM exports say what is malicious or exploited. No schema change.**
+
+`aveloxis data-verify` gains the check `finding copies hold nothing the advisory store lacks`. Each finding still carries its own copy of nine things its advisory says, and a later release drops those copies. The check reads every finding and counts, per column, the copies that are empty, equal to the store, explained by an earlier form of the advisory, or none of these. A copy the store lacks is a WARN, never a FAIL; a failure to read the findings (a statement timeout, a dropped connection) is a FAIL, as for any other check. Run it after the advisory fill has completed its first pass; before that it says its counts are provisional. With `collection.advisory_drain` off that pass never completes. It reads the whole findings table, so the battery takes longer on a large database.
+
+The SBOM exports with findings change: the CycloneDX `recommendation` reads `Fix published in 2.2.5`; a rating with no score has no `score` field (a `score` of 0 used to be written); malicious and exploited advisories are marked, by `aveloxis:` properties in CycloneDX and in the advisory reference's comment in SPDX. Details: "Changes for API clients in 0.29.251" in the REST API guide. Findings are added to an export when it is requested, so every export has the new form as soon as the new `api` runs.
+
+Nothing to run by hand.
+
+**0.29.250: time to close. No schema change.**
+
+`GET /api/v1/repos/{id}/vulnerabilities` gains `time_to_close`: for each severity, the median and mean days from a finding's first detection in the repository to its close. It is "time to close", not "time to resolve": the measure covers findings that closed with no recorded reason and were exposure while open. Closures with a reason, closures made before reasons were recorded, and withdrawn findings are counted beside it and never inside it. Findings first detected at the repository's first scan are counted apart within each severity, because their true start is not known. Details: "Changes for API clients in 0.29.250" in the REST API guide.
+
+Nothing to run by hand.
+
+**0.29.249: the package list shows where a package is malicious or exploited, and its highest exploit probability. The two supply-chain views are rebuilt by the migrate.**
+
+Each row of `GET /api/v1/supply-chain/packages`, and the package profile, gains:
+
+- `malicious_repos` and `exploited_repos`: repositories with a current finding on the package, at a known version, whose advisory marks a malicious package or is listed as exploited; and `malicious_repos_undetermined` and `exploited_repos_undetermined`, the repositories whose only such finding is on a dependency with no declared version. These four are the only figures of the row that look at dependencies with no declared version. Every other figure is unchanged.
+- `top_probability`, with its percentile, the date of the score and the CVE it belongs to: the highest EPSS score among the package's current advisories at a known version. `null` means no score, never 0.
+- Two sort keys: `exploited` (malicious first, then exploited, then the usual order) and `probability`.
+
+The views are rebuilt by `aveloxis migrate`, with or without `--skip-views`. Between the start of the new binary and that migrate, a fleet-wide package read is computed live and is slower; the `api` process logs that once per view (in `api.log`), and only for a view of an older definition, not for one that does not exist yet.
+
+Not yet in this release: packages that are only declared, or flagged only on dependencies with no declared version, are not listed; they come with the next release of this series.
+
+Nothing to run by hand.
+
+**0.29.248: the operator digest leads with malicious packages and known-exploited advisories. Two new tables, made by the migrate.**
+
+**A top section.** A finding whose advisory marks a malicious package, or is listed as known exploited, is mailed once, ahead of everything else in the digest, whatever its severity and whatever `mail.vuln_digest_include_transitive` and `mail.vuln_digest_include_dev` say. A malicious-package record carries no severity, so until now such a finding was under any severity floor. The subject line names the two counts.
+
+**No flood at the upgrade.** The first digest run after this start records every finding already flagged and mails none of them; the log says how many. The first load of each exploitation catalogue is treated the same way (releases before 0.29.266 mailed that backlog when a catalogue's first load took longer than `collection.advisory_first_fill_hold_hours`). From then on each newly flagged finding is mailed once; a digest names at most 50 of them, and since 0.29.266 the rest are named by the next digests (before, they were counted in that digest and never named). Four things to know:
+
+- A finding first flagged between this start and the first digest run after it is recorded with the backlog. It can still appear in the ordinary section.
+- A long-standing finding whose advisory could not be flagged at a catalogue's first load, because its record had not been fetched yet, is mailed when it is.
+- A finding flagged while its repository was marked gone is recorded and not mailed, also if the repository returns. It shows on the page and in the counts.
+- A finding whose flag clears and is set again is mailed again, when a digest run falls between the two. With a weekly digest, a catalogue entry that is dropped one day and restored the next changes nothing.
+
+**The digest's state is in the database.** The last-sent time was a file, `~/.aveloxis/vuln-digest-last`, one per host user, so two `serve` processes on a host advanced each other's window. It is a row now (0.29.264 and 0.29.265 read the file at every start and brought that back; 0.29.266 takes the file only when it is this database's own). `serve` reads the file once at its first start on this release: start `serve` as the same user as before, or the first window opens one interval back, as on a new installation. The file is still written after every digest (0.29.264; 0.29.248 to 0.29.263 had stopped writing it): this release keeps the time in the database, but a release before 0.29.248 reads only the file, and started after a rollback it would otherwise mail again everything since the upgrade. Do not delete it. A file newer than the stored time, which is what a spell on an older release leaves, advances the stored time at the next start, when the file is this database's own (0.29.266).
+
+Nothing to run by hand.
+
+**0.29.247: each source's statement on a finding, and three new API routes. No schema change.**
+
+A vulnerability row now carries `source_values`: where its severity comes from, which catalogues list its advisory as exploited and since when, and which CVE record is rejected. Three routes are added, none cached: a repository's exploit-probability scores, the settings behind the "likely" label (with each source's held-removals state), and one advisory's full text. Details: "Changes for API clients in 0.29.247" in the REST API guide.
+
+Nothing to run by hand.
+
+**0.29.246: serve learns of new and changed advisories from OSV's own lists. No schema change.**
+
+**One more outbound host.** Every 15 minutes `serve` reads the top of OSV's lists of modified advisories, one per ecosystem, from `osv-vulnerabilities.storage.googleapis.com`: anonymously, one ranged read of up to 256 KiB per list each time, and further reads of a list only until it reaches what it has already seen, less 24 hours of overlap. The first of those ranged reads is made on every tick whatever the list holds, so by the lists' sizes on 2026-11-28 that is about 2 MB every 15 minutes (earlier text here said "a few hundred kilobytes in all", which was wrong). It then asks `api.osv.dev` for each advisory that is new or changed. The lists carried about 350 entries a day on 2026-11-28. On a network that filters outbound traffic, allow that host or set `collection.advisory_ticker` to `false`.
+
+**What it completes.** Since 0.29.245 a stored advisory that is new or changed is matched against the repositories that hold its package at once. Until this release the store only learned of a change when a scan or the drain happened to fetch the advisory. With the feed, a new advisory for a package is matched against the repositories that hold it soon after OSV publishes it, once the package-key fills are complete. Three conditions. Repositories are re-linked one at a time, so "soon" is minutes for a package few repositories hold and longer for one that many do. A repository is found by its dependency inventory, its lockfiles and its open findings; an advisory about a repository's OWN published package reaches it this way only where it already has a finding, and otherwise at its next scan. And with `collection.package_key_fill_rows: 0`, or after a fill step fails until `serve` is restarted, the fills never complete and re-linking never starts; the feed still fetches the advisories.
+
+**At the first start.** The feed notes where each list stands and fetches nothing: the drain covers the advisories that already exist. A modification to an advisory the drain had not yet reached at that moment reaches each holder at its next scan, a one-time gap of at most one recollection cycle.
+
+**Package views follow.** After re-linking changes findings, or an advisory change replaces pages, the two supply-chain views are refreshed without waiting for their schedule, no more often than `collection.advisory_settle_minutes`. With `collection.supply_chain_refresh_hours` at 0 they are not, and package views can then disagree with repository pages until `aveloxis refresh-views`.
+
+Nothing to run by hand.
+
+**0.29.245: a new or changed advisory reaches the repositories that hold its package without waiting for their next scan. One new table, made by the migrate; one new configuration key with a default.**
+
+Until this release a new advisory for a package reached a repository when that repository was next scanned, up to a recollection interval later. From this release, when an advisory is new, or the packages and versions it affects change, `serve` finds the repositories that hold one of its packages and matches each against it at once. This is called re-linking.
+
+**How it works.** The advisory write itself records that a re-link is owed. A loop in `serve` takes those records, finds the holders through the package key stored on the inventory, the lockfile packages and the findings, and runs the scan's own steps for those packages only: the same targets, the same questions to OSV, the same rules for writing and closing findings. A re-link is not a scan: it does not change "last scanned", and a finding it finds unchanged is left exactly as it is, so a repository's cached pages are replaced only when one of its findings really changed.
+
+**When it starts.** Re-linking finds repositories by the package key and by nothing else, so it waits until the three background package-key fills are complete. Until then `serve` logs `advisory re-linker: waiting for the package-key fills` and every change reaches a repository at its next scan, as before.
+
+**What to expect.** Additional requests to OSV from `serve`, in step with advisory changes and one repository at a time. A repository whose re-link fails is retried after 1, 4, 9 hours and so on; its own next scan carries the change in any case. Re-link work that was never consumed is deleted after two recollection cycles of an archived repository: 2 × `collection.archived_recollect_multiplier` × `collection.days_until_recollect`, which is 12 recollection intervals with the default multiplier.
+
+**To keep the earlier behaviour**, set `collection.advisory_ticker` to `false`.
+
+Not yet in this release: the feed that tells `serve` an advisory changed upstream when no scan has asked about it. Today a change is noticed when a scan or the drain fetches the advisory.
+
+Nothing to run by hand.
+
+**0.29.244: a package key on every finding. One new column and one new index, made by the migrate. Nothing changes on any page.**
+
+Each finding now stores the key of its package, as the inventory and lockfile tables have since 0.29.172. New findings are written with it. For the findings already stored, the background package-key fill walks the findings table once after the start, at the pace of `collection.package_key_fill_rows`; watch for `package-key fill complete` with `table=repo_deps_vulnerabilities`.
+
+The migrate builds one index on the new column, concurrently. On a large fleet that is one pass over the findings table; collection can run while it builds.
+
+This is groundwork for a later release of this series, in which a new or changed advisory reaches the repositories that hold its package without waiting for their next scan. Until then nothing reads the key.
+
+Nothing to run by hand.
+
+**0.29.243: requests to OSV are made under the outbound-address rule. No schema change.**
+
+The vulnerability scan and the advisory drain ask `api.osv.dev`. Until this release that client followed any redirect to any address. It now uses the request path the registries use: the connection goes to an address the outbound-address rule accepted, and each redirect is judged before it is followed. A redirect to a private, loopback or link-local address, to a URL that carries credentials, or to a scheme other than http and https is refused, and the error names the address that was asked for, never the redirect's target.
+
+**Who needs to act.** Only a deployment that reaches OSV through an internal mirror or a proxy that rewrites the address to a private one: add that host to `collection.private_network_hosts`. Everyone else: nothing.
+
+Not changed: there is still no pacing of OSV requests and no limit on the size of an answer.
+
+**0.29.242: serve loads the exploited catalogue, the exploit-probability scores and the CVE records. One new table, made by the migrate; eight new configuration keys, all with defaults.**
+
+**New outbound requests.** From this release `serve` reads, anonymously:
+
+| Host | What | How often |
+|---|---|---|
+| `www.cisa.gov` | CISA's catalogue of known exploited vulnerabilities, about 2 MB | daily |
+| `epss.empiricalsecurity.com` | the EPSS exploit-probability scores, about 3 MB | daily |
+| `api.github.com`, then a `github.com` release download, which GitHub redirects to its file host (allow that too; see the 0.29.268 note) | the bulk file of CVE records, about 700 MB | weekly |
+
+On a network that filters outbound traffic, allow these hosts or switch the source off (`collection.exploited_catalogues`, `collection.epss_scores`, `collection.cve_records_days`). Switching a source off stops its loads and removes nothing it loaded: see the note under those keys in the configuration reference. The CVE file is unpacked in a per-process directory under the system's temporary directory; keep about 1.5 GB free there. ENISA's EUVD exploited list is built and off by default: read its terms of use, then add `"euvd"` to `collection.exploited_catalogues`.
+
+**What changes on the pages.** After the first loads, a finding whose advisory is in the catalogue carries `exploited` with the catalogue's name, one whose exploit probability is in the band carries `likely`, and its tier follows. When a source's first load completes, the cached pages of every repository holding an affected advisory are replaced once.
+
+**The band.** An advisory becomes "likely" at 10% exploit probability and stops being so below 5% (`collection.likely_upper_percent`, `collection.likely_lower_percent`). Measured on 2026-11-28 against the CVEs a 100,000-repository fleet's findings carry, 10% marks 3.7% of them, and on an ordinary day one of them or none crosses it.
+
+**If serve logs that a source's removals are held.** A file that would clear more than 5% of the facts its source accounts for (and at least 20) has its additions applied and its removals held, because a catalogue that has lost part of itself must not un-flag the fleet silently. Run `aveloxis advisory-sources` to see the state, look at the source, and run `aveloxis advisory-sources confirm SOURCE` when the removals are right.
+
+Nothing to run by hand.
+
+**0.29.241: withdrawn advisories, the tier, and the advisory's facts on each finding. No schema change.**
+
+**Withdrawn findings leave the counts.** When an advisory's source withdraws it, its findings are class `withdrawn`. They are no longer counted as current, resolved, own-package or version-not-determined, and they are left out of the digest, the package pages and both SBOM annotations. The resolved count can therefore go down, when a withdrawal is learned after a finding had closed. A finding that closed before its advisory was withdrawn stays a closure.
+
+**Closing takes one more look.** OSV leaves a withdrawn advisory out of its answers, so an advisory missing from a complete answer may be withdrawn and not fixed. Before a finding closes for that reason the scan reads the advisory, unless the store already has a record of it fetched since the answer was asked. Expect some additional `GET /v1/vulns/{id}` requests in scans that close findings. When that read fails, the finding stays open for one more cycle and the scan's coverage record shows closures held; nothing is lost.
+
+**The list's order.** Among current findings, a malicious package now comes first, then an advisory listed as exploited, then the severity order. A malicious-package record has no severity and used to sort last.
+
+**The API** gains the class value `withdrawn`, a `tier` and the advisory's facts on each row, and new `counts` keys. See "Changes for API clients in 0.29.241" in the REST API guide. The exploited, likely and rejected facts stay false until a later release of this series loads their sources.
+
+Nothing to run by hand.
+
+**0.29.240: where the exploited, likely and rejected facts of an advisory will be kept. Four new tables and four new columns, made by the migrate. Nothing changes on any page yet.**
+
+An exploitation catalogue, an exploit-probability file and a CVE record each speak about a CVE, not about an advisory. This release adds the tables that keep what each source says per CVE (`advisory_assertions`, `advisory_scores`, `cve_records`), the stored band of the `likely` fact (`aveloxis_ops.advisory_settings`), and four columns on `advisories` (`exploited`, `exploited_sources`, `likely`, `cve_rejected`) that are derived from those tables through the advisory's own identifier and its aliases.
+
+No source is loaded in this release, so the tables are empty and the four columns are false or empty. The loaders, and the pages that show the facts, come in later releases of this series.
+
+Nothing to run by hand.
+
+**0.29.239: pages, counts, the digest and SBOM annotations show what the stored advisory says. One new table, made by the migrate; two new configuration keys, both with defaults.**
+
+Until this release the severity, score, summary, details, CVE, aliases and references shown for a finding were a copy written on that finding by the scan that found it. From this release they are read from the advisory store (0.29.237) through the finding's reference to its advisory.
+
+**What you will see change once, at the deploy.** Two findings for the same advisory always show the same values now. Before, a finding whose detail fetch had failed kept an empty copy (severity `UNKNOWN`, no summary) while another repository's finding for the same advisory was filled. Such findings now show the best value known for the advisory, so a repository's critical count can rise at the deploy with no new finding. As the drain (0.29.238) fetches each advisory's record, text that was cut at 2,000 bytes on the copy is stored whole; lists still show the 2,000-byte excerpt.
+
+**How an advisory change reaches a cached page.** A repository's cached answers have no time limit, and an advisory is not one repository's row. A write that changes what a page shows of an advisory records that in `aveloxis_ops.advisory_owed`, and a loop in `serve`, the settler, replaces the cached pages of every repository that holds the advisory, in batches of 500 repositories. A page follows a change within the pass in progress, the settler's interval (`collection.advisory_settle_minutes`, 5) and the pass that settles it. The settler cannot be turned off.
+
+**The first fill is held, then settled once.** After the 0.29.237 migrate nearly every advisory changes once, when the drain fetches its record. The page replacements owed by an advisory's first record wait until the drain's first pass is complete, or until `collection.advisory_first_fill_hold_hours` (24) after the migrate, whichever is first. Watch for `advisory first-fill hold ended` in the log, followed by `advisory settler: cached pages replaced for the holders of changed advisories`; at that moment the cached pages of every repository with findings are replaced once. Any other change during the hold, a withdrawal for example, settles at the usual interval.
+
+**`heal-vulnerabilities --rescore-only`** rescores the advisory store. It no longer changes the copy on each finding and no longer replaces cached pages itself: a running `serve` settles its changes. Run with no `serve`, the changes wait for the next start.
+
+Nothing to run by hand. The two supply-chain views change definition and are rebuilt by the migrate, with or without `--skip-views`.
+
+**0.29.238 adds the advisory drain. Three new columns, made by the migrate; one new configuration key, `collection.advisory_drain`, on when unset.** After the 0.29.237 migrate the advisory store holds what the findings held: text cut at 2,000 bytes, no affected versions, no publication or withdrawal time. The drain is a loop in `serve` that fetches the record from OSV for every stored advisory that has none, one request at a time. It needs no action.
+
+What to watch for: at start, `advisory drain` with `on=true`; when the first pass over the store ends, `advisory drain: pass complete` with `initial_pass=true` and its counts (`filled`, `not_found`, `failed`). On a fleet with tens of thousands of advisories the first pass takes hours. A stopped `serve` resumes the pass where it was. After the first pass the loop rests an hour between passes and picks up advisories stored since.
+
+A fetch that fails is retried in a later pass, after 1, 4, 9 hours and so on, up to a week. An advisory OSV answers not-found for twice, a day or more apart, is marked `upstream_gone` and is not asked for again; nothing about its findings changes.
+
+To turn the loop off, set `"advisory_drain": false` in the `collection` block. Advisories without a record then keep what they have until a scan of a repository that holds them fetches their detail.
+
+**0.29.237 adds the advisory store: four tables, one index and one foreign key, all made by the migrate. No configuration change.** Until this release an advisory existed only as values copied onto every finding. It is now stored once, in `aveloxis_data.advisories` with its aliases (`advisory_aliases`), the packages and versions it names (`advisory_affected`) and the earlier forms of its text (`advisory_history`); each finding names its advisory through a foreign key, `fk_repo_deps_vulnerabilities_advisory`. Nothing a page or an API answer shows changes in this release.
+
+What the migrate does, in order: it builds `idx_repo_deps_vulns_vuln_id` on the findings (`CONCURRENTLY`); it fills the store from the findings, 10,000 findings at a time (an interrupted migrate starts the fill again from the beginning, which is safe: it never overwrites a row); it adds the key and validates it. On a database with millions of findings each of the three takes minutes. The fill ends with the log line `advisory store seeded from the finding copies`.
+
+Before the migrate, stop every process that writes findings: `aveloxis stop all`, and any `aveloxis heal-vulnerabilities` or `aveloxis collect` that is still running. A process from the previous release has its finding writes refused once the key exists.
+
+After the migrate, this query answers `t`:
+
+```sql
+SELECT convalidated FROM pg_constraint WHERE conname = 'fk_repo_deps_vulnerabilities_advisory';
+```
+
+Rolling back: a binary older than 0.29.237 fails every finding batch that names an advisory the store does not hold. Either do not roll back, or drop the key first; the next migrate of this release adds it again:
+
+```sql
+ALTER TABLE aveloxis_data.repo_deps_vulnerabilities DROP CONSTRAINT fk_repo_deps_vulnerabilities_advisory;
+```
+
+**0.29.236 has no schema change and no configuration change.** One change in what the binary does: the git walk stores every parent link of a commit in `commit_parents`. Before this release, a link whose parent commit was written in a later batch (the walk writes 500 commits at a time, a child before its parent) was skipped without an error or a log line, so a repository's first collection stored about 98% of its links. Nothing was wrong with the commits themselves. There is nothing to run: every collection walks the whole default branch, so each repository's next collection writes the links that are missing. Expect `commit_parents` to gain rows for repositories that have been collected only once.
 
 **0.29.235 changes documentation and one test file. No schema change, no configuration change, no change in what the binary does.** The shell examples in these pages are written for a shell that reads `#` as a comment, which bash does and an interactive zsh with default options (the macOS default shell) does not. Before pasting or typing any of them in zsh, run `setopt interactive_comments`. Without it zsh reads each comment as part of a command: pasted whole, an example is often refused with a parse error and nothing runs; typed line by line, the words after a `#` reach the command as arguments or stop the line, and a comment line with an unpaired apostrophe swallowed the lines under it. This release removes the two worst cases. Comment lines no longer hold an unpaired apostrophe or backticks (19 lines in ten pages): in the upgrade recipe of [Running as a service](../guide/running-as-a-service.md) such a line swallowed the assignments, the install, the stop and the migrate, and only `ack-deploy` (with an empty `-c`) and the start of the target ran. And the comment after `aveloxis migrate --skip-views` in the four steps above no longer holds a command in backticks, which the same shell ran: a plain `aveloxis migrate`, with the line's own command not run. The other comments stand as they were, so the `setopt` line is still needed. The commented systemd timer example in the troubleshooting guide no longer puts a comment after the `OnCalendar` value (systemd has no comments after a value).
 
@@ -718,7 +1595,7 @@ no-op once their work is done):
 | GitLab force-full flag (main-path comment-drop heal) | v0.27.37 | yes (v0.28.18) — seeded on upgrade from ≥ v0.27.37, so it does not re-run | instant; on a database last migrated BELOW v0.27.37 it flags every collected GitLab repo for one full pass on its next cycle |
 | message-bridge `data_source` backfills + review-ref dedup | v0.27.15 | yes | 45–75 min on a fleet-scale `messages` table |
 | `repo_groups` "Default" consolidation | v0.27.17 | no — runs every migrate, a no-op once consolidated | seconds to minutes once the FK-child indexes exist (v0.28.15); the first pass deletes one row per duplicate group with a deferred FK check per child table |
-| `messages.msg_kind` backfill + `message_heal_worklist` capture | v0.27.38 | no — but fast-skips once its final step has run | keyset windows over `msg_id` (1h42m over 62M message ids, measured on the 2026-08-26 `aveloxis` DB migrate); populates the worklist that `heal-messages` consumes |
+| `messages.msg_kind` backfill + `message_heal_worklist` capture | v0.27.38 | no — but fast-skips once its final step has run | keyset windows over `msg_id` (1h42m over 62M message ids, measured on a fleet-scale migrate); populates the worklist that `heal-messages` consumes |
 | PR meta-link backfill (`meta_head_id` / `meta_base_id`) | v0.27.104 | yes | tens of minutes over tens of millions of PR ids |
 
 ## Configuration compatibility

@@ -98,13 +98,24 @@ func TestAnAddressObservedForAContributorWhoHasOneIsAttributedToNobody(t *testin
 		}
 	}
 	// The same contributor named by its forge id, with another address:
-	// the stored one stands here too, and nothing else is written.
+	// the stored one stands here too, and the later one is kept as that
+	// contributor's alias, once, whichever path observes it (R5). The
+	// strangers' addresses are still nobody's.
 	batch(byID(login, uid, later))
 	if _, err := NewContributorResolver(store).Resolve(ctx, 1, uid, login, "", later, "", "", "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if got := state(); got != want {
-		t.Errorf("after another address for the contributor named by its forge id:\n got  %s\n want %s", got, want)
+	wantKept := login + "=" + own + "/" + own + " " + nbrLogin + "=" + nbrOwn + "/" + nbrOwn + " aliases=1"
+	if got := state(); got != wantKept {
+		t.Errorf("after another address for the contributor named by its forge id:\n got  %s\n want %s", got, wantKept)
+	}
+	if owner := pathsText(t, store, `SELECT cntrb_id::text FROM aveloxis_data.contributors_aliases WHERE alias_email = $1`, later); owner != id {
+		t.Errorf("the later address is the alias of %s, want the contributor named by the forge id, %s", owner, id)
+	}
+	for _, addr := range []string{strangerA, strangerB} {
+		if n := pathsInt(t, store, `SELECT COUNT(*) FROM aveloxis_data.contributors_aliases WHERE alias_email = $1`, addr); n != 0 {
+			t.Errorf("%d alias rows for %s, an address that came under a name alone", n, addr)
+		}
 	}
 }
 

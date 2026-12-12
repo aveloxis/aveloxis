@@ -78,22 +78,11 @@ func TestRunJobLifecycleEndToEnd(t *testing.T) {
 	defer server.Close()
 
 	const slug = "_avrunjob_e2e"
-	cleanup := func() {
-		// A failed delete is said, not swallowed (worklist §4: the slug's
-		// repositories leaked when a child row blocked the delete).
-		for _, q := range []string{
-			`DELETE FROM aveloxis_ops.collection_queue WHERE repo_id IN (SELECT repo_id FROM aveloxis_data.repos WHERE repo_owner = '` + slug + `')`,
-			`DELETE FROM aveloxis_data.repo_info WHERE repo_id IN (SELECT repo_id FROM aveloxis_data.repos WHERE repo_owner = '` + slug + `')`,
-			`DELETE FROM aveloxis_data.commits WHERE repo_id IN (SELECT repo_id FROM aveloxis_data.repos WHERE repo_owner = '` + slug + `')`,
-			`DELETE FROM aveloxis_data.repos WHERE repo_owner = '` + slug + `'`,
-		} {
-			if _, err := raw.Exec(ctx, q); err != nil {
-				t.Logf("cleanup: %v", err)
-			}
-		}
-	}
-	cleanup()
-	t.Cleanup(cleanup)
+	// Every row that references the slug's repositories, read from the
+	// catalog; a failed delete fails the test (review round 2 of 0.29.296,
+	// R2B-5: the hand-written list missed repo_sbom_scans and the
+	// repositories leaked, said only with t.Logf; worklist §4 before it).
+	deleteTestRepos(t, raw, slug)
 
 	repoID, err := store.UpsertRepo(ctx, &model.Repo{
 		Platform: model.PlatformGenericGit,

@@ -7,6 +7,8 @@ import (
 	"context"
 	"fmt"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // The exposed-repositories table on the dependencies page listed each
@@ -24,11 +26,11 @@ func seedExposureFinding(ctx context.Context, t *testing.T, store *PostgresStore
 	if resolved {
 		res = "NOW()"
 	}
-	mustExecRetry(ctx, t, store, `
+	mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 		INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 		  (repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score,
 		   dependency_kind, first_detected_at, last_seen_at, resolved_at, tool_source, data_source)
-		VALUES ($1, $2, $3, $4, $5, 'HIGH', 7.0, $6, NOW(), NOW(), `+res+`, 'aveloxis', 'test')`,
+		VALUES ($1, $2, $3, $4, $5, 'HIGH', 7.0, $6, NOW(), NOW(), `+res+`, 'aveloxis', 'test')`),
 		repo, vuln, pkg, purl, eco, kind)
 }
 

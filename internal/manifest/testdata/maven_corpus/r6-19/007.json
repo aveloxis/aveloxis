@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 7,
+ "name": "h08 ${packaging}: jvm.config -Dpackaging vs written pom",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${packaging}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Dpackaging=zip\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-pom"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

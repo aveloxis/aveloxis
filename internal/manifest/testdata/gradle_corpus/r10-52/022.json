@@ -1,0 +1,53 @@
+{
+ "source": "r10-52",
+ "index": 22,
+ "name": "N N22 projectDir through a link whose dir chain is 30 links, gradle.properties plain",
+ "files": {
+  "build.gradle": "",
+  "r0/r1/r2/r3/r4/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "r0/r1/r2/r3/r4/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('m0_0/m1_0/m2_0/m3_0/m4_0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "r0/r1/r2/r3/r4/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "m0_0": "m0_1",
+  "m0_1": "m0_2",
+  "m0_2": "m0_3",
+  "m0_3": "m0_4",
+  "m0_4": "m0_5",
+  "m0_5": "r0",
+  "r0/m1_0": "m1_1",
+  "r0/m1_1": "m1_2",
+  "r0/m1_2": "m1_3",
+  "r0/m1_3": "m1_4",
+  "r0/m1_4": "m1_5",
+  "r0/m1_5": "r1",
+  "r0/r1/m2_0": "m2_1",
+  "r0/r1/m2_1": "m2_2",
+  "r0/r1/m2_2": "m2_3",
+  "r0/r1/m2_3": "m2_4",
+  "r0/r1/m2_4": "m2_5",
+  "r0/r1/m2_5": "r2",
+  "r0/r1/r2/m3_0": "m3_1",
+  "r0/r1/r2/m3_1": "m3_2",
+  "r0/r1/r2/m3_2": "m3_3",
+  "r0/r1/r2/m3_3": "m3_4",
+  "r0/r1/r2/m3_4": "m3_5",
+  "r0/r1/r2/m3_5": "r3",
+  "r0/r1/r2/r3/m4_0": "m4_1",
+  "r0/r1/r2/r3/m4_1": "m4_2",
+  "r0/r1/r2/r3/m4_2": "m4_3",
+  "r0/r1/r2/r3/m4_3": "m4_4",
+  "r0/r1/r2/r3/m4_4": "m4_5",
+  "r0/r1/r2/r3/m4_5": "r4"
+ }
+}

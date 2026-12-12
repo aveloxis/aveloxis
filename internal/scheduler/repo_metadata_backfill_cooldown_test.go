@@ -242,3 +242,64 @@ func TestMetadataBackfillSkipsGitLabWithoutUsableKey(t *testing.T) {
 		t.Errorf("the completion line must count the candidate as skipped_no_gitlab_key=1 and failed=0; log:\n%s", out)
 	}
 }
+
+// The host guard (summary/77 §1 item 1) on the metadata backfill, which
+// asks the GitLab client for every stored platform-2 repository at serve
+// start: a repository whose host is not the configured GitLab instance is
+// never asked (the configured server's answer for its owner/name is another
+// project's, platform_repo_id included: SR-6), never stamped (nothing was
+// answered) and counted apart, with the guard's reason logged once.
+func TestMetadataBackfillNeverAsksForAGitLabRepositoryOffTheInstance(t *testing.T) {
+	dsn := os.Getenv("AVELOXIS_TEST_DB")
+	if dsn == "" {
+		t.Skip("AVELOXIS_TEST_DB not set")
+	}
+	ctx := context.Background()
+	store, err := db.NewPostgresStore(ctx, dsn, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.Close)
+	parkOtherMetadataCandidates(t, store)
+	// Stored as platform 2 directly, as a release before the guard did
+	// (UpsertRepo now stores such a URL as generic git).
+	var id int64
+	if err := store.Pool().QueryRow(ctx, `
+		INSERT INTO aveloxis_data.repos (repo_group_id, platform_id, repo_git, repo_name, repo_owner)
+		VALUES ((SELECT repo_group_id FROM aveloxis_data.repo_groups ORDER BY repo_group_id LIMIT 1), 2,
+		        'https://gitlab.example.invalid/_avmetaoffhost/offproject', 'offproject', '_avmetaoffhost')
+		RETURNING repo_id`).Scan(&id); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := store.Pool().Exec(context.Background(), `DELETE FROM aveloxis_data.repos WHERE repo_id = $1`, id); err != nil {
+			t.Logf("cleanup: deleting fixture repo: %v", err)
+		}
+	})
+	forge := &metadataFakeForge{answers: map[string]error{"offproject": nil}, calls: map[string]int{}}
+	var logs strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	keyed := platform.NewKeyPool([]string{"glpat-test-0000000000000000"}, logger)
+	cfg := config.DefaultConfig() // gitlab.base_url: gitlab.com
+	s := NewWithKeys(store, nil, forge, nil, keyed, logger, Config{Collection: &cfg.Collection, GitLab: &cfg.GitLab})
+
+	s.runRepoMetadataBackfill(ctx)
+	if forge.calls["offproject"] != 0 {
+		t.Errorf("the GitLab client was asked %d times for a repository off the configured instance; want 0", forge.calls["offproject"])
+	}
+	var stamped bool
+	if err := store.Pool().QueryRow(ctx,
+		`SELECT metadata_backfill_attempted_at IS NOT NULL FROM aveloxis_data.repos WHERE repo_id = $1`, id).Scan(&stamped); err != nil {
+		t.Fatal(err)
+	}
+	if stamped {
+		t.Error("the repository was stamped; nothing was answered")
+	}
+	out := logs.String()
+	if !strings.Contains(out, "skipped_gitlab_off_instance=1") || !strings.Contains(out, "failed=0") {
+		t.Errorf("the completion line must count it as skipped_gitlab_off_instance=1 and failed=0; log:\n%s", out)
+	}
+	if !strings.Contains(out, "not the configured GitLab instance") {
+		t.Errorf("the guard's reason is not logged; log:\n%s", out)
+	}
+}

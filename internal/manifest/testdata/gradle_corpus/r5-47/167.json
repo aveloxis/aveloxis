@@ -1,0 +1,25 @@
+{
+ "source": "r5-47",
+ "index": 167,
+ "name": "Y Y2 project directory is a link inside the clone",
+ "files": {
+  "b/build.gradle": "",
+  "build.gradle": "",
+  "real/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "a": "real"
+ }
+}

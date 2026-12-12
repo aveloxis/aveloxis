@@ -1,0 +1,27 @@
+{
+ "source": "r10-52",
+ "index": 4,
+ "name": "N N05 app/gradle.properties -> s/../p.properties, app/s -> ../x/y",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app/p.properties": "v=3.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('app')\n",
+  "x/p.properties": "v=2.0\n",
+  "x/y/k": ""
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app/gradle.properties": "s/../p.properties",
+  "app/s": "../x/y"
+ }
+}

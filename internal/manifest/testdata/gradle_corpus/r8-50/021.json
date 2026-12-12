@@ -1,0 +1,26 @@
+{
+ "source": "r8-50",
+ "index": 21,
+ "name": "R R22 included build's own catalogue dir a link",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my-conv'\n}\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build-logic/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "build-logic/settings.gradle": "rootProject.name = 'build-logic'\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "pluginManagement { includeBuild('build-logic') }\nrootProject.name = 'r50'\ninclude 'app'\n",
+  "shared-src/main/groovy/my-conv.gradle": "ext.v = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "build-logic/src": "../shared-src"
+ }
+}

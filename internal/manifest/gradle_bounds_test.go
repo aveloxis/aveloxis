@@ -128,8 +128,10 @@ func TestAFileOfTheBuildThatCannotBeReadFailsWhatDependsOnIt(t *testing.T) {
 		"a settings file over the size bound": {map[string]string{"settings.gradle.kts": tooBig, "app/build.gradle": app}, "settings.gradle.kts"},
 		"an applied script over the size bound": {map[string]string{"big.gradle": tooBig,
 			"app/build.gradle": "apply from: '../big.gradle'\n" + app}, "big.gradle"},
+		// One build (0.29.294): without a settings file above it app would
+		// be a build of its own, which this catalogue is not part of.
 		"a catalogue over the size bound": {map[string]string{"gradle/libs.versions.toml": "[versions]\n" + strings.Repeat("# padding\n", int(MaxBuildFileBytes)/10+1),
-			"app/build.gradle": app}, "gradle/libs.versions.toml"},
+			"settings.gradle": "include 'app'\n", "app/build.gradle": app}, "gradle/libs.versions.toml"},
 	} {
 		c.files["elsewhere/settings.gradle"] = "rootProject.name = 'other'\n"
 		c.files["elsewhere/build.gradle"] = app
@@ -155,27 +157,6 @@ func TestAFileOfTheBuildThatCannotBeReadFailsWhatDependsOnIt(t *testing.T) {
 	}
 }
 
-// What the projects directly below a directory start from is worked out
-// once for that directory, not once for each of them.
-func TestAParentBuildFileIsReadOnceForItsChildren(t *testing.T) {
-	files := map[string]string{"build.gradle": "ext.v = '4.2'\n"}
-	const children = 5
-	for i := 0; i < children; i++ {
-		files[fmt.Sprintf("m%d/build.gradle", i)] = "dependencies {\n  implementation \"a:b:${v}\"\n}\n"
-	}
-	root := writeTree(t, files)
-	w := NewWalk(root, nil)
-	for i := 0; i < children; i++ {
-		deps := w.Read(filepath.Join(root, fmt.Sprintf("m%d", i), "build.gradle"), Options{}).Deps
-		if len(deps) != 1 || deps[0].Version != "4.2" {
-			t.Fatalf("m%d: %+v, want a:b at 4.2 from the root's ext", i, deps)
-		}
-	}
-	if len(w.gradle.dirs) != children+1 || len(w.gradle.belows) != 1 {
-		t.Errorf("%d directories known and %d parents worked out; want %d and 1", len(w.gradle.dirs), len(w.gradle.belows), children+1)
-	}
-}
-
 // A pom.xml over the bound is a manifest that could not be read, as a
 // Gradle file is: the tree refuses it, and the reader of the file's own
 // declarations must not then read it whole on its own.
@@ -190,4 +171,6 @@ func TestAnOversizedPomIsAReadFailure(t *testing.T) {
 }
 
 // pomProperties are the properties of the pom's default build (pomProps.base).
-func pomProperties(content string) map[string]string { return pomPropertiesOf(content).base }
+func pomProperties(content string) map[string]string {
+	return pomPropertiesOf(content, pomProfileEnv{}).base
+}

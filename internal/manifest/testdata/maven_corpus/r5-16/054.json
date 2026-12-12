@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 54,
+ "name": "a23 ${inceptionYear} with -DinceptionYear",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><inceptionYear>2023</inceptionYear><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${inceptionYear}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-DinceptionYear=1999\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1999"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

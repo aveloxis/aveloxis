@@ -40,8 +40,8 @@ func TestFleetReadersAggregateLiveOverAnOlderViewDefinition(t *testing.T) {
 	})
 	// The view as an earlier release built it: every column the reader
 	// selects but the newest.
-	cols := strings.Split(strings.Join(strings.Fields(exposureSelectColumns()), ""), ",")
-	if cols[len(cols)-1] != "closed_with_reason" {
+	cols := strings.Split(strings.Join(strings.Fields(exposureColumnList("", false)), ""), ",")
+	if cols[len(cols)-1] != "package_key" {
 		t.Fatalf("the reader's last column is %q; this test drops the newest column and must be told which that is", cols[len(cols)-1])
 	}
 	mustExecRetry(ctx, t, store, fmt.Sprintf(`CREATE MATERIALIZED VIEW aveloxis_data.explorer_package_exposure AS SELECT %s FROM (%s) x`,
@@ -77,11 +77,15 @@ func TestTheAdvisoryReaderAggregatesLiveOverAnOlderViewDefinition(t *testing.T) 
 	mustExecRetry(ctx, t, store, drop)
 	t.Cleanup(func() { cleanupExecRetry(context.Background(), store, drop) })
 	mustExecRetry(ctx, t, store, `CREATE MATERIALIZED VIEW aveloxis_data.explorer_package_advisory AS
-		SELECT ecosystem, package_name, vuln_id, cve_id, severity, max_cvss, fixed_version, repos, repos_unresolved FROM (`+packageAdvisorySQL("")+`) x`)
-	_, err := store.pool.Exec(ctx, `SELECT first_seen FROM aveloxis_data.explorer_package_advisory LIMIT 0`)
+		SELECT ecosystem, package_name, vuln_id, cve_id, severity, max_cvss, fixed_version, repos, repos_unresolved, first_seen FROM (`+packageAdvisorySQL("")+`) x`)
+	// The older definition is the one EVERY release up to 0.29.264 built:
+	// the ten columns through first_seen (review round 1, C4: with those
+	// ten unchanged since chunk 1, an old view answered every reader and
+	// was never detected). published_at is what a view of this release has.
+	_, err := store.pool.Exec(ctx, `SELECT published_at FROM aveloxis_data.explorer_package_advisory LIMIT 0`)
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "42703" {
-		t.Fatalf("the older advisory view answers first_seen with %v; the premise is 42703", err)
+		t.Fatalf("the older advisory view answers published_at with %v; the premise is 42703", err)
 	}
 	olderFleetViewLogged = sync.Map{}
 	t.Cleanup(func() { olderFleetViewLogged = sync.Map{} })

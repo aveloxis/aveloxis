@@ -1,0 +1,32 @@
+{
+ "source": "r5-47",
+ "index": 87,
+ "name": "Z Z6 build file of one project is a link to a file in another",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/gradle.properties": "v=1.0\n",
+  "b/gradle.properties": "v=2.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "b/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "b/build.gradle": "../a/build.gradle"
+ }
+}

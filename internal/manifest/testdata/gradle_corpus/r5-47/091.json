@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 91,
+ "name": "V V4 explicit ext compound",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\next.v += '.1'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

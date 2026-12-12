@@ -27,12 +27,16 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"math"
 	"reflect"
 	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/pkgid"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // listingRows are six repositories with a queue row and two repo_info
@@ -483,13 +487,23 @@ func TestTheRepositoryListingIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 // exposureLess is the documented order of each key of PackageExposureSorts,
 // over the rows the listing returned. A key that is not here fails the test.
 var exposureLess = map[string]func(a, b *PackageExposure) int{
-	"repos":      func(a, b *PackageExposure) int { return exposureThen(b.CohortRepos-a.CohortRepos, 0, a, b) },
-	"unresolved": func(a, b *PackageExposure) int { return exposureThen(b.ReposUnresolved-a.ReposUnresolved, 0, a, b) },
+	"repos": func(a, b *PackageExposure) int { return exposureThen(b.CohortRepos-a.CohortRepos, 0, a, b) },
+	"unresolved": func(a, b *PackageExposure) int {
+		// A package with no finding in the population sorts after one
+		// whose findings are all closed.
+		none := func(e *PackageExposure) int {
+			if e.Findings == 0 {
+				return 1
+			}
+			return 0
+		}
+		return exposureThen(b.ReposUnresolved-a.ReposUnresolved, none(a)-none(b), a, b)
+	},
 	"cvss": func(a, b *PackageExposure) int {
-		return exposureThen(exposureNullsLast(a.MaxCVSS, b.MaxCVSS, a.MaxCVSS == 0, b.MaxCVSS == 0), b.CohortRepos-a.CohortRepos, a, b)
+		return exposureThen(exposureNullsLast(pf(a.MaxCVSS), pf(b.MaxCVSS), a.MaxCVSS == nil || *a.MaxCVSS == 0, b.MaxCVSS == nil || *b.MaxCVSS == 0), b.CohortRepos-a.CohortRepos, a, b)
 	},
 	"transitive": func(a, b *PackageExposure) int {
-		return exposureThen(exposureNullsLast(a.PctTransitive, b.PctTransitive, false, false), b.CohortRepos-a.CohortRepos, a, b)
+		return exposureThen(exposureNullsLast(pf(a.PctTransitive), pf(b.PctTransitive), a.PctTransitive == nil, b.PctTransitive == nil), b.CohortRepos-a.CohortRepos, a, b)
 	},
 	"versions": func(a, b *PackageExposure) int {
 		return exposureThen(b.DistinctVersionsInUse-a.DistinctVersionsInUse, b.CohortRepos-a.CohortRepos, a, b)
@@ -504,12 +518,70 @@ var exposureLess = map[string]func(a, b *PackageExposure) int{
 		}
 		return exposureThen(exposureNullsLast(x, y, a.MedianDaysOpen == nil, b.MedianDaysOpen == nil), b.CohortRepos-a.CohortRepos, a, b)
 	},
+	// 0.29.249: the top group first, each of its four parts by its own
+	// repository count; every other package by repositories.
+	"exploited": func(a, b *PackageExposure) int {
+		group := func(e *PackageExposure) (int, int) {
+			switch {
+			case e.MaliciousRepos > 0:
+				return 1, e.MaliciousRepos
+			case e.MaliciousReposUndetermined > 0:
+				return 2, e.MaliciousReposUndetermined
+			case e.ExploitedRepos > 0:
+				return 3, e.ExploitedRepos
+			case e.ExploitedReposUndetermined > 0:
+				return 4, e.ExploitedReposUndetermined
+			}
+			return 5, e.CohortRepos
+		}
+		ga, na := group(a)
+		gb, nb := group(b)
+		return exposureThen(ga-gb, nb-na, a, b)
+	},
+	"declaring": func(a, b *PackageExposure) int {
+		var x, y float64
+		if a.Declaring != nil {
+			x = float64(*a.Declaring)
+		}
+		if b.Declaring != nil {
+			y = float64(*b.Declaring)
+		}
+		return exposureThen(exposureNullsLast(x, y, a.Declaring == nil, b.Declaring == nil), b.CohortRepos-a.CohortRepos, a, b)
+	},
+	"probability": func(a, b *PackageExposure) int {
+		var x, y float64
+		if a.TopProbability != nil {
+			x = *a.TopProbability
+		}
+		if b.TopProbability != nil {
+			y = *b.TopProbability
+		}
+		return exposureThen(exposureNullsLast(x, y, a.TopProbability == nil, b.TopProbability == nil), b.CohortRepos-a.CohortRepos, a, b)
+	},
 	"name": func(a, b *PackageExposure) int {
 		if c := strings.Compare(a.PackageName, b.PackageName); c != 0 {
 			return c
 		}
 		return strings.Compare(a.Ecosystem, b.Ecosystem)
 	},
+}
+
+// pf and ps read a figure that is nil for a package with no finding in the
+// population (0.29.252). The characterisation tests compare through them,
+// so they still hold the value a package with findings always had; a nil
+// reads as NaN or "(nil)" and fails any comparison with a value.
+func pf(p *float64) float64 {
+	if p == nil {
+		return math.NaN()
+	}
+	return *p
+}
+
+func ps(p *string) string {
+	if p == nil {
+		return "(nil)"
+	}
+	return *p
 }
 
 // exposureNullsLast: the larger first, a NULL last.
@@ -536,7 +608,11 @@ func exposureThen(first, second int, a, b *PackageExposure) int {
 	if second != 0 {
 		return second
 	}
-	return strings.Compare(a.PackageName, b.PackageName)
+	// The last two keys of every order: the name, then the ecosystem.
+	if c := strings.Compare(a.PackageName, b.PackageName); c != 0 {
+		return c
+	}
+	return strings.Compare(a.Ecosystem, b.Ecosystem)
 }
 
 func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
@@ -568,9 +644,9 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 		if resolved {
 			at = time.Now()
 		}
-		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities
+		mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			(repo_id, vuln_id, package_name, package_purl, ecosystem, severity, cvss_score, dependency_kind, first_detected_at, last_seen_at, resolved_at, tool_source, data_source)
-			VALUES ($1, $2, $3, $4, $5, 'HIGH', $6, $7, $10::timestamptz - make_interval(days => $8), NOW(), $9, 'aveloxis', 'test')`,
+			VALUES ($1, $2, $3, $4, $5, 'HIGH', $6, $7, $10::timestamptz - make_interval(days => $8), NOW(), $9, 'aveloxis', 'test')`),
 			repo, fmt.Sprintf("GHSA-%s-%d", tag, n), pkg, purl, eco, score, kind, days, at, seededAt)
 	}
 	a, b, c, d, e := tag+"-a", tag+"-b", tag+"-c", tag+"-d", tag+"-e"
@@ -623,6 +699,36 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 	// cohort does not.
 	finding(outside, "npm", a, "direct", "1.0.0", 3.0, 1, true)
 
+	// 0.29.249: d's advisories mark a malicious package, c's are listed as
+	// exploited, and dX's carry an exploit-probability score, so that the
+	// two keys of that release each have an order of their own.
+	flag := func(pkg, set string) {
+		t.Helper()
+		mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET `+set+`
+			WHERE vuln_id IN (SELECT vuln_id FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1 AND ecosystem = 'npm' AND repo_id = ANY($2))`, pkg, repos)
+	}
+	flag(d, "malicious = TRUE")
+	flag(c, "exploited = TRUE, exploited_sources = '{kev}'")
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.advisory_scores (source_id, score, percentile)
+		SELECT DISTINCT vuln_id, 0.5, 0.9 FROM aveloxis_data.repo_deps_vulnerabilities WHERE package_name = $1 AND repo_id = ANY($2)
+		ON CONFLICT (source_id) DO NOTHING`, tag+"-dX", repos)
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.advisory_scores WHERE source_id LIKE $1`, "GHSA-"+tag+"-%")
+	})
+
+	// 0.29.253: cz is declared by two repositories of the cohort and its
+	// findings carry its key, so the declaring key has an order of its
+	// own. The other findings have no key (they were inserted raw), so
+	// their count is not known and they follow in the default order.
+	holdUsageFills(t, store)(true)
+	czKey := pkgid.Key("npm", cz)
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET package_key = $1 WHERE package_name = $2 AND repo_id = ANY($3)`, czKey, cz, repos)
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_deps_libyear (repo_id, name, package_manager, package_key, manifest_path)
+		SELECT r, $2, 'npm', $3, 'package.json' FROM unnest($1::bigint[]) AS r`, cohort[:2], cz, czKey)
+	t.Cleanup(func() {
+		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_deps_libyear WHERE package_key = $1`, czKey)
+	})
+
 	if len(exposureLess) != len(PackageExposureSorts) {
 		t.Errorf("PackageExposureSorts has %d keys and this test knows %d", len(PackageExposureSorts), len(exposureLess))
 	}
@@ -646,6 +752,12 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 		"versions":   {"b/npm", "a/npm", "c/npm", "a/pypi", "e/npm", "cz/npm", "d/npm", "dX/npm"},
 		"days":       {"cz/npm", "d/npm", "dX/npm", "c/npm", "b/npm", "a/pypi", "a/npm", "e/npm"},
 		"name":       {"a/npm", "a/pypi", "b/npm", "c/npm", "cz/npm", "d/npm", "dX/npm", "e/npm"},
+		// The malicious package, the exploited one, then the order by
+		// repositories; and the scored package, then that order.
+		"exploited":   {"d/npm", "c/npm", "a/npm", "b/npm", "e/npm", "a/pypi", "cz/npm", "dX/npm"},
+		"probability": {"dX/npm", "a/npm", "b/npm", "e/npm", "c/npm", "a/pypi", "cz/npm", "d/npm"},
+		// The one package with a known count, then the default order.
+		"declaring": {"cz/npm", "a/npm", "b/npm", "e/npm", "c/npm", "a/pypi", "d/npm", "dX/npm"},
 	}
 	seen := map[string]string{}
 	for key, order := range byHand {
@@ -757,4 +869,144 @@ func TestThePackageLeaderboardIsOrderedByEveryKeyOfItsAllowlist(t *testing.T) {
 	mustExecRetry(ctx, t, store, `CREATE MATERIALIZED VIEW aveloxis_data.explorer_package_exposure AS `+PackageExposureMatviewSQL())
 	variants("the fleet's view", nil, false, 5)
 	pastEnd("the fleet's view", nil)
+}
+
+// The listings' edges (summary/70 5.11, round 11's fixture list): a
+// direction in upper or mixed case is the direction; a repository's latest
+// repo_info row is chosen by its id when two share a collection date, and a
+// row with no date is never the latest; and the repository listing's page
+// and page-size clamps.
+func TestTheListingsReadADirectionInAnyCaseATieAndTheirClamps(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	f := seedListingRows(t, store)
+	reader := tokenTestUser(t, store, ctx, f.tag+"-edges")
+	group, err := store.CreateUserGroup(ctx, reader, f.tag+"-edges")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c := context.Background()
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.user_repos WHERE group_id = $1`, group)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.user_groups WHERE group_id = $1`, group)
+	})
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_ops.user_repos (group_id, repo_id) SELECT $1, unnest($2::bigint[])`, group, f.ids)
+	search := f.tag + "owner"
+	queue := func(key, dir string) []int64 {
+		t.Helper()
+		jobs, _, err := store.ListQueuePage(ctx, 100, 0, search, key, dir)
+		if err != nil {
+			t.Fatalf("ListQueuePage(sort %q %s): %v", key, dir, err)
+		}
+		ids := make([]int64, len(jobs))
+		for i, j := range jobs {
+			ids[i] = j.RepoID
+		}
+		return ids
+	}
+	listing := func(page, size int, key, dir string) []PortalGroupRepo {
+		t.Helper()
+		rows, _, err := store.GetPortalGroupRepos(ctx, reader, group, page, size, key, dir)
+		if err != nil {
+			t.Fatalf("GetPortalGroupRepos(page %d, size %d, sort %q %s): %v", page, size, key, dir, err)
+		}
+		return rows
+	}
+	ids := func(rows []PortalGroupRepo) []int64 {
+		out := make([]int64, len(rows))
+		for i, r := range rows {
+			out[i] = r.RepoID
+		}
+		return out
+	}
+
+	// The direction, in any case.
+	for _, dir := range []string{"DESC", "Desc"} {
+		if got, want := queue("priority", dir), f.order("priority", true); !reflect.DeepEqual(got, want) {
+			t.Errorf("the queue page by priority %q: %v, want the descending order %v", dir, got, want)
+		}
+		if got, want := ids(listing(1, 50, "commits", dir)), f.order("commits", true); !reflect.DeepEqual(got, want) {
+			t.Errorf("the repository listing by commits %q: %v, want the descending order %v", dir, got, want)
+		}
+	}
+
+	// The tie: two repo_info rows of a repository collected at one instant,
+	// after every fixture row; the one stored second (the larger id) is the
+	// latest. A third, with no collection date and the largest id, is not.
+	// Rows 0 and 1 each get such a pair; row 1's smaller-id row is then
+	// rewritten, which moves it behind its twin in the table, so that a
+	// statement that takes ties in the table's order is wrong for one of
+	// the two whichever order that is.
+	at := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	tie := func(row int, latestIssues int) {
+		t.Helper()
+		var older int64
+		if err := store.pool.QueryRow(ctx, `INSERT INTO aveloxis_data.repo_info (repo_id, issues_count, pr_count, commit_count, last_updated, data_collection_date)
+			VALUES ($1, 0, 0, 0, $2, $3) RETURNING repo_info_id`, f.ids[row], at.Add(-24*time.Hour), at).Scan(&older); err != nil {
+			t.Fatal(err)
+		}
+		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_info (repo_id, issues_count, pr_count, commit_count, last_updated, data_collection_date)
+			VALUES ($1, $2, 0, 0, $3, $4)`, f.ids[row], latestIssues, at, at)
+		mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.repo_info (repo_id, issues_count, pr_count, commit_count, last_updated, data_collection_date)
+			VALUES ($1, 1, 0, 0, $2, NULL)`, f.ids[row], at.Add(-48*time.Hour))
+		if row == 1 {
+			mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_info SET pr_count = pr_count WHERE repo_info_id = $1`, older)
+		}
+	}
+	tie(0, 1000000)
+	tie(1, 900000)
+	if got := queue("meta_issues", "desc"); len(got) < 2 || got[0] != f.ids[0] || got[1] != f.ids[1] {
+		t.Errorf("the queue page by the forge's issue count, descending: %v; want %d then %d first (each one's latest row, by id among two of one date, says 1,000,000 and 900,000)", got, f.ids[0], f.ids[1])
+	}
+	for _, r := range listing(1, 50, "name", "asc") {
+		if (r.RepoID == f.ids[0] || r.RepoID == f.ids[1]) && (r.LastActivity == nil || !r.LastActivity.Equal(at)) {
+			t.Errorf("the repository listing reads %d's activity as %v; want %v, from its latest repo_info row by id among two of one date", r.RepoID, r.LastActivity, at)
+		}
+	}
+
+	// The clamps: a page below 1 is the first; a size below 1 is 50.
+	if got, want := ids(listing(0, 0, "commits", "asc")), f.order("commits", false); !reflect.DeepEqual(got, want) {
+		t.Errorf("page 0 of size 0: %v, want the first page of 50, %v", got, want)
+	}
+	if got, want := ids(listing(-3, 2, "commits", "asc")), f.order("commits", false)[:2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("page -3 of size 2: %v, want the first two, %v", got, want)
+	}
+	// A size above 100 is 100: a group of 101 repositories.
+	var big []int64
+	rows, err := store.pool.Query(ctx, `INSERT INTO aveloxis_data.repos (repo_git, repo_owner, repo_name, platform_id)
+		SELECT 'https://github.com/' || $1 || '/b' || g, $1, 'b' || g, 1 FROM generate_series(1, 101) g RETURNING repo_id`, f.tag+"big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		big = append(big, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	bigGroup, err := store.CreateUserGroup(ctx, reader, f.tag+"-big")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c := context.Background()
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.user_repos WHERE group_id = $1`, bigGroup)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.user_groups WHERE group_id = $1`, bigGroup)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.repos WHERE repo_id = ANY($1)`, big)
+	})
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_ops.user_repos (group_id, repo_id) SELECT $1, unnest($2::bigint[])`, bigGroup, big)
+	for _, size := range []int{101, 1000} {
+		got, total, err := store.GetPortalGroupRepos(ctx, reader, bigGroup, 1, size, "name", "asc")
+		if err != nil || len(got) != 100 || total != 101 {
+			t.Errorf("a page of size %d over 101 repositories: %d rows of %d (%v); want 100, the clamp", size, len(got), total, err)
+		}
+	}
+	if got, _, err := store.GetPortalGroupRepos(ctx, reader, bigGroup, 2, 1000, "name", "asc"); err != nil || len(got) != 1 {
+		t.Errorf("page 2 of size 1000 over 101 repositories: %d rows (%v); want the one after the first 100", len(got), err)
+	}
 }

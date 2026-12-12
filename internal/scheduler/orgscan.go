@@ -176,12 +176,18 @@ func (s *Scheduler) githubOrgClient() *github.Client {
 	return s.ghOrgClient
 }
 
-// gitlabAPIBase is gitlab.base_url as configured ("" when the block is
-// absent); gitlabWebBase its web base (platform.GitLabWebBaseForAPI), the
-// one GitLab host this deployment enumerates groups on and sends keys to.
+// gitlabAPIBase is the scheduler's ONE reading of gitlab.base_url (review
+// round 1 of 0.29.296, B7: the host guard read a missing GitLab block as
+// gitlab.com and the org scans read it as "", two answers to one question).
+// serve always passes the loaded config, whose default is gitlab.com; a
+// scheduler built with no GitLab block at all (tests) takes that default,
+// as a store nobody configured does (db.PostgresStore.SetGitLabBaseURL). ""
+// is an operator's explicit "no GitLab instance". gitlabWebBase is its web
+// base (platform.GitLabWebBaseForAPI), the one GitLab host this deployment
+// enumerates groups on and sends keys to.
 func (s *Scheduler) gitlabAPIBase() string {
 	if s.cfg.GitLab == nil {
-		return ""
+		return platform.PublicGitLabAPIBase
 	}
 	return s.cfg.GitLab.BaseURL
 }

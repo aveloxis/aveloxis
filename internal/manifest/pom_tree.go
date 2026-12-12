@@ -26,9 +26,11 @@ import (
 const SourceManaged = model.VersionSourceManaged
 
 // pomTree reads a clone's Maven poms as Maven does: as a tree (v0.29.178;
-// summary/70, 4.4). A dependency with no <version> takes it from
-// dependencyManagement, in its own pom, then its parent chain, then the BOMs
-// those import, with properties interpolated across the chain.
+// summary/70, 4.4), and since 0.29.29x by the steps of Maven's own model
+// builder in Maven's order (mvn_stages.go), with the build's command line
+// read first (mvn_context.go). It holds what those need: each pom as
+// written, which poms are one build, how a parent and an imported pom are
+// found, and what was asked of the repositories.
 //
 // It follows the Cargo workspace index's rules: one index per walk; nothing
 // is read above the clone's root; Lstat before every read, and a symlink is
@@ -71,10 +73,6 @@ type pomTree struct {
 	remote PomSource
 	// remoteAnswers caches each coordinate asked, for the walk.
 	remoteAnswers map[string]remoteAnswer
-	// contexts caches the effective model of each pom (context): its chain
-	// and its own coordinates, nothing that grows with what the chain
-	// manages.
-	contexts map[*pomModel]*pomContext
 	// importSteps counts every import a question passed over or looked at,
 	// and asked the questions put to the source, for tests (a count where a
 	// clock cannot tell: passing a thousand dead imports costs microseconds).
@@ -85,6 +83,44 @@ type pomTree struct {
 	// questions past it.
 	remoteLimit int
 	notAsked    int
+	// builds are the build contexts of the walk; effs the effective models
+	// built, by pom, role and context; chains each pom's parents; buildRoots
+	// names, for each pom, the root poms of its builds, and fileBuilds the
+	// contexts whose maven.config names a pom with -f, by that pom; mvnDirs
+	// the directories of the clone that have a .mvn.
+	builds *mvnBuilds
+	effs   map[mvnEffectiveKey]*mvnEffective
+	chains map[*pomModel]*mvnChain
+	// importWays counts, for each imported pom, the ways it was read
+	// (mvnImportContexts); importWaysPast the readings not made past it.
+	importWays     map[*pomModel]int
+	importWaysPast int
+	buildRoots     map[string][]string
+	// byRoot is readsByRoot's answer: 0 not worked out, 1 no, 2 yes.
+	byRoot int
+	// maybeRoots are possibleRootsOf's answers.
+	maybeRoots map[string][]string
+	// rootsPast are the poms indexRoots found in too many contexts.
+	rootsPast map[string]bool
+	// rootCtx are the distinct contexts of the tops (indexRoots).
+	rootCtx []*mvnBuild
+	// layers are layerStates' answers; layerWork counts the profiles they
+	// decided, and coordsWorked the coordinates indexRoots worked out in a
+	// context (review 32, H-alpha).
+	layers       map[mvnLayerKey][]mvnTri
+	layerWork    int
+	coordsWorked int
+	// profileDecisions counts the profiles profileStates decided (review
+	// 33, F2: what the layer cache saves).
+	profileDecisions int
+	// rootModules counts the module entries indexRoots keeps: each pom's
+	// plain modules once, and what its profiles add for each way they come
+	// out, up to mvnRootEntries (review 29, F-1).
+	rootModules int
+	fileBuilds  map[string][]*mvnBuild
+	mvnDirs     []string
+	// moduleListed are the poms some pom lists as a module (indexBuilds).
+	moduleListed map[string]bool
 }
 
 // What bounds the reading of a build tree (0.29.213).
@@ -104,113 +140,19 @@ type pomTree struct {
 // and what is about correctness:
 //
 //   - what a pom says is indexed once, on its model (pomIndex), and an
-//     effective model (pomContext) is a view over its chain of models;
+//     effective model (mvnEffective) is a view over its chain of models;
 //   - nothing kept for the walk is keyed by a pair (a file, and something
 //     another file says): what depends on the file asking is kept for that
-//     file's reading only (pomReading.resolved);
+//     file's reading only (mvnReading.imports);
 //   - a file larger than a build file is, is not read (MaxBuildFileBytes); a
 //     chain of parents or imports ends at pomChainLimit, which is what ends a
 //     cycle; an interpolation ends at pomInterpolatedLimit.
-
-// pomReading is the reading of ONE file by the pom tree: what its questions
-// worked out that depends on the model asking.
-type pomReading struct {
-	// resolved are the imports whose coordinates hold a reference, as this
-	// file's questions worked them out: what each means in the model that
-	// asked, and whether it led nowhere. Kept for the reading of this one
-	// file: the answer depends on the model asking, so across files it is a
-	// product (round 4: the tree kept such a key per pom and import, 330 MB
-	// for 92 KB of poms).
-	resolved map[pomImportAt]*pomResolvedImport
-	// refKeys are lists of reference-keyed managed entries, as this file's
-	// questions worked their keys out: for one list of one pom read in one
-	// model, the first entry that means each coordinate there. Kept for
-	// this file's reading for the reason resolved is.
-	refKeys map[pomRefListAt]map[string]int
-}
-
-// pomRefListAt names one list of a pom's reference-keyed entries (pomIndex:
-// those filed under an artifact, under a group, with a reference in both
-// halves, or all of them) as one effective model reads it.
-type pomRefListAt struct {
-	c    *pomContext
-	m    *pomModel
-	kind byte // 'a', 'g', 'b', '*'
-	half string
-}
 
 // pomRefListSmall: a list this short is compared entry by entry; a longer
 // one is worked out once for the file being read (firstRef).
 const pomRefListSmall = 8
 
-// firstRef is the first entry of list (reference-keyed entries of m, in the
-// order written) whose coordinates mean key in c.
-//
-// A long list is worked out ONCE for the file being read: what each entry's
-// key is there, and the first entry for each key. Round 7: every question
-// interpolated every such entry again, so a pom's version-less dependencies
-// times the entries its chain keys by reference was a product (621 KB of
-// poms in 22 s).
-func (c *pomContext) firstRef(rd *pomReading, m *pomModel, list []int, at pomRefListAt, key string) (int, bool) {
-	means := func(j int) string {
-		return c.interpolate(m.managed[j].group) + ":" + c.interpolate(m.managed[j].artifact)
-	}
-	if rd == nil || len(list) <= pomRefListSmall {
-		for _, j := range list {
-			if means(j) == key {
-				return j, true
-			}
-		}
-		return 0, false
-	}
-	first, ok := rd.refKeys[at]
-	if !ok {
-		first = make(map[string]int, len(list))
-		for _, j := range list {
-			if k := means(j); !mapHas(first, k) {
-				first[k] = j
-			}
-		}
-		if rd.refKeys == nil {
-			rd.refKeys = map[pomRefListAt]map[string]int{}
-		}
-		rd.refKeys[at] = first
-	}
-	j, found := first[key]
-	return j, found
-}
-
 func mapHas(m map[string]int, k string) bool { _, ok := m[k]; return ok }
-
-// pomImportAt names one import of one pom as one effective model reads it.
-type pomImportAt struct {
-	c *pomContext
-	m *pomModel
-	n int
-}
-
-// pomResolvedImport is what such an import's coordinates are there, and,
-// once it has been looked for and is no pom this tree can read, why.
-type pomResolvedImport struct {
-	group, artifact, version string
-	dead                     bool
-	reason, unknown          string
-}
-
-// importAt is what import n of m is in c, worked out once for this file.
-func (r *pomReading) importAt(c *pomContext, m *pomModel, n int) *pomResolvedImport {
-	at := pomImportAt{c, m, n}
-	if got, ok := r.resolved[at]; ok {
-		return got
-	}
-	e := m.managed[m.index().imports[n]]
-	got := &pomResolvedImport{group: c.interpolate(e.group), artifact: c.interpolate(e.artifact), version: c.interpolate(e.version)}
-	if r.resolved == nil {
-		r.resolved = map[pomImportAt]*pomResolvedImport{}
-	}
-	r.resolved[at] = got
-	return got
-}
 
 type remoteAnswer struct {
 	model   *pomModel
@@ -249,7 +191,7 @@ const (
 	// coordinate is not one a request can be built from. What such a pom
 	// says is NOT KNOWN, which "not found" (every repository answered) is
 	// not: a version that a pom consulted after it would give is withheld
-	// (pomContext.managed). It is reported as "not found" is
+	// (mvnEffective.managedVersion). It is reported as "not found" is
 	// (inherited_not_found, whose meaning has always included "was never
 	// asked for").
 	RemoteNotAsked
@@ -269,6 +211,101 @@ type RemotePom struct {
 	// (0.29.185). Set by the source for each answer; it is not part of the
 	// stored extract, which is kept per repository already.
 	ServedBy string `json:"-"`
+	// Raw (0.29.29x) is the pom AS WRITTEN, its profiles undecided: what the
+	// stages are run over with the asking build's context. An extract
+	// stored before then has none, and is read as it was (its profiles
+	// decided when it was stored).
+	Raw *RemotePomRaw `json:"raw,omitempty"`
+	// TooLarge marks the answer stored for a pom whose extract does not fit
+	// the frame it is handed to the reader in: the pom is there, and what
+	// it says is not known.
+	TooLarge bool `json:"too_large,omitempty"`
+	// Shape is the shape of the extract: RemotePomShape for one parsed now
+	// (ParseRemotePom), 0 for one stored before 0.29.310 (EarlierShape).
+	Shape int `json:"shape,omitempty"`
+}
+
+// RemotePomShape is the shape ParseRemotePom gives an extract: 1 since
+// 0.29.310, whose managed entries keep a <scope> written with a reference
+// (RemoteManaged.Scope). Raised when a stored extract no longer holds what
+// the reader reads.
+const RemotePomShape = 1
+
+// EarlierShape reports an extract the reader does not read as it reads a
+// pom parsed now, which is DUE for asking again (the Maven pom source asks
+// for it again whatever its expiry says, and serves it as it is until that
+// succeeds): one with no Raw (before 0.29.29x: its profiles decided when it
+// was stored), and one of an earlier Shape with a managed entry, of the pom
+// or of a profile, that may have been a BOM import whose scope was written
+// with a reference: not an import, of type pom or of a type written with a
+// reference, and no Scope kept (whole-chunk review 2, M2-4: such an entry
+// read as an entry, never an import, for good; the extracts of 0.29.29x to
+// 0.29.309, on development databases only). An entry of a literal type
+// other than pom is never an import, and an earlier extract with none of
+// those reads as one parsed now does.
+func (r *RemotePom) EarlierShape() bool {
+	if r.Raw == nil {
+		return true
+	}
+	if r.Shape >= RemotePomShape {
+		return false
+	}
+	lost := func(list []RemoteManaged) bool {
+		for _, e := range list {
+			if !e.Import && e.Scope == "" && (e.Type == "pom" || strings.Contains(e.Type, "${")) {
+				return true
+			}
+		}
+		return false
+	}
+	if lost(r.Raw.Managed) {
+		return true
+	}
+	for _, p := range r.Raw.Profiles {
+		if lost(p.Managed) {
+			return true
+		}
+	}
+	return false
+}
+
+// RemotePomRaw is the part of a fetched pom, as written, that can change a
+// version in a build that inherits from it or imports it.
+type RemotePomRaw struct {
+	// Fields are the fields of the model a ${project.*} reference names
+	// (mvnModelFields), as written.
+	Fields     map[string]string  `json:"fields,omitempty"`
+	Properties [][2]string        `json:"properties,omitempty"`
+	Managed    []RemoteManaged    `json:"managed,omitempty"`
+	Profiles   []RemotePomProfile `json:"profiles,omitempty"`
+}
+
+// RemotePomProfile is one profile of a fetched pom, as written.
+type RemotePomProfile struct {
+	ID         string               `json:"id,omitempty"`
+	Activation *RemotePomActivation `json:"activation,omitempty"`
+	Properties [][2]string          `json:"properties,omitempty"`
+	Managed    []RemoteManaged      `json:"managed,omitempty"`
+}
+
+// RemotePomActivation is a profile's activation, as this reader takes it:
+// Machine stands for a <jdk>, an <os> or an activator it does not know.
+type RemotePomActivation struct {
+	Default bool `json:"default,omitempty"`
+	Machine bool `json:"machine,omitempty"`
+	// The machine's activators as written (pomActivation): with none of
+	// them, an activation with Machine set is not decided.
+	HasJDK        bool   `json:"has_jdk,omitempty"`
+	JDK           string `json:"jdk,omitempty"`
+	OSFamily      string `json:"os_family,omitempty"`
+	OSOther       bool   `json:"os_other,omitempty"`
+	Other         bool   `json:"other,omitempty"`
+	HasProperty   bool   `json:"has_property,omitempty"`
+	PropertyName  string `json:"property_name,omitempty"`
+	PropertyValue string `json:"property_value,omitempty"`
+	HasFile       bool   `json:"has_file,omitempty"`
+	FileExists    string `json:"file_exists,omitempty"`
+	FileMissing   string `json:"file_missing,omitempty"`
 }
 
 // RemotePomParent names a remote pom's own parent.
@@ -285,27 +322,152 @@ type RemoteManaged struct {
 	Artifact string `json:"artifact"`
 	Version  string `json:"version"`
 	Import   bool   `json:"import,omitempty"`
+	// Type and Classifier (0.29.277) are the entry's <type>, when it is not
+	// jar, and its <classifier>: with the group and the artifact they are
+	// what the entry manages. An extract stored before then has neither,
+	// and its entries read as a jar's, as they did.
+	Type       string `json:"type,omitempty"`
+	Classifier string `json:"classifier,omitempty"`
+	// Scope is the entry's <scope>, kept only for an entry whose type or
+	// scope is written with a reference and which is an import where they
+	// interpolate to pom and import (pomManaged.maybeImport). An extract
+	// stored before has none, and such an entry reads as it did then: an
+	// entry, never an import.
+	Scope string `json:"scope,omitempty"`
 }
 
-// ParseRemotePom extracts a fetched pom.
+// ParseRemotePom extracts a fetched pom: what it says AS WRITTEN (Raw), which
+// is what the stages read with the asking build's context, and beside it
+// the properties and entries with the profiles that are active by default
+// put in, as every extract held them before the pom was kept as written: a
+// program of an earlier release reads those, and so does this one for an
+// extract that has no Raw.
 func ParseRemotePom(content string) (*RemotePom, error) {
 	m, err := decodePom(content, "")
 	if err != nil {
 		return nil, err
 	}
-	out := &RemotePom{Group: m.group, Artifact: m.artifact, Version: m.version, Properties: m.props}
+	out := &RemotePom{Group: m.group, Artifact: m.artifact, Version: m.version, Raw: remoteRawOf(m), Shape: RemotePomShape}
 	if m.parent != nil {
 		out.Parent = &RemotePomParent{Group: m.parent.group, Artifact: m.parent.artifact, Version: m.parent.version}
 	}
-	for _, e := range m.managed {
-		out.Managed = append(out.Managed, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport})
+	states := make([]mvnTri, len(m.activations))
+	for i, a := range m.activations {
+		if a.byDefault {
+			states[i] = mvnOn
+		}
+	}
+	with := injectProfiles(m, states)
+	out.Properties = with.properties()
+	for _, e := range with.managedList() {
+		kind := pomKindOf(e.typ, e.classifier)
+		if e.isImport {
+			kind = pomDepKind{} // an import is told by Import
+		}
+		out.Managed = append(out.Managed, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
+			Type: kind.typ, Classifier: kind.classifier, Scope: e.scope})
 	}
 	return out, nil
 }
 
-// modelOf is a remote pom as the tree reads one. Its parent is remote too:
-// a fetched pom has no place in this clone.
+// remoteRawOf is what a decoded pom says, as written, for the stored
+// extract (RemotePom.Raw).
+func remoteRawOf(m *pomModel) *RemotePomRaw {
+	pairs := func(props map[string]string) [][2]string {
+		names := make([]string, 0, len(props))
+		for name := range props {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var out [][2]string
+		for _, name := range names {
+			out = append(out, [2]string{name, props[name]})
+		}
+		return out
+	}
+	managed := func(list []pomManaged) []RemoteManaged {
+		var out []RemoteManaged
+		for _, e := range list {
+			out = append(out, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
+				Type: e.typ, Classifier: e.classifier, Scope: e.scope})
+		}
+		return out
+	}
+	raw := &RemotePomRaw{Fields: m.fields, Properties: pairs(m.props), Managed: managed(m.managed)}
+	// A profile that sets no property and manages nothing changes a model
+	// in one way only: being on, it switches the pom's default profiles
+	// off. In a pom with no default profile it changes nothing, and is not
+	// kept (a pom of twenty thousand such profiles is its coordinates).
+	anyDefault := false
+	for _, a := range m.activations {
+		anyDefault = anyDefault || a.byDefault
+	}
+	for i, p := range m.profiles {
+		a := m.activations[i]
+		if !anyDefault && len(p.props)+len(p.managed) == 0 {
+			continue
+		}
+		rp := RemotePomProfile{ID: p.id, Managed: managed(p.managed)}
+		if a != (pomActivation{}) {
+			rp.Activation = &RemotePomActivation{Default: a.byDefault, Machine: a.machine, HasJDK: a.hasJDK, JDK: a.jdk, OSFamily: a.osFamily,
+				OSOther: a.osOther, Other: a.other, HasProperty: a.hasProperty,
+				PropertyName: a.propName, PropertyValue: a.propValue, HasFile: a.hasFile, FileExists: a.fileExists, FileMissing: a.fileMiss}
+		}
+		for _, prop := range p.props {
+			rp.Properties = append(rp.Properties, [2]string{prop.name, prop.value})
+		}
+		raw.Profiles = append(raw.Profiles, rp)
+	}
+	return raw
+}
+
+// modelOf is a fetched pom as the tree reads one: as written, its profiles
+// undecided, when the extract holds that (Raw); and for an extract stored
+// before it did, the properties and entries it was stored with, its
+// profiles decided then (the ones active by default) and no longer there.
+// Its parent is remote too: a fetched pom has no place in this clone.
 func (r *RemotePom) modelOf(key string) *pomModel {
+	if r.Raw == nil {
+		return r.earlierModelOf(key)
+	}
+	m := &pomModel{path: "remote:" + key, group: r.Group, artifact: r.Artifact, version: r.Version, props: map[string]string{}, servedBy: r.ServedBy,
+		fields: map[string]string{}}
+	for k, v := range r.Raw.Fields {
+		m.fields[k] = v
+	}
+	if r.Parent != nil {
+		m.parent = &pomParentRef{group: r.Parent.Group, artifact: r.Parent.Artifact, version: r.Parent.Version}
+	}
+	managed := func(list []RemoteManaged) []pomManaged {
+		var out []pomManaged
+		for _, e := range list {
+			out = append(out, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import, typ: e.Type, classifier: e.Classifier, scope: e.Scope})
+		}
+		return out
+	}
+	for _, kv := range r.Raw.Properties {
+		m.props[kv[0]] = kv[1]
+	}
+	m.managed = managed(r.Raw.Managed)
+	for _, rp := range r.Raw.Profiles {
+		p := pomProfile{id: rp.ID, managed: managed(rp.Managed)}
+		for _, kv := range rp.Properties {
+			p.props = append(p.props, pomProperty{name: kv[0], value: kv[1]})
+		}
+		var a pomActivation
+		if ra := rp.Activation; ra != nil {
+			a = pomActivation{byDefault: ra.Default, machine: ra.Machine, hasJDK: ra.HasJDK, jdk: ra.JDK, osFamily: ra.OSFamily,
+				osOther: ra.OSOther, other: ra.Other, hasProperty: ra.HasProperty, propName: ra.PropertyName,
+				propValue: ra.PropertyValue, hasFile: ra.HasFile, fileExists: ra.FileExists, fileMiss: ra.FileMissing}
+		}
+		m.fileActivated = m.fileActivated || a.hasFile
+		m.profiles, m.activations = append(m.profiles, p), append(m.activations, a)
+	}
+	return m
+}
+
+// earlierModelOf is modelOf for an extract that has no Raw.
+func (r *RemotePom) earlierModelOf(key string) *pomModel {
 	m := &pomModel{path: "remote:" + key, group: r.Group, artifact: r.Artifact, version: r.Version, props: r.Properties, servedBy: r.ServedBy}
 	if m.props == nil {
 		m.props = map[string]string{}
@@ -314,7 +476,8 @@ func (r *RemotePom) modelOf(key string) *pomModel {
 		m.parent = &pomParentRef{group: r.Parent.Group, artifact: r.Parent.Artifact, version: r.Parent.Version}
 	}
 	for _, e := range r.Managed {
-		m.managed = append(m.managed, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import})
+		m.managed = append(m.managed, pomManaged{group: e.Group, artifact: e.Artifact, version: e.Version, isImport: e.Import,
+			typ: e.Type, classifier: e.Classifier, scope: e.Scope})
 	}
 	return m
 }
@@ -335,7 +498,7 @@ func (r *RemotePom) modelOf(key string) *pomModel {
 //
 // unknown is not "" when what the pom says is NOT KNOWN, and is then the
 // reason a version that a pom consulted AFTER it would give is withheld
-// with (pomContext.managed). Only an answer of "not found" from every
+// with (mvnEffective.managedVersion). Only an answer of "not found" from every
 // repository read makes a pom known to say nothing. A pom that was not
 // asked for (no source is installed; a snapshot, a range, a coordinate with
 // an unresolved reference; the walk's limit) is not known (round 7: each of
@@ -376,7 +539,7 @@ func (t *pomTree) remotePom(group, artifact, version string, declared func() []s
 		t.asked++
 		pom, outcome := t.remote.RemotePom(group, artifact, version, declared())
 		ans = remoteAnswer{outcome: outcome}
-		if outcome == RemoteFound && pom != nil {
+		if outcome == RemoteFound && pom != nil && !pom.TooLarge {
 			ans.model = pom.modelOf(key)
 		} else if outcome == RemoteFound {
 			ans.outcome = RemoteFailed // "found" with no pom is not an answer (SR-5)
@@ -415,22 +578,26 @@ func (ans remoteAnswer) reason() (m *pomModel, reason, unknown string) {
 // succeed and outranks the rest; a refusal is the operator's and outranks
 // "not found"; a pom that could not be had outranks a profile that was not
 // applied. A coordinate written with a value that was not read (remotePom,
-// 0.29.218) is said before "not found": it is why nothing was asked for.
+// 0.29.218) is said before "not found": it is why nothing was asked for. A
+// profile whose state is not determined (0.29.277) outranks one that is on
+// and declares the dependency: the first may change at another machine.
 func worseReason(a, b string) string {
 	rank := func(r string) int {
 		switch r {
 		case model.VersionReasonInheritedLookupFailed:
-			return 5
+			return rankLookupFailed
 		case model.VersionReasonInheritedRepositoryRefused:
-			return 4
+			return rankRepositoryRefused
 		case model.VersionReasonValueNotRead:
-			return 3
+			return rankValueNotRead
 		case model.VersionReasonInheritedNotFound:
-			return 2
+			return rankNotFound
+		case model.VersionReasonProfileNotDetermined:
+			return rankProfileNotDetermined
 		case model.VersionReasonProfileManaged:
-			return 1
+			return rankProfileManaged
 		}
-		return 0
+		return rankNoReason
 	}
 	if rank(b) > rank(a) {
 		return b
@@ -438,8 +605,21 @@ func worseReason(a, b string) string {
 	return a
 }
 
+// The order worseReason puts the reasons in, the least first.
+const (
+	rankNoReason = iota
+	rankProfileManaged
+	rankProfileNotDetermined
+	rankNotFound
+	rankValueNotRead
+	rankRepositoryRefused
+	rankLookupFailed
+)
+
 func newPomTree(root string, logger *slog.Logger) *pomTree {
-	return &pomTree{root: filepath.Clean(root), logger: logger, models: map[string]*pomModel{}, unread: map[string]*pomUnread{}, unreadList: new([]*pomUnread)}
+	t := &pomTree{root: filepath.Clean(root), logger: logger, models: map[string]*pomModel{}, unread: map[string]*pomUnread{}, unreadList: new([]*pomUnread)}
+	t.builds = &mvnBuilds{root: t.root, warn: t.warn, debug: t.debugf}
+	return t
 }
 
 // pomModel is what one pom says, as written.
@@ -454,18 +634,19 @@ type pomModel struct {
 	// does not apply, so a tree that has it is not read whole).
 	modules           []string
 	profileManagement bool
-	// profileDeclared are the "group:artifact" that a profile of this pom
-	// that is active by default declares as a dependency WITH a version, as
-	// written: the build takes that version for the pom's own declaration
-	// of it, so no managed version is given to one (pomContext.lookup).
-	profileDeclared map[string]bool
+	// profiles are the pom's profiles as written, and activations their
+	// activations, one for one. fileActivated: one of them names a <file>,
+	// so which are on depends on the directory of the pom being built.
+	profiles      []pomProfile
+	activations   []pomActivation
+	fileActivated bool
 	// repositories are the <repositories> and <pluginRepositories> the pom
 	// declares, each classified (0.29.184).
 	repositories []DeclaredRepository
 	// fetchable are the addresses of those that may be fetched from, in the
 	// order written, each once: fetchableDeclared of this pom alone. Every
 	// effective model whose chain has no other declaring pom holds THIS
-	// slice (pomContext.declaredFor).
+	// slice (mvnEffective.declared).
 	fetchable []string
 	// unasked: the pom declares a repository for dependencies that is never
 	// asked (repositoryUnasked).
@@ -475,6 +656,17 @@ type pomModel struct {
 	servedBy string
 	// idx is index()'s answer.
 	idx *pomIndex
+	// mergeAt is mergePlaces's answer.
+	mergeAt map[string]int
+	// injected are this pom with its profiles put in, by the states they
+	// were given (injectProfiles): the staged reader's variants.
+	injected map[string]*mvnInjected
+	// asksFor is activatorNames's answer.
+	asksFor map[string]bool
+	// fields are the fields of the model a ${project.*} reference names, as
+	// written (mvnModelFields): "name", "organization.name",
+	// "licenses[0].name"; nil for a fetched pom stored without them.
+	fields map[string]string
 }
 
 // pomIndex is what one pom's dependencyManagement says, read once and
@@ -499,6 +691,31 @@ type pomIndex struct {
 	dynByArtifact map[string][]int
 	dynByGroup    map[string][]int
 	dynBoth       []int
+	// typed are the entries that manage something other than the plain jar:
+	// one with a <type> that is not jar, or a <classifier>. Maven keys
+	// dependencyManagement by group, artifact, type and classifier, so such
+	// an entry answers only for a dependency of its own kind, and plain,
+	// dynamic and the dyn lists hold the jar entries alone. typed maps the
+	// management key (pomDepKind.key), for the entries written out, to the
+	// first one; typedDynamic are the positions of those with a reference
+	// in any part of the key, which are interpolated when asked.
+	typed        map[string]int
+	typedDynamic []int
+	// typedMore and plainMore are, in a profile's overlay of a pom's
+	// list (pomManagedView), the extra entries' own: plain and typed are
+	// then the pom's, shared and never written.
+	plainMore, typedMore map[string]int
+	// overlay: this index is a view's, over its pom's (shared) one;
+	// ownByArtifact and ownByGroup: the view has copied that map.
+	overlay, ownByArtifact, ownByGroup bool
+	// The imports, shared with the pom's own index by a view whose
+	// profiles change none of them.
+	*pomImports
+}
+
+// pomImports are the BOM imports of a pom's list and what has been learnt
+// of them.
+type pomImports struct {
 	// imports and importKeys are EVERY import the pom declares, in order,
 	// and are never changed: SettleMavenManaged reads them to judge whether
 	// the tree is whole. (Round 3 dropped the dead ones from this list
@@ -532,71 +749,423 @@ type pomIndex struct {
 	// questions in the middle of the list, which compact must not move.
 	stale bool
 	inUse int
+	// base, in a profile's overlay of a pom's list (pomManagedView), is
+	// the pom's own imports, shared and only read (review 19, M-2: each
+	// view filed all 4,100 imports of a pom again). over are, by their
+	// number, the pom's imports a profile's entry takes the place of, and
+	// extra the imports after them; their dead marks are the overlay's own
+	// (overDead), the others' the pom's.
+	base     *pomImports
+	over     map[int]pomImportOver
+	extra    []pomImportOver
+	overDead map[int]pomImportDead
+	// byPos is numberAt's answer.
+	byPos map[int]int
+}
+
+// numberAt is the number of the import at place j of the pom's list;
+// worked out once per pom.
+func (im *pomImports) numberAt(j int) int {
+	if im.byPos == nil {
+		im.byPos = make(map[int]int, len(im.imports))
+		for n, p := range im.imports {
+			im.byPos[p] = n
+		}
+	}
+	return im.byPos[j]
+}
+
+// pomImportOver is an import of an overlay: its place in the list and its
+// written-out coordinates ("" when they hold a reference).
+type pomImportOver struct {
+	pos int
+	key string
+}
+
+// pomImportDead is what an overlay learnt of one of its own imports.
+type pomImportDead struct{ reason, unknown string }
+
+// count is the number of imports.
+func (im *pomImports) count() int {
+	if im.base != nil {
+		return len(im.base.imports) + len(im.extra)
+	}
+	return len(im.imports)
+}
+
+// pos is the place in the list of import n.
+func (im *pomImports) pos(n int) int {
+	if im.base == nil {
+		return im.imports[n]
+	}
+	if o, ok := im.over[n]; ok {
+		return o.pos
+	}
+	if b := len(im.base.imports); n >= b {
+		return im.extra[n-b].pos
+	}
+	return im.base.imports[n]
+}
+
+// key is the written-out coordinates of import n ("" with a reference).
+func (im *pomImports) key(n int) string {
+	if im.base == nil {
+		return im.importKeys[n]
+	}
+	if o, ok := im.over[n]; ok {
+		return o.key
+	}
+	if b := len(im.base.imports); n >= b {
+		return im.extra[n-b].key
+	}
+	return im.base.importKeys[n]
+}
+
+// own reports an import whose dead mark is the overlay's.
+func (im *pomImports) own(n int) bool {
+	_, over := im.over[n]
+	return over || n >= len(im.base.imports)
+}
+
+// deadOf is whether import n leads nowhere, and why.
+func (im *pomImports) deadOf(n int) (dead bool, reason, unknown string) {
+	if im.base == nil {
+		return im.dead[n], im.deadReason[n], im.deadUnknown[n]
+	}
+	if !im.own(n) {
+		return im.base.deadOf(n)
+	}
+	d, ok := im.overDead[n]
+	return ok, d.reason, d.unknown
+}
+
+// markDead marks import n as leading nowhere.
+func (im *pomImports) markDead(n int, reason, unknown string) {
+	switch {
+	case im.base == nil:
+		im.dead[n], im.deadReason[n], im.deadUnknown[n], im.stale = true, reason, unknown, true
+	case !im.own(n):
+		im.base.markDead(n, reason, unknown)
+	default:
+		if im.overDead == nil {
+			im.overDead = map[int]pomImportDead{}
+		}
+		im.overDead[n] = pomImportDead{reason, unknown}
+	}
+}
+
+// liveLen, liveAt and gapAt walk the imports a question tries: the pom's
+// own compacted list (compact), or, in an overlay, every import in order
+// (its dead ones are passed with their reasons where they stand, which is
+// what the compacted list's gaps carry).
+func (im *pomImports) liveLen() int {
+	if im.base != nil {
+		return im.count()
+	}
+	return len(im.live)
+}
+
+func (im *pomImports) liveAt(k int) int {
+	if im.base != nil {
+		return k
+	}
+	return im.live[k]
+}
+
+func (im *pomImports) gapAt(k int) (reason, unknown string) {
+	if im.base != nil {
+		return "", ""
+	}
+	return im.gapBefore[k], im.unknownBefore[k]
 }
 
 // compact drops the imports that have died from live, carrying their
 // reasons into gapBefore.
-func (idx *pomIndex) compact() {
-	if !idx.stale || idx.inUse > 0 {
+func (im *pomImports) compact() {
+	if im.base != nil || !im.stale || im.inUse > 0 {
 		return
 	}
-	live, gaps, unknowns := make([]int, 0, len(idx.live)), make([]string, 0, len(idx.live)+1), make([]string, 0, len(idx.live)+1)
+	live, gaps, unknowns := make([]int, 0, len(im.live)), make([]string, 0, len(im.live)+1), make([]string, 0, len(im.live)+1)
 	carry, carryUnknown := "", ""
-	for k, n := range idx.live {
-		if idx.dead[n] {
-			carry = worseReason(carry, idx.deadReason[n])
-			carryUnknown = worseReason(carryUnknown, idx.deadUnknown[n])
+	for k, n := range im.live {
+		if im.dead[n] {
+			carry = worseReason(carry, im.deadReason[n])
+			carryUnknown = worseReason(carryUnknown, im.deadUnknown[n])
 			continue
 		}
-		live, gaps = append(live, n), append(gaps, worseReason(idx.gapBefore[k], carry))
-		unknowns = append(unknowns, worseReason(idx.unknownBefore[k], carryUnknown))
+		live, gaps = append(live, n), append(gaps, worseReason(im.gapBefore[k], carry))
+		unknowns = append(unknowns, worseReason(im.unknownBefore[k], carryUnknown))
 	}
-	gaps = append(gaps, worseReason(idx.gapBefore[len(idx.live)], carry))
-	unknowns = append(unknowns, worseReason(idx.unknownBefore[len(idx.live)], carryUnknown))
-	idx.live, idx.gapBefore, idx.unknownBefore, idx.stale = live, gaps, unknowns, false
+	gaps = append(gaps, worseReason(im.gapBefore[len(im.live)], carry))
+	unknowns = append(unknowns, worseReason(im.unknownBefore[len(im.live)], carryUnknown))
+	im.live, im.gapBefore, im.unknownBefore, im.stale = live, gaps, unknowns, false
 }
 
 func (m *pomModel) index() *pomIndex {
 	if m.idx != nil {
 		return m.idx
 	}
-	idx := &pomIndex{plain: map[string]int{}}
+	idx := &pomIndex{plain: map[string]int{}, pomImports: &pomImports{}}
 	for i, e := range m.managed {
-		refGroup, refArtifact := strings.Contains(e.group, "${"), strings.Contains(e.artifact, "${")
+		idx.add(i, e)
+	}
+	idx.pomImports.sized()
+	m.idx = idx
+	return idx
+}
+
+// add files the entry e, at place i of the list, in the index. In a view's
+// index (overlay) the pom's maps and lists are not written: a list is
+// extended as a copy (its capacity is its length), a map of lists is
+// copied the first time, and the written-out keys go to the view's own
+// maps.
+func (idx *pomIndex) add(i int, e pomManaged) {
+	refGroup, refArtifact := strings.Contains(e.group, "${"), strings.Contains(e.artifact, "${")
+	first := func(own *map[string]int, shared map[string]int, key string) {
+		if mapHas(shared, key) || mapHas(*own, key) {
+			return
+		}
+		if *own == nil {
+			*own = map[string]int{}
+		}
+		(*own)[key] = i
+	}
+	switch {
+	case e.isImport:
+		idx.pomImports.add(i, e)
+	case e.maybeImport():
+		// An import in a model where its type and scope interpolate to pom
+		// and import, an entry where they do not: filed as both, and each
+		// question decides which it is in its model (importIs; firstRef
+		// passes it over where it is an import).
+		idx.pomImports.add(i, e)
+		idx.typedDynamic = append(idx.typedDynamic, i)
+	case strings.Contains(e.typ+e.classifier, "${"):
+		idx.typedDynamic = append(idx.typedDynamic, i)
+	case pomKindOf(e.typ, e.classifier) != (pomDepKind{}):
+		if refGroup || refArtifact {
+			idx.typedDynamic = append(idx.typedDynamic, i)
+			break
+		}
+		key := pomKindOf(e.typ, e.classifier).key(e.group, e.artifact)
+		if idx.overlay {
+			first(&idx.typedMore, idx.typed, key)
+		} else {
+			first(&idx.typed, nil, key)
+		}
+	case refGroup || refArtifact:
+		idx.dynamic = append(idx.dynamic, i)
 		switch {
-		case e.isImport:
-			key := ""
-			if !strings.Contains(e.group+e.artifact+e.version, "${") {
-				key = e.group + ":" + e.artifact + ":" + e.version
-			}
-			idx.live = append(idx.live, len(idx.imports))
-			idx.imports = append(idx.imports, i)
-			idx.importKeys = append(idx.importKeys, key)
-		case refGroup || refArtifact:
-			idx.dynamic = append(idx.dynamic, i)
-			switch {
-			case refGroup && refArtifact:
-				idx.dynBoth = append(idx.dynBoth, i)
-			case refGroup:
-				if idx.dynByArtifact == nil {
-					idx.dynByArtifact = map[string][]int{}
-				}
-				idx.dynByArtifact[e.artifact] = append(idx.dynByArtifact[e.artifact], i)
-			default:
-				if idx.dynByGroup == nil {
-					idx.dynByGroup = map[string][]int{}
-				}
-				idx.dynByGroup[e.group] = append(idx.dynByGroup[e.group], i)
-			}
+		case refGroup && refArtifact:
+			idx.dynBoth = append(idx.dynBoth, i)
+		case refGroup:
+			idx.dynByArtifact = mvnAppendFiled(idx.dynByArtifact, e.artifact, i, idx.overlay && !idx.ownByArtifact)
+			idx.ownByArtifact = true
 		default:
-			if _, earlier := idx.plain[e.group+":"+e.artifact]; !earlier {
-				idx.plain[e.group+":"+e.artifact] = i
+			idx.dynByGroup = mvnAppendFiled(idx.dynByGroup, e.group, i, idx.overlay && !idx.ownByGroup)
+			idx.ownByGroup = true
+		}
+	default:
+		key := e.group + ":" + e.artifact
+		if idx.overlay {
+			first(&idx.plainMore, idx.plain, key)
+		} else {
+			first(&idx.plain, nil, key)
+		}
+	}
+}
+
+// mvnAppendFiled appends i to the list filed under key; shared: the map is
+// another index's, copied before it is written (once: the copy's lists are
+// then the view's own, with the pom's lists' capacity cut to their length
+// so that an append copies them).
+func mvnAppendFiled(m map[string][]int, key string, i int, shared bool) map[string][]int {
+	if shared {
+		own := make(map[string][]int, len(m)+1)
+		for k, l := range m {
+			own[k] = l[:len(l):len(l)]
+		}
+		m = own
+	}
+	if m == nil {
+		m = map[string][]int{}
+	}
+	m[key] = append(m[key], i)
+	return m
+}
+
+// plainAt is the place of the first entry managing the plain jar key.
+func (idx *pomIndex) plainAt(key string) (int, bool) {
+	if j, ok := idx.plain[key]; ok {
+		return j, true
+	}
+	j, ok := idx.plainMore[key]
+	return j, ok
+}
+
+// typedAt is plainAt for an entry of another kind (pomIndex.typed).
+func (idx *pomIndex) typedAt(key string) (int, bool) {
+	if j, ok := idx.typed[key]; ok {
+		return j, true
+	}
+	j, ok := idx.typedMore[key]
+	return j, ok
+}
+
+// add files the import e at place i.
+func (im *pomImports) add(i int, e pomManaged) {
+	key := e.importKey()
+	if im.base != nil {
+		im.extra = append(im.extra, pomImportOver{i, key})
+		return
+	}
+	im.live = append(im.live, len(im.imports))
+	im.imports = append(im.imports, i)
+	im.importKeys = append(im.importKeys, key)
+}
+
+// sized makes what is learnt of the imports, once they are all filed.
+func (im *pomImports) sized() {
+	if im.base != nil {
+		return
+	}
+	im.dead, im.deadReason, im.deadUnknown = make([]bool, len(im.imports)), make([]string, len(im.imports)), make([]string, len(im.imports))
+	im.gapBefore, im.unknownBefore = make([]string, len(im.imports)+1), make([]string, len(im.imports)+1)
+}
+
+// pomManagedView is a pom's dependencyManagement with the entries of the
+// profiles that are on, or whose state is not known, laid over it: an
+// entry that takes the place of one of the pom's (by the merge key) is
+// kept by that place, one that comes after them in extra; the pom's own
+// list and index are shared, never copied (review 16, M2: a copy per way
+// the profiles came out made a parent of 6,500 entries, read in 2,400
+// module directories with different marker files, cost 1.6 GB).
+type pomManagedView struct {
+	base    *pomModel
+	replace map[int]pomManaged
+	extra   []pomManaged
+	// at are the merge keys of the extra entries, to their places.
+	at map[string]int
+	// importsTouched: a profile's entry is an import, or replaces one.
+	// kindChanged: a profile's entry makes an import of an entry of the
+	// pom, or the other way round; the view is then filed whole (index),
+	// which costs what a copy did, for such a pom alone.
+	importsTouched, kindChanged bool
+	idx                         *pomIndex
+}
+
+// mergePlaces maps the merge key of each entry of the pom's own list to
+// the first place it has; worked out once per pom.
+func (m *pomModel) mergePlaces() map[string]int {
+	if m.mergeAt == nil {
+		m.mergeAt = make(map[string]int, len(m.managed))
+		for i, e := range m.managed {
+			if _, earlier := m.mergeAt[e.mergeKey()]; !earlier {
+				m.mergeAt[e.mergeKey()] = i
 			}
 		}
 	}
-	idx.dead, idx.deadReason, idx.deadUnknown = make([]bool, len(idx.imports)), make([]string, len(idx.imports)), make([]string, len(idx.imports))
-	idx.gapBefore, idx.unknownBefore = make([]string, len(idx.imports)+1), make([]string, len(idx.imports)+1)
-	m.idx = idx
+	return m.mergeAt
+}
+
+// place is where an entry of the merge key is in the view.
+func (v *pomManagedView) place(key string) (int, bool) {
+	if j, ok := v.at[key]; ok {
+		return j, true
+	}
+	j, ok := v.base.mergePlaces()[key]
+	return j, ok
+}
+
+// set puts e at place j of the view.
+func (v *pomManagedView) set(j int, e pomManaged) {
+	if e.isImport != v.entry(j).isImport || e.maybeImport() != v.entry(j).maybeImport() {
+		// An import made an entry, or an entry an import: the place is
+		// filed under another kind (kindChanged).
+		v.kindChanged = true
+	}
+	if n := len(v.base.managed); j >= n {
+		v.extra[j-n] = e
+	} else {
+		if v.replace == nil {
+			v.replace = map[int]pomManaged{}
+		}
+		if e.importish() || v.base.managed[j].importish() {
+			v.importsTouched = true
+		}
+		v.replace[j] = e
+	}
+	v.idx = nil
+}
+
+// push puts e after every entry of the view and gives its place.
+func (v *pomManagedView) push(e pomManaged) int {
+	j := len(v.base.managed) + len(v.extra)
+	v.extra = append(v.extra, e)
+	if v.at == nil {
+		v.at = map[string]int{}
+	}
+	v.at[e.mergeKey()] = j
+	if e.importish() {
+		v.importsTouched = true
+	}
+	v.idx = nil
+	return j
+}
+
+// entry is the entry at place j.
+func (v *pomManagedView) entry(j int) pomManaged {
+	if e, ok := v.replace[j]; ok {
+		return e
+	}
+	if n := len(v.base.managed); j >= n {
+		return v.extra[j-n]
+	}
+	return v.base.managed[j]
+}
+
+// index is the view's index: the pom's, with the extra entries filed in
+// the view's own maps, and the imports the pom's unless a profile changes
+// one of them (then they are filed again, in order: their number, never
+// the list's).
+func (v *pomManagedView) index() *pomIndex {
+	if v.idx != nil {
+		return v.idx
+	}
+	if v.kindChanged {
+		idx := &pomIndex{plain: map[string]int{}, pomImports: &pomImports{}}
+		for j, n := 0, len(v.base.managed)+len(v.extra); j < n; j++ {
+			idx.add(j, v.entry(j))
+		}
+		idx.pomImports.sized()
+		v.idx = idx
+		return idx
+	}
+	b := v.base.index()
+	idx := &pomIndex{plain: b.plain, typed: b.typed, overlay: true,
+		dynamic: b.dynamic[:len(b.dynamic):len(b.dynamic)], dynBoth: b.dynBoth[:len(b.dynBoth):len(b.dynBoth)],
+		typedDynamic:  b.typedDynamic[:len(b.typedDynamic):len(b.typedDynamic)],
+		dynByArtifact: b.dynByArtifact, dynByGroup: b.dynByGroup, pomImports: b.pomImports}
+	if v.importsTouched {
+		// The pom's imports, with the places a profile's entry takes laid
+		// over them; the extra ones are filed after them (add).
+		over := &pomImports{base: b.pomImports}
+		for j, e := range v.replace {
+			if !e.importish() {
+				continue
+			}
+			n := b.pomImports.numberAt(j)
+			if over.over == nil {
+				over.over = map[int]pomImportOver{}
+			}
+			over.over[n] = pomImportOver{j, e.importKey()}
+		}
+		idx.pomImports = over
+	}
+	for k, e := range v.extra {
+		idx.add(len(v.base.managed)+k, e)
+	}
+	v.idx = idx
 	return idx
 }
 
@@ -611,7 +1180,44 @@ type pomParentRef struct {
 
 type pomManaged struct {
 	group, artifact, version string
-	isImport                 bool
+	// isImport: the entry's type is written pom and its scope import, so it
+	// is a BOM import in every model.
+	isImport bool
+	// typ and classifier are the entry's <type> and <classifier> as
+	// written: with the group and the artifact they are what it manages
+	// (pomDepKind).
+	typ, classifier string
+	// scope is the entry's <scope> as written. It is kept only for an entry
+	// that may be an import (maybeImport), the one use the reader has for it.
+	scope string
+}
+
+// maybeImport reports an entry that is an import in a model where its type
+// and scope, one of them written with a reference, interpolate to pom and
+// import, and an entry of dependencyManagement where they do not. Maven
+// imports by the model as interpolated (probes O to O3 of the whole-program
+// review: a type ${bt} that is pom, with scope import, is followed); which
+// it is, is decided for each model (mvnEffective.importIs).
+func (e pomManaged) maybeImport() bool {
+	if e.isImport || !strings.Contains(e.typ+e.scope, "${") {
+		return false
+	}
+	return (e.typ == "pom" || strings.Contains(e.typ, "${")) && (e.scope == "import" || strings.Contains(e.scope, "${"))
+}
+
+// importish reports an entry that is, or may be, an import: what is filed
+// among a pom's imports.
+func (e pomManaged) importish() bool { return e.isImport || e.maybeImport() }
+
+// importKey is an import's coordinates written out, "group:artifact:version",
+// by which what is learnt of it is kept for every model; "" when they hold a
+// reference, or when the entry is an import only in some models
+// (maybeImport), whose fate is the model's.
+func (e pomManaged) importKey() string {
+	if e.maybeImport() || strings.Contains(e.group+e.artifact+e.version, "${") {
+		return ""
+	}
+	return e.group + ":" + e.artifact + ":" + e.version
 }
 
 type xmlPom struct {
@@ -630,41 +1236,76 @@ type xmlPom struct {
 			Value   string `xml:",chardata"`
 		} `xml:",any"`
 	} `xml:"properties"`
-	Managed []struct {
-		GroupID    string `xml:"groupId"`
-		ArtifactID string `xml:"artifactId"`
-		Version    string `xml:"version"`
-		Type       string `xml:"type"`
-		Scope      string `xml:"scope"`
-	} `xml:"dependencyManagement>dependencies>dependency"`
+	Managed      []xmlPomDependency `xml:"dependencyManagement>dependencies>dependency"`
 	Repositories []struct {
 		URL string `xml:"url"`
 	} `xml:"repositories>repository"`
 	PluginRepositories []struct {
 		URL string `xml:"url"`
 	} `xml:"pluginRepositories>pluginRepository"`
-	Modules  []string `xml:"modules>module"`
+	Modules []string `xml:"modules>module"`
+	// The fields of the model a ${project.*} reference can name and a
+	// version can be written with (mvnModelFields).
+	Name          *string `xml:"name"`
+	Packaging     *string `xml:"packaging"`
+	Description   *string `xml:"description"`
+	InceptionYear *string `xml:"inceptionYear"`
+	ModelVersion  *string `xml:"modelVersion"`
+	// The elements inherited whole (mvnFieldObject) are read as elements,
+	// so that one written without the field is told from one not written.
+	Organization *struct {
+		Name *string `xml:"name"`
+		URL  *string `xml:"url"`
+	} `xml:"organization"`
+	Scm *struct {
+		Tag *string `xml:"tag"`
+	} `xml:"scm"`
+	IssueManagement *struct {
+		System *string `xml:"system"`
+	} `xml:"issueManagement"`
+	CIManagement *struct {
+		System *string `xml:"system"`
+	} `xml:"ciManagement"`
+	Prerequisite *string `xml:"prerequisites>maven"`
+	FinalName    *string `xml:"build>finalName"`
+	Licenses     []struct {
+		Name *string `xml:"name"`
+	} `xml:"licenses>license"`
 	Profiles []struct {
-		ActiveByDefault string `xml:"activation>activeByDefault"`
-		Properties      struct {
+		ID         string            `xml:"id"`
+		Activation *xmlPomActivation `xml:"activation"`
+		Properties struct {
 			Entries []struct {
 				XMLName xml.Name
 				Value   string `xml:",chardata"`
 			} `xml:",any"`
 		} `xml:"properties"`
-		Managed []struct {
-			GroupID    string `xml:"groupId"`
-			ArtifactID string `xml:"artifactId"`
-			Version    string `xml:"version"`
-			Type       string `xml:"type"`
-			Scope      string `xml:"scope"`
-		} `xml:"dependencyManagement>dependencies>dependency"`
-		Dependencies []struct {
-			GroupID    string `xml:"groupId"`
-			ArtifactID string `xml:"artifactId"`
-			Version    string `xml:"version"`
-		} `xml:"dependencies>dependency"`
+		Managed      []xmlPomDependency `xml:"dependencyManagement>dependencies>dependency"`
+		Dependencies []xmlPomDependency `xml:"dependencies>dependency"`
+		Modules      []string           `xml:"modules>module"`
 	} `xml:"profiles>profile"`
+}
+
+// xmlPomDependency is one <dependency> of a pom, as written: a declaration,
+// or an entry of dependencyManagement.
+type xmlPomDependency struct {
+	GroupID    string `xml:"groupId"`
+	ArtifactID string `xml:"artifactId"`
+	Version    string `xml:"version"`
+	Type       string `xml:"type"`
+	Classifier string `xml:"classifier"`
+	Scope      string `xml:"scope"`
+}
+
+// managed is the dependencyManagement entry d writes.
+func (d xmlPomDependency) managed() pomManaged {
+	e := pomManaged{group: mvnTrim(d.GroupID), artifact: mvnTrim(d.ArtifactID), version: mvnTrim(d.Version),
+		isImport: mvnTrim(d.Scope) == "import" && mvnTrim(d.Type) == "pom",
+		typ:      mvnTrim(d.Type), classifier: mvnTrim(d.Classifier), scope: mvnTrim(d.Scope)}
+	if !e.maybeImport() {
+		e.scope = ""
+	}
+	return e
 }
 
 // model reads and parses the pom at path once. nil: it is outside the
@@ -770,7 +1411,7 @@ func (u *pomUnread) identify() {
 				stack = stack[:len(stack)-1]
 			}
 		case xml.CharData:
-			text := strings.TrimSpace(string(e))
+			text := mvnTrim(string(e))
 			if text == "" || len(stack) < 2 || stack[0] != "project" {
 				continue
 			}
@@ -952,27 +1593,66 @@ func decodePom(content, path string) (*pomModel, error) {
 	var x xmlPom
 	dec := xml.NewDecoder(strings.NewReader(pomXML10(content)))
 	dec.CharsetReader = pomCharsetReader
+	// The entities Maven's pom reader defines (mvn_entities.go).
+	dec.Entity = mavenXMLEntities
 	if err := dec.Decode(&x); err != nil {
 		return nil, err
 	}
-	m := &pomModel{path: path, group: strings.TrimSpace(x.GroupID), artifact: strings.TrimSpace(x.ArtifactID),
-		version: strings.TrimSpace(x.Version), props: map[string]string{}}
+	m := &pomModel{path: path, group: mvnTrim(x.GroupID), artifact: mvnTrim(x.ArtifactID),
+		version: mvnTrim(x.Version), props: map[string]string{}}
+	field := func(name string, v *string) {
+		if v != nil {
+			if m.fields == nil {
+				m.fields = map[string]string{}
+			}
+			m.fields[name] = mvnTrim(*v)
+		}
+	}
+	for name, v := range map[string]*string{"name": x.Name, "packaging": x.Packaging, "description": x.Description,
+		"inceptionYear": x.InceptionYear, "modelVersion": x.ModelVersion, "prerequisites.maven": x.Prerequisite,
+		"build.finalName": x.FinalName} {
+		field(name, v)
+	}
+	// An element inherited whole is marked written (the empty text under
+	// its own name), beside the fields it writes.
+	written := ""
+	if o := x.Organization; o != nil {
+		field("organization", &written)
+		field("organization.name", o.Name)
+		field("organization.url", o.URL)
+	}
+	if o := x.Scm; o != nil {
+		field("scm", &written)
+		field("scm.tag", o.Tag)
+	}
+	if o := x.IssueManagement; o != nil {
+		field("issueManagement", &written)
+		field("issueManagement.system", o.System)
+	}
+	if o := x.CIManagement; o != nil {
+		field("ciManagement", &written)
+		field("ciManagement.system", o.System)
+	}
+	if len(x.Licenses) > 0 {
+		field("licenses", &written)
+	}
+	for i, l := range x.Licenses {
+		field(fmt.Sprintf("licenses[%d].name", i), l.Name)
+	}
 	if p := x.Parent; p != nil {
-		ref := &pomParentRef{group: strings.TrimSpace(p.GroupID), artifact: strings.TrimSpace(p.ArtifactID),
-			version: strings.TrimSpace(p.Version), relativePath: "../pom.xml", inTree: true}
+		ref := &pomParentRef{group: mvnTrim(p.GroupID), artifact: mvnTrim(p.ArtifactID),
+			version: mvnTrim(p.Version), relativePath: "../pom.xml", inTree: true}
 		if p.RelativePath != nil {
-			ref.relativePath = strings.TrimSpace(*p.RelativePath)
+			ref.relativePath = mvnTrim(*p.RelativePath)
 			ref.inTree = ref.relativePath != ""
 		}
 		m.parent = ref
 	}
 	for _, e := range x.Properties.Entries {
-		m.props[e.XMLName.Local] = strings.TrimSpace(e.Value)
+		m.props[e.XMLName.Local] = mvnTrim(e.Value)
 	}
 	for _, d := range x.Managed {
-		m.managed = append(m.managed, pomManaged{group: strings.TrimSpace(d.GroupID), artifact: strings.TrimSpace(d.ArtifactID),
-			version:  strings.TrimSpace(d.Version),
-			isImport: strings.TrimSpace(d.Scope) == "import" && strings.TrimSpace(d.Type) == "pom"})
+		m.managed = append(m.managed, d.managed())
 	}
 	for _, r := range x.Repositories {
 		if d, ok := classifyDeclaredRepository(r.URL, RepositoryForDependencies); ok {
@@ -991,54 +1671,52 @@ func decodePom(content, path string) (*pomModel, error) {
 		}
 	}
 	for _, mod := range x.Modules {
-		if mod = strings.TrimSpace(mod); mod != "" {
+		if mod = mvnTrim(mod); mod != "" {
 			m.modules = append(m.modules, mod)
 		}
 	}
-	// The build that is modelled is the DEFAULT one: no -P, no property on
-	// the command line. A profile is part of it when it is active by
-	// default, and then Maven puts what it holds into this pom's model
-	// before anything inherits from it: its properties over the pom's own,
-	// its managed entries over the pom's entries for the same artifact and
-	// after them otherwise. Any other profile changes nothing here. (Round
-	// 9: 0.29.215 withheld every version a pom manages when ANY profile of
-	// it, active or not, managed the artifact, imported a BOM or wrote a
-	// coordinate as a property: one row in nine of a corpus, where the
-	// default build gives what was stored before.) Profiles activated by
-	// the JDK, the OS, a file or a property are not: which of them a build
-	// has is not known here.
+	// Which profiles are part of the build is decided where the pom is
+	// used, with the build's context (profileStates: mvn_stages.go): a
+	// <file> activation of a parent's profile is decided in the directory
+	// of the pom that inherits from it. What each profile holds is kept
+	// here as written. (Round 9: 0.29.215 withheld every version a pom manages when
+	// ANY profile of it, active or not, managed the artifact, imported a
+	// BOM or wrote a coordinate as a property: one row in nine of a corpus,
+	// where the default build gives what was stored before. Until 0.29.277
+	// a profile was on exactly when it was active by default.)
 	for _, pr := range x.Profiles {
 		if len(pr.Managed) > 0 {
 			m.profileManagement = true
 		}
-		if !pomActiveByDefault(pr.ActiveByDefault) {
-			continue
-		}
+		p := pomProfile{id: mvnTrim(pr.ID)}
 		for _, e := range pr.Properties.Entries {
-			m.props[e.XMLName.Local] = strings.TrimSpace(e.Value)
+			p.props = append(p.props, pomProperty{name: e.XMLName.Local, value: mvnTrim(e.Value)})
 		}
-	managed:
 		for _, d := range pr.Managed {
-			entry := pomManaged{group: strings.TrimSpace(d.GroupID), artifact: strings.TrimSpace(d.ArtifactID), version: strings.TrimSpace(d.Version),
-				isImport: strings.TrimSpace(d.Scope) == "import" && strings.TrimSpace(d.Type) == "pom"}
-			for i, own := range m.managed {
-				if own.group == entry.group && own.artifact == entry.artifact && own.isImport == entry.isImport {
-					m.managed[i] = entry
-					continue managed
-				}
-			}
-			m.managed = append(m.managed, entry)
+			p.managed = append(p.managed, d.managed())
 		}
+		p.deps = len(pr.Dependencies)
 		for _, d := range pr.Dependencies {
-			if strings.TrimSpace(d.Version) != "" {
-				if m.profileDeclared == nil {
-					m.profileDeclared = map[string]bool{}
-				}
-				m.profileDeclared[strings.TrimSpace(d.GroupID)+":"+strings.TrimSpace(d.ArtifactID)] = true
+			if mvnTrim(d.Version) != "" {
+				p.declared = append(p.declared, pomKindOf(d.Type, d.Classifier).key(mvnTrim(d.GroupID), mvnTrim(d.ArtifactID)))
 			}
 		}
+		for _, mod := range pr.Modules {
+			if mod = mvnTrim(mod); mod != "" {
+				p.modules = append(p.modules, mod)
+			}
+		}
+		act := pr.Activation.activation()
+		m.fileActivated = m.fileActivated || act.hasFile
+		m.profiles, m.activations = append(m.profiles, p), append(m.activations, act)
 	}
 	return m, nil
+}
+
+func (t *pomTree) debugf(msg, path string, err error) {
+	if t.logger != nil {
+		t.logger.Debug(msg, "path", path, "error", err)
+	}
 }
 
 func (t *pomTree) warn(msg, path string, err error) {
@@ -1050,18 +1728,6 @@ func (t *pomTree) warn(msg, path string, err error) {
 // pomChainLimit bounds a parent chain and a chain of BOM imports. Real
 // chains are a handful long; the bound is what ends a cycle.
 const pomChainLimit = 32
-
-// chain returns m and its parents, nearest first, and why the chain is
-// not whole when it is not ("" when it is, or when nothing could be asked).
-// A parent in the tree is the pom at the child's relativePath (a directory
-// means its pom.xml) whose own coordinates are the ones the child names.
-// A parent that is not there (an empty relativePath, no such file, another
-// project at that place) is asked of the remote source, as Maven would
-// resolve it from a repository; so is every parent of a remote pom.
-func (t *pomTree) chain(m *pomModel) (chain []*pomModel, gap, unknown string) {
-	chain, gap, unknown, _ = t.chainWhole(m)
-	return chain, gap, unknown
-}
 
 // chainWhole is chain that also says whether the chain was followed to its
 // end: a pom with no parent. It is not when a parent could not be obtained
@@ -1111,7 +1777,7 @@ func (t *pomTree) chainWhole(m *pomModel) (chain []*pomModel, gap, unknown strin
 			// among the poms of the clone by its coordinates, as Maven finds
 			// a parent that is part of the build, and otherwise on a
 			// repository (obtain).
-			found, reason, unknown := t.obtain(cur.parent.group, cur.parent.artifact, cur.parent.version, chainAsker(out))
+			found, reason, unknown := t.obtainParent(cur.parent.group, cur.parent.artifact, cur.parent.version, chainAsker(out))
 			if found == nil {
 				return out, reason, unknown, false
 			}
@@ -1179,116 +1845,51 @@ func (t *pomTree) obtain(group, artifact, version string, from pomAsker) (m *pom
 	return m, reason, unknown
 }
 
-// pomContext is the effective model of one pom: what Maven builds from it
-// and its parents. Interpolation happens here, in the context of the pom
-// being built, as in Maven: a property the child overrides changes what a
-// parent's entry means for that child.
-//
-// It is a VIEW over its chain (0.29.210): it holds the chain and the pom's
-// own coordinates, and nothing that grows with what the chain says. A
-// property is looked up along the chain, the nearest pom first; a managed
-// entry in each pom's own index. It holds no state from a question: why a
-// question could not be answered (a BOM not obtained) is the question's
-// (pomLookup), so a pom's reasons never depend on what was read before it.
-type pomContext struct {
-	tree                     *pomTree
-	chain                    []*pomModel
-	group, artifact, version string
-	parentGroup, parentVer   string
-	// chainGap is why this model is not whole in its own chain: a parent
-	// could not be obtained. "" when the chain is whole.
-	chainGap string
-	// chainUnknown is why what the missing end of the chain says is NOT
-	// KNOWN (remotePom's unknown); "" when the chain is whole or its
-	// missing parent is on no repository.
-	chainUnknown string
-	// declaredList is declaredFor's answer: the one declaring pom's own
-	// list, by reference, or a merged one.
-	declaredList []string
-	declaredDone bool
-	// unaskedIs is whether the chain declares a repository that is never
-	// asked (asker); unaskedDone that it was worked out.
-	unaskedIs, unaskedDone bool
-	// over, when set, answers for a property before the chain's poms do:
-	// the properties Spring's dependency-management plugin reads a BOM
-	// with (gradleTree.applyPlatforms). Only a context made for one such
-	// reading has it; the tree's shared contexts (context) never do.
-	over func(name string) (value string, ok bool)
-}
+// mvnParentNotOnARepositoryIsTakenFromTheBuild is the decision (PROVISIONAL)
+// for a parent that is not at the place its child names and that no
+// repository gave: Maven refuses such a build (probes PR1 to PR3: it asks
+// its repositories and never the build), so the tool has no answer; the
+// reader takes the one pom of the build with the coordinates, which is what
+// it took before the stages.
+const mvnParentNotOnARepositoryIsTakenFromTheBuild = true
 
-// unasked reports whether this model's chain declares a repository that is
-// never asked.
-func (c *pomContext) unasked() bool {
-	if !c.unaskedDone {
-		c.unaskedIs, c.unaskedDone = chainAsker(c.chain).unasked(), true
+// obtainParent is the parent pom with these coordinates that is NOT at the
+// place its child names. Maven resolves it from a repository and does not
+// look among the poms of the build (probes PR1 to PR4, I8): so a
+// repository's is taken when one has it, and the build's only by the
+// decision above.
+func (t *pomTree) obtainParent(group, artifact, version string, from pomAsker) (m *pomModel, reason, unknown string) {
+	m, reason, unknown = t.remotePom(group, artifact, version, from.declared)
+	if m != nil || t.pathOnly {
+		return m, reason, unknown
 	}
-	return c.unaskedIs
-}
-
-// declaredFor is the repositories this model's chain declares and that may
-// be fetched from.
-//
-// The list belongs to the pom that DECLARES it (pomModel.fetchable) and is
-// shared by reference: a chain in which one pom declares repositories, which
-// is every module of a reactor whose root declares them, holds that pom's
-// list and nothing of its own. Round 5: each effective model kept its own
-// copy, the modules times the repositories (83 MB for 574 KB of poms). A
-// chain in which two or more poms declare has a list of its own, merged, and
-// it is written out only when a request is made.
-func (c *pomContext) declaredFor() []string {
-	if c.declaredDone {
-		return c.declaredList
+	// Only when no repository HAS it: a lookup that failed, a repository that
+	// may not be fetched from and the walk's limit on requests leave the
+	// parent not obtained, with that reason. (A coordinate no request can be
+	// made for, a snapshot or a range, and a walk with no source, are "on no
+	// repository that is read".)
+	if reason == model.VersionReasonInheritedLookupFailed || reason == model.VersionReasonInheritedRepositoryRefused {
+		return nil, reason, unknown
 	}
-	var only *pomModel
-	declaring := 0
-	for _, m := range c.chain {
-		if len(m.fetchable) > 0 && !strings.HasPrefix(m.path, "remote:") {
-			if declaring++; only == nil {
-				only = m
-			}
+	if mvnParentNotOnARepositoryIsTakenFromTheBuild {
+		in, ambiguous := t.byCoordinates(group, artifact, version, from.from, from.reading)
+		if ambiguous {
+			return nil, model.VersionReasonInheritedNotFound, model.VersionReasonInheritedNotFound
+		}
+		if in != nil {
+			return in, "", ""
 		}
 	}
-	switch declaring {
-	case 0:
-	case 1:
-		c.declaredList = only.fetchable
-	default:
-		c.declaredList = fetchableDeclared(c.chain)
+	if unknown != "" {
+		return nil, reason, unknown
 	}
-	c.declaredDone = true
-	return c.declaredList
-}
-
-// context is the effective model of m, built once per tree: a BOM's used to
-// be built again for every dependency looked up in it.
-func (t *pomTree) context(m *pomModel) *pomContext {
-	if c, ok := t.contexts[m]; ok {
-		return c
+	if from.from != "" && t.couldBeUnread(group, artifact, version) {
+		return nil, model.VersionReasonInheritedLookupFailed, model.VersionReasonInheritedLookupFailed
 	}
-	c := t.newContext(m)
-	if t.contexts == nil {
-		t.contexts = map[*pomModel]*pomContext{}
+	if t.remote != nil && from.unasked != nil && from.unasked() {
+		return nil, model.VersionReasonInheritedNotFound, model.VersionReasonInheritedNotFound
 	}
-	t.contexts[m] = c
-	return c
-}
-
-func (t *pomTree) newContext(m *pomModel) *pomContext {
-	chain, gap, unknown := t.chain(m)
-	c := &pomContext{tree: t, chain: chain, chainGap: gap, chainUnknown: unknown, artifact: m.artifact}
-	// Group and version are the pom's own, else the parent's as the pom
-	// NAMES it (which holds even when the parent is not in the tree).
-	c.group, c.version = m.group, m.version
-	if m.parent != nil {
-		c.parentGroup, c.parentVer = m.parent.group, m.parent.version
-		if c.group == "" {
-			c.group = m.parent.group
-		}
-		if c.version == "" {
-			c.version = m.parent.version
-		}
-	}
-	return c
+	return nil, reason, unknown
 }
 
 // pomInterpolatedLimit bounds what an interpolation may produce. Every
@@ -1305,8 +1906,8 @@ const pomInterpolatedLimit = pkgid.MaxNameBytes
 const pomSubstitutePasses = 10
 
 // pomSubstitute is THE substitution of ${name} references in a pom, for
-// the file's own reader (pomProps.resolve) and the tree's
-// (pomContext.interpolate). resolve answers for a name; a reference it does
+// the reader of a pom's text (pomProps.resolve) and the stages'
+// (mvnEffective.value). resolve answers for a name; a reference it does
 // not know is left as written.
 //
 // What it builds is bounded WHILE it is built (0.29.209): the moment the
@@ -1411,326 +2012,6 @@ type pomSubstituted struct {
 	ok    bool
 }
 
-// interpolate resolves ${...} references. What it cannot resolve is left as
-// written, and so is a string whose expansion passes pomInterpolatedLimit:
-// it still holds its reference, which every caller reads as unresolved.
-func (c *pomContext) interpolate(s string) string {
-	return pomSubstitute(s, c.resolve)
-}
-
-// resolve is the value of one reference in this context.
-func (c *pomContext) resolve(name string) (string, bool) {
-	switch name {
-	case "project.version", "pom.version", "version":
-		if c.version != "" {
-			return c.version, true
-		}
-	case "project.groupId", "pom.groupId", "groupId":
-		if c.group != "" {
-			return c.group, true
-		}
-	case "project.artifactId", "pom.artifactId", "artifactId":
-		if c.artifact != "" {
-			return c.artifact, true
-		}
-	case "project.parent.version", "parent.version":
-		if c.parentVer != "" {
-			return c.parentVer, true
-		}
-	case "project.parent.groupId", "parent.groupId":
-		if c.parentGroup != "" {
-			return c.parentGroup, true
-		}
-	}
-	if c.over != nil {
-		if v, ok := c.over(name); ok {
-			return v, true
-		}
-	}
-	// The nearest pom that sets it: a child overrides its parents.
-	for _, m := range c.chain {
-		if v, ok := m.props[name]; ok {
-			return v, true
-		}
-	}
-	return "", false
-}
-
-// pomLookup is one question put to an effective model: which version
-// dependencyManagement gives a coordinate. It carries the reading it is part
-// of, the BOMs it has already searched, and what it could not consult.
-type pomLookup struct {
-	rd *pomReading
-	// searched: a BOM is searched once per question. Searched again it
-	// answers the same, so a second route to it (a diamond, or a cycle of
-	// poms that import each other) is skipped. Without this the depth limit
-	// was the only bound, and each level multiplied by the number of
-	// imports: two poms importing each other twice were 2^32 calls (review
-	// round 1).
-	searched map[*pomModel]bool
-	// within are the BOMs the question is inside of now: one met again
-	// there imports itself, directly or through others. Maven refuses to
-	// build such a model, so what the cycle and everything after it says is
-	// not known (round 8: it was skipped as a second route is).
-	within map[*pomModel]bool
-	// gap is the worst reason a pom the question MET could not be obtained:
-	// the missing end of a chain it looked into, a BOM import that led
-	// nowhere. It is what a dependency NOTHING manages is reported with.
-	gap string
-	// before is the worst reason among the poms the question has come PAST
-	// that could not be obtained: the missing end of a parent chain whose
-	// own entries did not answer, and each BOM import that led nowhere.
-	// Maven consults them in that order, so when an answer is found, before
-	// is why it may not be the answer: a pom that comes first could not be
-	// read. (gap is not that: it also holds the missing end of the very
-	// chain whose nearer pom answered, which the nearer pom outranks.)
-	before string
-}
-
-// managed is the version dependencyManagement gives group:artifact in this
-// pom's effective model: an explicit entry anywhere in the chain (the
-// nearest pom wins, and in a pom the first entry), then the BOMs the chain
-// imports, in order. found is false when nothing in the tree manages it, or
-// the version it is given cannot be resolved.
-//
-// hosts are the repository hosts the answer came through beyond this
-// model's own chain: those of the BOM that supplied it and of that BOM's
-// chain.
-//
-// gap is why the answer may not be the whole truth: a pom of this chain, or
-// a BOM this question looked for, could not be obtained ("" when all were).
-//
-// THE RULE (rounds 6 and 7; SR-5): a managed version is taken from a pom
-// only if every pom Maven consults BEFORE it for the artifact is KNOWN not
-// to manage it. Known needs the pom's content:
-//
-//   - before is why a FOUND answer is not known to be the answer: what a
-//     pom consulted before the one that answered says is not known. Its
-//     lookup failed, its repository may not be fetched from, or it was
-//     never asked for (a snapshot, a range, a coordinate with an unresolved
-//     reference or that no request can be built from, no source installed,
-//     the walk's limit on requests), or the tree holds two poms under its
-//     coordinates. "" when there is none such. An answer with a before is
-//     NOT the version: it is withheld, and before is the reason stored. A
-//     pom that every repository read answered "not found" for is known to
-//     say nothing, and the search goes on past it as Maven's build would
-//     not: that is an answer.
-//   - a pom that DOES manage the artifact, at a version it cannot give (a
-//     reference to a property nothing it could read sets), has answered:
-//     the search stops there with no version, and a later BOM's is not
-//     used. gap then says what of that pom's chain could not be obtained.
-func (c *pomContext) managed(rd *pomReading, group, artifact string) (version string, found bool, hosts []string, gap, before string) {
-	version, found, _, hosts, gap, before = c.ask(rd, group, artifact)
-	return version, found, hosts, gap, before
-}
-
-// ask is managed that also says whether the question was ANSWERED with no
-// version (stop: a pom that was read manages the artifact and cannot give
-// its version). A caller that consults several poms in turn, as the Gradle
-// tree does its platforms, must not go on to the next one then.
-func (c *pomContext) ask(rd *pomReading, group, artifact string) (version string, found, stop bool, hosts []string, gap, before string) {
-	lk := &pomLookup{rd: rd, searched: map[*pomModel]bool{}, gap: c.chainGap}
-	version, found, hosts, stop = c.lookup(lk, group, artifact, 0)
-	return version, found, stop, hosts, lk.gap, lk.before
-}
-
-// lookup answers the question in c. stop is true when a pom that was read
-// manages the artifact at a version that cannot be resolved: the question
-// is answered (with no version), and no pom after it is asked.
-func (c *pomContext) lookup(lk *pomLookup, group, artifact string, depth int) (version string, found bool, bomHosts []string, stop bool) {
-	key := group + ":" + artifact
-	// profiled: a profile, active by default, of a pom the question has
-	// reached declares the artifact as a dependency with a version. That
-	// declaration is the one the build takes for the pom's own, so a
-	// managed version from that pom, a farther one or an import is not
-	// given: it is withheld. An answer from a NEARER pom stands. (What such
-	// a profile MANAGES is in the pom's model already: decodePom.)
-	// Only the pom being read: a profile's declaration is merged into the
-	// declarations of the pom that HOLDS the profile. A child's own
-	// declaration of the artifact replaces what it inherits, the profile's
-	// with it, and takes the managed version as it would with no profile
-	// (0.29.217, review round 10: every pom of the chain was consulted, so
-	// a parent's default profile withheld its children's versions, which
-	// 0.29.214 stored).
-	profiled := c.chain[0].profileDeclared[key]
-	doubt := func() {
-		if profiled {
-			lk.gap = worseReason(lk.gap, model.VersionReasonProfileManaged)
-			lk.before = worseReason(lk.before, model.VersionReasonProfileManaged)
-		}
-	}
-	for _, m := range c.chain {
-		idx := m.index()
-		best, has := idx.plain[key]
-		// An entry whose coordinates hold a reference comes first if it is
-		// written first and means this coordinate here. Such an entry can
-		// only answer a question about the half of its key that IS written
-		// out, so the lists asked are the ones filed under this artifact
-		// and this group and the one with a reference in both halves. A
-		// coordinate with a colon in it is not told apart from the colon
-		// between the halves, so a question that has one asks them all.
-		if len(idx.dynamic) > 0 {
-			earlier := func(j int, ok bool) {
-				if ok && (!has || j < best) {
-					best, has = j, true
-				}
-			}
-			if strings.Contains(group, ":") || strings.Contains(artifact, ":") {
-				earlier(c.firstRef(lk.rd, m, idx.dynamic, pomRefListAt{c, m, '*', ""}, key))
-			} else {
-				earlier(c.firstRef(lk.rd, m, idx.dynByArtifact[artifact], pomRefListAt{c, m, 'a', artifact}, key))
-				earlier(c.firstRef(lk.rd, m, idx.dynByGroup[group], pomRefListAt{c, m, 'g', group}, key))
-				earlier(c.firstRef(lk.rd, m, idx.dynBoth, pomRefListAt{c, m, 'b', ""}, key))
-			}
-		}
-		if has {
-			doubt()
-			v := c.interpolate(m.managed[best].version)
-			if v != "" && !strings.Contains(v, "${") {
-				// The chain's own entry: nothing that could not be obtained
-				// comes before it (a chain is missing its far end, and the
-				// nearer pom wins).
-				return v, true, nil, false
-			}
-			// It manages the artifact and cannot say at what version.
-			return v, false, nil, true
-		}
-	}
-	doubt()
-	// No pom of the chain that was read manages it. One that could not be
-	// obtained may, and it comes before every import.
-	lk.before = worseReason(lk.before, c.chainUnknown)
-	if depth >= pomChainLimit {
-		// BOMs importing BOMs are followed pomChainLimit deep. What this
-		// one imports is not looked at, and is therefore not known to say
-		// nothing (round 8: it was passed in silence, and a later BOM's
-		// version was stored).
-		for _, m := range c.chain {
-			if len(m.index().imports) > 0 {
-				lk.pass(model.VersionReasonInheritedNotFound, model.VersionReasonInheritedNotFound)
-				break
-			}
-		}
-		return "", false, nil, false
-	}
-	for _, m := range c.chain {
-		if v, ok, via, stop := c.lookupImports(lk, m, group, artifact, depth); ok || stop {
-			return v, ok, via, stop
-		}
-	}
-	return "", false, nil, false
-}
-
-// lookupImports asks the BOMs that m imports, in order.
-//
-// The question takes the reason of every import it passes that leads
-// nowhere, and of none it does not reach: the ones in front of its answer
-// (idx.gapBefore, and what it finds dead itself), or all of them when no
-// import answers.
-func (c *pomContext) lookupImports(lk *pomLookup, m *pomModel, group, artifact string, depth int) (version string, found bool, bomHosts []string, stop bool) {
-	idx := m.index()
-	idx.compact()
-	idx.inUse++
-	defer func() { idx.inUse-- }()
-	// What is remembered of an import that led nowhere is remembered for
-	// every pom that inherits it, so it is what holds for all of them: what
-	// the repositories that were asked said. A build that declares a
-	// repository that is never asked takes "not found" from the others for
-	// not known (obtain's third case), and that is the ASKER's, applied here
-	// as the reason is taken. (Round 8, found by the reference: remembered
-	// with the asker's verdict, a module's unasked repository withheld its
-	// parent's own answers, or not, by which was read first.)
-	pass := func(reason, unknown string) {
-		if unknown == "" && reason != "" && c.tree.remote != nil && c.unasked() {
-			unknown = model.VersionReasonInheritedNotFound
-		}
-		lk.pass(reason, unknown)
-	}
-	for k := 0; k < len(idx.live); k++ {
-		n := idx.live[k]
-		c.tree.importSteps++
-		if idx.dead[n] {
-			// Found so by a question inside this one, and passed.
-			pass(idx.deadReason[n], idx.deadUnknown[n])
-			continue
-		}
-		e := m.managed[idx.imports[n]]
-		plain := idx.importKeys[n] != ""
-		bg, ba, bv := e.group, e.artifact, e.version
-		var at *pomResolvedImport
-		if !plain {
-			// Its coordinates hold a reference: what they are depends on
-			// the model being built. Worked out once for the file being
-			// read.
-			at = lk.rd.importAt(c, m, n)
-			if at.dead {
-				pass(at.reason, at.unknown)
-				continue
-			}
-			bg, ba, bv = at.group, at.artifact, at.version
-		}
-		// The one pom with the coordinates in the build of m, the pom that
-		// declares the import, or in the build of the pom being read
-		// (byCoordinates), else a repository's (obtain). The second build
-		// is the reader's and not the same for every pom that inherits the
-		// import, so a miss is remembered for all of them only when no pom
-		// of the clone has the coordinates at all (below).
-		bom, reason, unknown := c.tree.obtain(bg, ba, bv, pomAsker{from: m.path, reading: c.chain[0].path, declared: c.declaredFor})
-		if bom == nil {
-			// It leads nowhere: for every question of this walk when its
-			// coordinates are written out, for this file's when they depend
-			// on the model. Not looked for again.
-			pass(reason, unknown)
-			if plain && !c.tree.inClone(bg, ba, bv) {
-				idx.dead[n], idx.deadReason[n], idx.deadUnknown[n], idx.stale = true, reason, unknown, true
-			} else if plain {
-				// A pom of the clone has these coordinates, in some build:
-				// whether it is a candidate depends on the pom being read
-				// (byCoordinates), so nothing is remembered for the poms
-				// that inherit the import (0.29.217: remembered, the answer
-				// was the first reader's).
-			} else {
-				at.dead, at.reason, at.unknown = true, reason, unknown
-			}
-			continue
-		}
-		if lk.searched[bom] {
-			if lk.within[bom] {
-				lk.pass(model.VersionReasonInheritedNotFound, model.VersionReasonInheritedNotFound)
-			}
-			continue
-		}
-		lk.searched[bom] = true
-		// A BOM is built in its OWN context.
-		bc := c.tree.context(bom)
-		lk.gap = worseReason(lk.gap, bc.chainGap)
-		if lk.within == nil {
-			lk.within = map[*pomModel]bool{}
-		}
-		lk.within[bom] = true
-		v, ok, via, stop := bc.lookup(lk, group, artifact, depth+1)
-		delete(lk.within, bom)
-		if ok || stop {
-			pass(idx.gapBefore[k], idx.unknownBefore[k])
-			if !ok {
-				return v, false, nil, true
-			}
-			return v, true, mergeHosts(chainHosts(bc.chain), via), false
-		}
-	}
-	pass(idx.gapBefore[len(idx.live)], idx.unknownBefore[len(idx.live)])
-	return "", false, nil, false
-}
-
-// pass records an import the question came past that could not be obtained:
-// why (reason), and why what it says is not known (unknown; "" when every
-// repository read answered that there is no such pom, which is an answer:
-// SR-5).
-func (lk *pomLookup) pass(reason, unknown string) {
-	lk.gap = worseReason(lk.gap, reason)
-	lk.before = worseReason(lk.before, unknown)
-}
-
 // byCoordinates returns the one pom with these coordinates in the build of
 // the pom at from, the pom that names them; nil when there is none or more
 // than one (SR-6: neither is chosen). ambiguous says which: more than one.
@@ -1787,7 +2068,7 @@ func (t *pomTree) byCoordinates(group, artifact, version, from, reading string) 
 // pomActiveByDefault reads an <activeByDefault> value as Maven does a
 // boolean: "true" in any case, with space around it (0.29.217: both of the
 // pom readers ask here; "TRUE" was read as not active).
-func pomActiveByDefault(v string) bool { return strings.EqualFold(strings.TrimSpace(v), "true") }
+func pomActiveByDefault(v string) bool { return strings.EqualFold(mvnTrim(v), "true") }
 
 // inClone reports whether any pom of the clone gives itself these
 // coordinates, in whatever build.
@@ -1804,6 +2085,17 @@ func modulePom(path, mod string) string {
 		target = filepath.Join(target, "pom.xml")
 	}
 	return filepath.Clean(target)
+}
+
+// modulesOf are the modules of the build m is the pom of: its own <modules>
+// entries and those of its profiles that are on in its own directory
+// (0.29.277: a default profile's modules are modules of the default build).
+// A profile whose state is not determined adds none.
+func (t *pomTree) modulesOf(m *pomModel) []string {
+	if strings.HasPrefix(m.path, "remote:") {
+		return m.modules
+	}
+	return t.stagedModules(m)
 }
 
 // indexBuilds fills buildOf from the <modules> entries of the poms read.
@@ -1828,7 +2120,11 @@ func (t *pomTree) indexBuilds() {
 		if m == nil {
 			continue
 		}
-		for _, mod := range m.modules {
+		for _, mod := range t.modulesOf(m) {
+			if t.moduleListed == nil {
+				t.moduleListed = map[string]bool{}
+			}
+			t.moduleListed[modulePom(p, mod)] = true
 			a, b := find(p), find(modulePom(p, mod))
 			if a > b {
 				a, b = b, a
@@ -1854,6 +2150,11 @@ func (t *pomTree) indexTree() {
 				switch filepath.Base(path) {
 				case "vendor", "node_modules", ".git":
 					return filepath.SkipDir
+				case ".mvn":
+					// A directory with a .mvn is one a build may be started
+					// in with a command line of its own.
+					t.mvnDirs = append(t.mvnDirs, filepath.Dir(filepath.Clean(path)))
+					return filepath.SkipDir
 				}
 				return nil
 			}
@@ -1864,6 +2165,31 @@ func (t *pomTree) indexTree() {
 			t.model(path)
 			return nil
 		})
+		// And the poms that are not named pom.xml: a <module> entry may
+		// name the module's pom file itself (0.29.277; modulePom), and
+		// such a pom is a pom of the build, found by its coordinates as
+		// any other is. Each is listed once, so the list grows by no more
+		// than the module entries written; a file that is not there, or is
+		// not a pom that can be read, is not listed (a module that could
+		// not be read is SettleMavenManaged's to report).
+		listed := make(map[string]bool, len(t.pomFiles))
+		for _, path := range t.pomFiles {
+			listed[path] = true
+		}
+		for i := 0; i < len(t.pomFiles); i++ {
+			m := t.model(t.pomFiles[i])
+			if m == nil {
+				continue
+			}
+			for _, mod := range t.modulesOf(m) {
+				target := modulePom(m.path, mod)
+				if listed[target] || filepath.Base(target) == "pom.xml" || t.model(target) == nil {
+					continue
+				}
+				listed[target] = true
+				t.pomFiles = append(t.pomFiles, target)
+			}
+		}
 		t.indexBuilds()
 		// Each pom's own coordinates, from the tree alone: indexing must not
 		// send a request per pom of the tree. A coordinate written as a
@@ -1889,8 +2215,13 @@ func (t *pomTree) indexTree() {
 			var again []*pomModel
 			found := map[string][]string{}
 			for _, m := range list {
-				c := only.newContext(m)
-				key := c.interpolate(c.group) + ":" + c.interpolate(c.artifact) + ":" + c.interpolate(c.version)
+				only.builds = t.builds
+				key, known := only.stagedCoordinates(m)
+				if !known {
+					// A coordinate of its own that a profile whose state is
+					// not determined decides: it is found under none.
+					continue
+				}
 				if strings.Contains(key, "${") {
 					again = append(again, m)
 					continue
@@ -1908,61 +2239,32 @@ func (t *pomTree) indexTree() {
 	}
 }
 
-// settle gives the dependencies read from the pom at path what the tree
-// knows: a version written as a property the pom inherits, and, for a
-// dependency with no version at all, the version dependencyManagement gives
-// it. The second is marked SourceManaged. What the tree cannot answer is
-// left as it was, for the remote resolver.
-func (t *pomTree) settle(path string, deps []model.LibyearDep) []model.LibyearDep {
-	m := t.model(path)
-	if m == nil {
-		return deps
-	}
-	return t.settleDeps(m, deps, &pomReading{})
+// read is the roster's reader of a pom of the clone: the pom's own
+// declarations, read with the profiles the default build has in this
+// directory, and then what the tree knows (settle).
+func (t *pomTree) read(path, content string) []model.LibyearDep {
+	return pomNoReferenceStored(t.readStaged(path, content))
 }
 
-func (t *pomTree) settleDeps(m *pomModel, deps []model.LibyearDep, rd *pomReading) []model.LibyearDep {
-	c := t.context(m)
-	// Why a version-less dependency may have a version this reader could
-	// not see: a pom of the chain, or a BOM that a question of THIS pom
-	// looked for, could not be obtained. It grows with the pom's own
-	// questions, in order, and with nothing else.
-	gap := c.chainGap
+// mvnNeverStoreAReference is the decision (the coordinator's, 2026-11-30;
+// the owner may veto it) that a version that still holds a ${reference}
+// once it has been interpolated is never stored as a version, on any path
+// of the Maven reader (the stages, the reader of a pom by its text, an
+// extract stored before the stages): the row is withheld with
+// value_not_read. Maven refuses such a build, or the reference is to a
+// value this reader does not read (a field of the model it does not model,
+// a cycle of properties).
+const mvnNeverStoreAReference = true
+
+// pomNoReferenceStored applies mvnNeverStoreAReference to the rows of a pom.
+func pomNoReferenceStored(deps []model.LibyearDep) []model.LibyearDep {
+	if !mvnNeverStoreAReference {
+		return deps
+	}
 	for i := range deps {
-		group, artifact, ok := strings.Cut(deps[i].Name, ":")
-		if !ok {
-			continue
-		}
-		switch {
-		case strings.Contains(deps[i].Version, "${"):
-			if v := c.interpolate(deps[i].Version); !strings.Contains(v, "${") {
-				deps[i].Version = v
-				deps[i].Requirement = deps[i].Name + ":" + v
-				// The property may have come from a fetched parent.
-				deps[i].VersionHosts = chainHosts(c.chain)
-			}
-		case deps[i].Version == "":
-			v, found, via, g, before := c.managed(rd, group, artifact)
-			gap = worseReason(gap, g)
-			switch {
-			case found && before == "":
-				deps[i].Version = v
-				deps[i].VersionSource = SourceManaged
-				// The hosts this version came through (0.29.185): the
-				// fetched poms of this pom's own chain, and of the BOM
-				// that supplied it.
-				deps[i].VersionHosts = mergeHosts(chainHosts(c.chain), via)
-			case found:
-				// A BOM manages it, and a pom consulted before that BOM
-				// could not be obtained: the version is not determined, and
-				// that is said (SR-5; see managed).
-				deps[i].VersionReason = before
-			case gap != "":
-				// It has no version, and a pom that might have given it
-				// one could not be obtained: that is said, and is not
-				// the same as "declares no version".
-				deps[i].VersionReason = gap
-			}
+		if strings.Contains(deps[i].Version, "${") {
+			deps[i].Version, deps[i].Requirement, deps[i].VersionSource, deps[i].VersionHosts = "", deps[i].Name+":", "", nil
+			deps[i].VersionReason = model.VersionReasonValueNotRead
 		}
 	}
 	return deps
@@ -2089,12 +2391,6 @@ func chainAsker(chain []*pomModel) pomAsker {
 			return false
 		},
 	}
-}
-
-// asker is the asker for this effective model, for coordinates that m, a
-// pom of its chain, names.
-func (c *pomContext) asker(m *pomModel) pomAsker {
-	return pomAsker{from: m.path, reading: c.chain[0].path, declared: c.declaredFor, unasked: c.unasked}
 }
 
 // fetchableDeclared are the repositories the tree poms of a chain declare

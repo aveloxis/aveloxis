@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -70,6 +71,7 @@ Resumable: on interruption, re-run with --after-repo-id <last logged id>.`,
 				return fmt.Errorf("connecting to database: %w", err)
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 			// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 
@@ -95,7 +97,7 @@ Resumable: on interruption, re-run with --after-repo-id <last logged id>.`,
 			ghClient := github.New(cfg.GitHub.GitHubAPIBase(), ghKeys, logger)
 			glClient := gitlab.New(cfg.GitLab.BaseURL, glKeys, logger)
 
-			return runBackfillRepoMetadata(ctx, store, ghClient, glClient, logger, limit, afterRepoID, workers)
+			return runBackfillRepoMetadata(ctx, store, ghClient, glClient, platform.GitLabHints(cfg.GitLab.BaseURL), logger, limit, afterRepoID, workers)
 		},
 	}
 	cmd.Flags().IntVar(&limit, "limit", 0, "stop after N repos (0 = the whole fleet); canary with --limit 100")
@@ -115,12 +117,27 @@ func countMetadataRefreshCandidates(ctx context.Context, store *db.PostgresStore
 	return n, err
 }
 
-func runBackfillRepoMetadata(ctx context.Context, store *db.PostgresStore, ghClient, glClient platform.Client,
+// metadataRefreshStore is what the sweep reads and writes (*db.PostgresStore).
+type metadataRefreshStore interface {
+	GetReposForMetadataRefresh(ctx context.Context, afterRepoID int64, limit int) ([]db.RepoMetadataBackfillTarget, error)
+	UpdateRepoMetadata(ctx context.Context, repoID int64, description, primaryLanguage string, languages map[string]int, archived bool, forkedFrom, platformRepoID string, createdAt, updatedAt time.Time, private bool) error
+}
+
+// gitlabWebBases is the deployment's GitLab instance (platform.GitLabHints of
+// gitlab.base_url): a GitLab repository off it is never asked of glClient
+// (the host guard, summary/77: the configured server's answer for its
+// owner/name is another project's, platform_repo_id included). It is
+// skipped, not failed (review round 2 of 0.29.296, R2A-4: an ERROR per row,
+// every run, for a row no run can refresh): counted as
+// skipped_gitlab_off_instance, the periodic backfill's name, with the reason
+// logged at ERROR once per run. Its collection runs the git-only phases.
+func runBackfillRepoMetadata(ctx context.Context, store metadataRefreshStore, ghClient, glClient platform.Client, gitlabWebBases []string,
 	logger *slog.Logger, limit int, afterRepoID int64, workers int) error {
 	if workers < 1 {
 		workers = 1
 	}
-	var processed, forks, skipped, failed atomic.Int64
+	var processed, forks, skipped, failed, skippedOffInstance atomic.Int64
+	var refusedOnce sync.Once
 	var lastID atomic.Int64
 	lastID.Store(afterRepoID)
 
@@ -133,6 +150,14 @@ func runBackfillRepoMetadata(ctx context.Context, store *db.PostgresStore, ghCli
 			for t := range jobs {
 				client := ghClient
 				if t.PlatformID == int16(model.PlatformGitLab) {
+					if hostErr := platform.GitLabRepoHostCheck(model.PlatformGitLab, t.GitURL, gitlabWebBases); hostErr != nil {
+						skippedOffInstance.Add(1)
+						refusedOnce.Do(func() {
+							logger.Error("metadata refresh: skipping GitLab repositories that are not on the configured GitLab instance — not asked and not counted as failed; their collection runs the git-only phases (one line per run; the summary counts them as skipped_gitlab_off_instance)",
+								"first_repo_id", t.RepoID, "error", hostErr)
+						})
+						continue
+					}
 					client = glClient
 				}
 				info, err := client.FetchRepoInfo(ctx, t.Owner, t.Name)
@@ -162,7 +187,7 @@ func runBackfillRepoMetadata(ctx context.Context, store *db.PostgresStore, ghCli
 				}
 				if n := processed.Add(1); n%500 == 0 {
 					logger.Info("metadata refresh progress", "processed", n, "forks", forks.Load(),
-						"skipped", skipped.Load(), "failed", failed.Load(), "last_repo_id", lastID.Load())
+						"skipped", skipped.Load(), "skipped_gitlab_off_instance", skippedOffInstance.Load(), "failed", failed.Load(), "last_repo_id", lastID.Load())
 				}
 			}
 		}()
@@ -206,7 +231,7 @@ feed:
 
 	logger.Info("metadata refresh complete",
 		"dispatched", total, "processed", processed.Load(), "forks", forks.Load(),
-		"skipped", skipped.Load(), "failed", failed.Load(), "last_repo_id", lastID.Load(),
+		"skipped", skipped.Load(), "skipped_gitlab_off_instance", skippedOffInstance.Load(), "failed", failed.Load(), "last_repo_id", lastID.Load(),
 		"resume_hint", fmt.Sprintf("--after-repo-id %d", lastID.Load()))
 	if ctx.Err() != nil {
 		return fmt.Errorf("interrupted — resume with --after-repo-id %d", lastID.Load())

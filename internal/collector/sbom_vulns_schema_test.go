@@ -136,7 +136,7 @@ func TestAnnotatedCycloneDXSatisfiesOfficialSchemaConstraints(t *testing.T) {
 		if _, has := cur["analysis"]; has {
 			t.Error("a finding at a version in use must carry no analysis state")
 		}
-		if cur["recommendation"] != "Upgrade flask to 2.2.5 or later" {
+		if cur["recommendation"] != "Fix published in 2.2.5" {
 			t.Errorf("recommendation = %v", cur["recommendation"])
 		}
 		if m := cur["ratings"].([]any)[0].(map[string]any)["method"]; m != "CVSSv31" {

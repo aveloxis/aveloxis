@@ -173,8 +173,11 @@ real:dep@1 runtime`)
 // A declaration under a condition is a declaration, and a dependencies
 // block is one however it is reached.
 func TestGradleConditionalAndQualifiedBlocks(t *testing.T) {
+	// allprojects: the file is read as a build of one project, which a
+	// subprojects block does not run on (0.29.294; the two-pass reader read
+	// every block's declarations as the file's).
 	wantGradle(t, "conditions", `
-subprojects {
+allprojects {
     if (hasTests) {
         dependencies {
             val testImplementation by configurations
@@ -331,11 +334,14 @@ x:ndk@ runtime`)
 
 // A variable assigned below the block that uses it is still read: a build
 // file's ext block often follows its dependencies.
+// A variable assigned after its use: Gradle runs the file once, and the
+// declaration reads a name that does not exist yet (the build fails): no
+// version (0.29.294; the two-pass reader took the later assignment).
 func TestGradleVariableAssignedAfterItsUse(t *testing.T) {
 	wantGradle(t, "late assignment", `
 dependencies { implementation "late:lib:$lateVersion" }
 ext.lateVersion = '9.9'
-`, `late:lib@9.9 runtime`)
+`, `late:lib@ runtime`)
 }
 
 // The dependency-name inventory reads the same declarations.
@@ -373,5 +379,5 @@ func TestGradleMalformedInput(t *testing.T) {
 // parseBuildGradleVersions extracts the declarations of a build.gradle or
 // build.gradle.kts, with the versions the file itself settles.
 func parseBuildGradleVersions(content string) []model.LibyearDep {
-	return readGradleBuild(content, nil).libyearDeps()
+	return readGradleBuild(content).libyearDeps()
 }

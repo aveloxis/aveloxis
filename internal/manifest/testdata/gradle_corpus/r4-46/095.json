@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 95,
+ "name": "K17 kotlin version bean",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nversion = \"9.3\"\ndependencies {\n    implementation(\"g:m:$version\")\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.3"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

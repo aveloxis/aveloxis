@@ -1,0 +1,323 @@
+# source/index	manifest	dep	class	gradle	reader (TestTheGradleCorpusAnswersAsGradleDid)
+r3-12e/021	tool/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r3-12e/029	app/build.gradle	g:m	tool-refused	(build failed)	2.0
+r3-12e/029	build.gradle	g:m	tool-refused	(build failed)	2.0
+r3-12e/029	build.gradle	g:shared	tool-refused	(build failed)	withheld:value_not_read
+r3-12e/041	app/build.gradle	g:m	tool-refused	(build failed)	2.0
+r3-12e/041	build.gradle	g:shared	tool-refused	(build failed)	withheld:value_not_read
+r3-12e/054	app/build.gradle	g:o	withheld	1.0	withheld:value_not_read
+r3-12e/054	build.gradle	g:o	withheld	1.0	withheld:value_not_read
+r3-12e/055	app/build.gradle	g:o	withheld	4.1	withheld:value_not_read
+r3-12e/056	app/build.gradle	g:o	withheld	9.0	withheld:value_not_read
+r3-12e/056	build.gradle	g:o	withheld	9.0	withheld:value_not_read
+r3-12e/057	app/build.gradle	g:o	withheld	9.0	withheld:value_not_read
+r3-12e/095	build.gradle	g:m	withheld	9.0	withheld:value_not_read
+r3-12e/101	tool/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/001	a/b/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r4-46/001	x/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r4-46/002	x/b/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r4-46/003	lib/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/004	a/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/005	a/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/017	build.gradle	g:m	withheld	0.1	withheld:value_not_read
+r4-46/018	build.gradle	g:m	withheld	0.1	withheld:value_not_read
+r4-46/026	a/b/build.gradle	g:m	withheld	5.0	withheld:value_not_read
+r4-46/037	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/038	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/039	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/041	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/045	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/046	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/048	a/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r4-46/050	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/053	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r4-46/054	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/055	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/056	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/066	build.gradle	g:m	withheld	5.0	withheld:value_not_read
+r4-46/069	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/071	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/072	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/073	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/092	build.gradle.kts	g:m	withheld	6.3	withheld:value_not_read
+r4-46/099	mods/a/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r4-46/101	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r4-46/101	build.gradle	g:m#2	withheld	2.0	withheld:value_not_read
+r4-46/101	build.gradle	g:m#3	withheld	1.0	withheld:value_not_read
+r4-46/103	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/108	buildSrc/build.gradle	g:m	withheld	0.1	withheld:value_not_read
+r4-46/109	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r4-46/112	build.gradle	g:m	withheld	7.0	withheld:value_not_read
+r4-46/113	build.gradle.kts	g:m	withheld	7.0	withheld:value_not_read
+r4-46/114	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r4-46/115	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r4-46/116	build.gradle.kts	g:m	withheld	9.2	withheld:value_not_read
+r4-46/118	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r4-46/121	a/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/008	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r5-47/020	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/022	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/024	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/025	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/026	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/028	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/029	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/030	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/031	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/032	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/033	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/034	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/035	b/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/036	b/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/037	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/040	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/042	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/043	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/045	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/046	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/047	build.gradle	g:m	withheld	2	withheld:value_not_read
+r5-47/049	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/050	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/051	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/053	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/054	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/056	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/060	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/061	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/062	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/063	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/064	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/065	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/066	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/070	build.gradle.kts	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/072	build.gradle.kts	g:m	missing	$v	(no version)
+r5-47/073	build.gradle.kts	g:m	missing	$v	(no version)
+r5-47/075	build.gradle.kts	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/077	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/078	build.gradle.kts	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/079	build.gradle.kts	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/081	build.gradle.kts	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/088	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/089	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/091	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/092	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/093	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/095	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/096	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/097	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/098	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/101	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/102	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/104	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/114	build.gradle	g:m	missing	$v	(no version)
+r5-47/115	build.gradle	g:m	missing	$v	(no version)
+r5-47/117	build.gradle	g:m	missing	$v	(no version)
+r5-47/119	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/120	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/123	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/124	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/125	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/126	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/127	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/128	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/129	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/130	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/131	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/132	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/133	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/135	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/136	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/138	build.gradle.kts	g:m	missing	${v}	(no version)
+r5-47/140	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/143	build.gradle.kts	g:m	withheld	1.0	withheld:value_not_read
+r5-47/144	build.gradle.kts	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/145	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/151	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/152	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/153	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/157	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r5-47/158	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/162	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r5-47/170	build.gradle.kts	g:m	withheld	{m=2.0}.m	withheld:value_not_read
+r5-47/171	build.gradle.kts	g:m	withheld	1.0	withheld:value_not_read
+r5-47/172	build.gradle.kts	g:m	withheld	1.0	withheld:value_not_read
+r5-47/173	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/174	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/175	build.gradle.kts	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/177	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/178	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r5-47/179	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r5-47/180	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/181	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/182	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/183	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/184	build.gradle	g:m	withheld	2	withheld:value_not_read
+r5-47/185	build.gradle	g:m	withheld	1.0.1	withheld:value_not_read
+r5-47/186	build.gradle	g:m	missing	2.0	(not declared)
+r5-47/187	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r5-47/188	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/015	build.gradle	io.netty:netty-handler	withheld	4.1.104.Final	withheld:value_not_read
+r6-48/016	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/017	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/018	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/019	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/020	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/021	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/022	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/023	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/024	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/025	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/026	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/027	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/028	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/030	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/031	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/032	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/033	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/041	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r6-48/043	app/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r6-48/044	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/052	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r6-48/057	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r6-48/064	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/065	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/066	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/067	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/068	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/069	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/070	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r6-48/071	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/072	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r6-48/073	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r6-48/079	build.gradle	conv.g:n	missing	1.0	(not declared)
+r6-48/079	build.gradle	g:m	withheld	7.7.7	withheld:value_not_read
+r6-48/080	build.gradle	conv.g:n	missing	1.0	(not declared)
+r6-48/080	build.gradle	g:m	withheld	7.7.7	withheld:value_not_read
+r6-48/081	build.gradle	conv.g:n	missing	1.0	(not declared)
+r6-48/081	build.gradle	g:m	withheld	7.7.7	withheld:value_not_read
+r6-48/083	app/build.gradle	g:m	withheld	3.0	withheld:value_not_read
+r6-48/084	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r6-48/086	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r6-48/087	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r6-48/088	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r7-49/007	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/008	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/017	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/018	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/019	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/021	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r7-49/024	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r7-49/025	build.gradle.kts	g:m	withheld	1.0	withheld:value_not_read
+r7-49/029	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/030	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/031	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/032	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/033	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r7-49/034	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/035	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/036	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/037	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/038	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/039	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/041	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r7-49/042	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r7-49/043	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r7-49/044	app/build.gradle	g:m	withheld	1.5	withheld:value_not_read
+r7-49/045	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r7-49/046	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/048	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/049	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/050	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r7-49/051	app/build.gradle	g:m	withheld	(resolution failed)	withheld:value_not_read
+r7-49/052	app/build.gradle	g:m	missing	1.5	(no version)
+r7-49/053	app/build.gradle	g:m	missing	1.5	(no version)
+# Copilot on PR #264 (2026-12-08): r7-49/054-057 named g:m, which their builds do not declare; re-recorded for the declared coordinate (a plugin extension's toolVersion, which the reader does not read).
+r7-49/054	build.gradle	com.puppycrawl.tools:checkstyle	withheld	10.24.0	withheld:value_not_read
+r7-49/055	build.gradle	org.jacoco:org.jacoco.agent	withheld	0.8.15	withheld:value_not_read
+r7-49/056	build.gradle	net.sourceforge.pmd:pmd-java	withheld	7.24.0	withheld:value_not_read
+r7-49/057	build.gradle	org.codenarc:CodeNarc	withheld	3.7.0-groovy-4.0	withheld:value_not_read
+r7-49/069	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/070	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/071	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r7-49/072	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/007	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/015	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r8-50/016	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r8-50/017	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/019	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/024	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/027	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/028	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r8-50/029	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/030	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r8-50/031	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/032	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/036	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/037	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/038	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/039	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r8-50/040	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r8-50/042	build.gradle.kts	g:m	withheld	2.0	withheld:value_not_read
+r8-50/043	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/044	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r8-50/045	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r8-50/046	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r8-50/047	build.gradle	org.scala-lang:scala-library	withheld	2.13.12	withheld:value_not_read
+r8-50/048	build.gradle	org.springframework:spring-core	withheld	6.1.0-SNAPSHOT	withheld:value_not_read
+r9-51/002	build.gradle	g:m	withheld	(not declared)	withheld:value_not_read
+r9-51/005	build.gradle	g:m	withheld	3	withheld:value_not_read
+r9-51/016	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r9-51/019	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r9-51/021	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/022	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/023	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/024	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/025	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r9-51/026	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r9-51/028	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/029	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r9-51/031	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+s1-builder/014	app/build.gradle	g:m	withheld	4.0	withheld:value_not_read
+r10-52/005	r0/r1/r2/r3/build.gradle	g:m	withheld	1.0	withheld:not_a_project
+r10-52/006	r0/r1/r2/r3/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r10-52/007	r0/r1/r2/r3/build.gradle	g:m	withheld	1.0	withheld:not_a_project
+r10-52/008	r0/r1/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r10-52/009	r0/r1/r2/build.gradle	g:m	withheld	1.0	withheld:not_a_project
+r10-52/010	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r10-52/013	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r10-52/014	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r10-52/015	app/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r10-52/021	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r10-52/022	r0/r1/r2/r3/r4/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r10-52/025	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r10-52/029	build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r11-53/001	real/build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r11-53/006	real/real.gradle	g:m	missing	2.0	(not read as a manifest)
+r11-53/007	real/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r11-53/024	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r11-53/029	build.gradle	g:m	withheld	broadcasthost	withheld:value_not_read
+r11-53/030	build.gradle	g:m	withheld	broadcasthost	withheld:value_not_read
+r11-53/031	app/build.gradle	g:m	withheld	broadcasthost	withheld:value_not_read
+r11-53/032	build.gradle	g:m	tool-refused	(build failed)	2.0
+# Known differences (review 54, F1, the coordinator's decision: a build file reached through a symbolic link is
+# known by os.SameFile of what the clone's root says it is, gr8's identity). One file that two projects reach,
+# one of them through a link (or through a link and a hard link), is given to one project: r11-53/013 and /015
+# (H08, H10: a hard link; git never checks out hard links), r12-54/001, /011, /012, /017, /033 (N02, N12, N13,
+# N18, M45P: a link to another project's build file). Each is the gr8 answer; N12 and N18 were right in gr9.
+r11-53/013	other/build.gradle	g:m	wrong	2.0	1.5
+r11-53/015	other/build.gradle	g:m	wrong	(not in the build)	1.5
+r12-54/000	q/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/001	q/build.gradle	g:m	wrong	2.0	1.5
+r12-54/002	q/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/003	q/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/004	q/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/005	q/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/011	q/build.gradle	g:m	wrong	2.0	1.5
+r12-54/012	q/build.gradle	g:m	wrong	2.0	1.5
+r12-54/013	x/y/build.gradle	g:m	withheld	2.0	withheld:not_a_project
+r12-54/014	build.gradle	g:m	tool-refused	(build failed)	withheld:file_unread
+r12-54/015	app/build.gradle	g:m	withheld	1.0	withheld:value_not_read
+r12-54/017	sub/build.gradle	g:m	wrong	1.5	2.0
+r12-54/020	build.gradle	g:m	withheld	2.0	withheld:value_not_read
+r12-54/033	p/x/build.gradle	g:m	wrong	2.0	1.5
+r12-54/036	real/build.gradle	g:m	tool-refused	(build failed)	withheld:not_a_project

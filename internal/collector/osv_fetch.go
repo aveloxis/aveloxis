@@ -82,6 +82,11 @@ type osvFetchOptions struct {
 	// BypassCache asks OSV even where the cache has an answer, and replaces
 	// that entry: the re-ask of an answer a newer one had overtaken.
 	BypassCache bool
+	// FreshSince narrows the bypass: an entry stored at or after it is used
+	// after all. A re-link pass sets it to the moment it began, so each
+	// question is asked once in the pass, not once per repository that
+	// holds the package. Zero: every entry is bypassed.
+	FreshSince time.Time
 }
 
 // osvRejectedQueryCap is how many rejected queries one batch may isolate
@@ -194,7 +199,7 @@ func fetchOSVQueryAnswers(ctx context.Context, cache *OSVCache, purls []string, 
 		}
 		ids, rejected, cachedAt, ok := read[key].ids, read[key].rejected, read[key].at, read[key].ok
 		switch {
-		case !ok || opts.BypassCache:
+		case !ok || (opts.BypassCache && !cache.queryStoredSince(key, opts.FreshSince)):
 			result.OSVQueryMisses++
 			if first {
 				pending = append(pending, osvPendingQuery{key: key, purl: p})

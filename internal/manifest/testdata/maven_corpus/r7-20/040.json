@@ -1,0 +1,20 @@
+{
+ "source": "r7-20",
+ "index": 40,
+ "name": "j11 jvm.config --add-opens then value after a backslash word? value is the backslash word",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "--add-opens java.base/java.lang=ALL\\\\UNNAMED\n",
+  ".mvn/maven.config": "-Dv=11.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "11.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

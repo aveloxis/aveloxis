@@ -1,0 +1,26 @@
+{
+ "source": "r8-21",
+ "index": 18,
+ "name": "zc14 dep on g:x:pom itself; plain x 1; default profile makes it import x:1 -> x unmanaged",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rzc14</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>44.0</version></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>rzc14</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>rzc14</groupId><artifactId>bx</artifactId><type>pom</type></dependency></dependencies></project>\n",
+  "repo/rzc14/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc14</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>44.1</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "rzc14:bx",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

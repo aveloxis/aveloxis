@@ -1,0 +1,42 @@
+{
+ "source": "r6-48",
+ "index": 0,
+ "name": "W O01 spring-style groovy root, srcDirs += / compilerArgs << / jvmArgs += / excludes += / manifest attributes",
+ "files": {
+  "build.gradle": "ext {\n    springVersion = '6.1.2'\n    jacksonVersion = '2.16.0'\n}\nallprojects {\n    group = 'com.acme'\n    version = '1.4.0'\n}\nsubprojects {\n    apply plugin: 'java-library'\n    sourceSets.main.java.srcDirs += 'src/generated/java'\n    compileJava.options.compilerArgs << '-Xlint:unchecked' << '-parameters'\n    test {\n        jvmArgs += ['-Xmx512m']\n        excludes += ['**/*IT.class']\n    }\n    tasks.jar.manifest.attributes('Implementation-Version': version, 'Implementation-Title': project.name)\n}\n",
+  "core/build.gradle": "dependencies {\n    api \"org.springframework:spring-core:$springVersion\"\n    implementation \"com.fasterxml.jackson.core:jackson-databind:$jacksonVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'acme'\ninclude 'core', 'web'\n",
+  "web/build.gradle": "dependencies {\n    implementation \"$group:core:$version\"\n    implementation \"org.springframework:spring-web:${springVersion}\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "core/build.gradle",
+   "module": ":core",
+   "dep": "org.springframework:spring-core",
+   "mode": "declared",
+   "tool": "6.1.2"
+  },
+  {
+   "manifest": "core/build.gradle",
+   "module": ":core",
+   "dep": "com.fasterxml.jackson.core:jackson-databind",
+   "mode": "declared",
+   "tool": "2.16.0"
+  },
+  {
+   "manifest": "web/build.gradle",
+   "module": ":web",
+   "dep": "com.acme:core",
+   "mode": "declared",
+   "tool": "1.4.0"
+  },
+  {
+   "manifest": "web/build.gradle",
+   "module": ":web",
+   "dep": "org.springframework:spring-web",
+   "mode": "declared",
+   "tool": "6.1.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 9,
+ "name": "S10 kotlin settings projectDir",
+ "files": {
+  "gradle.properties": "v=1.0\n",
+  "modules/a/build.gradle.kts": "plugins { java }\nval v: String by project\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "modules/a/gradle.properties": "v=2.0\n",
+  "settings.gradle.kts": "rootProject.name = \"rv\"\ninclude(\":a\")\nproject(\":a\").projectDir = file(\"modules/a\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "modules/a/build.gradle.kts",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

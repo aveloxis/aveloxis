@@ -310,3 +310,86 @@ func TestCanaryToolsJobInstallsThroughTheBinary(t *testing.T) {
 		t.Errorf("the tools job must run exactly these canary lines under AVELOXIS_TEST_TOOLS=1:\n  %s\ngot:\n  %s", strings.Join(wantCanaries, "\n  "), strings.Join(gotCanaries, "\n  "))
 	}
 }
+
+// The second scancode install (summary/70 5.11 group D): a job of the weekly
+// workflow installs scancode WITHOUT the pluggy bound and runs the scancode
+// output canary, allowed to fail, so that the first release that starts with
+// the newest pluggy shows (a green run) and scancodePluggyPin can go. Held:
+// the job exists and may fail (continue-on-error: true, at the job); it
+// installs scancodePipxPackage through pipx with no pluggy bound anywhere in
+// it, injecting typecode-libmagic as install-tools does; it runs exactly the
+// scancode canary, by the function's name, under AVELOXIS_TEST_TOOLS=1; and
+// the tools job (the one that must stay green) is not allowed to fail.
+func TestTheUnpinnedScancodeJobIsAllowedToFail(t *testing.T) {
+	type step struct {
+		Name            string            `yaml:"name"`
+		Uses            string            `yaml:"uses"`
+		ContinueOnError any               `yaml:"continue-on-error"`
+		Env             map[string]string `yaml:"env"`
+		Run             string            `yaml:"run"`
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Needs           any    `yaml:"needs"`
+			If              any    `yaml:"if"`
+			ContinueOnError any    `yaml:"continue-on-error"`
+			Env             any    `yaml:"env"`
+			Steps           []step `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(srctest.Read(t, ".github/workflows/network-canary.yml")), &wf); err != nil {
+		t.Fatalf("network-canary.yml does not parse: %v", err)
+	}
+	job, ok := wf.Jobs["scancode-unpinned"]
+	if !ok {
+		t.Fatal("network-canary.yml must have the scancode-unpinned job")
+	}
+	if job.ContinueOnError != true {
+		t.Errorf("the scancode-unpinned job must be allowed to fail (continue-on-error: true at the job), got %v", job.ContinueOnError)
+	}
+	if job.Needs != nil || job.If != nil || job.Env != nil {
+		t.Errorf("the scancode-unpinned job must have no needs, if or env (needs=%v if=%v env=%v)", job.Needs, job.If, job.Env)
+	}
+	if tools := wf.Jobs["tools"]; tools.ContinueOnError != nil {
+		t.Errorf("the tools job must not be allowed to fail (continue-on-error=%v): its install is the one an operator runs", tools.ContinueOnError)
+	}
+	codeLines := func(run string) []string {
+		var out []string
+		for _, line := range strings.Split(run, "\n") {
+			if line = strings.TrimSpace(line); line != "" && !strings.HasPrefix(line, "#") {
+				out = append(out, line)
+			}
+		}
+		return out
+	}
+	name := runtime.FuncForPC(reflect.ValueOf(TestLiveScancodeOutputShape).Pointer()).Name()
+	name = name[strings.LastIndex(name, ".")+1:]
+	wantInstall := []string{
+		"pipx install " + scancodePipxPackage,
+		"pipx inject " + scancodePipxPackage + " typecode-libmagic",
+	}
+	wantCanary := []string{"go test ./internal/collector/ -run " + name + " -count=1 -v -timeout 15m"}
+	var gotInstall, gotCanary []string
+	for _, st := range job.Steps {
+		if st.ContinueOnError != nil {
+			t.Errorf("step %q: the job, not a step, is allowed to fail", st.Name)
+		}
+		if st.Uses != "" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(st.Run), "pluggy") {
+			t.Errorf("step %q names pluggy: this job installs scancode WITHOUT the bound", st.Name)
+		}
+		if st.Env["AVELOXIS_TEST_TOOLS"] == "1" {
+			gotCanary = append(gotCanary, codeLines(st.Run)...)
+			continue
+		}
+		gotInstall = append(gotInstall, codeLines(st.Run)...)
+	}
+	if !reflect.DeepEqual(gotInstall, wantInstall) {
+		t.Errorf("the scancode-unpinned job must install with exactly:\n  %s\ngot:\n  %s", strings.Join(wantInstall, "\n  "), strings.Join(gotInstall, "\n  "))
+	}
+	if !reflect.DeepEqual(gotCanary, wantCanary) {
+		t.Errorf("the scancode-unpinned job must run exactly the scancode canary under AVELOXIS_TEST_TOOLS=1:\n  %s\ngot:\n  %s", strings.Join(wantCanary, "\n  "), strings.Join(gotCanary, "\n  "))
+	}
+}

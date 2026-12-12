@@ -76,6 +76,11 @@ jobs:
           go test ./internal/collector/ -run TestLiveCrandbForCommonmark -count=1 -v
           go test ./internal/collector/ -run TestLiveOSVMatchesAVersionSentWithAName -count=1 -v
           go test ./internal/collector/ -run TestLiveMavenForCommonsLang -count=1 -v
+          # 0.29.260: the enrichment sources (CISA's KEV catalogue, the
+          # EPSS score file, the CVE list's release entry) through the real
+          # request path and parsers. Added in 0.29.242 and never
+          # scheduled; found by TestEveryNetworkGatedTestIsScheduled.
+          go test ./internal/collector/ -run TestLiveEnrichmentSources -count=1 -v
           go test ./internal/platform/ecosystems/ -run TestLiveEcosystemsLookupForSeaborn -count=1 -v
           go test ./internal/platform/gitlab/ -run TestLiveGitLabRepoInfoForGitLabRunner -count=1 -v
           go test ./internal/platform/github/ -run TestLiveGraphQLListingAndPRBatchParityFields -count=1 -v
@@ -163,7 +168,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run the manifest readers' full-form tests (no race detector)
-        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestThePomTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheIndependentReferenceDoes)$' -count=1 -v -timeout 20m
+        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits)$' -count=1 -v -timeout 20m
 
   # v0.27.30 — REAL-BINARY tool canaries (audit G1: scancode is the
   # likeliest next silent-dark incident — unpinned monthly auto-upgrade
@@ -207,6 +212,37 @@ jobs:
           # release tarball), so this canary runs here now; before, it
           # skipped because the job never installed scorecard.
           go test ./internal/collector/ -run TestLiveScorecardOutputShape -count=1 -v
+
+  # summary/70 5.11 group D (the 0.29.230 hand run, item (b)): scancode
+  # installed WITHOUT the pluggy bound every install holds
+  # (collector.scancodePluggyPin), then the same output canary as the tools
+  # job. It is ALLOWED TO FAIL (continue-on-error): today it fails, because
+  # scancode-toolkit-mini does not start with the newest pluggy. Its first
+  # green run says a scancode release starts with it, and the bound can go
+  # (with the docs that name it: TestScancodePluggyPinIsTheSameEverywhere).
+  # A green run also needs the installed scancode version in the canary's
+  # scancodeValidatedVersions; a new version fails on that list first.
+  # The install is scancode's own (pipx, as install-tools does it, with the
+  # same libmagic injection and nothing else), not install-tools, which
+  # always holds the bound. TestTheUnpinnedScancodeJobIsAllowedToFail holds
+  # its shape.
+  scancode-unpinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install scancode without the pluggy bound
+        run: |
+          pipx install scancode-toolkit-mini
+          pipx inject scancode-toolkit-mini typecode-libmagic
+      - name: Run the scancode canary against the unbounded install
+        env:
+          AVELOXIS_TEST_TOOLS: "1"
+        run: go test ./internal/collector/ -run TestLiveScancodeOutputShape -count=1 -v -timeout 15m
 
   # v0.29.67 (worklist 53): the SPDX project's validator (pyspdxtools) and
   # CycloneDX's (cyclonedx-python-lib) check generated SBOMs independently of

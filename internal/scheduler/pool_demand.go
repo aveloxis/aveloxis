@@ -46,6 +46,11 @@ var backgroundDBLoops = []string{
 	"repo-metadata-backfill", // runRepoMetadataBackfill
 	"repository-host-check",  // repositoryHostCheck.run (0.29.189): one connection, briefly, per host of a pass (a host a second), once an interval
 	"package-key-fill",       // runPackageKeyFill (0.29.173): one connection for a step a second, until the fill is complete
+	"advisory-settler",       // runAdvisorySettler (0.29.239): one connection for a pass's statements, each a batch of at most 500 repositories; idle between passes
+	"advisory-feed",          // runAdvisoryFeed (0.29.246): one connection, briefly, for a state read and each batch's write; none held across a request
+	"advisory-relinker",      // runAdvisoryRelinker (0.29.245): one repository at a time, each a scan's statements for a few packages; TWO connections at once, counted in backgroundExtraConnections: the link's statements and the repository's link lock session, held for the whole link (B5; review round 1 of 0.29.301, B5R-2)
+	"advisory-sources",       // runAdvisorySources (0.29.242): one source at a time; TWO connections at once, counted in backgroundExtraConnections: a load's statements and the source's lock session, held for the whole load, its fetch included (minutes for the CVE list's archive)
+	"advisory-drain",         // runAdvisoryDrain (0.29.238): one connection, briefly, around each request to OSV and for each batch's write; none held across a request
 	"db-health-monitor",      // runDBHealthMonitor (Ping goes through the pool)
 	"stall-detector",         // runStallDetector
 	"staging-cleanup",        // runStagingCleanup (single-flight since review round 5)
@@ -68,6 +73,24 @@ var backgroundDBLoops = []string{
 	"search-resolve",
 	"gone-recheck",
 	"affiliations-population",
+}
+
+// backgroundExtraConnections are the singletons of backgroundDBLoops that
+// hold MORE than one connection at their busiest, with how many more.
+// advisory-relinker: a link holds its repository's link lock on a session
+// of its own for the whole link (db.HoldRepositoryLinkLock), its OSV reads
+// included, while its statements run on another, so it holds two
+// (B5R-2, review round 1 of 0.29.301: it was counted as one).
+// advisory-sources: a load holds its source's lock on a session of its own
+// for the whole load (db.HoldAdvisorySourceLock), idle across the fetch,
+// which is minutes for the CVE list's archive, while its statements run on
+// another, so it holds two as well (R3P-6, review round 3 over 0.29.303: it
+// was counted as one, its second called brief). A scan's lock session is
+// inside its collection slot's charge (perSlotConnections: the staged
+// fan-out does not run during the scan).
+var backgroundExtraConnections = map[string]int{
+	"advisory-relinker": 1,
+	"advisory-sources":  1,
 }
 
 // scancodeDBLoops are the scancode subsystem's singletons, counted only
@@ -116,6 +139,14 @@ var perWorkerLoops = []string{
 	"scancode-runner",         // ScancodeWorkersOrDefault when scancode runs here
 	"activity-history-worker", // ActivityHistoryConcurrencyValue at once, under its semaphore
 	"breadth-fetcher",         // BreadthFetchConcurrencyOrDefault; each renames through the store (review round 5)
+	// osv-detail-fetch: the advisory detail reads of a scan and of the
+	// withdrawal check (collector.forEachOSVDetail, osvDetailWorkers at a
+	// time). The check's workers write through the store (the not-found
+	// record), ONE AT A TIME under its mutex, in place of the link's own
+	// statements: one connection inside its caller's, a collection slot's
+	// scan or the advisory-relinker's link. Listed as holding none until
+	// review round 1 of 0.29.301 (B5R-4).
+	"osv-detail-fetch",
 }
 
 // nonDBGoroutines carry a label but hold no pooled connection: they wait
@@ -127,7 +158,6 @@ var nonDBGoroutines = []string{
 	"background-pools-wait",
 	"breadth-fetchers-wait",
 	"breadth-feeder",
-	"osv-detail-fetch",
 }
 
 // PoolDemand returns the peak number of pooled connections the scheduler
@@ -172,6 +202,9 @@ func PoolDemand(cfg *config.Config, workers, mailingListSystems int) (int, []any
 	history := c.ActivityHistoryConcurrencyValue()
 	breadth := c.BreadthFetchConcurrencyOrDefault()
 	bg := len(backgroundDBLoops)
+	for _, extra := range backgroundExtraConnections {
+		bg += extra
+	}
 	demand := slots + dist + ml + mlDrain + jira + scancode + history + breadth + bg
 	return demand, []any{
 		"pool_demand", demand,

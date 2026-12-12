@@ -1,0 +1,20 @@
+{
+ "source": "r4-15a",
+ "index": 242,
+ "name": "c41 grandchild uses dm of grandparent, property in middle via profile default",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>mid</module></modules><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "mid/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>mid</artifactId><packaging>pom</packaging><modules><module>app</module></modules><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><lib.version>3</lib.version></properties></profile></profiles></project>\n",
+  "mid/app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>mid</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies><profiles><profile><id>f</id><activation><file><exists>pom.xml</exists></file></activation><properties><z>1</z></properties></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "mid/app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

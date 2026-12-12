@@ -54,7 +54,7 @@ func TestAProjectsOwnPlatformsAndTheOnesFromAboveAreSettledTogether(t *testing.T
 		"the one from above is the higher": {"2.0", "1.0", "2.0"},
 	} {
 		files := map[string]string{
-			"settings.gradle":  "rootProject.name = 'r'\n",
+			"settings.gradle":  "rootProject.name = 'r'\ninclude 'app'\n",
 			"build.gradle":     "subprojects {\n  dependencies {\n    implementation platform('t:above:1')\n  }\n}\n",
 			"app/build.gradle": "dependencies {\n  implementation platform('t:own:1')\n  implementation 'g:x'\n  implementation 'g:onlyabove'\n}\n",
 			"above/pom.xml":    r6Bom("above", "g", "x", c.above, "g", "onlyabove", "5.0"),
@@ -71,7 +71,7 @@ func TestAProjectsOwnPlatformsAndTheOnesFromAboveAreSettledTogether(t *testing.T
 // declared in a file read after it is settled.
 func TestABuildSrcConstantFromALaterFileIsSettled(t *testing.T) {
 	files := map[string]string{
-		"settings.gradle":               "rootProject.name = 'r'\n",
+		"settings.gradle":               "rootProject.name = 'r'\ninclude 'app'\n",
 		"buildSrc/src/main/kotlin/A.kt": "object A {\n  const val coord = \"g:fromlater:${Z.v}\"\n}\n",
 		"buildSrc/src/main/kotlin/Z.kt": "object Z {\n  const val v = \"4.5.6\"\n}\n",
 		"app/build.gradle":              "dependencies {\n  implementation A.coord\n}\n",
@@ -85,10 +85,12 @@ func TestABuildSrcConstantFromALaterFileIsSettled(t *testing.T) {
 // B9. A catalogue's rich version is the required one before the preferred.
 func TestACatalogueVersionIsTheRequiredOneBeforeThePreferred(t *testing.T) {
 	files := map[string]string{
-		"settings.gradle": "rootProject.name = 'r'\n",
+		"settings.gradle": "rootProject.name = 'r'\ninclude 'app'\n",
 		"gradle/libs.versions.toml": "[versions]\nboth = { require = \"1.0\", prefer = \"2.0\" }\nstrict = { strictly = \"3.0\", require = \"1.0\", prefer = \"2.0\" }\nalone = { prefer = \"7.0\" }\n" +
-			"[libraries]\nb = { module = \"g:both\", version.ref = \"both\" }\ns = { module = \"g:strict\", version.ref = \"strict\" }\na = { module = \"g:alone\", version.ref = \"alone\" }\n",
-		"app/build.gradle": "dependencies {\n  implementation libs.b\n  implementation libs.s\n  implementation libs.a\n}\n",
+			"[libraries]\nbb = { module = \"g:both\", version.ref = \"both\" }\nss = { module = \"g:strict\", version.ref = \"strict\" }\naa = { module = \"g:alone\", version.ref = \"alone\" }\n",
+		// Aliases of two characters at least (ALIAS_REGEX): Gradle refuses
+		// a one-character alias (0.29.294; this test had b, s and a).
+		"app/build.gradle": "dependencies {\n  implementation libs.bb\n  implementation libs.ss\n  implementation libs.aa\n}\n",
 	}
 	got := r6Read(t, files, "app/build.gradle", nil)
 	for name, want := range map[string]string{"g:both": "1.0", "g:strict": "3.0", "g:alone": "7.0"} {
@@ -104,7 +106,7 @@ func TestACatalogueVersionIsTheRequiredOneBeforeThePreferred(t *testing.T) {
 func TestTheRootOfABuildIsWhereItsKotlinSettingsFileIs(t *testing.T) {
 	files := map[string]string{
 		"gradle/v.gradle":            "ext.v = 'outer'\n",
-		"nested/settings.gradle.kts": "rootProject.name = \"nested\"\n",
+		"nested/settings.gradle.kts": "rootProject.name = \"nested\"\ninclude(\"app\")\n",
 		"nested/gradle/v.gradle":     "ext.v = '1.2.3'\n",
 		"nested/app/build.gradle":    "apply from: \"$rootDir/gradle/v.gradle\"\ndependencies {\n  implementation \"g:x:$v\"\n}\n",
 	}
@@ -119,7 +121,7 @@ func TestTheRootOfABuildIsWhereItsKotlinSettingsFileIs(t *testing.T) {
 // applied.
 func TestAPlatformNamedByTheCatalogueInABuildFileAboveIsApplied(t *testing.T) {
 	files := map[string]string{
-		"settings.gradle":           "rootProject.name = 'r'\n",
+		"settings.gradle":           "rootProject.name = 'r'\ninclude 'app'\n",
 		"gradle/libs.versions.toml": "[libraries]\nbom = \"t:shared:1\"\n",
 		"build.gradle":              "subprojects {\n  dependencies {\n    implementation platform(libs.bom)\n  }\n}\n",
 		"app/build.gradle":          "dependencies {\n  implementation 'g:x'\n}\n",
@@ -135,7 +137,7 @@ func TestAPlatformNamedByTheCatalogueInABuildFileAboveIsApplied(t *testing.T) {
 // tables deep (gradleCatalogueDepth is that depth and no less).
 func TestACatalogueLibrarysRichVersionIsRead(t *testing.T) {
 	files := map[string]string{
-		"settings.gradle":           "rootProject.name = 'r'\n",
+		"settings.gradle":           "rootProject.name = 'r'\ninclude 'app'\n",
 		"gradle/libs.versions.toml": "[libraries]\nrich = { module = \"g:rich\", version = { strictly = \"4.4\" } }\nplain = { group = \"g\", name = \"plain\", version = \"1.1\" }\n",
 		"app/build.gradle":          "dependencies {\n  implementation libs.rich\n  implementation libs.plain\n}\n",
 	}

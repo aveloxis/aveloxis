@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 89,
+ "name": "K5 kotlin rootProject.extra in child",
+ "files": {
+  "a/build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"6.0\"\ndependencies {\n    implementation(\"g:m:${rootProject.extra[\"v\"]}\")\n}\n",
+  "build.gradle.kts": "extra[\"v\"] = \"5.0\"\n",
+  "settings.gradle.kts": "rootProject.name = \"rv\"\ninclude(\"a\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle.kts",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "5.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

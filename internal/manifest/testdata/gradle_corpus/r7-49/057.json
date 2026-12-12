@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 57,
+ "name": "C C04 codenarc.toolVersion",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply plugin: 'codenarc'\ndependencies {\n    implementation \"org.codenarc:CodeNarc:${codenarc.toolVersion}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.codenarc:CodeNarc",
+   "mode": "declared",
+   "tool": "3.7.0-groovy-4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

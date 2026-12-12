@@ -1,0 +1,70 @@
+{
+ "source": "r6-19",
+ "index": 62,
+ "name": "p10 parent's file profiles, modules with different markers, one walk",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>a</module><module>b</module><module>c</module><module>d</module><module>boma</module><module>bomb</module></modules><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>10.0</version></dependency><dependency><groupId>t</groupId><artifactId>boma</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>p1</id><activation><file><exists>${basedir}/marker</exists></file></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>10.1</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>10.3</version></dependency><dependency><groupId>t</groupId><artifactId>bomb</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile><profile><id>p2</id><activation><file><exists>${basedir}/marker2</exists></file></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>10.5</version></dependency><dependency><groupId>g</groupId><artifactId>j</artifactId><version>10.6</version></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "boma/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>boma</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>k</artifactId><version>10.7</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bomb/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bomb</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>k</artifactId><version>10.8</version></dependency><dependency><groupId>g</groupId><artifactId>j</artifactId><version>10.9</version></dependency></dependencies></dependencyManagement></project>\n",
+  "a/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>a</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>k</artifactId></dependency></dependencies></project>\n",
+  "a/marker": "",
+  "b/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>b</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>k</artifactId></dependency></dependencies></project>\n",
+  "c/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>c</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>k</artifactId></dependency></dependencies></project>\n",
+  "c/marker2": "",
+  "d/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>k</artifactId></dependency></dependencies></project>\n",
+  "d/marker": "",
+  "d/marker2": ""
+ },
+ "subjects": [
+  {
+   "manifest": "a/pom.xml",
+   "module": "a",
+   "dep": "g:k",
+   "tool": "10.7"
+  },
+  {
+   "manifest": "a/pom.xml",
+   "module": "a",
+   "dep": "g:m",
+   "tool": "10.1"
+  },
+  {
+   "manifest": "b/pom.xml",
+   "module": "b",
+   "dep": "g:k",
+   "tool": "10.7"
+  },
+  {
+   "manifest": "b/pom.xml",
+   "module": "b",
+   "dep": "g:m",
+   "tool": "10.0"
+  },
+  {
+   "manifest": "c/pom.xml",
+   "module": "c",
+   "dep": "g:k",
+   "tool": "10.7"
+  },
+  {
+   "manifest": "c/pom.xml",
+   "module": "c",
+   "dep": "g:m",
+   "tool": "10.5"
+  },
+  {
+   "manifest": "d/pom.xml",
+   "module": "d",
+   "dep": "g:k",
+   "tool": "10.7"
+  },
+  {
+   "manifest": "d/pom.xml",
+   "module": "d",
+   "dep": "g:m",
+   "tool": "10.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

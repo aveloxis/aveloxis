@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aveloxis/aveloxis/internal/advisory"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/pkgid"
 	"github.com/aveloxis/aveloxis/internal/scantarget"
@@ -45,7 +46,7 @@ func TestOSVCacheQueryRoundTrip(t *testing.T) {
 
 func TestOSVCacheDetailRoundTripAndNilSafety(t *testing.T) {
 	c := NewOSVCache()
-	c.PutDetail("GHSA-x", &osvVuln{ID: "GHSA-x", Summary: "s"})
+	c.PutDetail("GHSA-x", &advisory.Record{ID: "GHSA-x", Summary: "s"})
 	v, ok := c.GetDetail("GHSA-x")
 	if !ok || v.Summary != "s" {
 		t.Fatal("detail must round-trip")
@@ -63,7 +64,7 @@ func TestOSVCacheDetailRoundTripAndNilSafety(t *testing.T) {
 		t.Fatal("nil cache GetQuery must miss")
 	}
 	nc.PutQuery("x", nil) // must not panic
-	nc.PutDetail("y", &osvVuln{})
+	nc.PutDetail("y", &advisory.Record{})
 	if _, ok := nc.GetDetail("y"); ok {
 		t.Fatal("nil cache GetDetail must miss")
 	}
@@ -74,7 +75,7 @@ func TestOSVCacheTTLExpiry(t *testing.T) {
 	now := time.Date(2026, 7, 16, 12, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return now }
 	c.PutQuery("pkg:npm/a@1", []string{"GHSA-a"})
-	c.PutDetail("GHSA-a", &osvVuln{ID: "GHSA-a"})
+	c.PutDetail("GHSA-a", &advisory.Record{ID: "GHSA-a"})
 
 	now = now.Add(23 * time.Hour)
 	if _, ok := c.GetQuery("pkg:npm/a@1"); !ok {
@@ -99,7 +100,7 @@ func TestOSVCacheConcurrentAccess(t *testing.T) {
 			for j := 0; j < 200; j++ {
 				c.PutQuery("pkg:npm/p@1", []string{"GHSA-1"})
 				c.GetQuery("pkg:npm/p@1")
-				c.PutDetail("GHSA-1", &osvVuln{ID: "GHSA-1"})
+				c.PutDetail("GHSA-1", &advisory.Record{ID: "GHSA-1"})
 				c.GetDetail("GHSA-1")
 			}
 		}(i)

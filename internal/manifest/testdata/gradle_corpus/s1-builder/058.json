@@ -1,0 +1,20 @@
+{
+ "source": "s1-builder",
+ "index": 58,
+ "name": "gradle.properties with spaces about the sign",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "# a comment\nlibVersion = 4.5.6\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.5.6"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

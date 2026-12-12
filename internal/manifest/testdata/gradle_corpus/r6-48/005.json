@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 5,
+ "name": "W O06 kotlin initializr-style extra + property()",
+ "files": {
+  "build.gradle.kts": "plugins {\n    java\n}\ngroup = \"com.example\"\nversion = \"0.0.1-SNAPSHOT\"\njava {\n    sourceCompatibility = JavaVersion.VERSION_17\n}\nextra[\"springCloudVersion\"] = \"2023.0.0\"\ndependencies {\n    implementation(platform(\"org.springframework.cloud:spring-cloud-dependencies:${property(\"springCloudVersion\")}\"))\n    implementation(\"$group:shared:$version\")\n}\ntasks.withType<Test> {\n    useJUnitPlatform()\n    jvmArgs(\"-Xshare:off\")\n    systemProperties[\"junit.jupiter.execution.parallel.enabled\"] = \"true\"\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"demo\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "org.springframework.cloud:spring-cloud-dependencies",
+   "mode": "declared",
+   "tool": "2023.0.0"
+  },
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "com.example:shared",
+   "mode": "declared",
+   "tool": "0.0.1-SNAPSHOT"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

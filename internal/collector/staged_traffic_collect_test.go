@@ -490,7 +490,9 @@ func TestTrafficStepWiring(t *testing.T) {
 		if es, ok := stmt.(*ast.ExprStmt); ok && isMethodCall(es.X, "collectTraffic") {
 			callAt = i
 		}
-		if contribAt < 0 && containsMethodCall(stmt, "ListContributors") {
+		// The contributors phase: its step since 0.29.310 (ID2-F2), the
+		// listing itself before.
+		if contribAt < 0 && (containsMethodCall(stmt, "collectContributors") || containsMethodCall(stmt, "ListContributors")) {
 			contribAt = i
 		}
 		if rs, ok := stmt.(*ast.RangeStmt); ok {

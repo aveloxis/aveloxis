@@ -1,0 +1,20 @@
+{
+ "source": "r7-49",
+ "index": 4,
+ "name": "T T05 sub writes rootProject.ext['v']",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\nrootProject.ext['v'] = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'r49'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

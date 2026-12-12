@@ -1,0 +1,21 @@
+{
+ "source": "s1-builder",
+ "index": 30,
+ "name": "a subprojects block assigns the name and applies a script inside afterEvaluate",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    ext.libVersion = '4.0'\n    afterEvaluate {\n        apply from: \"$rootDir/versions.gradle\"\n    }\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

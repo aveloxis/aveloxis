@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 30,
+ "name": "P24 root project dir properties when root moved",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\ndependencies { implementation \"g:n:${findProperty('w')}\" }\n",
+  "a/gradle.properties": "w=2.0\n",
+  "build.gradle": "",
+  "gradle.properties": "v=1.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:n",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

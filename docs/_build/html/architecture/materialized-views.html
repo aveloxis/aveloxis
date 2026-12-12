@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Materialized Views &mdash; Aveloxis 0.29.235 documentation</title>
+  <title>Materialized Views &mdash; Aveloxis 0.29.322 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e9bf0ce6"></script>
+      <script src="../_static/documentation_options.js?v=372c0636"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
 </li>
@@ -277,6 +278,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-mark-gone-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-run-scorecard"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-staging-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">staging-stats</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-advisory-sources-confirm"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">advisory-sources</span> <span class="pre">confirm</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-distribution-stats"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#mailing-list-commands">Mailing-list commands</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#aveloxis-load-foundation-core-repos"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">load-foundation-core-repos</span></code></a></li>
@@ -351,6 +356,19 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-257">Changes for API clients in 0.29.257</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-255">Changes for API clients in 0.29.255</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-254">Changes for API clients in 0.29.254</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-253">Changes for API clients in 0.29.253</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-252">Changes for API clients in 0.29.252</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-251">Changes for API clients in 0.29.251</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-250">Changes for API clients in 0.29.250</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-249">Changes for API clients in 0.29.249</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-247">Changes for API clients in 0.29.247</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-241">Changes for API clients in 0.29.241</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-219">Changes for API clients in 0.29.219</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-218">Changes for API clients in 0.29.218</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-217">Changes for API clients in 0.29.217</a></li>
@@ -470,6 +488,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#redirect-detection">Redirect detection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#dead-repo-sidelining">Dead repo sidelining</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#duplicate-checking">Duplicate checking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
@@ -753,6 +772,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#repeated-duplicate-key-value-violates-unique-constraint-contributors-pkey-in-postgres-logs">Repeated <code class="docutils literal notranslate"><span class="pre">duplicate</span> <span class="pre">key</span> <span class="pre">value</span> <span class="pre">violates</span> <span class="pre">unique</span> <span class="pre">constraint</span> <span class="pre">&quot;contributors_pkey&quot;</span></code> in Postgres logs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#case-variant-duplicate-repositories">Case-variant duplicate repositories</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#orphaned-postgres-backend-after-aveloxis-stop-serve">Orphaned postgres backend after <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">serve</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#advisory-lock-sessions-and-idle-session-timeout">Advisory lock sessions and <code class="docutils literal notranslate"><span class="pre">idle_session_timeout</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#serve-crashed-with-fatal-error-out-of-memory-allocating-heap-arena-metadata">serve crashed with <code class="docutils literal notranslate"><span class="pre">fatal</span> <span class="pre">error:</span> <span class="pre">out</span> <span class="pre">of</span> <span class="pre">memory</span> <span class="pre">allocating</span> <span class="pre">heap</span> <span class="pre">arena</span> <span class="pre">metadata</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
@@ -814,9 +834,9 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-113-tables-22-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (113 tables + 22 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-56-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (56 tables)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
 </ul>
 </li>
@@ -900,6 +920,18 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#login-is-not-identity">Login is not identity</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#where-a-numbered-observation-goes">Where a numbered observation goes</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#one-row-several-identity-rows-one-mirror">One row, several identity rows, one mirror</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#the-address-search">The address search</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#which-row-wins-a-merge">Which row wins a merge</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#cached-contributor-ids-and-the-merge-epoch">Cached contributor ids and the merge epoch</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#two-live-rows-with-one-gh-login">Two live rows with one <code class="docutils literal notranslate"><span class="pre">gh_login</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-is-not-closed">What is not closed</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
@@ -922,6 +954,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#data-quality-faq">Data-quality FAQ</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-do-i-see-two-rows-for-the-same-person">Why do I see two rows for the same person?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-do-two-rows-have-the-same-login">Why do two rows have the same login?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-canonical-empty">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> empty?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
@@ -1076,6 +1109,10 @@
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#stored-facts-the-withdrawn-class-and-the-tier-0-29-240-0-29-241">Stored facts, the withdrawn class and the tier (0.29.240, 0.29.241)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-ticker-a-changed-advisory-reaches-its-holders-without-a-scan-0-29-244-to-0-29-246">The ticker: a changed advisory reaches its holders without a scan (0.29.244 to 0.29.246)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#caching">Caching</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-package-centred-views">The package-centred views</a></li>
 </ul>
@@ -1235,6 +1272,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#column-stability-across-releases">Column stability across releases</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#the-contract">The contract</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#example-v0-25-6-commit-branch-rewrite-of-explorer-new-contributors">Example: v0.25.6 commit-branch rewrite of <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#example-the-display-login-in-the-contributor-action-views">Example: the display login in the contributor-action views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#example-v0-25-6-augur-new-contributors-restoration">Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#verifying-column-stability">Verifying column stability</a></li>
 </ul>
@@ -1249,6 +1287,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#supply-chain-package-views-aveloxis-owned">Supply-chain package views (Aveloxis-owned)</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#what-is-new-here-and-what-is-only-regrouped">What is new here, and what is only regrouped</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#explorer-package-exposure"><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#explorer-package-usage"><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#explorer-package-advisory"><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#live-cohorts-and-a-deployment-without-the-views">Live cohorts, and a deployment without the views</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#lifecycle">Lifecycle</a></li>
@@ -1684,6 +1723,19 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repo-sbom-scans">repo_sbom_scans</a></li>
 </ul>
 </li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisories-0-29-237">Advisories (0.29.237)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisories">advisories</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-aliases">advisory_aliases</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-affected">advisory_affected</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-history">advisory_history</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#what-the-enrichment-sources-say-0-29-240">What the enrichment sources say (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-assertions">advisory_assertions</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-scores">advisory_scores</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#cve-records">cve_records</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#libraries">Libraries</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id5">libraries</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#library-dependencies">library_dependencies</a></li>
@@ -1753,6 +1805,21 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#package-repository-hosts">package_repository_hosts</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#repository-host-signals">repository_host_signals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#distrusted-repository-hosts">distrusted_repository_hosts</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#owed-advisory-work-0-29-239">Owed advisory work (0.29.239)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-owed">advisory_owed</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-relink-pending">advisory_relink_pending</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#the-operator-digest-0-29-248">The operator digest (0.29.248)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-state">vuln_digest_state</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#vuln-digest-sent">vuln_digest_sent</a></li>
+</ul>
+</li>
+<li class="toctree-l3"><a class="reference internal" href="../schema.html#advisory-settings-0-29-240">Advisory settings (0.29.240)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-settings">advisory_settings</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#advisory-source-state">advisory_source_state</a></li>
 </ul>
 </li>
 <li class="toctree-l3"><a class="reference internal" href="../schema.html#background-walks-v0-29-173">Background walks (v0.29.173)</a><ul>
@@ -1860,7 +1927,7 @@
 <p>Aveloxis keeps two sets of materialized views under the <code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> schema, with different owners, different economics and, since v0.29.61, different lifecycles:</p>
 <ul class="simple">
 <li><p><strong>The 8Knot set — 20 materialized views + 2 alias views</strong>, defined in <code class="docutils literal notranslate"><span class="pre">matviews.sql</span></code>, built when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and absent otherwise (v0.29.57 — they are derived data for <a class="reference external" href="https://github.com/oss-aspen/8Knot">8Knot</a> and other Augur analytics tools; a deployment that never queries them can skip building them). One statement batch, hours at fleet scale. Their data is refreshed on a weekly cadence (default Saturday — <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code>) while collection is paused, and on demand via <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">8knot</span></code>. A refresh keeps each view’s definition; a release that changes one applies it with a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> (without <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code>), which drops and re-creates the whole set. Since v0.29.68 that is enforced in the build: <code class="docutils literal notranslate"><span class="pre">matviews.sql</span></code> is pinned by digest, and a change to it fails the tests until the release that ships it is named and its deploy checklist carries the plain migrate. Alias views read live from their underlying matview and need no refresh. (History: v0.25.5 dropped the duplicate <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> matview and made <code class="docutils literal notranslate"><span class="pre">explorer_libyear_all</span></code> an alias; v0.25.6 restored <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> as a plain VIEW alias.)</p></li>
-<li><p><strong>The supply-chain set — two materialized views</strong>, <code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code> and <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code>, defined in Go (<code class="docutils literal notranslate"><span class="pre">internal/db/supply_chain_views.go</span></code>) and read by Aveloxis’s own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates them (with or without <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code>), <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> builds them when missing, and the scheduler refreshes them every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24) without pausing anything — all of it regardless of <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code>. Documented in full under <a class="reference internal" href="#supply-chain-package-views-aveloxis-owned">Supply-chain package views</a> below.</p></li>
+<li><p><strong>The supply-chain set — three materialized views</strong>, <code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> and (0.29.253) <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code>, defined in Go (<code class="docutils literal notranslate"><span class="pre">internal/db/supply_chain_views.go</span></code>) and read by Aveloxis’s own GUI through the API; nothing in 8Knot uses them. Seconds at fleet scale. Every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> re-creates them (with or without <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code>), <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> builds them when missing, and the scheduler refreshes them every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24) without pausing anything — all of it regardless of <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code>. Documented in full under <a class="reference internal" href="#supply-chain-package-views-aveloxis-owned">Supply-chain package views</a> below.</p></li>
 </ul>
 <p>Nothing else in Aveloxis reads a materialized view: the API’s retention, labor, time-series and repository statistics compute live from base tables scoped to the caller.</p>
 <p>This page explains, for each view, <strong>what a row means</strong>, <strong>what the complete table tells you</strong>, and <strong>how an open source health and sustainability analyst would actually use it</strong>. The audience is operators and analysts, not SQL authors — the goal is to make the catalog useful without requiring a read of the underlying query.</p>
@@ -1868,7 +1935,7 @@
 <section id="refresh-schedule">
 <h2>Refresh schedule<a class="headerlink" href="#refresh-schedule" title="Link to this heading"></a></h2>
 <p><strong>8Knot set:</strong> the full set rebuilds weekly. Operators tune the day via <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code> (default <code class="docutils literal notranslate"><span class="pre">saturday</span></code>, or <code class="docutils literal notranslate"><span class="pre">disabled</span></code>) and can force an out-of-band refresh with <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">8knot</span></code>. During a rebuild the scheduler pauses collection workers, refreshes each view sequentially (CONCURRENTLY where possible), then resumes collection.</p>
-<p><strong>Supply-chain set:</strong> refreshed every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24; <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off) off the scheduler’s own ticker, once at startup (unless that start built the whole pair, which is fresh by construction) and then on the cadence, CONCURRENTLY, in seconds; collection never pauses. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> refreshes on demand. <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs the effective cadence at startup.</p>
+<p><strong>Supply-chain set:</strong> refreshed every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24; <code class="docutils literal notranslate"><span class="pre">0</span></code> turns the schedule off) off the scheduler’s own ticker, once at startup (unless that start built all three views, which are fresh by construction) and then on the cadence, CONCURRENTLY, in seconds; collection never pauses. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> refreshes on demand. <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs the effective cadence at startup.</p>
 <p>If the underlying data has changed only modestly since the last rebuild, the most-recent view contents continue to be query-able with stale-but-consistent data; consumers don’t see partial state.</p>
 </section>
 <hr class="docutils" />
@@ -1906,7 +1973,7 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">explorer_libyear_all</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_libyear_summary</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_libyear_detail</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p><strong>Supply chain</strong> (Aveloxis-owned; its own lifecycle, see below)</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code></p></td>
 </tr>
 </tbody>
 </table>
@@ -1977,6 +2044,7 @@
 <section id="explorer-contributor-actions-the-parent-view">
 <h3><code class="docutils literal notranslate"><span class="pre">explorer_contributor_actions</span></code> (the parent view)<a class="headerlink" href="#explorer-contributor-actions-the-parent-view" title="Link to this heading"></a></h3>
 <p><strong>One row per (contributor, repo, action, timestamp) tuple, with a per-(contributor, repo) rank.</strong> Columns: <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code>, <code class="docutils literal notranslate"><span class="pre">created_at</span></code>, <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">action</span></code>, <code class="docutils literal notranslate"><span class="pre">repo_name</span></code>, <code class="docutils literal notranslate"><span class="pre">login</span></code>, <code class="docutils literal notranslate"><span class="pre">rank</span></code>.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">login</span></code> column, here and in <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code> and <code class="docutils literal notranslate"><span class="pre">explorer_contributor_recent_actions</span></code>, is the contributor’s <strong>display login</strong>: the first non-empty of <code class="docutils literal notranslate"><span class="pre">contributors.cntrb_login</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> and <code class="docutils literal notranslate"><span class="pre">gl_username</span></code>, the empty string when the contributor has none, and NULL when the action has no contributor row (a commit whose author was never resolved; <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code> joins contributors with an inner join and never has a NULL). For the <code class="docutils literal notranslate"><span class="pre">issue_comment</span></code> action of <code class="docutils literal notranslate"><span class="pre">explorer_contributor_actions</span></code> and <code class="docutils literal notranslate"><span class="pre">explorer_contributor_recent_actions</span></code> the <code class="docutils literal notranslate"><span class="pre">login</span></code> is the COMMENTER’s display login while <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> is the issue reporter’s; that is how the views have always been defined. It is a label. Join and group on <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code>, never on <code class="docutils literal notranslate"><span class="pre">login</span></code>: two contributors can show the same login, and a contributor known only by an address shows none. See <a class="reference internal" href="contributor-resolution.html"><span class="std std-doc">Contributor Resolution</span></a> for the rule.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">action</span></code> column takes one of these values:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">commit</span></code> — author of a git commit (resolved via <code class="docutils literal notranslate"><span class="pre">cmt_ght_author_id</span></code>)</p></li>
@@ -2228,6 +2296,11 @@
 </ul>
 <p>The matview’s <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> column now contains 3-4× more rows of commit activity per (contributor, repo), but the column itself is still a contributor UUID with the same semantic (“the contributor who performed the action”) and the same type (UUID). Downstream queries don’t need to change.</p>
 </section>
+<section id="example-the-display-login-in-the-contributor-action-views">
+<h3>Example: the display login in the contributor-action views<a class="headerlink" href="#example-the-display-login-in-the-contributor-action-views" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">explorer_contributor_actions</span></code> (and its alias <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code>), <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code> and <code class="docutils literal notranslate"><span class="pre">explorer_contributor_recent_actions</span></code> used to fill <code class="docutils literal notranslate"><span class="pre">login</span></code> from <code class="docutils literal notranslate"><span class="pre">contributors.cntrb_login</span></code> alone. They now fill it with the display login (the first non-empty of <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_login</span></code>, <code class="docutils literal notranslate"><span class="pre">gl_username</span></code>). The column keeps its name, its type (<code class="docutils literal notranslate"><span class="pre">text</span></code>) and its position, and an action with no contributor row still has a NULL <code class="docutils literal notranslate"><span class="pre">login</span></code>. What changes is the value for a contributor whose <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> is empty and who has a <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> or a <code class="docutils literal notranslate"><span class="pre">gl_username</span></code>: the row shows that login where it showed an empty string.</p>
+<p>This is a changed view DEFINITION, so it reaches an existing database only through a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, which drops and re-creates the views from their definitions. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span></code> and the weekly rebuild keep the definition a view already has. Until the plain migrate has run, the views go on showing <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> alone; nothing fails.</p>
+</section>
 <section id="example-v0-25-6-augur-new-contributors-restoration">
 <h3>Example: v0.25.6 <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> restoration<a class="headerlink" href="#example-v0-25-6-augur-new-contributors-restoration" title="Link to this heading"></a></h3>
 <p>v0.25.5 dropped the matview outright. v0.25.6 restored it as a plain VIEW alias — same columns, same content (it’s now a transparent SELECT from <code class="docutils literal notranslate"><span class="pre">explorer_contributor_actions</span></code>), no refresh cost. Queries against <code class="docutils literal notranslate"><span class="pre">augur_new_contributors</span></code> work the same as before; the only operator-visible difference is that the alias is queryable live (no rebuild window) and adds zero storage.</p>
@@ -2258,8 +2331,8 @@
 <p>Some views can take hours at fleet scale (especially <code class="docutils literal notranslate"><span class="pre">explorer_new_contributors</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_contributor_recent_actions</span></code>, <code class="docutils literal notranslate"><span class="pre">explorer_cntrb_per_file</span></code>, and <code class="docutils literal notranslate"><span class="pre">explorer_pr_response_times</span></code> on a 100K-repo / 474M-commit / 117M-PR-file deployment). When a refresh is taking too long:</p>
 <ul class="simple">
 <li><p>Check <code class="docutils literal notranslate"><span class="pre">work_mem</span></code> and <code class="docutils literal notranslate"><span class="pre">maintenance_work_mem</span></code> against the budget in <a class="reference internal" href="../guide/scaling.html#postgresql-server-tuning"><span class="std std-ref">PostgreSQL server tuning</span></a>. Resist raising <code class="docutils literal notranslate"><span class="pre">work_mem</span></code> globally to speed up a refresh: it is a per-<strong>operation</strong> limit multiplied by every connection and parallel worker, so a value chosen for one overnight rebuild is a standing OOM risk for the whole fleet. If a single refresh genuinely needs more, raise it for that session only (<code class="docutils literal notranslate"><span class="pre">SET</span> <span class="pre">work_mem</span> <span class="pre">=</span> <span class="pre">'1GB';</span></code> before the <code class="docutils literal notranslate"><span class="pre">REFRESH</span></code>), which affects nothing else. <code class="docutils literal notranslate"><span class="pre">maintenance_work_mem</span></code> is the one that legitimately helps here, and it multiplies only by <code class="docutils literal notranslate"><span class="pre">autovacuum_max_workers</span></code>.</p></li>
-<li><p>Verify the indexes documented in the 2026-05-26 matview audit (internal design archive) are present.</p></li>
-<li><p>A view’s underlying tables (especially <code class="docutils literal notranslate"><span class="pre">commits</span></code> and <code class="docutils literal notranslate"><span class="pre">messages</span></code>) growing dramatically since the last rebuild can extend refresh time super-linearly; consider whether the view’s defining query has the anti-patterns documented in that audit.</p></li>
+<li><p>Verify that the source tables’ indexes are present: compare <code class="docutils literal notranslate"><span class="pre">\d</span> <span class="pre">&lt;table&gt;</span></code> in psql with the indexes <code class="docutils literal notranslate"><span class="pre">internal/db/schema.sql</span></code> and the migrations create.</p></li>
+<li><p>A view’s underlying tables (especially <code class="docutils literal notranslate"><span class="pre">commits</span></code> and <code class="docutils literal notranslate"><span class="pre">messages</span></code>) growing dramatically since the last rebuild can extend refresh time super-linearly; consider whether the view’s defining query in <code class="docutils literal notranslate"><span class="pre">matviews.sql</span></code> has become the expensive part.</p></li>
 </ul>
 </section>
 <section id="views-out-of-date">
@@ -2276,7 +2349,6 @@ aveloxis<span class="w"> </span>refresh-views
 <section id="cross-references">
 <h2>Cross-references<a class="headerlink" href="#cross-references" title="Link to this heading"></a></h2>
 <ul class="simple">
-<li><p>Audit findings, 2026-05-26 (internal design archive) — performance issues + remediation plan for the matviews with scale problems.</p></li>
 <li><p><a class="reference internal" href="analysis.html"><span class="std std-doc">Analysis</span></a> — how <code class="docutils literal notranslate"><span class="pre">repo_labor</span></code> (drives <code class="docutils literal notranslate"><span class="pre">explorer_repo_files</span></code> / <code class="docutils literal notranslate"><span class="pre">explorer_repo_languages</span></code>) and <code class="docutils literal notranslate"><span class="pre">repo_deps_libyear</span></code> are populated.</p></li>
 <li><p><a class="reference internal" href="../guide/scaling.html"><span class="std std-doc">Scaling</span></a> — database tuning for the rebuild window.</p></li>
 <li><p><a class="reference internal" href="overview.html"><span class="std std-doc">Overview</span></a> — system architecture.</p></li>
@@ -2284,15 +2356,16 @@ aveloxis<span class="w"> </span>refresh-views
 </section>
 <section id="supply-chain-package-views-aveloxis-owned">
 <h2>Supply-chain package views (Aveloxis-owned)<a class="headerlink" href="#supply-chain-package-views-aveloxis-owned" title="Link to this heading"></a></h2>
-<p>These two views (v0.29.60; their own lifecycle since v0.29.61) turn the vulnerability findings around. The raw table, <code class="docutils literal notranslate"><span class="pre">repo_deps_vulnerabilities</span></code>, is repository-centred: one row per repository × package × scanned version × advisory, written by each repository’s vulnerability scan (see <a class="reference internal" href="vulnerability-and-sbom.html"><span class="std std-doc">Vulnerability scanning</span></a>). It answers “what is wrong in this repository”. The views are package-centred: one row per package across every repository in the fleet, so they answer the question a single Dependabot pull request cannot — <em>how many projects does this one library reach, how much of that reach is invisible in their manifests, how long has it been open, and are the projects even running the same version?</em> That is the figure the GUI’s dependencies page draws: the pull request’s view on the left (one library, one advisory, one bump), the cohort profile on the right.</p>
+<p>These three supply-chain views (<code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code> and <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code> since v0.29.60, <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code> since 0.29.253; their own lifecycle since v0.29.61) turn the vulnerability findings and the dependency inventory around. The findings table, <code class="docutils literal notranslate"><span class="pre">repo_deps_vulnerabilities</span></code>, is repository-centred: one row per repository × package × scanned version × advisory, written by each repository’s vulnerability scan (see <a class="reference internal" href="vulnerability-and-sbom.html"><span class="std std-doc">Vulnerability scanning</span></a>). It answers “what is wrong in this repository”. The views are package-centred: one row per package (or per package and advisory) across every repository in the fleet, so they answer the question a single Dependabot pull request cannot — <em>how many projects does this one library reach, how much of that reach is invisible in their manifests, how long has it been open, and are the projects even running the same version?</em> That is the figure the GUI’s dependencies page draws: the pull request’s view on the left (one library, one advisory, one bump), the cohort profile on the right.</p>
 <section id="what-is-new-here-and-what-is-only-regrouped">
 <h3>What is new here, and what is only regrouped<a class="headerlink" href="#what-is-new-here-and-what-is-only-regrouped" title="Link to this heading"></a></h3>
-<p>Every column is derived from <code class="docutils literal notranslate"><span class="pre">repo_deps_vulnerabilities</span></code> alone; nothing is fetched. What the views add is the cross-repository aggregation the raw rows cannot express, and four decisions baked into it:</p>
+<p>The exposure and advisory views read the findings joined to their advisories in the advisory store (<code class="docutils literal notranslate"><span class="pre">aveloxis_data.advisories</span></code>, by the finding’s <code class="docutils literal notranslate"><span class="pre">vuln_id</span></code>); the exposure view’s exploit-probability columns also read the stored scores (<code class="docutils literal notranslate"><span class="pre">advisory_scores</span></code>, matched by the advisory’s id or one of its aliases in <code class="docutils literal notranslate"><span class="pre">advisory_aliases</span></code>). The usage view reads the dependency inventory (<code class="docutils literal notranslate"><span class="pre">repo_deps_libyear</span></code>). Nothing is fetched when they are built or refreshed. What the views add is the cross-repository aggregation the raw rows cannot express, and these decisions baked into it:</p>
 <ul class="simple">
-<li><p><strong>Currency.</strong> A finding whose <code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> is NULL is <em>current</em>; the scan stamps <code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> instead of deleting, so the raw table carries history and the views separate “has ever been exposed” from “is exposed now” (<code class="docutils literal notranslate"><span class="pre">cohort_repos</span></code> vs <code class="docutils literal notranslate"><span class="pre">repos_unresolved</span></code>, <code class="docutils literal notranslate"><span class="pre">findings</span></code> vs <code class="docutils literal notranslate"><span class="pre">findings_unresolved</span></code>).</p></li>
-<li><p><strong>The scanned version</strong> is not a column of the raw table; it is read out of the finding’s purl (<code class="docutils literal notranslate"><span class="pre">package_purl</span></code>), as the text after the last <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> that contains no <code class="docutils literal notranslate"><span class="pre">/</span></code> — a scoped npm purl minted before v0.27.29 (<code class="docutils literal notranslate"><span class="pre">pkg:npm/&#64;scope/name&#64;1.0.0</span></code>) keeps its first <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> as the scope marker, and a versionless purl yields no version rather than a wrong one.</p></li>
+<li><p><strong>Which findings count.</strong> Only dependency exposure: a finding on the repository’s own published package (<code class="docutils literal notranslate"><span class="pre">dependency_kind</span> <span class="pre">=</span> <span class="pre">'self'</span></code>) is left out, and so is one on a dependency that declares no version (<code class="docutils literal notranslate"><span class="pre">version_resolution</span> <span class="pre">=</span> <span class="pre">'unpinned'</span></code>, except GitHub Actions, whose floating refs were matched against the ref); those undetermined findings reach the exposure view only through its malicious and exploited counts (<code class="docutils literal notranslate"><span class="pre">malicious_repos_undetermined</span></code>, <code class="docutils literal notranslate"><span class="pre">exploited_repos_undetermined</span></code>). A finding whose advisory was withdrawn while the finding was open is in no row. A finding closed for a reason other than a fix (<code class="docutils literal notranslate"><span class="pre">closed_reason</span></code> set) is in no figure except <code class="docutils literal notranslate"><span class="pre">closed_with_reason</span></code>.</p></li>
+<li><p><strong>Currency.</strong> A finding whose <code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> is NULL is <em>current</em>; the scan stamps <code class="docutils literal notranslate"><span class="pre">resolved_at</span></code> instead of deleting, so the findings table carries history and the views separate “has ever been exposed” from “is exposed now” (<code class="docutils literal notranslate"><span class="pre">cohort_repos</span></code> vs <code class="docutils literal notranslate"><span class="pre">repos_unresolved</span></code>, <code class="docutils literal notranslate"><span class="pre">findings</span></code> vs <code class="docutils literal notranslate"><span class="pre">findings_unresolved</span></code>).</p></li>
+<li><p><strong>The scanned version</strong> is the finding’s <code class="docutils literal notranslate"><span class="pre">scanned_version</span></code> column where it is filled (an empty value there means no version). A row the one-time fill has not reached yet is read from the finding’s purl (<code class="docutils literal notranslate"><span class="pre">package_purl</span></code>) instead, as the text after the last <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> that contains no <code class="docutils literal notranslate"><span class="pre">/</span></code> — a scoped npm purl minted before v0.27.29 (<code class="docutils literal notranslate"><span class="pre">pkg:npm/&#64;scope/name&#64;1.0.0</span></code>) keeps its first <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> as the scope marker, and a versionless purl yields no version rather than a wrong one.</p></li>
 <li><p><strong>Direct vs transitive</strong> comes from the finding’s <code class="docutils literal notranslate"><span class="pre">dependency_kind</span></code>, which the scan sets from the manifest and lockfile parse: a transitive finding is one a manifest reader cannot see.</p></li>
-<li><p><strong>One label per advisory.</strong> The raw rows for one advisory can disagree: a failed detail fetch stores a stub (severity <code class="docutils literal notranslate"><span class="pre">UNKNOWN</span></code> or empty, no fixed version). The views prefer the known value — severity is the highest-ranked label across the rows (<code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">HIGH</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code>/<code class="docutils literal notranslate"><span class="pre">MODERATE</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">LOW</span></code>), the fixed version the most common non-empty one — the same preference the scan’s own upsert applies.</p></li>
+<li><p><strong>One label per advisory.</strong> The severity, the CVSS score and the CVE are the advisory’s own, read from the advisory store, so every finding of one advisory carries the same ones (before 0.29.249 the views voted on the severity and the CVE across the findings’ copies). A package’s worst severity ranks the labels <code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">HIGH</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code>/<code class="docutils literal notranslate"><span class="pre">MODERATE</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">LOW</span></code>, and any other label below them. The fixed version is the finding’s and can differ between findings of one advisory: the views take the most common non-empty one.</p></li>
 </ul>
 </section>
 <section id="explorer-package-exposure">
@@ -2340,7 +2413,7 @@ aveloxis<span class="w"> </span>refresh-views
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worst_severity</span></code></p></td>
 <td><p>the worst severity label, ranked not alphabetical</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">HIGH</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">LOW</span></code>; empty when every label is unknown</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">CRITICAL</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">HIGH</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">MEDIUM</span></code> &gt; <code class="docutils literal notranslate"><span class="pre">LOW</span></code>; empty when every label is unknown, NULL for a package listed only by its undetermined findings</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">n_advisories</span></code></p></td>
 <td><p>distinct advisories (OSV ids) on the package</p></td>
@@ -2348,7 +2421,7 @@ aveloxis<span class="w"> </span>refresh-views
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">distinct_versions_in_use</span></code></p></td>
 <td><p>distinct scanned versions among the CURRENT findings</p></td>
-<td><p>from the purl; unknown versions do not count</p></td>
+<td><p>the scanned version; unknown versions do not count</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">repos_with_known_versions</span></code></p></td>
 <td><p>current-exposed repositories whose finding carries a version</p></td>
@@ -2368,7 +2441,13 @@ aveloxis<span class="w"> </span>refresh-views
 </tr>
 </tbody>
 </table>
+<p>The view carries more columns than this table names: <code class="docutils literal notranslate"><span class="pre">closed_with_reason</span></code>; the malicious and exploited counts (<code class="docutils literal notranslate"><span class="pre">malicious_repos</span></code>, <code class="docutils literal notranslate"><span class="pre">exploited_repos</span></code> and their <code class="docutils literal notranslate"><span class="pre">_undetermined</span></code> twins); the highest exploit probability (<code class="docutils literal notranslate"><span class="pre">top_probability</span></code> and its percentile, date and CVE); the evidence grades (<code class="docutils literal notranslate"><span class="pre">exposed_in_use</span></code>, <code class="docutils literal notranslate"><span class="pre">exposed_lowest_allowed</span></code>, <code class="docutils literal notranslate"><span class="pre">exposed_floating_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">exposed_not_classified</span></code>); the most urgent current advisory (<code class="docutils literal notranslate"><span class="pre">urgent_*</span></code>); the lead advisory’s dates (<code class="docutils literal notranslate"><span class="pre">lead_published_at</span></code>, <code class="docutils literal notranslate"><span class="pre">lead_first_detected</span></code>); and <code class="docutils literal notranslate"><span class="pre">package_key</span></code>, the join to <code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code>. The <a class="reference internal" href="../api/reference.html"><span class="std std-doc">API reference</span></a> describes them as the package routes send them.</p>
 <p><strong>What the complete table tells you:</strong> which libraries the fleet is exposed through, and the shape of that exposure. Sort by <code class="docutils literal notranslate"><span class="pre">cohort_repos</span></code> for reach, by <code class="docutils literal notranslate"><span class="pre">pct_transitive</span></code> for invisibility, by <code class="docutils literal notranslate"><span class="pre">median_days_open</span></code> for neglect, by <code class="docutils literal notranslate"><span class="pre">distinct_versions_in_use</span></code> and a low <code class="docutils literal notranslate"><span class="pre">modal_version_share_pct</span></code> for fragmentation — a package with high transitive share and low modal share is an upgrade nobody owns. The API’s leaderboard sorts are exactly these columns.</p>
+</section>
+<section id="explorer-package-usage">
+<h3><code class="docutils literal notranslate"><span class="pre">explorer_package_usage</span></code><a class="headerlink" href="#explorer-package-usage" title="Link to this heading"></a></h3>
+<p>One row per package key (0.29.253): <code class="docutils literal notranslate"><span class="pre">package_key</span></code> (the folded ecosystem, <code class="docutils literal notranslate"><span class="pre">|</span></code>, the folded name), <code class="docutils literal notranslate"><span class="pre">ecosystem</span></code> (the inventory’s spelling of the package manager, which is the spelling a finding stores) and <code class="docutils literal notranslate"><span class="pre">repos_declaring</span></code>, the number of repositories whose inventory declares the package directly. Unique on <code class="docutils literal notranslate"><span class="pre">package_key</span></code>. It is built from the dependency inventory (<code class="docutils literal notranslate"><span class="pre">repo_deps_libyear</span></code>) alone, not from <code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code> or <code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code>, and is joined to <code class="docutils literal notranslate"><span class="pre">explorer_package_exposure</span></code> when a request is answered, by that view’s <code class="docutils literal notranslate"><span class="pre">package_key</span></code> column: no view is defined over another. A declaration whose key could not be computed is not in it. A package reached only through lockfiles has no row, and the package list shows 0 for it.</p>
+<p>The package list can match a package to its declarations only when the views were built or refreshed after the package keys of the findings and of the inventory were all filled (the one-time fill a <code class="docutils literal notranslate"><span class="pre">serve</span></code> runs after an upgrade). Until then the list shows “repositories declaring” as not known, never 0, and lists no package that is only declared. <code class="docutils literal notranslate"><span class="pre">serve</span></code> asks for a refresh when the fills complete. With <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> at <code class="docutils literal notranslate"><span class="pre">0</span></code> that refresh does not happen by itself: run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span> <span class="pre">--set</span> <span class="pre">supply-chain</span></code> once.</p>
 </section>
 <section id="explorer-package-advisory">
 <h3><code class="docutils literal notranslate"><span class="pre">explorer_package_advisory</span></code><a class="headerlink" href="#explorer-package-advisory" title="Link to this heading"></a></h3>
@@ -2386,12 +2465,12 @@ aveloxis<span class="w"> </span>refresh-views
 <td><p>group key</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cve_id</span></code></p></td>
-<td><p>its CVE alias when OSV carries one</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">MAX(cve_id)</span></code> across the rows</p></td>
+<td><p>its CVE alias, when the advisory has one</p></td>
+<td><p>the advisory’s, from the advisory store</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">severity</span></code></p></td>
 <td><p>the one label for the advisory</p></td>
-<td><p>highest-ranked across its rows (stubs never outvote known labels)</p></td>
+<td><p>the advisory’s, from the advisory store</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_cvss</span></code></p></td>
 <td><p>the highest score stored for it</p></td>
@@ -2409,13 +2488,17 @@ aveloxis<span class="w"> </span>refresh-views
 <td><p>when the fleet first recorded it</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">MIN(first_detected_at)</span></code></p></td>
 </tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">published_at</span></code></p></td>
+<td><p>when the advisory was published (0.29.265)</p></td>
+<td><p>the advisory’s; NULL when its record carries no date</p></td>
+</tr>
 </tbody>
 </table>
 <p>The profile’s lead advisory is this table’s top row for the package (most repositories first); the API’s package page lists them all with their OSV and CVE links.</p>
 </section>
 <section id="live-cohorts-and-a-deployment-without-the-views">
 <h3>Live cohorts, and a deployment without the views<a class="headerlink" href="#live-cohorts-and-a-deployment-without-the-views" title="Link to this heading"></a></h3>
-<p>The views hold the FLEET. The API serves an admin’s fleet request from them and marks the answer <code class="docutils literal notranslate"><span class="pre">scope.source</span> <span class="pre">=</span> <span class="pre">&quot;matview&quot;</span></code>; a signed-in user’s own scope, or a <code class="docutils literal notranslate"><span class="pre">?group=</span></code> request, is aggregated live with the same SQL plus a repository filter (<code class="docutils literal notranslate"><span class="pre">scope.source</span> <span class="pre">=</span> <span class="pre">&quot;live&quot;</span></code>) — milliseconds for hundreds of repositories, about three seconds for a 62,000-repository group on the production fleet. When a view is missing (a fresh deployment before its first migrate, or a build failure logged as <code class="docutils literal notranslate"><span class="pre">supply-chain</span> <span class="pre">view</span> <span class="pre">creation</span> <span class="pre">failed</span></code>), the fleet request falls back to the live aggregate over the whole table instead of an error. The views’ body and the live SQL are one function in <code class="docutils literal notranslate"><span class="pre">internal/db/package_exposure_store.go</span></code>, so they cannot drift.</p>
+<p>The views hold the FLEET. The API serves an admin’s fleet request from them and marks the answer <code class="docutils literal notranslate"><span class="pre">scope.source</span> <span class="pre">=</span> <span class="pre">&quot;matview&quot;</span></code>; a signed-in user’s own scope, or a <code class="docutils literal notranslate"><span class="pre">?group=</span></code> request, is aggregated live with the same SQL plus a repository filter (<code class="docutils literal notranslate"><span class="pre">scope.source</span> <span class="pre">=</span> <span class="pre">&quot;live&quot;</span></code>) — milliseconds for hundreds of repositories, about three seconds for a 62,000-repository group on the production fleet. When a view is missing (a fresh deployment before its first migrate, or a build failure logged as <code class="docutils literal notranslate"><span class="pre">supply-chain</span> <span class="pre">view</span> <span class="pre">creation</span> <span class="pre">failed</span></code>), the fleet request falls back to the live aggregate over the whole table instead of an error. Each view’s body and its live SQL are one function (<code class="docutils literal notranslate"><span class="pre">internal/db/package_exposure_store.go</span></code>; the usage view’s in <code class="docutils literal notranslate"><span class="pre">internal/db/package_usage.go</span></code>), so they cannot drift.</p>
 </section>
 <section id="lifecycle">
 <h3>Lifecycle<a class="headerlink" href="#lifecycle" title="Link to this heading"></a></h3>
@@ -2437,7 +2520,7 @@ aveloxis<span class="w"> </span>refresh-views
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code></p></td>
 <td><p>re-creates the set; <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code> skips it</p></td>
-<td><p>re-creates both, always (seconds)</p></td>
+<td><p>re-creates all three, always (seconds)</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> start</p></td>
 <td><p>builds an empty set, reports a partial one</p></td>

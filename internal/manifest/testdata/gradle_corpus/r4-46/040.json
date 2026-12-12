@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 40,
+ "name": "L10 eager task sets project.ext",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ntask x {\n    project.ext.v = '2.0'\n}\ndependencies {\n    implementation \"g:m:$v\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

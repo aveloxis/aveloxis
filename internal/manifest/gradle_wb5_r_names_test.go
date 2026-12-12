@@ -245,9 +245,9 @@ func TestWB5UAListReadOverALineEndKeepsTheNamesTrusted(t *testing.T) {
 // WB/fix12/or/oracle-b.txt r8_decided_then_loop). A decided name is now
 // claimed only when no later file-name mention is one no statement
 // consumed or one the loop or a root name consumed: here nothing is
-// claimed (0.29.316's answer). The accepted cost: a later setter for
-// another project (r8_decided_then_setter_b, Gradle a/a.gradle and
-// b/b.gradle) also drops the claim, a lost row, never a carried one.
+// claimed (0.29.316's answer). A later setter for another project
+// (r8_decided_then_setter_b, Gradle a/a.gradle and b/b.gradle) names b's
+// file alone and keeps a's claim (round 6, X-2, V-6).
 // What must still work: the loop BEFORE the decided name, which the
 // decided name overrides (Gradle reads a/a.gradle, r8_loop_then_decided),
 // keeps a/a.gradle claimed. A decided project(':').buildFileName that a
@@ -264,7 +264,7 @@ func TestWB5RADecidedNameALaterStatementOverridesIsNotClaimed(t *testing.T) {
 			want:     map[string]string{"a/a.gradle": "FAIL", "a/a-x.gradle": "-"}},
 		{name: "r8_decided_then_setter_b", settingsFile: "settings.gradle", settings: "include 'a', 'b'\nproject(':a').buildFileName = 'a.gradle'\nproject(':b').setBuildFileName('b.gradle')\n",
 			projects: []string{"a/a.gradle", "b/b.gradle"},
-			want:     map[string]string{"a/a.gradle": "-", "b/b.gradle": "-"}},
+			want:     map[string]string{"a/a.gradle": "FAIL", "b/b.gradle": "-"}},
 		{name: "r8_root_untrusted", settingsFile: "settings.gradle", settings: "include 'a'\nproject(':').buildFileName = 'main.gradle'\nrootProject.buildFileName = 'other.gradle'\ndef key = 'q'\next.set(key, 'x')\n",
 			projects: []string{"a/build.gradle", "main.gradle", "other.gradle"},
 			want:     map[string]string{"main.gradle": "-", "other.gradle": "-", "a/build.gradle": "com.example:lib:1.0/ com.example:other:1.0/"}},

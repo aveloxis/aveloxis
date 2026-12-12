@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.324 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.325 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=58dd12e2"></script>
+      <script src="../_static/documentation_options.js?v=fca596fb"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2422,8 +2422,8 @@ resource. Such a file keeps the rows it had; one that had none gets none, and on
 report as a manifest not read is new. Settings that evaluate but name files in a way the
 reader does not trust leave those files unread; each file a decided
 <code class="docutils literal notranslate"><span class="pre">project(':x').buildFileName</span></code> named is reported as a failed manifest and keeps its earlier
-rows (since 0.29.322, and since 0.29.323 only these; see the known differences on
-build-file names). Init
+rows (since 0.29.322, and since 0.29.323 only these), unless a later statement can name
+that project’s file (since 0.29.324; see the known differences on build-file names). Init
 scripts, <code class="docutils literal notranslate"><span class="pre">-P</span></code>, <code class="docutils literal notranslate"><span class="pre">ORG_GRADLE_PROJECT_*</span></code>, the user’s <code class="docutils literal notranslate"><span class="pre">~/.gradle/gradle.properties</span></code> and the
 distribution’s are taken to be empty: the answer is for the build as the repository
 defines it.</p>
@@ -2519,8 +2519,11 @@ clone does not hold (<code class="docutils literal notranslate"><span class="pre
 since 0.29.324 such a form is read only when the argument ends right after it, so
 <code class="docutils literal notranslate"><span class="pre">file('x').toPath().resolve('y').toFile()</span></code>, <code class="docutils literal notranslate"><span class="pre">rootDir.resolve(&quot;x&quot;).resolve(&quot;y&quot;)</span></code> and
 <code class="docutils literal notranslate"><span class="pre">'x'</span> <span class="pre">+</span> <span class="pre">'/y'</span></code> are not read, while <code class="docutils literal notranslate"><span class="pre">.canonicalPath</span></code>, <code class="docutils literal notranslate"><span class="pre">.canonicalFile</span></code>, <code class="docutils literal notranslate"><span class="pre">.absolutePath</span></code>,
-<code class="docutils literal notranslate"><span class="pre">.absoluteFile</span></code>, <code class="docutils literal notranslate"><span class="pre">.path</span></code> and <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> after the form are followed; an absolute path
-is not read), gives no row when its version is withheld too (<code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>
+<code class="docutils literal notranslate"><span class="pre">.absoluteFile</span></code>, <code class="docutils literal notranslate"><span class="pre">.path</span></code> and <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> after the form are followed, except that,
+since 0.29.325, a <code class="docutils literal notranslate"><span class="pre">java.io.File</span></code> form (<code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootDir,</span> <span class="pre">..)</span></code>, Kotlin
+<code class="docutils literal notranslate"><span class="pre">File(rootDir,</span> <span class="pre">..)</span></code>, <code class="docutils literal notranslate"><span class="pre">rootDir.resolve(..)</span></code>) whose literal holds a <code class="docutils literal notranslate"><span class="pre">.</span></code> or <code class="docutils literal notranslate"><span class="pre">..</span></code> segment
+and is followed by <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> is not read, because Java keeps those segments and
+<code class="docutils literal notranslate"><span class="pre">getParentFile</span></code> strips only the last one; an absolute path is not read), gives no row when its version is withheld too (<code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>
 holds what the reader does not read, a resolution strategy or refreshVersions’ <code class="docutils literal notranslate"><span class="pre">_</span></code>; an
 <code class="docutils literal notranslate"><span class="pre">alias(libs.plugins.x)</span></code> whose catalogue entry has no version; or a
 build-script classpath or <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> may hold the plugin): that build may define
@@ -2533,7 +2536,8 @@ Two Groovy spellings Gradle refuses are read: <code class="docutils literal notr
 (Groovy’s <code class="docutils literal notranslate"><span class="pre">File</span></code> has no <code class="docutils literal notranslate"><span class="pre">resolve</span></code>, and Gradle fails the build), and a single-quoted
 <code class="docutils literal notranslate"><span class="pre">'$rootDir/x'</span></code>, which Groovy does not interpolate, is read as an include whose directory
 the reader cannot work out (Gradle fails the build: the directory <code class="docutils literal notranslate"><span class="pre">$rootDir/x</span></code> does not
-exist).</p></li>
+exist). <code class="docutils literal notranslate"><span class="pre">file('x').canonicalPath.parentFile</span></code> is read as <code class="docutils literal notranslate"><span class="pre">'x'</span></code>’s parent, where Gradle fails
+the build (a <code class="docutils literal notranslate"><span class="pre">String</span></code> has no <code class="docutils literal notranslate"><span class="pre">parentFile</span></code>).</p></li>
 <li><p>A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry with no version, where the settings’ <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> holds a
 <code class="docutils literal notranslate"><span class="pre">resolutionStrategy</span></code>, a condition, a call, a local that is not <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or a
 <code class="docutils literal notranslate"><span class="pre">plugins</span></code> entry the reader does not read, gives no row unless that block’s <code class="docutils literal notranslate"><span class="pre">plugins</span></code>
@@ -2621,7 +2625,14 @@ version. Under a false condition Gradle declares that version; the reader does n
 decide conditions. A Kotlin accessor written alone (<code class="docutils literal notranslate"><span class="pre">java</span></code>, <code class="docutils literal notranslate"><span class="pre">idea</span></code>, a <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code>
 precompiled plugin such as <code class="docutils literal notranslate"><span class="pre">calcite.fmpp</span></code>) changes nothing. Groovy refuses any such
 statement (“only id(String), alias(Provider), or alias(ProviderConvertible) method
-calls allowed”).</p></li>
+calls allowed”). Since 0.29.325 this holds only for the script’s own top-level
+<code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code>: a <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> nested in another block (<code class="docutils literal notranslate"><span class="pre">gradlePlugin</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">…</span> <span class="pre">}</span> <span class="pre">}</span></code>,
+<code class="docutils literal notranslate"><span class="pre">configure&lt;…&gt;</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">…</span> <span class="pre">}</span> <span class="pre">}</span></code>) is an extension’s container, not plugin requests, and
+changes nothing. A lambda inside an entry that names <code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">alias</span></code>, <code class="docutils literal notranslate"><span class="pre">kotlin</span></code> or
+<code class="docutils literal notranslate"><span class="pre">embeddedKotlin</span></code> (<code class="docutils literal notranslate"><span class="pre">id(&quot;y&quot;)</span> <span class="pre">version</span> <span class="pre">&quot;1.0&quot;.also</span> <span class="pre">{</span> <span class="pre">id(&quot;x&quot;)</span> <span class="pre">version</span> <span class="pre">&quot;1.0&quot;</span> <span class="pre">}</span></code>) also takes the
+project to apply a plugin of the build’s own logic (since 0.29.325); the plugin the lambda
+asks for gets no row. A lambda that asks for no plugin (<code class="docutils literal notranslate"><span class="pre">.also</span> <span class="pre">{</span> <span class="pre">}</span></code>, <code class="docutils literal notranslate"><span class="pre">println</span></code>) changes
+nothing.</p></li>
 <li><p>In Kotlin, a precompiled script plugin of an included build applied by its accessor
 (<code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">`my-conv`</span> <span class="pre">}</span></code>) is refused by Gradle (“Unresolved reference”; only
 <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code>’s script plugins have accessors). The reader takes the accessor for Gradle’s
@@ -2973,10 +2984,12 @@ read as the project’s build file: its rows have no version); a
 name given as the root’s or by a loop is the default again. Each file a decided
 <code class="docutils literal notranslate"><span class="pre">project(':x').buildFileName</span></code> named (the one form 0.29.316 followed), other than
 <code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> or <code class="docutils literal notranslate"><span class="pre">build.gradle.kts</span></code>, is reported as a failed manifest, so its earlier rows
-are kept (since 0.29.322; since 0.29.323 only these), unless a later statement may
-override that name (a later loop, a root name, or any later file-name mention the reader
-does not apply): then it is not reported, and its earlier rows are deleted (since
-0.29.324). A file named only by a loop or as the
+are kept (since 0.29.322; since 0.29.323 only these), unless a later statement can name
+that project’s file (since 0.29.324; narrowed in 0.29.325): a later loop, an undecided or
+computed project target, <code class="docutils literal notranslate"><span class="pre">findProject</span></code>, or another write the reader does not apply; then
+it is not reported, and its earlier rows are deleted. A root name names only the root’s
+file, a write on another literal <code class="docutils literal notranslate"><span class="pre">project(':y')</span></code> names only y’s, and a read of the name
+names none. A file named only by a loop or as the
 root’s is not reported, so its earlier rows are deleted: such a name may be stale, or name a
 project Gradle never includes.
 Settings that write a name the reader holds in a form it does not apply (a closure, a
@@ -2990,12 +3003,19 @@ map that reaches another value (<code class="docutils literal notranslate"><span
 read, <code class="docutils literal notranslate"><span class="pre">evaluate(..)</span></code>, the settings object or its <code class="docutils literal notranslate"><span class="pre">ext</span></code> passed to a call or given to
 <code class="docutils literal notranslate"><span class="pre">with</span></code>, a write or a setter in an iteration closure over a held list or map
 (<code class="docutils literal notranslate"><span class="pre">cfg.each</span> <span class="pre">{</span> <span class="pre">it.value</span> <span class="pre">=</span> <span class="pre">..</span> <span class="pre">}</span></code>), a write through a chained call’s result, and an
-interpolated string nested in another’s <code class="docutils literal notranslate"><span class="pre">${..}</span></code>) fall back the same way, including an <code class="docutils literal notranslate"><span class="pre">ext</span></code> write
+interpolated string nested in another’s <code class="docutils literal notranslate"><span class="pre">${..}</span></code>; since 0.29.325 also a keyed write or
+<code class="docutils literal notranslate"><span class="pre">invokeMethod</span></code> inside <code class="docutils literal notranslate"><span class="pre">${..}</span></code> or on a call’s result, the settings getters
+(<code class="docutils literal notranslate"><span class="pre">getSettings()</span></code>, <code class="docutils literal notranslate"><span class="pre">getExtensions()</span></code>, <code class="docutils literal notranslate"><span class="pre">getExtraProperties()</span></code>, <code class="docutils literal notranslate"><span class="pre">getBinding()</span></code>,
+<code class="docutils literal notranslate"><span class="pre">getVariables()</span></code>), a <code class="docutils literal notranslate"><span class="pre">for</span> <span class="pre">(..</span> <span class="pre">in</span> <span class="pre">..)</span></code> over a held list or map, an iteration call given a
+closure by name, and a subscript or scope call on a read closure’s parameter) fall back
+the same way, including an <code class="docutils literal notranslate"><span class="pre">ext</span></code> write
 inside a block with its own <code class="docutils literal notranslate"><span class="pre">ext</span></code> (<code class="docutils literal notranslate"><span class="pre">dependencyResolutionManagement</span></code>, <code class="docutils literal notranslate"><span class="pre">buildCache</span></code>) and a
 <code class="docutils literal notranslate"><span class="pre">sort()</span></code> or <code class="docutils literal notranslate"><span class="pre">unique()</span></code> of a list. A call on a string, a string passed to a call, a named
 argument’s key and a Kotlin <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">settings</span></code> or <code class="docutils literal notranslate"><span class="pre">by</span> <span class="pre">extra</span></code> declaration change nothing, nor
 (since 0.29.324) a read call with literal arguments or a literal index inside <code class="docutils literal notranslate"><span class="pre">${..}</span></code>,
-<code class="docutils literal notranslate"><span class="pre">in</span></code> (<code class="docutils literal notranslate"><span class="pre">'a'</span> <span class="pre">in</span> <span class="pre">mods</span></code>), or a read continued on the next line (<code class="docutils literal notranslate"><span class="pre">mods</span></code>, then <code class="docutils literal notranslate"><span class="pre">.size()</span></code>).
+<code class="docutils literal notranslate"><span class="pre">in</span></code> outside a <code class="docutils literal notranslate"><span class="pre">for</span></code> header (<code class="docutils literal notranslate"><span class="pre">'a'</span> <span class="pre">in</span> <span class="pre">mods</span></code>), or a read continued on the next line
+(<code class="docutils literal notranslate"><span class="pre">mods</span></code>, then <code class="docutils literal notranslate"><span class="pre">.size()</span></code>); since 0.29.325 a dotted write inside a read closure counts only
+through the closure’s parameters (<code class="docutils literal notranslate"><span class="pre">mods.each</span> <span class="pre">{</span> <span class="pre">gradle.ext.seen</span> <span class="pre">=</span> <span class="pre">it</span> <span class="pre">}</span></code> changes nothing).
 A <code class="docutils literal notranslate"><span class="pre">hasProperty</span></code> in the settings is known only for a <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code> name: of a local,
 or of a property set only under an undecided condition, it is undecided (since 0.29.322;
 before, it was taken as present). <code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootProject.projectDir,</span> <span class="pre">..)</span></code> is taken from the

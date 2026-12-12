@@ -383,8 +383,8 @@ resource. Such a file keeps the rows it had; one that had none gets none, and on
 report as a manifest not read is new. Settings that evaluate but name files in a way the
 reader does not trust leave those files unread; each file a decided
 `project(':x').buildFileName` named is reported as a failed manifest and keeps its earlier
-rows (since 0.29.322, and since 0.29.323 only these; see the known differences on
-build-file names). Init
+rows (since 0.29.322, and since 0.29.323 only these), unless a later statement can name
+that project's file (since 0.29.324; see the known differences on build-file names). Init
 scripts, `-P`, `ORG_GRADLE_PROJECT_*`, the user's `~/.gradle/gradle.properties` and the
 distribution's are taken to be empty: the answer is for the build as the repository
 defines it.
@@ -485,8 +485,11 @@ release by release, and the rows they withhold are listed among the known differ
   since 0.29.324 such a form is read only when the argument ends right after it, so
   `file('x').toPath().resolve('y').toFile()`, `rootDir.resolve("x").resolve("y")` and
   `'x' + '/y'` are not read, while `.canonicalPath`, `.canonicalFile`, `.absolutePath`,
-  `.absoluteFile`, `.path` and `.parentFile` after the form are followed; an absolute path
-  is not read), gives no row when its version is withheld too (`pluginManagement`
+  `.absoluteFile`, `.path` and `.parentFile` after the form are followed, except that,
+  since 0.29.325, a `java.io.File` form (`new File(rootDir, ..)`, Kotlin
+  `File(rootDir, ..)`, `rootDir.resolve(..)`) whose literal holds a `.` or `..` segment
+  and is followed by `.parentFile` is not read, because Java keeps those segments and
+  `getParentFile` strips only the last one; an absolute path is not read), gives no row when its version is withheld too (`pluginManagement`
   holds what the reader does not read, a resolution strategy or refreshVersions' `_`; an
   `alias(libs.plugins.x)` whose catalogue entry has no version; or a
   build-script classpath or `buildSrc` may hold the plugin): that build may define
@@ -499,7 +502,8 @@ release by release, and the rows they withhold are listed among the known differ
   (Groovy's `File` has no `resolve`, and Gradle fails the build), and a single-quoted
   `'$rootDir/x'`, which Groovy does not interpolate, is read as an include whose directory
   the reader cannot work out (Gradle fails the build: the directory `$rootDir/x` does not
-  exist).
+  exist). `file('x').canonicalPath.parentFile` is read as `'x'`'s parent, where Gradle fails
+  the build (a `String` has no `parentFile`).
 - A `plugins {}` entry with no version, where the settings' `pluginManagement` holds a
   `resolutionStrategy`, a condition, a call, a local that is not `by settings` or a
   `plugins` entry the reader does not read, gives no row unless that block's `plugins`
@@ -587,7 +591,14 @@ release by release, and the rows they withhold are listed among the known differ
   decide conditions. A Kotlin accessor written alone (`java`, `idea`, a `buildSrc`
   precompiled plugin such as `calcite.fmpp`) changes nothing. Groovy refuses any such
   statement ("only id(String), alias(Provider), or alias(ProviderConvertible) method
-  calls allowed").
+  calls allowed"). Since 0.29.325 this holds only for the script's own top-level
+  `plugins {}`: a `plugins {}` nested in another block (`gradlePlugin { plugins { … } }`,
+  `configure<…> { plugins { … } }`) is an extension's container, not plugin requests, and
+  changes nothing. A lambda inside an entry that names `id`, `alias`, `kotlin` or
+  `embeddedKotlin` (`id("y") version "1.0".also { id("x") version "1.0" }`) also takes the
+  project to apply a plugin of the build's own logic (since 0.29.325); the plugin the lambda
+  asks for gets no row. A lambda that asks for no plugin (`.also { }`, `println`) changes
+  nothing.
 - In Kotlin, a precompiled script plugin of an included build applied by its accessor
   (`` plugins { `my-conv` } ``) is refused by Gradle ("Unresolved reference"; only
   `buildSrc`'s script plugins have accessors). The reader takes the accessor for Gradle's
@@ -950,10 +961,12 @@ release by release, and the rows they withhold are listed among the known differ
   name given as the root's or by a loop is the default again. Each file a decided
   `project(':x').buildFileName` named (the one form 0.29.316 followed), other than
   `build.gradle` or `build.gradle.kts`, is reported as a failed manifest, so its earlier rows
-  are kept (since 0.29.322; since 0.29.323 only these), unless a later statement may
-  override that name (a later loop, a root name, or any later file-name mention the reader
-  does not apply): then it is not reported, and its earlier rows are deleted (since
-  0.29.324). A file named only by a loop or as the
+  are kept (since 0.29.322; since 0.29.323 only these), unless a later statement can name
+  that project's file (since 0.29.324; narrowed in 0.29.325): a later loop, an undecided or
+  computed project target, `findProject`, or another write the reader does not apply; then
+  it is not reported, and its earlier rows are deleted. A root name names only the root's
+  file, a write on another literal `project(':y')` names only y's, and a read of the name
+  names none. A file named only by a loop or as the
   root's is not reported, so its earlier rows are deleted: such a name may be stale, or name a
   project Gradle never includes.
   Settings that write a name the reader holds in a form it does not apply (a closure, a
@@ -967,12 +980,19 @@ release by release, and the rows they withhold are listed among the known differ
   read, `evaluate(..)`, the settings object or its `ext` passed to a call or given to
   `with`, a write or a setter in an iteration closure over a held list or map
   (`cfg.each { it.value = .. }`), a write through a chained call's result, and an
-  interpolated string nested in another's `${..}`) fall back the same way, including an `ext` write
+  interpolated string nested in another's `${..}`; since 0.29.325 also a keyed write or
+  `invokeMethod` inside `${..}` or on a call's result, the settings getters
+  (`getSettings()`, `getExtensions()`, `getExtraProperties()`, `getBinding()`,
+  `getVariables()`), a `for (.. in ..)` over a held list or map, an iteration call given a
+  closure by name, and a subscript or scope call on a read closure's parameter) fall back
+  the same way, including an `ext` write
   inside a block with its own `ext` (`dependencyResolutionManagement`, `buildCache`) and a
   `sort()` or `unique()` of a list. A call on a string, a string passed to a call, a named
   argument's key and a Kotlin `by settings` or `by extra` declaration change nothing, nor
   (since 0.29.324) a read call with literal arguments or a literal index inside `${..}`,
-  `in` (`'a' in mods`), or a read continued on the next line (`mods`, then `.size()`).
+  `in` outside a `for` header (`'a' in mods`), or a read continued on the next line
+  (`mods`, then `.size()`); since 0.29.325 a dotted write inside a read closure counts only
+  through the closure's parameters (`mods.each { gradle.ext.seen = it }` changes nothing).
   A `hasProperty` in the settings is known only for a `gradle.properties` name: of a local,
   or of a property set only under an undecided condition, it is undecided (since 0.29.322;
   before, it was taken as present). `new File(rootProject.projectDir, ..)` is taken from the

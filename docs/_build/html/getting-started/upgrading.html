@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.324 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.325 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=58dd12e2"></script>
+      <script src="../_static/documentation_options.js?v=fca596fb"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,6 +2076,17 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.325: the sixth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>
+<ul>
+<li><p>An <code class="docutils literal notranslate"><span class="pre">includeBuild</span></code> argument with a long <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> chain is read in linear time (before, a hostile settings file could exhaust the analysis step’s CPU limit). A <code class="docutils literal notranslate"><span class="pre">java.io.File</span></code> form (<code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootDir,</span> <span class="pre">'x/.')</span></code>, Kotlin <code class="docutils literal notranslate"><span class="pre">File(rootDir,</span> <span class="pre">..)</span></code>, <code class="docutils literal notranslate"><span class="pre">rootDir.resolve(..)</span></code>) whose literal holds a <code class="docutils literal notranslate"><span class="pre">.</span></code> or <code class="docutils literal notranslate"><span class="pre">..</span></code> segment and is followed by <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> is not read, instead of being read as the wrong directory.</p></li>
+<li><p>Plugin builds (<code class="docutils literal notranslate"><span class="pre">gradlePlugin</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">…</span> <span class="pre">}</span> <span class="pre">}</span></code>, <code class="docutils literal notranslate"><span class="pre">configure&lt;…&gt;</span> <span class="pre">{</span> <span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">…</span> <span class="pre">}</span> <span class="pre">}</span></code>) no longer withhold their child projects’ versionless plugin versions: only the script’s own top-level <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> counts. A plugins entry whose lambda requests another plugin (<code class="docutils literal notranslate"><span class="pre">id(&quot;y&quot;)</span> <span class="pre">version</span> <span class="pre">&quot;1.0&quot;.also</span> <span class="pre">{</span> <span class="pre">id(&quot;x&quot;)</span> <span class="pre">version</span> <span class="pre">&quot;1.0&quot;</span> <span class="pre">}</span></code>) now withholds a child’s versionless plugin instead of storing the <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version.</p></li>
+<li><p>When the settings are untrusted, a decided <code class="docutils literal notranslate"><span class="pre">project(':x').buildFileName</span></code> file stays reported as failed (its earlier rows kept) unless a later statement can name that project’s file: a later root name, or a write on another literal project, no longer drops it. In one real repository, 8 such files are reported again.</p></li>
+<li><p>More settings fall back to 0.29.316’s reading of custom build-file names: keyed writes or <code class="docutils literal notranslate"><span class="pre">invokeMethod</span></code> inside <code class="docutils literal notranslate"><span class="pre">${..}</span></code> or on a call’s result, the settings getters (<code class="docutils literal notranslate"><span class="pre">getBinding()</span></code>, <code class="docutils literal notranslate"><span class="pre">getExtensions()</span></code>, …), a <code class="docutils literal notranslate"><span class="pre">for</span> <span class="pre">(..</span> <span class="pre">in</span> <span class="pre">..)</span></code> over a held list or map, an iteration call given a closure by name. A dotted write inside a read closure counts only through the closure’s parameters. The trust of the real settings files measured is unchanged.</p></li>
+</ul>
+</li>
+</ul>
 <p><strong>0.29.324: the fifth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
 <ul class="simple">
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>

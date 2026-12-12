@@ -969,7 +969,8 @@ func (b *gradleBuild) walk(toks []gradleTok, decls bool) {
 			b.bomProperty(toks, i)
 		case decls && top() == "plugins" && gradlePluginEntryHead(head, t):
 			b.pluginEntry(toks, i, head)
-		case decls && top() == "plugins":
+		case decls && top() == "plugins" && len(stack) == 1:
+			// The script's own plugins {} only (round 6, W-2; evWalk).
 			b.pluginOther(toks, i)
 		case !decls && !inDeps && t.kind == 'i':
 			qual := ""
@@ -2829,6 +2830,11 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	stmt, next := b.statement(toks, i)
 	full, _, end := b.pluginContinued(toks, b.pluginSafeCalls(stmt), next)
 	b.pluginSpan = gradlePluginSpan{toks: &toks[0], lo: i, hi: end}
+	if !alone && !ev.target.logicPlugin() && b.pluginLambdaAsks(toks, full, end) {
+		// A lambda of the entry asks for a plugin (round 6, W-3): marked,
+		// as a statement that is no entry is (pluginOther).
+		ev.target.markLogicPlugin()
+	}
 	// contUnread: the entry goes on, on its line or past it
 	// (pluginContinued), in a way the reader does not read; its version is
 	// written and not read. The entry is then read as its head alone, the
@@ -3003,6 +3009,83 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	}
 }
 
+// pluginLambdaAsks says whether a lambda inside the plugins {} entry that
+// pluginRow read asks for a plugin (the whole-branch review of 0.29.315 to
+// 0.29.324, round 6, W-3): its statement and continuations (full: a lambda
+// in parentheses, .version(run { .. })) and the lambda its last line ends
+// in (at toks[end], past line ends: .also { }, version run { }). Kotlin
+// runs it then, with the plugins {} block's receiver in reach:
+// id("y") version "1.0".also { id("x") version "1.0" } puts x on the
+// project's classpath as well, and so may a child's plugin be (Gradle
+// 9.9.3 declares the root's x and y and nothing in the child,
+// WB/r6-W/out/oracle-w.txt k01-k06). The entry itself reads as before
+// (its head, pluginHead, its version unread); the project is marked, as
+// for a statement that is no entry (pluginOther), so a child's versionless
+// entry is withheld, never pluginManagement's version. It asks only
+// through the receiver's functions, so a word of the lambda named id,
+// alias, kotlin or embeddedKotlin (this.id: its last part) is the sign.
+// A lambda with none asks for nothing: .also { }, .also { println(it) },
+// version run { "1.0" } leave the child's 2.0 as Gradle declares it
+// (WB/fix14/fx/oracle-n.txt n01, n02, n04-n06, n09; oracle-n2.txt n16,
+// kotlin.io.println); an accessor in it (`java-library`) is one that never
+// marks (pluginOther). Charged by the tokens it looks at, the lambda's
+// once: the entries inside it are no entries of the block (their block
+// is the lambda), so no token is looked at by two entries.
+func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
+	e := b.ev.e
+	e.charge(len(full))
+	depth := 0
+	for _, t := range full {
+		switch {
+		case t.kind == 'p' && t.text == "{":
+			depth++
+		case t.kind == 'p' && t.text == "}":
+			if depth > 0 {
+				depth--
+			}
+		case depth > 0 && gradlePluginRequestWord(t):
+			return true
+		}
+	}
+	k := end
+	for k < len(toks) && toks[k].kind == 'n' {
+		k++
+	}
+	defer func() { e.charge(1 + k - end) }()
+	if k >= len(toks) || toks[k].kind != 'p' || toks[k].text != "{" {
+		return false
+	}
+	depth = 0
+	for ; k < len(toks); k++ {
+		t := toks[k]
+		switch {
+		case t.kind == 'p' && t.text == "{":
+			depth++
+		case t.kind == 'p' && t.text == "}":
+			if depth--; depth == 0 {
+				return false
+			}
+		case gradlePluginRequestWord(t):
+			return true
+		}
+	}
+	return false
+}
+
+// gradlePluginRequestWord says whether t is a word that names a function
+// of a plugins {} block's receiver (gradlePluginEntryWords), alone or as
+// the last part of a dotted word (this.id).
+func gradlePluginRequestWord(t gradleTok) bool {
+	if t.kind != 'i' {
+		return false
+	}
+	w := t.text
+	if k := strings.LastIndexByte(w, '.'); k >= 0 {
+		w = w[k+1:]
+	}
+	return gradlePluginEntryWords[w]
+}
+
 // gradlePluginEntryWords are the heads of the plugins {} entries the reader
 // parses (gradlePluginRequest), besides a backtick accessor.
 var gradlePluginEntryWords = map[string]bool{"id": true, "alias": true, "kotlin": true, "embeddedKotlin": true}
@@ -3104,6 +3187,23 @@ func (b *gradleBuild) pluginOther(toks []gradleTok, i int) {
 		return
 	}
 	b.ev.target.markLogicPlugin()
+}
+
+// gradleWalkAtTop says whether a walk of toks from lo starts at the
+// script's top level: at its start, or at a statement of it (runFile's
+// first phase starts at its buildscript {} or plugins {} block, after a
+// line end or a "}"). A walk of a block's body (evRunBody, runRange)
+// starts after its "{", or after a closure parameter's "->": a plugins {}
+// block there is in another block, never the script's own (round 6, W-2:
+// configure<GradlePluginDevelopmentExtension> { plugins { create("p") } }
+// is run on the project as a body, and marked it where Gradle 9.9.3
+// declares the child's pluginManagement 2.0, WB/fix14/fx/oracle-n.txt n07).
+func gradleWalkAtTop(toks []gradleTok, lo int) bool {
+	if lo <= 0 || lo > len(toks) {
+		return lo == 0
+	}
+	t := toks[lo-1]
+	return !(t.kind == 'p' && (t.text == "{" || t.text == ">"))
 }
 
 // gradleAccessorPath says whether stmt is a Kotlin accessor written alone:

@@ -166,6 +166,14 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.325: the sixth round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - An `includeBuild` argument with a long `.parentFile` chain is read in linear time (before, a hostile settings file could exhaust the analysis step's CPU limit). A `java.io.File` form (`new File(rootDir, 'x/.')`, Kotlin `File(rootDir, ..)`, `rootDir.resolve(..)`) whose literal holds a `.` or `..` segment and is followed by `.parentFile` is not read, instead of being read as the wrong directory.
+  - Plugin builds (`gradlePlugin { plugins { … } }`, `configure<…> { plugins { … } }`) no longer withhold their child projects' versionless plugin versions: only the script's own top-level `plugins {}` counts. A plugins entry whose lambda requests another plugin (`id("y") version "1.0".also { id("x") version "1.0" }`) now withholds a child's versionless plugin instead of storing the `pluginManagement` version.
+  - When the settings are untrusted, a decided `project(':x').buildFileName` file stays reported as failed (its earlier rows kept) unless a later statement can name that project's file: a later root name, or a write on another literal project, no longer drops it. In one real repository, 8 such files are reported again.
+  - More settings fall back to 0.29.316's reading of custom build-file names: keyed writes or `invokeMethod` inside `${..}` or on a call's result, the settings getters (`getBinding()`, `getExtensions()`, …), a `for (.. in ..)` over a held list or map, an iteration call given a closure by name. A dotted write inside a read closure counts only through the closure's parameters. The trust of the real settings files measured is unchanged.
+
 **0.29.324: the fifth round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.3, offline).

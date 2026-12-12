@@ -58,6 +58,13 @@ var errGradleCatalogueNameUnknown error = &gCatUnreadError{"the build file names
 // version it refers to is declared, a name created twice).
 var errGradleCatalogueBlockRefused error = &gCatUnreadError{"the build file names a version catalogue the settings make that Gradle refuses as it builds it (a reference to no entry, an entry replaced before the version it refers to is declared, a name created twice); nothing was taken from the build file"}
 
+// errGradleCatalogueFormUnread: the build file names a catalogue whose
+// TOML is in a form Gradle reads and this reader does not
+// (gradleTOMLUnread: an escape, a multi-line string, a table under a
+// section or a quoted one; whole-branch review of 0.29.315-0.29.321, round
+// 3, M-3, M-5).
+var errGradleCatalogueFormUnread error = &gCatUnreadError{"the build file names a version catalogue written in a TOML form this reader does not read (an escape or a multi-line string, a table under a section or a quoted one); nothing was taken from the build file"}
+
 // errGradleCatalogueFileNotGradles: the build file names the default
 // catalogue under the name the settings give it, beside a
 // gradle/<name>.versions.toml the reader holds under that name, which is
@@ -136,27 +143,75 @@ func gradleAliasAccepted(kind, alias string) bool {
 	return true
 }
 
-// gradleCatalogueAccepted checks every alias of a TOML catalogue, and that
-// no key or table is declared twice (gradleTOMLRead).
-func gradleCatalogueAccepted(content string) bool {
-	sections, twice := gradleTOMLRead(content)
-	if twice {
-		return false
+// gradleCatalogueVerdict is gradleTOMLRead's verdict on a TOML catalogue,
+// refused besides when Gradle refuses an alias (gradleAliasAccepted) or a
+// value (gradleCatalogueValueAccepted). A form the reader does not read
+// outranks a refusal of an alias or a value: an escaped key is not refused
+// for its backslash (f08: Gradle reads "f\u006fo" as foo).
+func gradleCatalogueVerdict(content string) gradleTOMLVerdict {
+	sections, verdict := gradleTOMLRead(content)
+	if verdict != gradleTOMLReadable {
+		return verdict
 	}
 	for _, kind := range []string{"versions", "libraries", "bundles", "plugins"} {
-		for alias := range sections[kind] {
-			if !gradleAliasAccepted(kind, alias) {
-				return false
+		for alias, raw := range sections[kind] {
+			// A dotted key (foo.module = ..) is a field of a table, not
+			// the entry's value: its value is not checked as one (spock's
+			// junit-jupiter.module = "g:a"; Gradle 9.9.3 reads the form,
+			// WB/r3-M t05).
+			if !gradleAliasAccepted(kind, alias) || !strings.Contains(alias, ".") && !gradleCatalogueValueAccepted(kind, raw) {
+				return gradleTOMLRefused
 			}
 		}
+	}
+	return gradleTOMLReadable
+}
+
+// gradleCatalogueValueAccepted: Gradle 9.9.3 takes the raw value of an
+// entry of the section kind (whole-branch review of 0.29.315-0.29.321,
+// round 3, M-4; WB/r3-M t10b, t14, t26; WB/fix7/fx/oracle-f7.txt f01-f04,
+// f12, f12b, f14, oracle-f7b.txt f30, oracle-f7c.txt f31-f33): a bundle is
+// an array ("Unexpected type for bundle"); a version, a library or a
+// plugin is a string or a table ("expected a version as a String or a
+// table", "Alias definition ... is invalid"); a library's string is
+// group:name:version, the version not empty ("not a valid dependency
+// notation", "only supports 'group:artifact:version'", "Version for 'foo'
+// must not be empty"; the settings' library(alias, "g:a") is refused alike,
+// f31, f32), a plugin's id:version ("not a valid plugin notation": exactly
+// one ':'; an empty version is taken, u49b). Before this, "id:1.0:extra"
+// gave the plugin at 1.0:extra, and "g:a:1.0:x" the library at 1.0.
+func gradleCatalogueValueAccepted(kind, raw string) bool {
+	if raw == "" {
+		return false
+	}
+	if kind == "bundles" {
+		return raw[0] == '['
+	}
+	if raw[0] != '"' && raw[0] != '\'' && raw[0] != '{' {
+		return false
+	}
+	s, plain := gradleTOMLString(raw)
+	switch {
+	case !plain:
+	case kind == "libraries":
+		return strings.Count(s, ":") == 2 && !strings.HasSuffix(s, ":")
+	case kind == "plugins":
+		return strings.Count(s, ":") == 1
 	}
 	return true
 }
 
-// addCatalogue adds one catalogue, named name, to the build's.
-func (e *gEval) addCatalogue(name, content string) {
-	if !gradleCatalogueAccepted(content) {
+// addCatalogue adds one catalogue, named name, to the build's: its text
+// content, from path (a file, or the settings file that writes it). One
+// Gradle refuses breaks the build; one in a form the reader does not read
+// is noted unread (a build file that names it is not read).
+func (e *gEval) addCatalogue(name, content, path string) {
+	switch gradleCatalogueVerdict(content) {
+	case gradleTOMLRefused:
 		e.broken = errGradleCatalogueRefused
+		return
+	case gradleTOMLUnread:
+		e.noteCatalogueUnread(name, path, errGradleCatalogueFormUnread)
 		return
 	}
 	vars, libs := readGradleCatalogue(name, content)
@@ -267,7 +322,8 @@ func gradleDefaultNameWord(h string) bool {
 // create('x') or register('x'), which Gradle refuses for a name it holds
 // already (Q10: "Cannot add a VersionCatalogBuilder with name 'x' ... that
 // name already exists"); the catalogue is then not read. poison: the block
-// is read under a condition the reader does not decide.
+// is read under a condition the reader does not decide (finish: the
+// catalogue is then not read, whatever the block declares).
 func (s *gSettingsEval) settingsCatalogue(name string, open int, poison, creates bool) int {
 	// The settings create it: an extension of every project, read or not
 	// (gEval.imported).
@@ -283,13 +339,16 @@ func (s *gSettingsEval) settingsCatalogue(name string, open int, poison, creates
 	} else if creates {
 		cat.refused = true
 	}
-	entries, content, from, ok := s.catalogueBlock(open+1, close-1, poison)
+	entries, content, from, ok := s.catalogueBlock(open+1, close-1)
 	switch {
 	case !ok:
 		cat.unread = true
 	case from:
 		cat.froms++
 		cat.fromContent = content
+	}
+	if poison && (from || len(entries) > 0) {
+		cat.poisoned = true
 	}
 	cat.entries = append(cat.entries, entries...)
 	switch {
@@ -304,7 +363,9 @@ func (s *gSettingsEval) settingsCatalogue(name string, open int, poison, creates
 // gCreatedCatalogue is a catalogue the settings create: the statements of
 // its blocks, in the order Gradle runs them (entries), and the file a
 // from() names (fromContent; froms: how many from() calls). unread: a
-// block in a form the reader does not read; refused: Gradle refuses it.
+// block in a form the reader does not read; refused: Gradle refuses it;
+// poisoned: a block that declares something is read under a condition the
+// reader does not decide.
 // finish makes of them the TOML file that says the same (toml, read; from:
 // the file a from() names alone), and what its bundles and plugins refer
 // to (refs), which Gradle checks against the catalogue as built (with the
@@ -314,6 +375,7 @@ type gCreatedCatalogue struct {
 	fromContent     string
 	froms           int
 	unread, refused bool
+	poisoned        bool
 	finished        bool
 	toml            string
 	read, from      bool
@@ -327,12 +389,10 @@ type gCreatedCatalogue struct {
 // gCatEntry is one statement of a catalogue's settings block: its section
 // (versions, libraries, bundles, plugins), its alias as written, its value
 // as the TOML file would write it, the version a library or a plugin
-// refers to (ref), a bundle's members, and whether it was read under a
-// condition the reader does not decide (poison).
+// refers to (ref), and a bundle's members.
 type gCatEntry struct {
 	kind, alias, value, ref string
 	members                 []string
-	poison                  bool
 }
 
 // finish builds the catalogue c's blocks as Gradle 9.9.1's
@@ -343,15 +403,29 @@ type gCatEntry struct {
 // then: a version reference not declared by that time refuses the
 // catalogue (Q19, Q20, Q26; Q18 builds). A from() with any other statement
 // of the catalogue builds both (Q3, Q4, Q11), which the reader does not
-// model, and two of them Gradle refuses: not read either way. A duplicate
-// read under a condition the reader does not decide may or may not run:
-// which entry stands is not known, and the catalogue is not read.
+// model, and two of them Gradle refuses: not read either way.
+//
+// A block read under a condition the reader does not decide (poisoned) may
+// or may not run, and what the catalogue declares differs between the two
+// wherever the block touches what stands without it: an entry of the same
+// alias (whole-chunk review round 6), and, beside the default file, a
+// version the block replaces (whole-branch review of 0.29.315-0.29.321,
+// round 3, M-2: version('xv', '2.0') under if (System.getenv(..)) beside
+// the file's xv = "1.0" gave 2.0 to the library and the plugin that refer
+// to it; Gradle 9.9.3 declares 1.0, WB/r3-M/out-m6v w_ver_lib,
+// w_ver_plugin, and 2.0 when the condition holds). The catalogue is not
+// read, whatever the block declares: the simpler rule, which no real tree
+// meets (WB/fix7, the 64-tree diff).
 func (cat *gCreatedCatalogue) finish(e *gEval) {
 	if cat.finished {
 		return
 	}
 	cat.finished = true
 	if cat.unread || cat.refused {
+		return
+	}
+	if cat.poisoned {
+		cat.unread = true
 		return
 	}
 	if cat.froms > 0 {
@@ -372,10 +446,6 @@ func (cat *gCreatedCatalogue) finish(e *gEval) {
 		e.charge(1 + len(en.alias) + len(en.members))
 		key := gradleAccessor(en.alias)
 		prev, seen := cat.kept[en.kind][key]
-		if seen && (prev.poison || en.poison) {
-			cat.unread = true
-			return
-		}
 		if en.kind == "versions" {
 			if !seen {
 				cat.kept["versions"][key] = en
@@ -540,9 +610,18 @@ func (s *gSettingsEval) applyDefaultName() {
 		created = append(created, c)
 	}
 	sort.Strings(created)
+	// The default file in a form the reader does not read (loadStatic
+	// noted libs unread): a catalogue it is added to is not read either,
+	// whatever survives of it in the merge (addCreated). Read once, charged.
+	fileUnread := false
+	if e.defaultRead && len(created) > 0 {
+		e.charge(len(e.defaultCatalogue))
+		_, v := gradleTOMLRead(e.defaultCatalogue)
+		fileUnread = v != gradleTOMLReadable
+	}
 	for _, c := range created {
 		s.created[c].finish(e)
-		s.addCreated(c, name, known)
+		s.addCreated(c, name, known, fileUnread)
 	}
 	if !known || name == "" || name == "libs" {
 		return
@@ -557,7 +636,7 @@ func (s *gSettingsEval) applyDefaultName() {
 		e.noteCatalogueUnread(name, s.path, errGradleCatalogueFileNotGradles)
 		return
 	}
-	e.addCatalogue(name, e.defaultCatalogue)
+	e.addCatalogue(name, e.defaultCatalogue, filepath.Join(e.root, "gradle", "libs.versions.toml"))
 	e.markImported(name)
 }
 
@@ -597,8 +676,14 @@ func (s *gSettingsEval) applyDefaultName() {
 // has no version, and says why (value_not_read; M19), the catalogue read.
 // A name only the file has is c's if c is the default catalogue, and
 // Gradle fails otherwise: a build file that names one is not read
-// (maybeDefault, maybeDefaultEntry).
-func (s *gSettingsEval) addCreated(c, name string, known bool) {
+// maybeDefault, maybeDefaultEntry).
+//
+// fileUnread: the default file is in a form the reader does not read
+// (gradleTOMLUnread): a catalogue it is or may be added to is not read
+// (whole-branch review of 0.29.315-0.29.321, round 3, M-3: the merge keeps
+// only the file's four sections, and an escape in another one, or a
+// section it does not read, would leave the merge read).
+func (s *gSettingsEval) addCreated(c, name string, known, fileUnread bool) {
 	e := s.e
 	cat := s.created[c]
 	switch {
@@ -610,6 +695,8 @@ func (s *gSettingsEval) addCreated(c, name string, known bool) {
 		return
 	}
 	switch {
+	case fileUnread && (!known || c == name):
+		e.noteCatalogueUnread(c, s.path, errGradleCatalogueFormUnread)
 	case known && c == name:
 		if cat.from || cat.replacedUnresolved(e) {
 			e.noteCatalogueUnread(c, s.path, errGradleCatalogueBlockRefused)
@@ -621,14 +708,14 @@ func (s *gSettingsEval) addCreated(c, name string, known bool) {
 			return
 		}
 		e.dropCatalogue(c)
-		e.addCatalogue(c, merged)
+		e.addCatalogue(c, merged, s.path)
 	case !known:
 		if cat.from || cat.sharesDefault(e) || cat.replacedUnresolved(e) || !cat.refs.resolvedIn(e, cat.toml) {
 			e.noteCatalogueUnread(c, s.path, errGradleCatalogueNameUnknown)
 			return
 		}
 		e.replaceFileCatalogue(c)
-		e.addCatalogue(c, cat.toml)
+		e.addCatalogue(c, cat.toml, s.path)
 		if e.maybeDefault == nil {
 			e.maybeDefault = map[string]bool{}
 		}
@@ -639,7 +726,7 @@ func (s *gSettingsEval) addCreated(c, name string, known bool) {
 			return
 		}
 		e.replaceFileCatalogue(c)
-		e.addCatalogue(c, cat.toml)
+		e.addCatalogue(c, cat.toml, s.path)
 	}
 }
 
@@ -649,10 +736,17 @@ func (s *gSettingsEval) addCreated(c, name string, known bool) {
 // names one): the file's versions and accessors are dropped before the
 // block's are added (standing rule 2, whole-chunk review round 6, Q34: an
 // entry only the file had answered for the block's catalogue, where Gradle
-// fails "Could not get unknown property").
+// fails "Could not get unknown property"). A file of that name the reader
+// noted unread (gradleTOMLUnread) is no longer the catalogue's either: its
+// mark goes (f10 of round 3's M-3: Gradle 9.9.3 declares the block's
+// library, WB/fix7/fx/oracle-f7.txt).
 func (e *gEval) replaceFileCatalogue(c string) {
 	if e.catalogues[c] {
 		e.dropCatalogue(c)
+	}
+	if e.catWhy[c] == errGradleCatalogueFormUnread && e.catUnread[c] == filepath.Join(e.root, "gradle", c+".versions.toml") {
+		delete(e.catUnread, c)
+		delete(e.catWhy, c)
 	}
 }
 
@@ -783,12 +877,11 @@ func gradleMergeDefault(block, file string) string {
 // builds, and a plugin's version reference to no version of it (Gradle
 // 9.9.1, "declares a dependency on ... which doesn't exist", "version
 // reference ... doesn't exist"), and that catalogue is the block with the
-// default file for the default catalogue (addCreated). poison: each entry
-// is read under a condition the reader does not decide.
-func (s *gSettingsEval) catalogueBlock(lo, hi int, poison bool) (entries []gCatEntry, content string, from, ok bool) {
+// default file for the default catalogue (addCreated).
+func (s *gSettingsEval) catalogueBlock(lo, hi int) (entries []gCatEntry, content string, from, ok bool) {
 	quote := func(v string) string { return strconv.Quote(v) }
 	add := func(kind, alias, value, ref string, members []string) {
-		entries = append(entries, gCatEntry{kind: kind, alias: alias, value: value, ref: ref, members: members, poison: poison})
+		entries = append(entries, gCatEntry{kind: kind, alias: alias, value: value, ref: ref, members: members})
 	}
 	for i := lo; i < hi; {
 		if s.x.toks[i].kind == 'n' {
@@ -938,7 +1031,7 @@ func (e *gEval) loadStatic() {
 				continue
 			}
 			if content, ok := e.read(filepath.Join(dir, en.Name())); ok {
-				e.addCatalogue(name, content)
+				e.addCatalogue(name, content, filepath.Join(dir, en.Name()))
 				if name == "libs" {
 					// Gradle imports libs.versions.toml by default, as libs
 					// unless the settings name it otherwise

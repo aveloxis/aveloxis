@@ -502,18 +502,25 @@ func TestCustomBuildFileRoundEight(t *testing.T) {
 func TestCustomBuildFileRoundNine(t *testing.T) {
 	loop := "rootProject.children.each { p -> p.buildFileName = \"${p.name}.gradle\" }\n"
 	literal := "rootProject.children.each { it.buildFileName = 'module.gradle' }\n"
-	for name, c := range map[string]struct{ settings, stray string }{
-		"a read name before the template loop (h01)":     {"include 'a'\nproject(':a').buildFileName = 'x.gradle'\n" + loop, "a/x.gradle"},
-		"a literal loop, then the template loop (h02)":   {"include 'a'\n" + "rootProject.children.each { it.buildFileName = 'x.gradle' }\n" + loop, "a/x.gradle"},
-		"an unread name after a literal loop (j01)":      {"include 'a'\n" + literal + "findProject(':a')?.buildFileName = 'x.gradle'\n", "a/module.gradle"},
-		"an unread directory after a literal loop (j03)": {"include 'a'\n" + literal + "findProject(':a')?.projectDir = file('zz')\n", "a/module.gradle"},
+	// failed: the stray is claimed as a failed manifest with no rows, as a
+	// file a custom name of untrusted settings named is (round 3 of the
+	// review of 0.29.315 to 0.29.321, L-1): the name the evaluator read
+	// before the loop, which the loop it does not read may overwrite.
+	for name, c := range map[string]struct {
+		settings, stray string
+		failed          bool
+	}{
+		"a read name before the template loop (h01)":     {"include 'a'\nproject(':a').buildFileName = 'x.gradle'\n" + loop, "a/x.gradle", true},
+		"a literal loop, then the template loop (h02)":   {"include 'a'\n" + "rootProject.children.each { it.buildFileName = 'x.gradle' }\n" + loop, "a/x.gradle", false},
+		"an unread name after a literal loop (j01)":      {"include 'a'\n" + literal + "findProject(':a')?.buildFileName = 'x.gradle'\n", "a/module.gradle", false},
+		"an unread directory after a literal loop (j03)": {"include 'a'\n" + literal + "findProject(':a')?.projectDir = file('zz')\n", "a/module.gradle", false},
 	} {
 		files := map[string]string{"settings.gradle": c.settings, c.stray: gradleDep("wrong"), "a/a.gradle": gradleDep("a"), "a/x.gradle": gradleDep("wrong"), "zz/module.gradle": gradleDep("a")}
 		if c.stray == "a/module.gradle" {
 			files["a/x.gradle"] = gradleDep("a")
 		}
-		if claimed, _, rows := customRead(t, files, c.stray); claimed {
-			t.Errorf("%s: %s claimed with %q; Gradle does not read it", name, c.stray, rows)
+		if claimed, _, rows := customRead(t, files, c.stray); claimed && !(c.failed && rows == "FAILED") || c.failed && !claimed {
+			t.Errorf("%s: %s claimed %v with %q; Gradle does not read it (failed: %v)", name, c.stray, claimed, rows, c.failed)
 		}
 	}
 	// A literal loop alone still names every child's file.

@@ -723,6 +723,25 @@ func readGradleBuild(content string) *gradleBuild {
 // 0.29.317, P1: the positional form was missing from the name inventory and
 // from a file whose project is not known).
 func readGradleBuildAs(content string, kotlin bool) *gradleBuild {
+	b, _ := readGradleBuildAlone(content, kotlin)
+	return b
+}
+
+// readGradleBuildAlone is readGradleBuildAs with the evaluation's verdict:
+// err is why the file is not read, as gradleEvalDeclared answers for a file
+// of a build (the work bound, a hold: a declaration the reader holds, such
+// as a loop's or a value it does not read; a catalogue the file names that
+// was not read). e.broken is checked as a build's verdict checks it, but
+// nothing sets it here: a file read alone reads no settings, catalogue or
+// gradle.properties, and no recover runs around this evaluation, so a
+// reader defect is not turned into a verdict (the whole-branch review of
+// 0.29.315 to 0.29.320, round 2, F-3; the recover is worklist). The
+// whole-branch review of 0.29.315 to 0.29.319, round 1, A-1: the
+// status-unknown branch copied the rows and never looked at the hold, so
+// the rows outside a loop were stored and the loop's were dropped in
+// silence. b is the rows read all the same (the name inventory takes them,
+// as before).
+func readGradleBuildAlone(content string, kotlin bool) (*gradleBuild, error) {
 	e := newGEval(&gradleTree{root: string(filepath.Separator) + "\x00none"}, "")
 	e.staticVars = map[string]string{}
 	e.alone = true
@@ -738,7 +757,17 @@ func readGradleBuildAs(content string, kotlin bool) *gradleBuild {
 	if m := e.manifests[path]; m != nil {
 		b.decls, b.repos, b.boms, b.managed, b.plugins = m.decls, m.repos, m.boms, m.managed, m.plugins
 	}
-	return b
+	switch {
+	case e.over:
+		return b, errGradleBuildTooCostly
+	case e.broken != nil:
+		return b, e.broken
+	case e.held[path] != nil:
+		return b, e.held[path]
+	case e.catUnreadWhy[path] != nil:
+		return b, e.catUnreadWhy[path]
+	}
+	return b, nil
 }
 
 // managedEntry reads one statement of a dependencyManagement block's
@@ -1335,9 +1364,13 @@ func (b *gradleBuild) arguments(config string, args []gradleTok, platform bool) 
 			b.arguments(config, args[1:], platform)
 			return
 		default:
-			// project(...), files(...), fileTree(...), gradleApi(), kotlin("x"),
-			// any other call: the repository's own projects, files on disk,
-			// Gradle's own API. No coordinate. A call over a catalogue's
+			// project(...), files(...), fileTree(...), gradleApi(), any
+			// other call: the repository's own projects, files on disk,
+			// Gradle's own API. No coordinate. Not so kotlin("x") (the
+			// whole-branch review of 0.29.315 to 0.29.319, round 1, B-2):
+			// Gradle declares org.jetbrains.kotlin:kotlin-x for it
+			// (kotlin("stdlib", "1.9.0") is kotlin-stdlib 1.9.0), which this
+			// reader does not read; a known gap (summary/43). A call over a catalogue's
 			// entry (variantOf(libs.kx), libs.kx.get().toString()) is a
 			// dependency the reader does not evaluate (G5-7).
 			if b.ev != nil && b.evNamesCatalogue(args) {
@@ -1624,7 +1657,16 @@ func (b *gradleBuild) evNamesCatalogue(toks []gradleTok) bool {
 // extension): those give no row, as before.
 func (b *gradleBuild) evValueUnread(name string) bool {
 	ev := b.ev
+	unknown := func(v gVal) bool { return v.isList || (!v.known && !v.isMap && v.alias == "" && !v.noCoord) }
 	if name == "it" {
+		// A local named it first (a Kotlin loop's variable, a val): it
+		// answers as a local of any other name does (the whole-branch
+		// review of 0.29.315 to 0.29.319, round 1, A-2: for (it in ..)
+		// declared nothing and held nothing, in silence). Otherwise a
+		// closure's own it, held inside another object's closure.
+		if v, ok, _ := ev.findLocal(name); ok {
+			return unknown(v)
+		}
 		return ev.object > 0 || ev.task > 0
 	}
 	if dot := strings.IndexByte(name, '.'); dot > 0 && !strings.ContainsAny(name, "[") {
@@ -1641,7 +1683,6 @@ func (b *gradleBuild) evValueUnread(name string) bool {
 	if strings.ContainsAny(name, "[") {
 		return false
 	}
-	unknown := func(v gVal) bool { return v.isList || (!v.known && !v.isMap && v.alias == "" && !v.noCoord) }
 	if v, ok, _ := ev.findLocal(name); ok {
 		return unknown(v)
 	}
@@ -1773,6 +1814,17 @@ func (b *gradleBuild) accessor(config, name string, platform bool) {
 			return
 		}
 		for _, d := range decls {
+			// Each library is charged the bytes its row is built from (the
+			// site evSiteOf formats: the file, the configuration and the
+			// coordinate), so that a bundle given many times is stopped by
+			// the work bound (the whole-branch review of 0.29.315 to
+			// 0.29.319, round 1, E-1: 20,000 plugins aliases of a
+			// 2,000-library bundle ran the loop 40 million times, uncharged;
+			// a bundle given to a configuration again and again is the same
+			// loop, its rows kept).
+			if b.ev != nil && !b.ev.e.charge(1+len(b.ev.file)+len(config)+len(d.group)+len(d.artifact)) {
+				return
+			}
 			b.noteClasspath(config, d.artifact)
 			d.config, d.platform, d.forSubprojects, d.subOnly = config, platform, b.inShared, b.inSubOnly
 			d.evSite = b.evSiteOf(d.group, d.artifact, config, platform)
@@ -2747,7 +2799,9 @@ func (b *gradleBuild) plugin(toks []gradleTok, i int) {
 // are rows, as buildscript { classpath } ones are). Gradle 9.9.3's answers
 // (summary/_g0lab/oracle-fixtures/0317-*.json, TestPluginsBlock*):
 //   - a version written, apply false or not: a row of that version (one the
-//     reader cannot read: the row, withheld);
+//     reader cannot read: the row, withheld); an entry continued on the
+//     next line (pluginContinued) is read with its continuation, and one
+//     continued in a way the reader does not read is withheld;
 //   - a core plugin (java, org.gradle.*): no row;
 //   - no version: pluginGivesRow and pluginSettingsVersion;
 //   - alias(libs.plugins.x): the catalogue's entry, through the accessor's
@@ -2771,10 +2825,20 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	if !alone && ev.manifest != ev.target.buildFile {
 		return
 	}
-	stmt, _ := b.statement(toks, i)
+	stmt, next := b.statement(toks, i)
 	req := gradlePluginRequest(stmt)
 	if !req.ok {
 		return
+	}
+	// contUnread: the entry goes on past its line in a way the reader does
+	// not read (pluginContinued); its version is written and not read.
+	contUnread := false
+	if full, continued := b.pluginContinued(toks, stmt, next); continued {
+		if r := gradlePluginRequest(full); r.ok {
+			req = r
+		} else {
+			contUnread = true
+		}
 	}
 	id, version, reason := req.id, "", ""
 	written := req.version != nil
@@ -2800,6 +2864,21 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 		}
 		id, version, reason = d.group, d.version, d.reason
 		written = version != "" || reason != ""
+		if req.version != nil && reason == "" {
+			// alias(..) version "2.0" (or .version("2.0")): the id is the
+			// catalogue's, the version the one written, read as any written
+			// version is (Gradle 9.9.3; the whole-branch review of 0.29.315 to
+			// 0.29.319, round 1, C-1: the catalogue's 1.0 was stored where
+			// Gradle declares 2.0). Not over an entry the reader withholds
+			// (reason set): it may be one Gradle refuses, a version.ref to
+			// no version (round 2, G-5: 2.0 stored where Gradle refuses the
+			// catalogue); a ref to a range is withheld too, as 0.29.319
+			// withheld it, where Gradle takes the written version.
+			version, reason, written = b.pluginWrittenVersion(req.version), "", true
+			if version == "" {
+				reason = model.VersionReasonValueNotRead
+			}
+		}
 	case req.embedded:
 		// embeddedKotlin("x"): org.jetbrains.kotlin.x at the Kotlin the
 		// running Gradle embeds, which is not read (PL8).
@@ -2809,12 +2888,19 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	case req.accessor != "":
 		return // Gradle's own plugin, or a precompiled script plugin
 	case req.version != nil:
-		b.lost = false
-		v, _, known := b.value(req.version)
-		if known && gradleIsVersion(v) {
-			version = v
-		} else {
+		if version = b.pluginWrittenVersion(req.version); version == "" {
 			reason = model.VersionReasonValueNotRead
+		}
+	}
+	if contUnread {
+		// Continued by what the reader does not read: a version may be
+		// written there, so the entry is not versionless, and its version
+		// is never the one on its first line, pluginManagement's or the
+		// catalogue's (K-3, f08: .also { } after .version("1.0")). A reason
+		// already given stands.
+		written = true
+		if reason == "" {
+			version, reason = "", model.VersionReasonValueNotRead
 		}
 	}
 	if id == "" || gradleCorePlugin(id) || (alone && !written) {
@@ -2833,6 +2919,25 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 			// declares 1.1; round 8: only that, not every unread
 			// pluginManagement statement, gradleSettingsOverridePlugins).
 			version, reason = "", model.VersionReasonValueNotRead
+		}
+		if written && b.ev.e.includeUnread {
+			// A version written, where the settings include a build the
+			// reader could not read: that build may define the plugin
+			// (Gradle then declares no marker), and once the project asks
+			// for one of its plugins, its runtime classpath is on the
+			// project's classloader, where a child's plugin may be. The
+			// version is withheld and the project marked, as for a plugin
+			// of the build's own logic (the whole-branch review of 0.29.315
+			// to 0.29.321, round 3, K-4: a phantom my-conv:1.0 at the root
+			// and the child's com.example.x at 1.0, where Gradle 9.9.3
+			// declares neither). The cost, a known difference: a published
+			// plugin's written version there is withheld where Gradle
+			// declares it, and so are the Kotlin DSL's own accessors' and
+			// embeddedKotlin's, whose versions are withheld anyway.
+			b.ev.target.markLogicPlugin()
+			if reason == "" {
+				version, reason = "", model.VersionReasonValueNotRead
+			}
 		}
 	}
 	if version == "_" {
@@ -2872,6 +2977,54 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	}
 }
 
+// pluginWrittenVersion is the version written in a plugins {} entry
+// (version <expr>, .version(<expr>)): "" when the reader cannot read it as
+// one version. The one reader of it, for an id and for an alias.
+func (b *gradleBuild) pluginWrittenVersion(expr []gradleTok) string {
+	b.lost = false
+	v, _, known := b.value(expr)
+	if known && gradleIsVersion(v) {
+		return v
+	}
+	return ""
+}
+
+// pluginContinued says whether the plugins {} entry stmt, whose statement
+// ends before toks[next], goes on past its line: Kotlin and Groovy continue
+// an expression over line ends before a member access, so
+// id("x") NEWLINE .version("1.0") is one entry, and Gradle 9.9.3 declares
+// the version on the continued line (the whole-branch review of 0.29.315
+// to 0.29.321, round 3, K-3: the statement ended at the newline and the
+// entry took pluginManagement's version). full is the entry with every
+// continuation, its line ends removed, for gradlePluginRequest; a fresh
+// slice, never the index's. Each token skipped or copied is charged. A ";"
+// is a line end to the tokenizer, so id("x"); NEWLINE .version("1.0") is
+// read as continued too, where Gradle refuses the script (a known
+// difference). The guard on after is against a statement that does not
+// advance, which gradleStatementSpan never returns.
+func (b *gradleBuild) pluginContinued(toks, stmt []gradleTok, next int) (full []gradleTok, continued bool) {
+	for {
+		k := next
+		for k < len(toks) && toks[k].kind == 'n' {
+			k++
+		}
+		b.ev.e.charge(1 + k - next)
+		if k >= len(toks) || toks[k].kind != 'p' || toks[k].text != "." {
+			return full, continued
+		}
+		if !continued {
+			full, continued = append([]gradleTok(nil), stmt...), true
+		}
+		more, after := b.statement(toks, k)
+		b.ev.e.charge(1 + len(more))
+		full = append(full, more...)
+		if after <= k {
+			return full, continued
+		}
+		next = after
+	}
+}
+
 // gradleKotlinDslAccessors are the Kotlin DSL's own plugin accessors and
 // their ids (Gradle 9.9.3's KotlinDependencyExtensionsKt): each brings the
 // Kotlin DSL plugins at the running Gradle's version, which is not read.
@@ -2908,11 +3061,23 @@ func (b *gradleBuild) pluginGivesRow(id string, written bool) bool {
 		// the catalogue's alias in the root and again in a child).
 		return false
 	}
+	if _, script := e.scripts[id]; script {
+		// A precompiled script plugin the reader knows: no marker, a version
+		// written or not (Gradle 9.9.3; the whole-branch review of 0.29.315
+		// to 0.29.320, round 2, G-1: id 'my-conv' version '1.0' stored a
+		// phantom my-conv marker and left the project unmarked). An included
+		// build's puts that build's runtime classpath on this project's
+		// classloader (markLogicPlugin). buildSrc's is on every project's
+		// whether its script is applied or not, and buildLogicClasspath
+		// decides whether it adds a runtime classpath: no mark (round 2,
+		// G-3: a child's version was withheld where Gradle declares it).
+		if !e.scriptFromBuildSrc(id) {
+			target.markLogicPlugin()
+		}
+		return false
+	}
 	if written {
 		return true
-	}
-	if _, script := e.scripts[id]; script {
-		return false
 	}
 	// Only an entry the settings' pluginManagement plugins block lists
 	// gives a versionless row. Where pluginManagement holds what the reader
@@ -2921,8 +3086,24 @@ func (b *gradleBuild) pluginGivesRow(id string, written bool) bool {
 	// a withheld row there named the build's own buildSrc and included-build
 	// plugins, which Gradle never declares: spring-boot +795 rows).
 	_, given := e.pmPlugins[id]
+	if !given {
+		// No version written, none the settings give, not on a classpath
+		// above: a plugin of the build's own logic (an included build's or
+		// buildSrc's). Its build's runtime classpath is now on this
+		// project's classloader (markLogicPlugin).
+		target.markLogicPlugin()
+	}
 	return given
 }
+
+// markLogicPlugin records that p's plugins {} block asked for a plugin of
+// the build's own logic: one with no version written, none the settings'
+// pluginManagement gives, and not on a classpath above (pluginGivesRow);
+// logicPlugin answers it. A field, not a key in pluginIDs: state is never
+// carried as a sentinel value (whole-branch review, round 1, C-2).
+func (p *gProject) markLogicPlugin() { p.logicPluginAsked = true }
+
+func (p *gProject) logicPlugin() bool { return p.logicPluginAsked }
 
 // pluginSettingsVersion is a versionless entry's version: the settings'
 // pluginManagement one; withheld when that was not read, or when a jar on a
@@ -2934,6 +3115,23 @@ func (b *gradleBuild) pluginSettingsVersion(id string) (version, reason string) 
 	classpathAbove := false
 	for p := target; p != nil; p = p.parent {
 		classpathAbove = classpathAbove || p.hasClasspath
+	}
+	// An ancestor that asked for a plugin of the build's own logic (an
+	// included build's or buildSrc's: markLogicPlugin) has that build's
+	// runtime classpath on its classloader, and this plugin may be on it:
+	// then Gradle 9.9.3 declares no marker (the whole-branch review of
+	// 0.29.315 to 0.29.319, round 1, C-2: com.example.x at 1.0 stored under
+	// a root that applied an included build's plugin whose build depends on
+	// it). Which ids that classpath carries is not modelled: the version is
+	// withheld, as for a classpath above. Only an ancestor: the project's
+	// own block asks for all its plugins at once, and Gradle declares the
+	// marker there (h05). Not any other plugin above (C-3, declined): a
+	// published plugin asked for above withholds this one only when its jar
+	// holds this id, which is not read, and Gradle declares the marker in
+	// the common case (TestPluginsBlockEntriesAreRowsAsGradleDeclaresThem,
+	// beta under alpha).
+	for p := target.parent; p != nil; p = p.parent {
+		classpathAbove = classpathAbove || p.logicPlugin()
 	}
 	// e.pmOverrides: a resolution strategy anywhere in the settings (an
 	// applied script, a dotted statement, a hook) overrides this version

@@ -370,9 +370,21 @@ the project was moved with `projectDir`, `buildFileName` names another file, or 
 `build.gradle.kts` beside a `build.gradle`) keeps its rows with no version and
 `version_reason` `not_a_project`. A directory whose project status the settings file
 leaves undecided (an `include` from a directory listing, a computed name, a settings
-plugin outside a short list of known ones) gives `value_not_read`. Init scripts, `-P`,
-`ORG_GRADLE_PROJECT_*`, the user's `~/.gradle/gradle.properties` and the distribution's
-are taken to be empty: the answer is for the build as the repository defines it.
+plugin outside a short list of known ones) gives `value_not_read`. Either kind of file is
+read on its own, and a declaration the reader holds there (a loop, a list, a variable or an
+expression it cannot read) leaves the whole file unread, as it does a project's build file:
+the file is reported as not read and keeps its earlier rows, instead of its rows with no
+version (0.29.320). Where a build's settings cannot be evaluated (a malformed
+`gradle.properties`, the work bound, a settings file past the read bound), which files the
+settings name is not known, so every `.gradle` and `.gradle.kts` file under that build other
+than a settings file is reported as not read: a file the settings would name, and also a
+script applied with `apply from`, an init script kept in the repository or a test
+resource. Such a file keeps the rows it had; one that had none gets none, and only its
+report as a manifest not read is new. Settings that evaluate but name files in a way the
+reader does not trust leave those files unread and unreported, as before 0.29.317. Init
+scripts, `-P`, `ORG_GRADLE_PROJECT_*`, the user's `~/.gradle/gradle.properties` and the
+distribution's are taken to be empty: the answer is for the build as the repository
+defines it.
 
 **Notations** are read as before: every configuration (the scope follows from its name: a
 configuration with `test` in it is `dev`; `classpath`, annotation processors, `kapt` and
@@ -393,7 +405,7 @@ not read (derived from the reading process's 180 s and 2048 MiB limits, a quarte
 and pinned by hostile inputs under 1 MB).
 
 **Forms read since 0.29.317** (checked against Gradle 9.9.3 on fixtures of each form, and
-measured on the G0 lab's 16 built repositories: no right row became wrong or withheld, and
+measured by an oracle run of Gradle 9.9.3 on 16 real builds: no right row became wrong or withheld, and
 no file became unread).
 
 - **Kotlin's positional dependency arguments.** `implementation("g", "n", "1.0")` (the
@@ -420,11 +432,12 @@ no file became unread).
   `rootProject.children.each { p -> p.buildFileName = "${p.name}.gradle" }` (Kotlin:
   `forEach { it.buildFileName = "${it.name}.gradle.kts" }`), which names the root's direct
   children included before it (not a grandchild, not a project included after the loop,
-  as Gradle runs it). A child the settings rename (`name =`, `setName(..)`, a loop
-  assigning names) keeps `build.gradle`, but such a loop names its file after its new
-  name, which the reader does not follow: the loop does not name it. A literal name in the
-  loop (`it.buildFileName = 'custom.gradle'`) names every child's file. A file the
-  settings name is a manifest like `build.gradle` (it is
+  as Gradle runs it). Any other mention of the word `name` in such settings (a rename by
+  `name =`, `setName(..)` or a loop assigning names, among others; `rootProject.name = ..`
+  alone is read) leaves the whole loop unread, for every child: each child's default
+  `build.gradle` is read, as before 0.29.317 (the known difference below on loops and the
+  word `name`). A literal name in the loop (`it.buildFileName = 'custom.gradle'`) names
+  every child's file. A file the settings name is a manifest like `build.gradle` (it is
   recorded as not read when it is too large). Settings that name build files in a way the
   reader does not evaluate (a scan of the file tree, a helper function, any other loop
   body) leave those files unread, as before 0.29.317. The name inventory
@@ -442,8 +455,9 @@ no file became unread).
   `` `java-library` ``, `org.gradle.*`) give no row. An entry gives no row when the
   project or an ancestor already asks for that plugin (it is on that classpath; Gradle
   configures every ancestor first, `evaluationDependsOn` included), a version written or
-  not; an entry with no version gives none either when it is a precompiled script plugin
-  of `buildSrc`, or when nothing gives it a version (a plugin of an included build). The
+  not; an entry gives none either when it names a precompiled script plugin of `buildSrc`
+  or of an included build, a version written or not, and an entry with no version gives
+  none when nothing gives it a version (a plugin of an included build). The
   Kotlin DSL's own `` `kotlin-dsl` ``, `` `embedded-kotlin` ``, `` `kotlin-dsl-base` ``
   and `` `kotlin-dsl-precompiled-script-plugins` ``, and `embeddedKotlin("x")`, are rows
   whose version, the one that ships with the Gradle that runs the build, is withheld; so
@@ -474,7 +488,11 @@ no file became unread).
   there, rather than giving rows for plugins the build's own `buildSrc` or included builds
   define, which Gradle never declares. A non-core settings plugin whose jar also holds
   another plugin a project applies without a version is not seen: that entry takes
-  `pluginManagement`'s version, though Gradle declares no marker for it. An entry
+  `pluginManagement`'s version, though Gradle declares no marker for it. So is a plugin an
+  ancestor project requests whose jar also holds another plugin a child applies without a
+  version: the child's entry takes `pluginManagement`'s version (which ids a jar holds is not
+  read; a root's `alpha version '1.0' apply false` beside a child's `beta`, where Gradle does
+  declare `beta`, has the same shape). An entry
   with a version written there is withheld only where the settings mention
   `resolutionStrategy`, `eachPlugin`, `useVersion` or `useModule` anywhere (a
   `settingsEvaluated` hook too), or hold any `apply` (a script applied in any spelling may
@@ -494,7 +512,32 @@ no file became unread).
   may not read (a link out of the clone) (any of them may put the plugin on every project's
   classpath; a `buildSrc` of `compileOnly` dependencies alone is withheld too). A plugin
   the settings' own `plugins { }` block applies gives no row in any project. Gradle
-  declares the settings' version, or no marker at all.
+  declares the settings' version, or no marker at all. A project that applies a plugin the
+  reader takes for the build's own logic (an entry it reads as having no version and that
+  `pluginManagement` does not list, or a precompiled script plugin of an included build)
+  has the versions of its descendants' entries with no version withheld, as that build's
+  classpath may hold them; this withholds them too where the plugin is not the build's own
+  (a plugin that a published jar an ancestor asks for holds).
+- A `plugins {}` entry with a version written, where the settings include a build the
+  reader cannot read (as above: `includeBuild(d)` of a local, a directory the clone does
+  not hold), has its version withheld, and the project is taken to apply a plugin of the
+  build's own logic (its descendants' entries with no version then give no row there):
+  that build may define the plugin, and Gradle declares no marker for a plugin an
+  included build defines, nor for a plugin its classpath carries. Where the plugin is a
+  published one, Gradle declares the written version and the descendants' markers, which
+  are withheld or left out here.
+- A `plugins {}` entry continued on the next line (`id("x")`, then `.version("1.0")` or
+  `.apply(false)` on the line below; Kotlin and Groovy continue an expression over a line
+  end before a `.`) is read with its continuation. A continuation the reader does not
+  read (a call other than `.version(..)` and `.apply(..)`, such as `.also { }`) has the
+  entry's version withheld, never the one on its first line, `pluginManagement`'s or the
+  catalogue's, also where no version is written there and Gradle declares
+  `pluginManagement`'s. An entry ended by a `;` before such a line is read the same way,
+  where Gradle refuses the script.
+- In Kotlin, a precompiled script plugin of an included build applied by its accessor
+  (`` plugins { `my-conv` } ``) is refused by Gradle ("Unresolved reference"; only
+  `buildSrc`'s script plugins have accessors). The reader takes the accessor for Gradle's
+  own plugin or a script plugin, gives it no row, and reads the build's other rows.
 - A plugin an included build defines itself (`gradlePlugin { }` there) is taken from
   that build, and Gradle declares no marker for it: the reader gives a marker row with the
   version written or the settings' version.
@@ -547,8 +590,8 @@ no file became unread).
   implementation m`) gives no row.
 - A dependency given as a quoted entry of a map held in a variable
   (`Map m = rootProject.ext.deps; implementation m.'json'`) gives no row: the form is not
-  read (found by the G0 lab in Open-MBEE's sync-service, whose build files are all of this
-  form).
+  read (found by an oracle run of Gradle 9.9.3 on Open-MBEE's sync-service, whose build
+  files are all of this form).
 - A plugin published on a repository is taken to set no project property a declaration
   reads; only the build's own plugins (in `buildSrc`) are treated as unknown code.
 - A declaration under a condition the reader cannot decide is stored with its version, as a
@@ -681,15 +724,19 @@ no file became unread).
   either. An alias Gradle refuses refuses the build, and so does a catalogue file that
   declares a key or a table twice (Gradle's TOML parser refuses it).
 - A loop in a dependencies block whose body can declare an external dependency
-  (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`,
-  `for (d in ['a', 'b']) { }`), and a Groovy list held by a local or an extra property
+  (`['a', 'b'].each { implementation "g:$it:1.0" }`, Kotlin's `listOf(..).forEach { }`),
+  and a Groovy list held by a local or an extra property
   and given to a configuration (`def deps = ['g:a:1.0']; implementation deps`), leave
   the build file unread. Gradle declares a row for each element; the reader does not
   iterate (0.29.314 read such loops and lists once per element, and 0.29.315 takes that
   out: elements holding a `:`, elements differing only in version, expressions over the
   element, `return` or `break` in the body and lists changed through another name gave
   wrong or dropped rows). The loops recognised are `each`, `forEach`, `eachWithIndex`,
-  `forEachIndexed` and `times` followed by their closure, and `for` with a braced body.
+  `forEachIndexed` and `times` followed by their closure. A `for` with a braced body is
+  entered once, with its variable unknown: a group or name through the variable (`for (d in
+  ['a', 'b']) { implementation "g:$d:1.0" }`) leaves the build file unread, a version
+  through it (`implementation "g:a:$d"`) leaves that row with its version withheld, and a
+  declaration that does not use it is read.
   **Known gaps** (their rows can be missing, with no reason recorded): other loop forms
   (`collect`, `upto`, `reverseEach`, Kotlin's `repeat`, `map` and `run`, `with`,
   `.each({ .. })` and `.each() { .. }`, a `for` without braces), a statement that
@@ -835,11 +882,26 @@ no file became unread).
   setter, an undecided `if`, a hook, a loop the reader does not read, a later run of the
   same statement it cannot decide), an `apply` or a `return` makes the reader read the
   names as 0.29.316 did: only `project(':x').buildFileName` counts (its
-  script runs as the project's, and a file other than `build.gradle` or
-  `build.gradle.kts` is not read as a manifest, nor the default file beside it); a
-  name given as the root's or by a loop is the default again. A `hasProperty` of a local, or of a property set
-  only under an undecided condition, is taken as present, and `new File(rootProject.projectDir,
-  ..)` is taken from the build's root, not a moved root project's directory.
+  script runs as the project's, a file other than `build.gradle` or
+  `build.gradle.kts` is not read as a manifest, and the default file beside it is not
+  read as the project's build file: its rows have no version); a
+  name given as the root's or by a loop is the default again. Each file the settings named
+  in a form the reader evaluates, but which it does not read in this fallback, is reported as
+  a failed manifest, so its earlier rows are kept rather than deleted (since 0.29.322).
+  Settings that write a name the reader holds in a form it does not apply (a closure, a
+  method, `try`, `settings.with`, a literal-named `set`, `setProperty` or subscript, a typed
+  declaration, a call on a list other than a read, the list passed to another call) fall
+  back the same way, including an `ext` write inside a block with its own `ext`
+  (`dependencyResolutionManagement`, `buildCache`) and a `sort()` or `unique()` of a list.
+  A `hasProperty` in the settings is known only for a `gradle.properties` name: of a local,
+  or of a property set only under an undecided condition, it is undecided (since 0.29.322;
+  before, it was taken as present). `new File(rootProject.projectDir, ..)` is taken from the
+  build's root, not a moved root project's directory.
+- A `.gradle` file under an included build's `src/main/groovy` (or a `.gradle.kts` under
+  `src/main/kotlin`) is taken for a precompiled script plugin of that build whether or not
+  the build applies `groovy-gradle-plugin` or `kotlin-dsl`: a `plugins {}` entry with that
+  id then gives no row, where Gradle declares the published plugin. An included build's own
+  `buildSrc` is not taken for that build's plugins.
 - A `rootProject.name` the settings assign a value the reader does not read, or assign
   under a condition it cannot decide, leaves the root's name as its directory's: a build
   file that reads `rootProject.name` takes that name.

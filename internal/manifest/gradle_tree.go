@@ -438,15 +438,61 @@ func gradleTOMLSections(content string) map[string]map[string]string {
 	return out
 }
 
-// gradleTOMLRead is gradleTOMLSections, and whether a table or a key of one
-// is declared twice, which TOML refuses (Gradle 9.9.1: "Version catalog
-// TOML syntax error ... previously defined"; whole-chunk review round 6,
-// Q5 and Q17: the second silently replaced the first). The value kept is
-// then the last one; a caller that reads a catalogue refuses it
-// (gradleCatalogueAccepted).
-func gradleTOMLRead(content string) (map[string]map[string]string, bool) {
+// gradleTOMLVerdict is what gradleTOMLRead says of a catalogue's text as a
+// whole: read, refused by Gradle, or in a form Gradle reads and this reader
+// does not.
+type gradleTOMLVerdict int
+
+const (
+	gradleTOMLReadable gradleTOMLVerdict = iota
+	// gradleTOMLRefused: Gradle 9.9.3 refuses the file, and the build does
+	// not run: a table or a key declared twice (Q5, Q17 of whole-chunk
+	// review round 6), an array of tables, a top-level table that is none
+	// of the catalogue's (whole-branch review of 0.29.315-0.29.321, round 3,
+	// M-4: WB/r3-M u43, u66). A byte-order mark Gradle refuses too (t01b,
+	// t02, u59), which the reader never sees: the file's bytes are decoded
+	// without it (decodeManifestBytes), a known difference.
+	gradleTOMLRefused
+	// gradleTOMLUnread: a form the reader does not read, which Gradle may
+	// read (round 3, M-3 and M-5): a basic string with an escape (t12, t13,
+	// t36, f08: Gradle decodes it), a multi-line string (u21, u21c), a
+	// table under a section or a quoted one ([libraries.foo], ["plugins"]:
+	// t04, t07, t30, f17). The reader neither decodes nor models them: the
+	// catalogue is not read (an honest unknown; it was read as the escape's
+	// text, or as declaring nothing). A dotted key in a section (foo.module
+	// = ..: t05, t06, Gradle reads; t03, u41 it refuses) is still read as
+	// the alias foo.module, as before: spock's catalogue writes four
+	// (junit-jupiter.module = ..), and not reading it withheld its right
+	// rows (fixer 7's 64-tree diff), a known difference. An inline table
+	// over lines is still read: Gradle refuses one (t08, t09) unless the
+	// newline is inside an array (f15), which this reader does not tell
+	// apart, and reads it as written (a known difference).
+	gradleTOMLUnread
+)
+
+// gradleTOMLSectionNames are the catalogue's top-level tables (Gradle 9.9.3
+// refuses any other: "unknown top level elements", u66).
+var gradleTOMLSectionNames = map[string]bool{"metadata": true, "versions": true, "libraries": true, "bundles": true, "plugins": true}
+
+// gradleTOMLRead is gradleTOMLSections, and its verdict on the text
+// (gradleTOMLVerdict). A table or a key declared twice, which TOML refuses
+// (Gradle 9.9.1: "Version catalog TOML syntax error ... previously
+// defined"; whole-chunk review round 6, Q5 and Q17: the second silently
+// replaced the first), is refused; the value kept is then the last one. A
+// refusal outranks a form not read. Each line is read once, the checks in
+// the same pass (gradleTOMLLineUnread).
+func gradleTOMLRead(content string) (map[string]map[string]string, gradleTOMLVerdict) {
 	out := map[string]map[string]string{}
-	twice := false
+	var refused, unread bool
+	verdict := func() gradleTOMLVerdict {
+		switch {
+		case refused:
+			return gradleTOMLRefused
+		case unread:
+			return gradleTOMLUnread
+		}
+		return gradleTOMLReadable
+	}
 	tables := map[string]bool{}
 	section := ""
 	lines := strings.Split(content, "\n")
@@ -455,9 +501,20 @@ func gradleTOMLRead(content string) (map[string]map[string]string, bool) {
 		if line == "" {
 			continue
 		}
+		unread = unread || gradleTOMLLineUnread(line)
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") && !strings.Contains(line, "=") {
+			if strings.HasPrefix(line, "[[") {
+				refused = true // an array of tables (u43)
+			}
 			section = strings.TrimSpace(strings.Trim(line, "[]"))
-			twice = twice || tables[section]
+			switch {
+			case gradleTOMLSectionNames[section]:
+			case gradleAliasPattern.MatchString(section) && !strings.Contains(section, "."):
+				refused = true // a top-level table of no catalogue's name (u66)
+			default:
+				unread = true // [libraries.foo], ["libraries"] (t04, t30)
+			}
+			refused = refused || tables[section]
 			tables[section] = true
 			continue
 		}
@@ -478,6 +535,7 @@ func gradleTOMLRead(content string) (map[string]map[string]string, bool) {
 			for depth > 0 && i+1 < len(lines) {
 				i++
 				next := strings.TrimSpace(gradleTOMLStripComment(lines[i]))
+				unread = unread || gradleTOMLLineUnread(next)
 				sb.WriteByte(' ')
 				sb.WriteString(next)
 				depth, quote = gradleTOMLScan(" "+next, depth, quote)
@@ -488,11 +546,39 @@ func gradleTOMLRead(content string) (map[string]map[string]string, bool) {
 			out[section] = map[string]string{}
 		}
 		if _, seen := out[section][key]; seen {
-			twice = true
+			refused = true
 		}
 		out[section][key] = value
 	}
-	return out, twice
+	return out, verdict()
+}
+
+// gradleTOMLLineUnread: the line (its comment removed) holds a multi-line
+// string's quotes, or a backslash outside a literal string: a basic
+// string's escape, which the reader does not decode, or no TOML at all
+// (gradleTOMLUnread).
+func gradleTOMLLineUnread(line string) bool {
+	if strings.Contains(line, `"""`) || strings.Contains(line, "'''") {
+		return true
+	}
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case quote == '\'':
+			if c == '\'' {
+				quote = 0
+			}
+		case c == '\\':
+			return true // in a basic string, or in no string
+		case quote == '"':
+			if c == '"' {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		}
+	}
+	return false
 }
 
 // gradleTOMLStripComment removes a # comment that is outside a string.

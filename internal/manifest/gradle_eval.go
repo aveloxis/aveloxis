@@ -93,6 +93,11 @@ type gProject struct {
 	// no marker for it (gPluginRow).
 	pluginIDs    map[string]bool
 	hasClasspath bool
+	// logicPluginAsked: the project's plugins {} block asked for a plugin
+	// of the build's own logic (markLogicPlugin; whole-branch review round
+	// 1, C-2): a versionless entry below it has its settings version
+	// withheld, as under a classpath above.
+	logicPluginAsked bool
 	// renamed: the settings renamed the project (name =, setName, a loop
 	// renaming the children): it keeps its build file's name, but a loop
 	// over the children naming files by ${p.name} does not name it
@@ -358,19 +363,37 @@ type gEval struct {
 	// (setLocal); a name not in it is in no scope (findLocal).
 	localNames map[string]bool
 	// declSeq numbers the locals' declarations (gLocals.at, gDeferred.cut).
-	declSeq      int
-	scripts      map[string]string
-	buildLogic   bool
-	toks         map[string]*gradleIndex
-	locks        map[string]GradleLockState
-	mOrder       []string     // the manifests in the order they were first read
-	settingsRepo []gradleRepo // the settings file's repositories
-	braces       map[string][]int32
+	declSeq int
+	scripts map[string]string
+	// scriptBuildSrc: the ids of scripts the build's own buildSrc listing
+	// gave (findScriptPlugins), a field and not a path prefix (round 3,
+	// K-2: an included build at buildSrc/conv was taken for buildSrc's).
+	scriptBuildSrc map[string]bool
+	buildLogic     bool
+	toks           map[string]*gradleIndex
+	locks          map[string]GradleLockState
+	mOrder         []string     // the manifests in the order they were first read
+	settingsRepo   []gradleRepo // the settings file's repositories
+	braces         map[string][]int32
 	// suspect are the names a write the evaluator does not model may set
 	// (gradle_writes.go): unknown from the moment the file that holds the
 	// write is read. suspectAll: too many to hold.
 	suspect    map[string]bool
 	suspectAll bool
+	// settingsFile is the settings file's path; settingsWrites and
+	// settingsWritesAll its own scan's answer (index), kept apart from the
+	// build's: a settings value one of them may change makes a custom
+	// build-file name untrusted (gSettingsEval.valuesMayChange).
+	settingsFile      string
+	settingsWrites    map[string]bool
+	settingsWritesAll bool
+	// untrustedNamed: the files a custom build-file name the settings gave
+	// (other than build.gradle, build.gradle.kts) named before the settings
+	// were found untrusted (dropUntrustedNames). 0.29.316's answer reads
+	// none of them; each is claimed as a failed manifest, so the rows an
+	// earlier collection stored for it are kept, not deleted as fixed
+	// (whole-branch review of 0.29.315 to 0.29.321, round 3, L-1).
+	untrustedNamed map[string]bool
 	// lockRefs are the tokens of each file that name the lock state's DSL
 	// (review 47, I2); lockDone the ones the evaluator read. A reference
 	// left unread makes every project's lock state unknown.
@@ -387,6 +410,10 @@ type gEval struct {
 	over             bool
 	unread           string
 	broken           error
+	// placed: the projects' build files are in byFile (run got past the
+	// settings): status can say a file is no project's. Before it, a
+	// build that failed answers nothing about any file (failsUnplaced).
+	placed bool
 }
 
 // gradleEvalWorkMax bounds the tokens walked (and the lookups made) in one
@@ -420,6 +447,13 @@ const gradlePathMax = 4096
 // errGradleBuildTooCostly: the build asks more evaluation than one reading
 // may do (gradleEvalWorkMax); nothing is taken from it.
 var errGradleBuildTooCostly = errors.New("the Gradle build asks more evaluation than one reading does (gradleEvalWorkMax); nothing was taken from it")
+
+// errGradleNameUntrusted: the build's settings name the file as a
+// project's build file, by a custom name given in settings the reader does
+// not trust (a value they may change later, a form of a name or directory
+// it does not follow, an apply or a return); the file is not read
+// (dropUntrustedNames).
+var errGradleNameUntrusted = errors.New("the build's settings name this file as a project's build file in a way this reader does not follow (a value the settings may change later, a setter, an apply); nothing was taken from it")
 
 // gradleBuildRoot is stage A for the directory of a build file.
 func (t *gradleTree) gradleBuildRoot(dir string) string {
@@ -570,6 +604,9 @@ func (e *gEval) index(path, content string) *gradleIndex {
 	if strings.HasSuffix(path, ".gradle") || strings.HasSuffix(path, ".gradle.kts") {
 		names, all, steps := gradleUnmodelledWrites(content, strings.HasSuffix(path, ".kts"))
 		e.charge(len(x.toks) + steps)
+		if path == e.settingsFile {
+			e.settingsWrites, e.settingsWritesAll = names, all
+		}
 		if all {
 			e.suspectAll = true
 		}
@@ -713,7 +750,7 @@ func (e *gEval) run() {
 		e.rootProps = props
 	}
 	e.loadStatic()
-	e.findScriptPlugins(filepath.Join(e.root, "buildSrc"))
+	e.findScriptPlugins(filepath.Join(e.root, "buildSrc"), true)
 	root := &gProject{path: ":", name: filepath.Base(e.root), dir: e.root}
 	e.projects[":"] = root
 	e.settings(root)
@@ -759,6 +796,7 @@ func (e *gEval) run() {
 			}
 		}
 	}
+	e.placed = true
 	for _, p := range e.order {
 		p.props = e.rootProps
 		if p.dir != e.root {
@@ -934,8 +972,27 @@ func (t *gradleTree) namedBuildFile(path string) bool {
 	if !t.mayBeNamed(path) {
 		return false
 	}
-	p, _ := t.evalFor(path).status(path)
-	return p != nil
+	return t.evalFor(path).names(path)
+}
+
+// names: the build makes the file at path a project's build file, or it
+// failed as a whole (the work bound, a gradle.properties Gradle refuses, a
+// file of it not read, a reader defect) where it cannot say the file is no
+// project's: before its projects were placed (placed), or under a directory
+// whose status is not known (whole-branch review of 0.29.315-0.29.319, D-1:
+// Spring's <module>.gradle files of such a build were neither read nor
+// claimed, and the collector deleted their earlier rows while the default
+// files recorded the failure). Such a file is claimed, and the failure
+// every file of the build gets is its answer (gradleEvalDeclared): the
+// collector carries its earlier rows. No scan is added: the walk asks once
+// per file it already visits, and the build is evaluated once.
+func (e *gEval) names(path string) bool {
+	p, why := e.status(path)
+	if p != nil || e.untrustedNamed[filepath.Clean(path)] {
+		return true
+	}
+	failed := e.broken != nil || e.over || e.unread != ""
+	return failed && (!e.placed || why == model.VersionReasonValueNotRead)
 }
 
 // namedBuildFileByPath is namedBuildFile for a file too large to read
@@ -973,11 +1030,10 @@ func (t *gradleTree) namedBuildFileByPath(path string) bool {
 		if !made {
 			return t.dirNamedBuildFile(path)
 		}
-		p, why := e.status(path)
-		if p != nil {
+		if e.names(path) {
 			return true
 		}
-		if why == model.VersionReasonValueNotRead {
+		if _, why := e.status(path); why == model.VersionReasonValueNotRead {
 			return false
 		}
 	}
@@ -985,8 +1041,7 @@ func (t *gradleTree) namedBuildFileByPath(path string) bool {
 	if !made {
 		return t.dirNamedBuildFile(path)
 	}
-	p, _ := e.status(path)
-	return p != nil
+	return e.names(path)
 }
 
 // mayBeNamed: the path is inside the clone, is not a settings file, and has
@@ -1445,6 +1500,7 @@ func (e *gEval) settings(root *gProject) {
 	if path == "" {
 		return
 	}
+	e.settingsFile = path
 	x := e.index(path, content)
 	// The settings file's repositories, read as the syntax they are (the
 	// repositories reader of the build files): they serve every project
@@ -1513,8 +1569,23 @@ func (s *gSettingsEval) dropUntrustedNames() {
 	if !named {
 		return // no name given: nothing to drop, and no status changed (freemarker's apply)
 	}
-	if !s.nameUndecided && !gradleSettingsMayMoveFiles(s.e, s.x.toks) && !s.unconsumedFileName() {
+	if !s.nameUndecided && !gradleSettingsMayMoveFiles(s.e, s.x.toks) && !s.unconsumedFileName() && !s.valuesMayChange() {
 		return
+	}
+	// The files the names gave, other than a default-named one (0.29.316
+	// offered build.gradle and build.gradle.kts, so what it reads of them
+	// is unchanged): claimed as failed (names, gradleEvalDeclared), so an
+	// earlier collection's rows are kept, not deleted as fixed (round 3,
+	// L-1). One entry a project, charged.
+	s.e.charge(len(s.e.projects))
+	for _, p := range s.e.projects {
+		if p.buildFileName == "" || p.dirUnknown || gradleDefaultBuildFileName(p.buildFileName) {
+			continue
+		}
+		if s.e.untrustedNamed == nil {
+			s.e.untrustedNamed = map[string]bool{}
+		}
+		s.e.untrustedNamed[filepath.Join(p.dir, p.buildFileName)] = true
 	}
 	for _, p := range s.e.projects {
 		gradleName316(p)
@@ -1582,6 +1653,254 @@ func (s *gSettingsEval) unconsumedFileName() bool {
 	return false
 }
 
+// valuesMayChange: the settings may change a value the walk holds after
+// it was read, which the walk does not follow: a plain write of a held
+// name (n = .., v.f = .., at any depth: a loop body, an ext { } block, a
+// closure, a braceless if) or a write the scan of writes finds (mods -= ..,
+// mods.remove(..), removeAll, retainAll, <<; a computed name: any). The
+// walk keeps a name's first value, so a build-file name, an include or the
+// children loop read from it may be stale (whole-branch review of
+// 0.29.315-0.29.320, round 2, H-1 and H-2: a/a.gradle read with versions
+// where Gradle 9.9.3 reads a/z.gradle; c/c.gradle for a c Gradle never
+// includes). Blanket, as the loop's rule (no model of reassignment): the
+// settings are then untrusted, and 0.29.316's answer stands. A held name is
+// one the walk's assignments set or a loop binds (held), or a
+// gradle.properties name (a plain write in the settings makes a binding,
+// which Gradle reads before the property: bn = 'z.gradle' over bn=a.gradle
+// gives a/z.gradle).
+//
+// Round 3 of the review of 0.29.315 to 0.29.321 widened what counts, on
+// the same blanket terms (Gradle 9.9.3, WB/r3-J/or1-or3.txt, orf.txt):
+//   - J-1: a write names the settings' own name through ext., gradle.ext.,
+//     settings., settings.ext. or extensions.extraProperties.
+//     (gradleSettingsRoot), and any such write the walk's assignment arm
+//     did not apply counts (applied: a closure called later, a method, a
+//     try, 1.times { }, settings.with { }), as does a literal-named write
+//     of a held name (ext.set('n', ..), setProperty('n', ..),
+//     ext.setProperty, ext['n'] = .., ext.'n' = .., gradle.ext['n'] = ..);
+//   - J-2: a call on a held name that is not a read
+//     (gradleSettingsReadCalls: removeIf, removeAt, pop, subList(..).clear()
+//     and any other) and a held name passed to a call that is neither a
+//     read nor one of the settings' own (Collections.replaceAll(mods, ..));
+//   - J-3: a declaration of a held or gradle.properties name the walk did
+//     not apply (String bn = .., val bn: String = ..).
+//
+// The cost, accepted as a lost precision: an ext write inside a block whose
+// own ext it is (dependencyResolutionManagement { ext.n = .. }, buildCache)
+// and a sort() or unique() of a list now untrust the settings too.
+// One pass over what the scans found.
+func (s *gSettingsEval) valuesMayChange() bool {
+	s.renamesAnywhere() // the one pass, which finds the plain writes
+	if s.e.settingsWritesAll || s.litAll {
+		return true
+	}
+	// No charge of its own: the writes are positions and names the two
+	// scans found, and both scans were charged (a charge here was not
+	// observable; insight.md).
+	held := func(name string) bool {
+		_, prop := s.e.rootProps[name]
+		return s.held[name] || prop
+	}
+	for _, k := range s.plainWrites {
+		if root, _ := gradleSettingsRoot(s.x.toks[k].text); held(root) && !s.applied[k] {
+			return true
+		}
+	}
+	for name := range s.e.settingsWrites {
+		if held(name) {
+			return true
+		}
+	}
+	for _, k := range s.decls {
+		if held(s.x.toks[k].text) && !s.applied[k] {
+			return true
+		}
+	}
+	for _, list := range [][]string{s.litWrites, s.calls, s.args} {
+		for _, name := range list {
+			if held(name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// markApplied records that the walk's assignment arm applied the statement
+// it is dispatching: its first plain write and first declared name
+// (valuesMayChange does not count them). Found by binary search, charged.
+func (s *gSettingsEval) markApplied() {
+	s.renamesAnywhere()
+	if s.applied == nil {
+		s.applied = map[int]bool{}
+	}
+	s.e.charge(1)
+	for _, list := range [][]int{s.plainWrites, s.decls} {
+		if i := sort.SearchInts(list, s.stmtLo); i < len(list) && list[i] < s.stmtHi {
+			s.applied[list[i]] = true
+		}
+	}
+}
+
+// gradleSettingsRoot: the name a settings chain begins with once the
+// receivers that reach the settings' own extra properties are taken off
+// (settings., gradle., ext., extra., extensions., extraProperties.):
+// settings.ext.n, gradle.ext.n and ext.n all name n (round 3, J-1); rest
+// is what follows it ("" for none).
+func gradleSettingsRoot(text string) (root, rest string) {
+	for {
+		first, after, more := strings.Cut(text, ".")
+		switch first {
+		case "settings", "gradle", "ext", "extra", "extensions", "extraProperties":
+			if more {
+				text = after
+				continue
+			}
+		}
+		return first, after
+	}
+}
+
+// gradleSettingsReadCalls are the calls that change nothing their receiver
+// holds (round 3, J-2: an allow-list, so a call it does not name is taken
+// for a change). Not here, on purpose: sort, unique, reverse (Groovy's
+// change a list in place), subList, keySet, values, entrySet, iterator
+// (views a later call changes through), asList (the list itself).
+var gradleSettingsReadCalls = map[string]bool{
+	"each": true, "eachWithIndex": true, "forEach": true, "forEachIndexed": true, "collect": true, "collectEntries": true,
+	"collectMany": true, "findAll": true, "find": true, "findResult": true, "findIndexOf": true, "filter": true, "filterNot": true,
+	"map": true, "mapNotNull": true, "flatMap": true, "any": true, "every": true, "all": true, "none": true, "count": true,
+	"size": true, "isEmpty": true, "isNotEmpty": true, "contains": true, "containsKey": true, "containsValue": true,
+	"containsAll": true, "get": true, "getAt": true, "getOrDefault": true, "getOrElse": true, "getOrNull": true, "join": true,
+	"joinToString": true, "toList": true, "toSet": true, "toArray": true, "toTypedArray": true, "first": true, "last": true,
+	"firstOrNull": true, "lastOrNull": true, "startsWith": true, "endsWith": true, "toString": true, "trim": true,
+	"toUpperCase": true, "toLowerCase": true, "uppercase": true, "lowercase": true, "capitalize": true, "split": true,
+	"tokenize": true, "length": true, "equals": true, "matches": true, "substring": true, "indexOf": true, "lastIndexOf": true,
+	"plus": true, "minus": true, "inject": true, "sum": true, "groupBy": true, "toInteger": true, "toBoolean": true,
+	"asBoolean": true, "isBlank": true, "isNotBlank": true, "orEmpty": true, "hashCode": true,
+}
+
+// gradleSettingsArgCall: a held name passed to the call named callee
+// changes nothing it holds: the settings' own calls that read a name
+// (include, file, project, ..) and the reads (gradleSettingsReadCalls).
+func gradleSettingsArgCall(callee string) bool {
+	m := callee[strings.LastIndexByte(callee, '.')+1:]
+	switch m {
+	case "include", "includeFlat", "includeBuild", "file", "files", "project", "findProject", "println", "print", "uri",
+		"File", "hasProperty":
+		return true
+	}
+	return gradleSettingsReadCalls[m]
+}
+
+// gradleSettingsNotCalls are the words before a "(" or a name that begin
+// no call (a control construct, a declaration, an operator word).
+var gradleSettingsNotCalls = map[string]bool{
+	"if": true, "for": true, "while": true, "switch": true, "catch": true, "synchronized": true, "when": true, "return": true,
+	"in": true, "else": true, "assert": true, "throw": true, "case": true, "new": true, "as": true, "instanceof": true, "is": true,
+}
+
+// gradleSettingsLiteralWriteAt: the string at k names what a write sets:
+// the first argument of set, setProperty, put, putAt, putIfAbsent or
+// setVariable, a subscript assigned (x['n'] = .., x['n'] += ..) or a
+// quoted property assigned (x.'n' = ..).
+func gradleSettingsLiteralWriteAt(toks []gradleTok, k int) bool {
+	is := func(j int, text string) bool {
+		return j >= 0 && j < len(toks) && toks[j].kind == 'p' && toks[j].text == text
+	}
+	assignAt := func(j int) bool {
+		if is(j, "=") {
+			return !is(j+1, "=") && !is(j+1, "~")
+		}
+		return j < len(toks) && toks[j].kind == 'p' && len(toks[j].text) == 1 && strings.Contains("+-*/%|&^?", toks[j].text) && is(j+1, "=")
+	}
+	switch {
+	case k >= 2 && is(k-1, "(") && toks[k-2].kind == 'i':
+		m := toks[k-2].text
+		switch m[strings.LastIndexByte(m, '.')+1:] {
+		case "set", "setProperty", "put", "putAt", "putIfAbsent", "setVariable":
+			return true
+		}
+	case is(k-1, "[") && is(k+1, "]"):
+		return assignAt(k + 2)
+	case is(k-1, "."):
+		return assignAt(k + 1)
+	}
+	return false
+}
+
+// gradleSettingsCallAt: the name at k is called: a "(" or a closure's "{"
+// follows it, or an argument of a command expression (a string or a name).
+func gradleSettingsCallAt(toks []gradleTok, k int) bool {
+	if k+1 >= len(toks) {
+		return false
+	}
+	n := toks[k+1]
+	return n.kind == 's' || n.kind == 'i' || (n.kind == 'p' && (n.text == "(" || n.text == "{"))
+}
+
+// gradleSettingsDeclAt: the plain name at k is declared (def n = ..,
+// String n = .., val n: T = .., List<String> n = .., String[] n = ..).
+// A type's arguments are read within gradleParamTokens; steps counts the
+// tokens read back, which the caller charges.
+func gradleSettingsDeclAt(toks []gradleTok, k int) (decl bool, steps int) {
+	if k < 1 || k+1 >= len(toks) || toks[k+1].kind != 'p' {
+		return false, 0
+	}
+	switch n := toks[k+1].text; {
+	case n == ":":
+	case n == "=" && !(k+2 < len(toks) && toks[k+2].kind == 'p' && (toks[k+2].text == "=" || toks[k+2].text == "~")):
+	default:
+		return false, 0
+	}
+	j := k - 1
+	if j >= 1 && toks[j].kind == 'p' && toks[j].text == "]" && toks[j-1].kind == 'p' && toks[j-1].text == "[" {
+		j -= 2
+	}
+	if j >= 0 && toks[j].kind == 'p' && toks[j].text == ">" {
+		depth := 0
+		for ; j >= 0 && steps <= gradleParamTokens; j-- {
+			steps++
+			t := toks[j]
+			if t.kind == 'p' && t.text == ">" {
+				depth++
+			} else if t.kind == 'p' && t.text == "<" {
+				if depth--; depth == 0 {
+					break
+				}
+			} else if t.kind != 'i' && !(t.kind == 'p' && (t.text == "," || t.text == "?" || t.text == "[" || t.text == "]")) {
+				return false, steps
+			}
+		}
+		if j < 0 || depth != 0 {
+			return false, steps
+		}
+		j--
+	}
+	if j < 0 || toks[j].kind != 'i' {
+		return false, steps
+	}
+	return gradleModifiers[toks[j].text] || gradleTypeWord(toks[j].text), steps
+}
+
+// gradlePlainWriteAt: the token at k is the target of a plain "=" (n = ..,
+// v.f = ..), not a declaration (def n = .., String n = ..), a comparison
+// (==, =~) or a project's file name or directory (p.buildFileName = ..,
+// which consume decides).
+func gradlePlainWriteAt(toks []gradleTok, k int) bool {
+	if k+1 >= len(toks) || toks[k+1].kind != 'p' || toks[k+1].text != "=" {
+		return false
+	}
+	if k+2 < len(toks) && toks[k+2].kind == 'p' && (toks[k+2].text == "=" || toks[k+2].text == "~") {
+		return false
+	}
+	if k > 0 && toks[k-1].kind == 'i' && gradleModifiers[toks[k-1].text] {
+		return false
+	}
+	t := toks[k].text
+	return !gradleNamesAFile(t[strings.LastIndexByte(t, '.')+1:])
+}
+
 // gradleSettingsMayMoveFiles: the settings tokens hold an apply (any
 // spelling, as gradleSettingsOverridePlugins) or a return; one charged pass
 // (over the bound: yes).
@@ -1642,14 +1961,19 @@ func (e *gEval) includedBuildLogic(toks []gradleTok) {
 			e.included = map[string]bool{}
 		}
 		e.included[key], e.included[dir] = true, true
-		e.findScriptPlugins(dir)
+		e.findScriptPlugins(dir, false)
 		e.charge(1 + len(entries))
 		for _, en := range entries {
 			if e.over {
 				return
 			}
-			if en.IsDir() && !strings.HasPrefix(en.Name(), ".") {
-				e.findScriptPlugins(filepath.Join(dir, en.Name()))
+			// Its subprojects' plugins, not its own buildSrc's: those are
+			// the included build's build logic, never a plugin it gives
+			// (round 3, K-1: Gradle 9.9.3 declares the root's written
+			// com.example.x 1.0 where conv/buildSrc has a script of that
+			// name, WB/r3-K/out/oracle-k1.txt k05).
+			if en.IsDir() && !strings.HasPrefix(en.Name(), ".") && en.Name() != "buildSrc" {
+				e.findScriptPlugins(filepath.Join(dir, en.Name()), false)
 			}
 		}
 	}
@@ -1661,6 +1985,28 @@ type gSettingsEval struct {
 	// build-file name or a project directory (fileNamedOutside).
 	renameScan int
 	fileNames  []int
+	// plainWrites: the token positions of plain writes (gradlePlainWriteAt),
+	// found in the same pass; held: the names the walk's assignments set
+	// (the first segment) and its loops bind. valuesMayChange reads both.
+	plainWrites []int
+	held        map[string]bool
+	// The rest of what valuesMayChange reads, found in the same pass
+	// (round 3, J-1 to J-3): applied, the plainWrites and decls positions
+	// of statements the walk's assignment arm applied (markApplied); decls,
+	// the positions of declared names (def n, String n, val n: T,
+	// List<String> n: gradleSettingsDeclAt); litWrites, the names a
+	// literal-named write gives (x.set('n', ..), setProperty('n', ..),
+	// x['n'] = .., x.'n' = ..: gradleSettingsLiteralWriteAt), litAll one of
+	// them interpolated; calls, the receivers of a call that is not a read
+	// (gradleSettingsReadCalls); args, the names passed to a call that is
+	// neither a read nor one of the settings' own (gradleSettingsArgCall).
+	// Each is at most one entry a token.
+	applied   map[int]bool
+	decls     []int
+	litWrites []string
+	litAll    bool
+	calls     []string
+	args      []string
 	// stmtLo, stmtHi: the statement walk is dispatching; consumed: the
 	// fileNames positions of statements the evaluator applied
 	// (dropUntrustedNames).
@@ -2262,8 +2608,14 @@ func (s *gSettingsEval) assignment(stmt []gradleTok, bind map[string]gVal, poiso
 		return
 	}
 	name := stmt[j].text
+	s.markApplied()
 	isGradle := strings.HasPrefix(name, "gradle.ext.")
 	bare := strings.TrimPrefix(strings.TrimPrefix(name, "gradle.ext."), "ext.")
+	if s.held == nil {
+		s.held = map[string]bool{}
+	}
+	first, _, _ := strings.Cut(bare, ".")
+	s.held[first] = true // bounded by the statement, which chargeStmt charged
 	rhs := stmt[j+2:]
 	if len(rhs) == 0 {
 		// x = { ... }: a closure (the statement ends at its brace); no value
@@ -2907,18 +3259,126 @@ func (s *gSettingsEval) scanRenames() bool {
 		return true
 	}
 	renames := false
+	// For valuesMayChange (round 3, J-1 to J-3): each open bracket and the
+	// call it begins ("" none), the last bracket closed and its opening,
+	// the receiver of a call chained on a call's result (m.subList(..)
+	// .clear(): clear's is m's), and the first token of the line (the
+	// callee of a command expression).
+	var opens []int
+	var callee []string
+	var rootAt map[int]string
+	lastClose, lastOpen, lineHead := -1, -1, -1
 	for k, t := range toks {
 		switch t.kind {
+		case 'n':
+			lineHead = -1
+		case 'p':
+			switch t.text {
+			case "(", "[", "{":
+				c := ""
+				if t.text == "(" && k > 0 && toks[k-1].kind == 'i' && !gradleSettingsNotCalls[toks[k-1].text] {
+					c = toks[k-1].text
+				}
+				opens, callee = append(opens, k), append(callee, c)
+			case ")", "]", "}":
+				if n := len(opens); n > 0 {
+					lastClose, lastOpen = k, opens[n-1]
+					opens, callee = opens[:n-1], callee[:n-1]
+				}
+			}
+			if t.text == "{" || t.text == "}" {
+				lineHead = -1
+			}
 		case 's':
 			if gradleNamesAFile(t.text) {
 				s.fileNames = append(s.fileNames, k)
 			}
+			if gradleSettingsLiteralWriteAt(toks, k) {
+				s.litWrites = append(s.litWrites, t.text)
+				s.litAll = s.litAll || (t.interp && strings.Contains(t.text, "$"))
+			}
 		case 'i':
+			if lineHead < 0 {
+				lineHead = k
+			}
 			for _, seg := range strings.Split(t.text, ".") {
 				if gradleNamesAFile(seg) || strings.HasPrefix(seg, "setBuildFileName(") || strings.HasPrefix(seg, "setProjectDir(") {
 					s.fileNames = append(s.fileNames, k)
 					break
 				}
+			}
+			if gradlePlainWriteAt(toks, k) {
+				s.plainWrites = append(s.plainWrites, k)
+			}
+			root, rest := gradleSettingsRoot(t.text)
+			// A call written after a separate dot: on a call's or a
+			// subscript's result (m.subList(..).clear(), m[0].clear()), safe
+			// or spread (m?.removeIf { }, m*.clear()), or on the next line.
+			// Its receiver is the chain's, if it has one (a bare call's
+			// result has none).
+			// A chain may go on after a line break.
+			j, chained := k-2, k >= 2 && toks[k-1].kind == 'p' && toks[k-1].text == "."
+			for chained && j >= 0 && toks[j].kind == 'n' {
+				j--
+			}
+			if chained && j >= 1 && toks[j].kind == 'p' && (toks[j].text == "?" || toks[j].text == "*") {
+				j--
+			}
+			chained = chained && j >= 0 && (j == lastClose || toks[j].kind == 'i')
+			if chained {
+				root, rest = "", t.text
+				if r, ok := rootAt[j]; ok {
+					root = r
+				} else if toks[j].kind == 'i' {
+					root, _ = gradleSettingsRoot(toks[j].text)
+				} else if o := lastOpen; o >= 1 && toks[o-1].kind == 'i' {
+					r, ok := rootAt[o-1]
+					if !ok {
+						var after string
+						r, after = gradleSettingsRoot(toks[o-1].text)
+						if after == "" && toks[o].text != "[" {
+							r = ""
+						}
+					}
+					root = r
+				}
+				if root != "" {
+					if rootAt == nil {
+						rootAt = map[int]string{}
+					}
+					rootAt[k] = root
+				}
+			}
+			if root != "" && rest != "" && gradleSettingsCallAt(toks, k) && !gradleSettingsReadCalls[rest[strings.LastIndexByte(rest, '.')+1:]] {
+				s.calls = append(s.calls, root)
+			}
+			if rest != "" || chained {
+				break
+			}
+			decl, steps := gradleSettingsDeclAt(toks, k)
+			if !s.e.charge(steps) {
+				return true
+			}
+			if decl {
+				s.decls = append(s.decls, k)
+			}
+			if k == 0 {
+				break
+			}
+			// A plain name passed to a call: inside its parentheses (after
+			// "(", "," or a spread "*"), or a command expression's argument
+			// (after the line's first word, or a "," outside parentheses).
+			prev, c, arg := toks[k-1], "", false
+			switch top := len(opens) - 1; {
+			case prev.kind == 'p' && (prev.text == "(" || prev.text == "*" || prev.text == ",") && top >= 0 && toks[opens[top]].text == "(":
+				c, arg = callee[top], callee[top] != ""
+			case prev.kind == 'p' && prev.text == "," && (top < 0 || toks[opens[top]].text == "{") && lineHead >= 0:
+				c, arg = toks[lineHead].text, true
+			case prev.kind == 'i' && k-1 == lineHead && !gradleSettingsNotCalls[prev.text] && !gradleModifiers[prev.text] && !gradleTypeWord(prev.text):
+				c, arg = prev.text, true
+			}
+			if arg && !gradleSettingsArgCall(c) {
+				s.args = append(s.args, t.text)
 			}
 		}
 		if !renames && scanRenameAt(toks, k) {
@@ -3040,6 +3500,12 @@ func (s *gSettingsEval) loop(list []gVal, end, next int, bind map[string]gVal, p
 		}
 		break
 	}
+	// The element's name is held too: a plain write of it in the body
+	// (n = .., it = ..) is not followed (valuesMayChange; round 2, H-1).
+	if s.held == nil {
+		s.held = map[string]bool{}
+	}
+	s.held[param] = true
 	for _, v := range list {
 		inner := map[string]gVal{}
 		for k, x := range bind {
@@ -3054,14 +3520,16 @@ func (s *gSettingsEval) loop(list []gVal, end, next int, bind map[string]gVal, p
 func (s *gSettingsEval) cond(toks []gradleTok, bind map[string]gVal) int {
 	toks = gradleUnparen(toks)
 	// hasProperty('x') of the settings (review 46, M2): a name the build's
-	// gradle.properties or the settings file give is there; any other may be
-	// a property of a settings plugin or extension: not known.
+	// gradle.properties gives is there; any other may be a property of a
+	// settings plugin or extension: not known. A name the settings hold
+	// (s.vars) is not known either: a def local is no property, and an ext
+	// written under a condition the reader does not decide may never be
+	// set (round 3, M-1: Gradle 9.9.3 takes the else branch for
+	// def p = 'x'; if (hasProperty('p')), WB/r3-M/oracle-m4.txt v04,
+	// oracle-m2b.txt c01d, c12b).
 	if len(toks) == 4 && toks[0].kind == 'i' && (toks[0].text == "hasProperty" || toks[0].text == "settings.hasProperty") &&
 		toks[1].text == "(" && toks[2].kind == 's' && toks[3].text == ")" {
 		if _, ok := s.e.rootProps[toks[2].text]; ok {
-			return 1
-		}
-		if _, ok := s.vars[toks[2].text]; ok {
 			return 1
 		}
 		return 2
@@ -4109,8 +4577,9 @@ func (b *gradleBuild) evPlugin(id, version string) {
 // src/main/kotlin/**/<id>.gradle.kts (with the file's package in front of a
 // Kotlin one), at any depth (review 48, H-V: a plugin in a subdirectory was
 // missed). Each directory is listed once (by its resolved path) and every
-// entry is charged to the work bound (review 48, B3).
-func (e *gEval) findScriptPlugins(dir string) {
+// entry is charged to the work bound (review 48, B3). fromBuildSrc: dir
+// is the build's own buildSrc (scriptBuildSrc).
+func (e *gEval) findScriptPlugins(dir string, fromBuildSrc bool) {
 	if !e.t.gradleDirInClone(dir) {
 		return
 	}
@@ -4136,7 +4605,7 @@ func (e *gEval) findScriptPlugins(dir string) {
 					stack = append(stack, filepath.Join(d, name))
 				case !en.Type().IsRegular():
 				case sub == "groovy" && strings.HasSuffix(name, ".gradle"):
-					e.scripts[strings.TrimSuffix(name, ".gradle")] = filepath.Join(d, name)
+					e.addScript(strings.TrimSuffix(name, ".gradle"), filepath.Join(d, name), fromBuildSrc)
 				case sub == "kotlin" && strings.HasSuffix(name, ".gradle.kts"):
 					id := strings.TrimSuffix(name, ".gradle.kts")
 					if content, ok := e.read(filepath.Join(d, name)); ok {
@@ -4147,12 +4616,37 @@ func (e *gEval) findScriptPlugins(dir string) {
 							}
 						}
 					}
-					e.scripts[id] = filepath.Join(d, name)
+					e.addScript(id, filepath.Join(d, name), fromBuildSrc)
 				}
 			}
 		}
 	}
 }
+
+// addScript records a precompiled script plugin by its id. buildSrc's,
+// listed first (run), is kept when an included build has one of the same
+// id: Gradle 9.9.3 applies buildSrc's (round 3, K-5,
+// WB/r3-K/out/oracle-k2.txt k09; manifest-readers.md: a name seen twice is
+// never overwritten in silence). Two included builds with one id: the
+// later one, as before (a script of each marks the project alike).
+func (e *gEval) addScript(id, path string, fromBuildSrc bool) {
+	if _, had := e.scripts[id]; had && e.scriptBuildSrc[id] && !fromBuildSrc {
+		return
+	}
+	e.scripts[id] = path
+	if !fromBuildSrc {
+		delete(e.scriptBuildSrc, id)
+		return
+	}
+	if e.scriptBuildSrc == nil {
+		e.scriptBuildSrc = map[string]bool{}
+	}
+	e.scriptBuildSrc[id] = true
+}
+
+// scriptFromBuildSrc: the script plugin id is the build's own buildSrc's
+// (scriptBuildSrc): pluginGivesRow does not mark the project for it.
+func (e *gEval) scriptFromBuildSrc(id string) bool { return e.scriptBuildSrc[id] }
 
 // ---- the lookup chain and the setter.
 
@@ -5355,6 +5849,12 @@ func (t *gradleTree) gradleEvalDeclared(path string) (rows []model.LibyearDep, e
 		return nil, e.broken
 	}
 	p, why := e.status(path)
+	if p == nil && e.untrustedNamed[path] {
+		// A custom build-file name of settings the reader does not trust
+		// named it (dropUntrustedNames): not read, as 0.29.316 did not read
+		// it, and a failure, so its earlier rows are kept (round 3, L-1).
+		return nil, errGradleNameUntrusted
+	}
 	if p == nil {
 		// Not a project's build file (plan D2), or a directory whose
 		// status the settings evaluation could not decide (D3): its rows,
@@ -5380,7 +5880,14 @@ func (t *gradleTree) gradleEvalDeclared(path string) (rows []model.LibyearDep, e
 			}
 			return nil, fmt.Errorf("%w: %s", errGradleBuildPartUnread, filepath.ToSlash(rel))
 		}
-		b := readGradleBuildAs(content, strings.HasSuffix(path, ".kts"))
+		b, err := readGradleBuildAlone(content, strings.HasSuffix(path, ".kts"))
+		if err != nil {
+			// Held, past the work bound, or broken: not read, as a held
+			// file of a build is not (the whole-branch review of 0.29.315 to
+			// 0.29.319, round 1, A-1: the loop's rows were dropped in
+			// silence and the others stored).
+			return nil, err
+		}
 		t.noteRepositories(path, b)
 		deps := b.libyearDeps()
 		for i := range deps {

@@ -35,6 +35,8 @@ var fullFormTests = []func(*testing.T){
 	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
 	// Its wall-time judgement (0.29.294).
 	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
+	// Its wall-time judgement of the reviewers' hostile families (0.29.327).
+	TestGradleHostileFamiliesScaleLinearly,
 }
 
 // TestTheWeeklyJobRunsEveryFullFormTest pins the manifest-speed job of

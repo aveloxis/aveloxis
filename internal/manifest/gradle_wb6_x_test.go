@@ -125,7 +125,9 @@ func TestWB6W1IncludedBuildDirDotEdges(t *testing.T) {
 		want string // "" is not known
 	}{
 		{"(new File(rootDir, 'gradle/plugins/.').parentFile)", ""},
-		{"(new File(rootDir, 'gradle/./plugins').parentFile)", ""},
+		// The "." is kept by .parentFile, which strips plugins: gradle
+		// (round 7, Z-6; Gradle 9.9.3, WB/fix16/fx/oracle-f16c.txt x16).
+		{"(new File(rootDir, 'gradle/./plugins').parentFile)", "gradle"},
 		{"(new File(settingsDir, 'gradle/plugins/conv/..').canonicalFile.parentFile)", ""},
 		{"(File(rootDir, \"gradle/plugins/.\").parentFile)", ""},
 		{"(rootDir.resolve(\"gradle/plugins/.\").parentFile)", ""},

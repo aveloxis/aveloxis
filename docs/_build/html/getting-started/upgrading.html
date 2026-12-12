@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.325 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.327 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=fca596fb"></script>
+      <script src="../_static/documentation_options.js?v=6f259888"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2076,6 +2076,28 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.327: the eighth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>
+<ul>
+<li><p>Build files with many unclosed annotations, and <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entries whose statement leaves a bracket open, are read in linear time; before, a crafted file could exhaust the analysis step’s CPU limit and lose the repository’s whole manifest pass. Such an entry is not read, and its project is taken to apply a plugin of the build’s own logic. Settings shapes whose lists, interpolations or project mentions cost super-linear time or memory are now charged against the work bound, so a crafted settings file stops at it.</p></li>
+<li><p>A child’s versionless plugin entry takes <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code>’s version where the root passes a property named like a request function as its version (<code class="docutils literal notranslate"><span class="pre">id(&quot;y&quot;)</span> <span class="pre">version</span> <span class="pre">libs.versions.kotlin</span></code>), and where an included library build nests projects but holds no script plugin. An included build’s script plugin two or more levels down withholds the version however its settings include that project.</p></li>
+<li><p>Settings that give a held list or map to a read call through a safe or continued chain (<code class="docutils literal notranslate"><span class="pre">cfg?.each(f)</span></code>), parentheses, a ternary or a command expression read custom build-file names as 0.29.316 did, and a <code class="docutils literal notranslate"><span class="pre">buildFileName</span></code> assignment written over a line break is taken for a write. The trust of the real settings files measured is unchanged.</p></li>
+</ul>
+</li>
+</ul>
+<p><strong>0.29.326: the seventh round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
+<ul class="simple">
+<li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>
+<ul>
+<li><p>A crafted settings file with a long call name and many arguments is read in linear time; before, it could exhaust the analysis step’s CPU limit and lose the repository’s whole manifest pass.</p></li>
+<li><p>An annotation on the same line as a project’s <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> block (<code class="docutils literal notranslate"><span class="pre">&#64;Suppress(&quot;DSL_SCOPE_VIOLATION&quot;)</span> <span class="pre">plugins</span> <span class="pre">{</span></code>) no longer hides the block. A plugin request word (<code class="docutils literal notranslate"><span class="pre">id</span></code>, <code class="docutils literal notranslate"><span class="pre">alias</span></code>, <code class="docutils literal notranslate"><span class="pre">kotlin</span></code>, <code class="docutils literal notranslate"><span class="pre">embeddedKotlin</span></code>) anywhere in a plugins entry past its head, in parentheses or inside a string template’s <code class="docutils literal notranslate"><span class="pre">${..}</span></code>, withholds a child’s versionless plugin version instead of storing the <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version. A <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry nested in another block (the protobuf plugin’s <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{</span> <span class="pre">id(&quot;grpc&quot;)</span> <span class="pre">{}</span> <span class="pre">}</span></code>) no longer withholds children’s versions.</p></li>
+<li><p>In the settings’ <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code>, <code class="docutils literal notranslate"><span class="pre">this.id(..)</span></code> is read as <code class="docutils literal notranslate"><span class="pre">id(..)</span></code>, and <code class="docutils literal notranslate"><span class="pre">alias</span></code>, <code class="docutils literal notranslate"><span class="pre">kotlin</span></code> or <code class="docutils literal notranslate"><span class="pre">embeddedKotlin</span></code> requests withhold a subproject’s versionless entry. Where an included build’s settings include a nested project path, an include the reader cannot read, a moved <code class="docutils literal notranslate"><span class="pre">projectDir</span></code> or another <code class="docutils literal notranslate"><span class="pre">includeBuild</span></code>, a versionless entry’s <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version is withheld.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">new</span> <span class="pre">File(rootDir,</span> <span class="pre">'./x/y').parentFile</span></code> is read as <code class="docutils literal notranslate"><span class="pre">x</span></code>, as Java reads it; only a <code class="docutils literal notranslate"><span class="pre">.parentFile</span></code> that strips a <code class="docutils literal notranslate"><span class="pre">.</span></code> or <code class="docutils literal notranslate"><span class="pre">..</span></code> segment leaves the include unread.</p></li>
+<li><p>Settings that may change a value the reader holds fall back to 0.29.316’s reading of custom build-file names for any write, setter, <code class="docutils literal notranslate"><span class="pre">++</span></code>/<code class="docutils literal notranslate"><span class="pre">--</span></code> or name passed to a call inside a read call’s closure over that value (as 0.29.324 did, and wider; 0.29.325’s narrower rule missed a closure parameter passed under another name). A later <code class="docutils literal notranslate"><span class="pre">buildFileName</span> <span class="pre">-=</span> <span class="pre">..</span></code>, <code class="docutils literal notranslate"><span class="pre">invokeMethod('setBuildFileName',</span> <span class="pre">..)</span></code> or <code class="docutils literal notranslate"><span class="pre">metaClass.setProperty(..)</span></code> may override a decided name. The trust of the real settings files measured is unchanged.</p></li>
+</ul>
+</li>
+</ul>
 <p><strong>0.29.325: the sixth round of that review, fixed. No new table or column, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. Some Gradle rows change at each repository’s next analysis.</strong></p>
 <ul class="simple">
 <li><p><strong>Gradle</strong> (checked against Gradle 9.9.3, offline).</p>

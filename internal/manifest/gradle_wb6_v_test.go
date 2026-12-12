@@ -150,26 +150,27 @@ func TestWB6V4EntryWritesByNameSubscriptOrScopeUntrustTheNames(t *testing.T) {
 	})
 }
 
-// V-5 and what must still work: a dotted write in a held list's read
+// V-5, reverted in round 7 (Y-1): a dotted write in a held list's read
 // closure whose root is not the closure's parameter (mods.each {
-// gradle.ext.seen = it }, W05) changes no entry of the list: Gradle 9.9.3
-// reads a/a.gradle (or-v3.txt W05), as 0.29.323 did. A Kotlin read of a
-// gradle.properties name with no write (X03, a/a.gradle.kts; the
-// property("libv") row is not given, as in 0.29.323), a dotted write in such
-// a closure under a named parameter whose root is not that parameter, and
-// hibernate's settings.ext.find(name) (a read;
+// gradle.ext.seen = it }, W05; Gradle 9.9.3 reads a/a.gradle, or-v3.txt
+// W05) untrusts the settings again, as in 0.29.324: the model of a
+// closure's parameters missed every alias (WB/r7-Y/or-y1.txt), and the
+// broad rule is back (a lost gain, 0 in the corpus). What must still work:
+// a Kotlin read of a gradle.properties name with no write (X03,
+// a/a.gradle.kts; the property("libv") row is not given, as in 0.29.323)
+// and hibernate's settings.ext.find(name) (a read;
 // r29/real/hibernate_hibernate-orm) keep the settings trusted.
 func TestWB6V5ReadsAndOtherWritesInAReadClosureKeepTheNamesTrusted(t *testing.T) {
 	wb2hCheck(t, []wb2hCase{
 		{name: "W05_held_scalar_each_closure_dotted", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.n = 'a.gradle'\ndef mods = ['a']\nmods.each { include it }\nmods.each { gradle.ext.seen = it }\nproject(':a').buildFileName = n\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
-			want:     map[string]string{"a/a.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "a/z.gradle": "-"}},
+			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
 		{name: "X03_kt_control_props", settingsFile: "settings.gradle.kts", settings: "rootProject.name=\"p\"\ninclude(\"a\")\nval bn: String by settings\nproject(\":a\").buildFileName = bn\n", props: "libv=1.0\nbn=a.gradle.kts\n",
 			projects: []string{"a/a.gradle.kts", "a/z.gradle.kts"},
 			want:     map[string]string{"a/a.gradle.kts": "com.example:lib:1.0/", "a/z.gradle.kts": "-"}},
 		{name: "v5_named_param_other_dotted", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.n = 'a.gradle'\ndef mods = ['a']\nmods.each { m -> gradle.ext.seen = m }\ninclude 'a'\nproject(':a').buildFileName = n\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
-			want:     map[string]string{"a/a.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "a/z.gradle": "-"}},
+			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
 		{name: "v5_ext_find_name", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef settingName = 'x'\nString overridden = settings.ext.find(settingName)\ninclude 'a'\nproject(':a').buildFileName = 'a.gradle'\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
 			want:     map[string]string{"a/a.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "a/z.gradle": "-"}},
@@ -186,9 +187,9 @@ func TestWB6V5ReadsAndOtherWritesInAReadClosureKeepTheNamesTrusted(t *testing.T)
 // (it, f04 and f08; e, f07: a/z.gradle) untrust the settings. The accepted
 // cost of V-1's broad rule: a for-in over a held list (f03) untrusts too,
 // where Gradle reads a/a.gradle and b/b.gradle (the children loop's names
-// are then not read: 0.29.316's answer). A closure's parameter is bound only
-// inside it: a later closure's write through the same name, there not a
-// parameter, changes no entry (g02: a/a.gradle).
+// are then not read: 0.29.316's answer). g02 (Gradle 9.9.3 reads
+// a/a.gradle) untrusts since round 7's revert of V-5 (Y-1): a dotted write
+// in a read closure over a held name, whatever its root.
 func TestWB6VFixerShapes(t *testing.T) {
 	wb2hCheck(t, []wb2hCase{
 		{name: "g01_gs_binding_putAll", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.n = 'a.gradle'\nprintln \"${binding.variables.putAll([n: 'z.gradle'])}\"\ninclude 'a'\nproject(':a').buildFileName = n\n",
@@ -196,7 +197,7 @@ func TestWB6VFixerShapes(t *testing.T) {
 			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
 		{name: "g02_param_scope_ends", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.n = 'a.gradle'\ndef mods = ['a']\nmods.each { gradle -> println gradle.toString() }\nmods.each { gradle.ext.seen = it }\ninclude 'a'\nproject(':a').buildFileName = n\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
-			want:     map[string]string{"a/a.gradle": "com.example:lib:1.0/ com.example:other:1.0/", "a/z.gradle": "-"}},
+			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
 		{name: "f01_getBinding_variables_n", settingsFile: "settings.gradle", settings: "rootProject.name='p'\next.n = 'a.gradle'\ngetBinding().variables.n = 'z.gradle'\ninclude 'a'\nproject(':a').buildFileName = n\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},
 			want:     map[string]string{"a/a.gradle": "FAIL", "a/z.gradle": "-"}},
@@ -215,33 +216,10 @@ func TestWB6VFixerShapes(t *testing.T) {
 	})
 }
 
-// gradleClosureParams' edges (V-4, V-5): the names before a closure's ->,
-// it when none is written, not known past gradleParamTokens.
+// A long parameter list (V-4, V-5's gradleClosureParams, removed in round
+// 7 with the model of parameters): a dotted write in its closure is an
+// entry's, as 0.29.324 read any dotted write there.
 func TestWB6VClosureParams(t *testing.T) {
-	long := "{ " + strings.Repeat("p, ", gradleParamTokens) + "q -> }"
-	for _, c := range []struct {
-		src   string
-		want  string
-		known bool
-	}{
-		{"{ e -> e.value = 1 }", "e", true},
-		{"{ k, v -> }", "k v", true},
-		{"{ (k, v) -> }", "k v", true},
-		{"{ Map.Entry<String, String> e -> }", "Map.Entry String String e", true},
-		{"{\n  e ->\n }", "e", true},
-		{"{ it.value = 1 }", "it", true},
-		{"{ include it }", "it", true},
-		{"{ -> }", "it", true},
-		{long, "", false},
-	} {
-		toks := gradleTokens(c.src)
-		got, known := gradleClosureParams(toks, 0)
-		if strings.Join(got, " ") != c.want || known != c.known {
-			t.Errorf("%q: %q (known %v); want %q (known %v)", c.src, got, known, c.want, c.known)
-		}
-	}
-	// A parameter list past the bound binds every name: a dotted write in
-	// its closure is an entry's, as 0.29.324 read any dotted write there.
 	wb2hCheck(t, []wb2hCase{
 		{name: "v5_params_past_the_bound", settingsFile: "settings.gradle", settings: "rootProject.name='p'\ndef cfg = [a: 'a.gradle']\ncfg.inject(0) { " + strings.Repeat("Object ", gradleParamTokens) + "acc, e -> e.value = 'z.gradle'; acc }\ninclude 'a'\nproject(':a').buildFileName = cfg.a\n",
 			projects: []string{"a/a.gradle", "a/z.gradle"},

@@ -166,6 +166,22 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.327: the eighth round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - Build files with many unclosed annotations, and `plugins {}` entries whose statement leaves a bracket open, are read in linear time; before, a crafted file could exhaust the analysis step's CPU limit and lose the repository's whole manifest pass. Such an entry is not read, and its project is taken to apply a plugin of the build's own logic. Settings shapes whose lists, interpolations or project mentions cost super-linear time or memory are now charged against the work bound, so a crafted settings file stops at it.
+  - A child's versionless plugin entry takes `pluginManagement`'s version where the root passes a property named like a request function as its version (`id("y") version libs.versions.kotlin`), and where an included library build nests projects but holds no script plugin. An included build's script plugin two or more levels down withholds the version however its settings include that project.
+  - Settings that give a held list or map to a read call through a safe or continued chain (`cfg?.each(f)`), parentheses, a ternary or a command expression read custom build-file names as 0.29.316 did, and a `buildFileName` assignment written over a line break is taken for a write. The trust of the real settings files measured is unchanged.
+
+**0.29.326: the seventh round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - A crafted settings file with a long call name and many arguments is read in linear time; before, it could exhaust the analysis step's CPU limit and lose the repository's whole manifest pass.
+  - An annotation on the same line as a project's `plugins {}` block (`@Suppress("DSL_SCOPE_VIOLATION") plugins {`) no longer hides the block. A plugin request word (`id`, `alias`, `kotlin`, `embeddedKotlin`) anywhere in a plugins entry past its head, in parentheses or inside a string template's `${..}`, withholds a child's versionless plugin version instead of storing the `pluginManagement` version. A `plugins {}` entry nested in another block (the protobuf plugin's `plugins { id("grpc") {} }`) no longer withholds children's versions.
+  - In the settings' `plugins {}`, `this.id(..)` is read as `id(..)`, and `alias`, `kotlin` or `embeddedKotlin` requests withhold a subproject's versionless entry. Where an included build's settings include a nested project path, an include the reader cannot read, a moved `projectDir` or another `includeBuild`, a versionless entry's `pluginManagement` version is withheld.
+  - `new File(rootDir, './x/y').parentFile` is read as `x`, as Java reads it; only a `.parentFile` that strips a `.` or `..` segment leaves the include unread.
+  - Settings that may change a value the reader holds fall back to 0.29.316's reading of custom build-file names for any write, setter, `++`/`--` or name passed to a call inside a read call's closure over that value (as 0.29.324 did, and wider; 0.29.325's narrower rule missed a closure parameter passed under another name). A later `buildFileName -= ..`, `invokeMethod('setBuildFileName', ..)` or `metaClass.setProperty(..)` may override a decided name. The trust of the real settings files measured is unchanged.
+
 **0.29.325: the sixth round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
 
 - **Gradle** (checked against Gradle 9.9.3, offline).

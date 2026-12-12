@@ -4,8 +4,10 @@
 package manifest
 
 import (
+	"errors"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -2828,6 +2830,21 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	ev := b.ev
 	alone := ev.e.alone
 	stmt, next := b.statement(toks, i)
+	if b.unclosed(stmt) {
+		// A bracket of the entry is never closed: its statement runs to the
+		// end of the file, and Gradle refuses the script. The entry is not
+		// read, and the project is marked, as for an entry whose head is
+		// not read (below). Asked of the index, so each such entry costs
+		// O(1): every entry after it begins again inside it, and reading
+		// each to the end (pluginSafeCalls, pluginContinued,
+		// pluginLambdaAsks) was N squared work, charged (the scaling guard,
+		// TestGradleHostileFamiliesScaleLinearly r5-b_head_unclosed: x13.9
+		// for four times the input, where 0.29.316 was linear).
+		if !alone {
+			ev.target.markLogicPlugin()
+		}
+		return
+	}
 	full, _, end := b.pluginContinued(toks, b.pluginSafeCalls(stmt), next)
 	b.pluginSpan = gradlePluginSpan{toks: &toks[0], lo: i, hi: end}
 	if !alone && !ev.target.logicPlugin() && b.pluginLambdaAsks(toks, full, end) {
@@ -3009,41 +3026,57 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	}
 }
 
-// pluginLambdaAsks says whether a lambda inside the plugins {} entry that
-// pluginRow read asks for a plugin (the whole-branch review of 0.29.315 to
-// 0.29.324, round 6, W-3): its statement and continuations (full: a lambda
-// in parentheses, .version(run { .. })) and the lambda its last line ends
-// in (at toks[end], past line ends: .also { }, version run { }). Kotlin
-// runs it then, with the plugins {} block's receiver in reach:
-// id("y") version "1.0".also { id("x") version "1.0" } puts x on the
-// project's classpath as well, and so may a child's plugin be (Gradle
-// 9.9.3 declares the root's x and y and nothing in the child,
-// WB/r6-W/out/oracle-w.txt k01-k06). The entry itself reads as before
-// (its head, pluginHead, its version unread); the project is marked, as
-// for a statement that is no entry (pluginOther), so a child's versionless
-// entry is withheld, never pluginManagement's version. It asks only
-// through the receiver's functions, so a word of the lambda named id,
-// alias, kotlin or embeddedKotlin (this.id: its last part) is the sign.
-// A lambda with none asks for nothing: .also { }, .also { println(it) },
-// version run { "1.0" } leave the child's 2.0 as Gradle declares it
-// (WB/fix14/fx/oracle-n.txt n01, n02, n04-n06, n09; oracle-n2.txt n16,
-// kotlin.io.println); an accessor in it (`java-library`) is one that never
-// marks (pluginOther). Charged by the tokens it looks at, the lambda's
-// once: the entries inside it are no entries of the block (their block
-// is the lambda), so no token is looked at by two entries.
+// pluginLambdaAsks says whether the plugins {} entry that pluginRow read
+// asks for another plugin past its head (the whole-branch review of
+// 0.29.315 to 0.29.324, round 6, W-3; round 7, Z-2): a word of the
+// receiver's functions anywhere in its statement and continuations (full)
+// past its head (pluginHead's id(..), kotlin(..), alias(..), id 'x' or
+// `name`), at any depth, in a lambda (.also { id("x") }, version run { }),
+// in parentheses (version (if (id("x")..) ..), .version(id("x")..),
+// apply (id("x")..)) or in a template's ${..} ("${id("x")..}"); and in the
+// lambda its last line ends in (at toks[end], past line ends: .also { },
+// version run { }). Kotlin runs it then, with the plugins {} block's
+// receiver in reach: id("y") version "1.0".also { id("x") version "1.0" }
+// puts x on the project's classpath as well, and so may a child's plugin
+// be (Gradle 9.9.3 declares the root's x and y and nothing in the child,
+// WB/r6-W/out/oracle-w.txt k01-k06; WB/r7-Z/out/oracle-z.txt l01-l05).
+// The entry itself reads as before (its head, pluginHead, its version
+// unread); the project is marked, as for a statement that is no entry
+// (pluginOther), so a child's versionless entry is withheld, never
+// pluginManagement's version. It asks only through the receiver's
+// functions, so a word named id, alias, kotlin or embeddedKotlin (this.id:
+// its last part) is the sign, outside a lambda only when it is called
+// (round 8, B8-2); a word that only looks like one (a local named id in a
+// lambda, oracle-z.txt l06) withholds as well, an accepted cost (Z-7).
+// An entry with none asks for nothing: .also { }, .also { println(it) },
+// version run { "1.0" }, "${"1.0"}" and wire's "${properties["v"]}" leave
+// the child's 2.0 as Gradle declares it (WB/fix14/fx/oracle-n.txt n01,
+// n02, n04-n06, n09; oracle-n2.txt n16, kotlin.io.println;
+// WB/fix16/fx/oracle-f16.txt l11); an accessor in it (`java-library`) is
+// one that never marks (pluginOther). Charged by the tokens it looks at
+// and the bytes of each template it reads, the lambda's once: the entries
+// inside it are no entries of the block (their block is the lambda), so
+// no token is looked at by two entries.
 func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
 	e := b.ev.e
 	e.charge(len(full))
-	depth := 0
-	for _, t := range full {
+	// Outside a lambda (no brace of the entry's own open) a word asks only
+	// when it is called (gradleRequestCalled): a property whose last part
+	// is a request word (libs.versions.kotlin, Versions.kotlin) is a value
+	// (round 8, B8-2: Gradle 9.9.3 declares the child's 2.0,
+	// WB/r8-B/out/oracle-bb.txt b01, b02, b05-b07). In a lambda, and in a
+	// template, any request word asks, as before (Z-2, Z-7).
+	rest := full[gradlePluginHeadEnd(full):]
+	lambdas := 0
+	for k, t := range rest {
 		switch {
 		case t.kind == 'p' && t.text == "{":
-			depth++
+			lambdas++
 		case t.kind == 'p' && t.text == "}":
-			if depth > 0 {
-				depth--
-			}
-		case depth > 0 && gradlePluginRequestWord(t):
+			lambdas--
+		case gradleTemplateAsks(e, t):
+			return true
+		case gradlePluginRequestWord(t) && (lambdas > 0 || gradleRequestCalled(rest, k)):
 			return true
 		}
 	}
@@ -3055,7 +3088,7 @@ func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
 	if k >= len(toks) || toks[k].kind != 'p' || toks[k].text != "{" {
 		return false
 	}
-	depth = 0
+	depth := 0
 	for ; k < len(toks); k++ {
 		t := toks[k]
 		switch {
@@ -3065,8 +3098,289 @@ func (b *gradleBuild) pluginLambdaAsks(toks, full []gradleTok, end int) bool {
 			if depth--; depth == 0 {
 				return false
 			}
-		case gradlePluginRequestWord(t):
+		case gradlePluginRequestWord(t) || gradleTemplateAsks(e, t):
 			return true
+		}
+	}
+	return false
+}
+
+// gradleRequestCalled says whether the request word at toks[k] is called:
+// the next token that is no line end is a parenthesis (id(, this.id(,
+// kotlin(, alias(, embeddedKotlin(; a line end between is taken for a call,
+// an honest hold), or the word is id and a string follows (Groovy's
+// id 'x'). Each line end is passed by the one word before it: linear in
+// toks, under pluginLambdaAsks's charge.
+func gradleRequestCalled(toks []gradleTok, k int) bool {
+	j := k + 1
+	for j < len(toks) && toks[j].kind == 'n' {
+		j++
+	}
+	if j >= len(toks) {
+		return false
+	}
+	return (toks[j].kind == 'p' && toks[j].text == "(") || (toks[k].text == "id" && toks[j].kind == 's')
+}
+
+// gradleTemplateAsks says whether t, a double-quoted string, holds a
+// ${..} whose code has a word of a plugins {} block's receiver
+// (gradlePluginRequestWord), in a template of a string inside it too
+// (round 7, Z-2: version "${id("x").version("1.0").let { "1.0" }}"). A
+// template with none (wire's "${properties["wireVersion"]}") asks for
+// nothing, and a single-quoted string or one with no "${" has no code.
+// One pass over the text with a stack of what each level is (a string's
+// text, or a template's code with its open braces), so nested templates
+// cost their length once (a re-scan per level was the depth times the
+// length: 100 entries of 2,000 nested templates went past the work
+// bound, WB/fix16/hostile/h1_nested_tmpl); charged by the bytes.
+func gradleTemplateAsks(e *gEval, t gradleTok) bool {
+	if t.kind != 's' || !t.interp || !strings.Contains(t.text, "${") {
+		return false
+	}
+	if !e.charge(len(t.text)) {
+		return false // past the work bound (e.over): the evaluation ends
+	}
+	src := t.text
+	// levels: -1 a string's text; n >= 0 a template's code with n braces
+	// open inside it. The token's own text is a string's.
+	levels := []int{-1}
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		top := len(levels) - 1
+		if levels[top] < 0 {
+			switch {
+			case c == '\\':
+				i++
+			case c == '$' && i+1 < len(src) && src[i+1] == '{':
+				levels = append(levels, 0)
+				i++
+			case c == '"' && top > 0:
+				levels = levels[:top] // the string inside a template ends
+			}
+			continue
+		}
+		switch {
+		case c == '"':
+			levels = append(levels, -1)
+		case c == '\'':
+			// A character or a single-quoted string: no template in it.
+			for i++; i < len(src) && src[i] != '\''; i++ {
+				if src[i] == '\\' {
+					i++
+				}
+			}
+		case c == '{':
+			levels[top]++
+		case c == '}' && levels[top] == 0:
+			levels = levels[:top]
+		case c == '}':
+			levels[top]--
+		case gradleIdentStart(c):
+			j := i + 1
+			for j < len(src) && (gradleIdentPart(src[j]) || (src[j] == '.' && j+1 < len(src) && gradleIdentStart(src[j+1]))) {
+				j++
+			}
+			if gradlePluginRequestWord(gradleTok{kind: 'i', text: src[i:j]}) {
+				return true
+			}
+			i = j - 1
+		case c >= '0' && c <= '9':
+			// A number, as gradleTokens reads one (1id is no word id).
+			for i+1 < len(src) && (gradleIdentPart(src[i+1]) || src[i+1] == '.') {
+				i++
+			}
+		}
+	}
+	return false
+}
+
+// gradlePluginHeadEnd is how many tokens of the plugins {} entry stmt its
+// head takes: `name`, id(..), kotlin(..), embeddedKotlin(..), alias(..)
+// (a word and its parenthesised argument) or id 'x'; 0 when stmt starts
+// with none of these. The one reader of the head's extent, for pluginHead
+// and pluginLambdaAsks.
+func gradlePluginHeadEnd(stmt []gradleTok) int {
+	end := 0
+	switch {
+	case len(stmt) >= 2 && stmt[0].kind == 'p' && stmt[0].text == "`":
+		for end = 1; end < len(stmt) && !(stmt[end].kind == 'p' && stmt[end].text == "`"); end++ {
+		}
+		end++
+	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "(":
+		depth := 0
+		for end = 1; end < len(stmt); end++ {
+			if stmt[end].kind == 'p' && stmt[end].text == "(" {
+				depth++
+			} else if stmt[end].kind == 'p' && stmt[end].text == ")" {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		end++
+	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 's':
+		end = 2
+	}
+	return min(end, len(stmt))
+}
+
+// gradleAnnotationEnd is the index after the annotation that starts at
+// toks[i] (@name, @name(..), @target:name(..); a dotted name is one
+// token), or i when there is none there or it is cut off before hi
+// (round 7, Z-1: @Suppress("DSL_SCOPE_VIOLATION") plugins { on one line
+// hid the block from the first phase, whose statement head was the "@").
+// The first phase looks past it to find the script's buildscript {} and
+// plugins {} blocks. The second walk does not: there the annotated block
+// is walked as a block of no name, which reads nothing of it (a mutant
+// that looked past it there changed no row, WB/fix16/mutants.txt M2), and
+// an annotated local stays unread (Groovy's @Field makes a script field
+// Gradle 9.9.3 fails to read, WB/fix16/fx/oracle-f16e.txt g17).
+//
+// The scan of the parentheses is charged up to hi BEFORE it runs, so hi is
+// the caller's bound on it: the first phase hands the place after the
+// parenthesis's partner, or after the parenthesis itself when nothing
+// closes it (gradleIndex.annotationEnd), and the charge is then the tokens
+// the walk passes. Past the work bound: none (i), and the walk ends
+// (e.over).
+func gradleAnnotationEnd(e *gEval, toks []gradleTok, i, hi int) int {
+	if i >= hi || toks[i].kind != 'p' || toks[i].text != "@" {
+		return i
+	}
+	j := i + 1
+	if j < hi && toks[j].kind == 'i' && j+2 < hi && toks[j+1].kind == 'p' && toks[j+1].text == ":" && toks[j+2].kind == 'i' {
+		j += 2 // @file:Suppress, @get:JvmName: the use-site target
+	}
+	if j >= hi || toks[j].kind != 'i' {
+		e.charge(1 + j - i)
+		return i
+	}
+	j++
+	if j < hi && toks[j].kind == 'p' && toks[j].text == "(" {
+		if !e.charge(1 + hi - i) {
+			return i // past the work bound (e.over): the walk ends
+		}
+		depth := 0
+		k := j
+		for ; k < hi; k++ {
+			if toks[k].kind == 'p' && toks[k].text == "(" {
+				depth++
+			} else if toks[k].kind == 'p' && toks[k].text == ")" {
+				if depth--; depth == 0 {
+					break
+				}
+			}
+		}
+		if k >= hi {
+			return i // cut off: no annotation the walks can pass
+		}
+		return k + 1
+	}
+	e.charge(j - i)
+	return j
+}
+
+// annotationEnd is gradleAnnotationEnd for the annotation at toks[i] of
+// the file x indexes, up to the file's end. The annotation's parenthesis
+// is the first within the four tokens of its head past the "@" (name, or
+// target : name); its partner comes from the index (partner, by its place
+// in flat), so the scan is handed the place after the partner, or after
+// the parenthesis alone when nothing closes it: a cut-off annotation costs
+// its head, not the rest of the file (the whole-branch review of 0.29.315
+// to 0.29.326, round 8, C8-1: N lines of @a( scanned to the end from each
+// line, N squared, and from 20,000 lines the file was refused at the work
+// bound where head325 read it). A parenthesis past the annotation's head
+// (@a b(, @a NEWLINE () is handed as a bound past the annotation's end,
+// which the scan never reaches. The partner's place in toks is found by
+// halving pos (log of the file, under the head's charge).
+func (x *gradleIndex) annotationEnd(e *gEval, i int) int {
+	toks := x.toks
+	hi := len(toks)
+	for k := i + 1; k < hi && k <= i+4; k++ {
+		if toks[k].kind != 'p' || toks[k].text != "(" {
+			continue
+		}
+		hi = k + 1
+		if p := int(x.partner[x.pos[k]]); p >= 0 {
+			hi = sort.Search(len(toks), func(t int) bool { return int(x.pos[t+1]) > p }) + 1
+		}
+		break
+	}
+	return gradleAnnotationEnd(e, toks, i, hi)
+}
+
+// gradleSettingsMoveProjects says whether an included build's settings
+// (content) may put a project outside the build's own directory, where
+// the walk for nested script plugins does not look (includedSettingsNested;
+// the whole-branch review of 0.29.315 to 0.29.326, round 8, B8-3): a
+// project directory set (projectDir) or a build it includes itself
+// (includeBuild). Every other project of the build lies under its
+// directory at the path its include names, however the include is
+// written (a loop, an applied script: B8-4), and the walk finds its
+// scripts. Any mention counts (a comment, a read: an honest hold). One
+// charged pass over the bytes, no tokens (C8-2: the settings were
+// tokenized again and charged twice).
+func gradleSettingsMoveProjects(e *gEval, content string) bool {
+	if !e.charge(len(content)) {
+		return true
+	}
+	return strings.Contains(content, "projectDir") || strings.Contains(content, "includeBuild")
+}
+
+// includedNestedScript walks the included build at dir (gradleWalk: one
+// pass, each name charged its steps from the clone's root, links not
+// followed, as findScriptPlugins's listings do not follow them; past the
+// work bound the walk stops and the evaluation ends, e.over) for a script
+// plugin whose project directory, the path before its src/main/groovy or
+// src/main/kotlin, is two or more levels below dir. A hidden directory is
+// passed over (.git, .gradle: no project's), and a directory that cannot
+// be listed is taken to hold one (an honest hold, SR-5). It stops at the
+// first (errGradleWalkStop ends the walk).
+func (e *gEval) includedNestedScript(dir string) bool {
+	found := false
+	e.t.gradleWalk(dir, func(p string, isDir bool, err error) error {
+		if err != nil {
+			found = true
+			return errGradleWalkStop
+		}
+		rel, rerr := filepath.Rel(dir, p)
+		if rerr != nil || rel == "." {
+			return nil
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		if isDir {
+			if strings.HasPrefix(parts[len(parts)-1], ".") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if gradleNestedScriptPath(parts) {
+			found = true
+			return errGradleWalkStop
+		}
+		return nil
+	})
+	return found
+}
+
+// errGradleWalkStop ends a gradleWalk early: the answer is known.
+var errGradleWalkStop = errors.New("gradle walk: answered")
+
+// gradleNestedScriptPath says whether parts, a file's path below an
+// included build's directory, is a precompiled script plugin of a project
+// two or more levels down: the first src/main/groovy (a *.gradle below it)
+// or src/main/kotlin (a *.gradle.kts) of the path follows two names or
+// more.
+func gradleNestedScriptPath(parts []string) bool {
+	name := parts[len(parts)-1]
+	for k := 0; k+3 < len(parts); k++ {
+		if parts[k] != "src" || parts[k+1] != "main" {
+			continue
+		}
+		switch parts[k+2] {
+		case "groovy":
+			return k >= 2 && strings.HasSuffix(name, ".gradle")
+		case "kotlin":
+			return k >= 2 && strings.HasSuffix(name, ".gradle.kts")
 		}
 	}
 	return false
@@ -3120,6 +3434,15 @@ func (b *gradleBuild) pluginEntry(toks []gradleTok, i int, head string) {
 		b.plugin(toks, i)
 	}
 	b.pluginRow(toks, i)
+}
+
+// unclosed says whether stmt, a statement the index handed out, leaves a
+// bracket open at its end (the index's depth after it is greater than
+// before it): it ran to the end of the file. O(1); false for a statement
+// not of the index.
+func (b *gradleBuild) unclosed(stmt []gradleTok) bool {
+	at, ok := b.idx.place(stmt)
+	return ok && b.idx.depth[at+len(stmt)] > b.idx.depth[at]
 }
 
 // pluginOwn says whether a statement of the plugins {} block being walked
@@ -3341,29 +3664,9 @@ func (b *gradleBuild) pluginSafeCalls(stmt []gradleTok) []gradleTok {
 // none of these or its head is not read; gradlePluginRequest, the one
 // reader of the form, reads it. Charged by the head's length.
 func (b *gradleBuild) pluginHead(stmt []gradleTok) gradlePluginReq {
-	end := 0
-	switch {
-	case len(stmt) >= 2 && stmt[0].kind == 'p' && stmt[0].text == "`":
-		for end = 1; end < len(stmt) && !(stmt[end].kind == 'p' && stmt[end].text == "`"); end++ {
-		}
-		end++
-	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 'p' && stmt[1].text == "(":
-		depth := 0
-		for end = 1; end < len(stmt); end++ {
-			if stmt[end].kind == 'p' && stmt[end].text == "(" {
-				depth++
-			} else if stmt[end].kind == 'p' && stmt[end].text == ")" {
-				if depth--; depth == 0 {
-					break
-				}
-			}
-		}
-		end++
-	case len(stmt) >= 2 && stmt[0].kind == 'i' && stmt[1].kind == 's':
-		end = 2
-	}
+	end := gradlePluginHeadEnd(stmt)
 	b.ev.e.charge(1 + end)
-	if end == 0 || end > len(stmt) {
+	if end == 0 {
 		return gradlePluginReq{}
 	}
 	return gradlePluginRequest(stmt[:end])
@@ -3480,7 +3783,10 @@ func (b *gradleBuild) pluginSettingsVersion(id string) (version, reason string) 
 	// e.pmOverrides: a resolution strategy anywhere in the settings (an
 	// applied script, a dotted statement, a hook) overrides this version
 	// as it does a written one (review of 0.29.317, round 11, R11-1).
-	if pv, given := e.pmPlugins[id]; given && pv.known && !e.pmOverrides && !classpathAbove && !e.settingsClasspath && !e.buildLogicClasspath() {
+	// e.includeNested: an included build may hold a script plugin of this
+	// id deeper than the reader looks (gradleIncludesNested; round 7, Z-4):
+	// then Gradle declares no marker. Withheld.
+	if pv, given := e.pmPlugins[id]; given && pv.known && !e.pmOverrides && !classpathAbove && !e.settingsClasspath && !e.includeNested && !e.buildLogicClasspath() {
 		return pv.v, ""
 	}
 	return "", model.VersionReasonValueNotRead

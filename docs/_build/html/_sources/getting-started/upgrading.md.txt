@@ -174,6 +174,12 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.331: the commit resolver fills the GitHub profile on a database hit. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- When the commit resolver finds a commit's author in the database by e-mail, it now copies the GitHub avatar, profile URLs, node id and type from the identity row of the same GitHub account into the row's empty columns, once per row per run, when the row's avatar or node id is empty. Before, only an author whose row the resolver wrote got them, and since 0.29.236 more authors are found in the database (a `data-test` collection of sunpy lost two avatars of 266).
+- The copy never writes a soft-deleted contributor row, and never changes a value already stored.
+- Existing rows are filled when the commit resolver next meets an unresolved commit of that author; there is no backfill step. A row whose commits are all resolved already is not filled by this release; a later write of the same account by the issue and pull-request collection can still fill it.
+
 **0.29.330: text and one test. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - Every read-only `psql` check the deploy ladder prints from 0.29.236 on carries `PGOPTIONS='-c statement_timeout=15min'`, including the checks carried from earlier releases. The VACUUM step does not.

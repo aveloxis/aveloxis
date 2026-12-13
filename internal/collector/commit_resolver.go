@@ -71,6 +71,14 @@ type CommitResolver struct {
 	// runs, since it can answer for a commit the email search never could.
 	// Never persisted; the next run retries.
 	transient map[string]bool
+	// profileCopied: the contributor rows whose mirror profile this run has
+	// already asked the store to copy from the account's identity row
+	// (FillGitHubMirrorProfile on a database hit, UpsertContributorFull for
+	// a row it wrote), so that a row is asked once per run however many of
+	// its commits and addresses the caches replay (0.29.331). Never
+	// persisted: a later run asks again only for a row it meets on another
+	// unresolved commit (GetUnresolvedCommits reads only unstamped commits).
+	profileCopied map[string]bool
 
 	// bareClone is the repository's bare clone (the facade's, whose HEAD is
 	// the default branch it walks); defaultBranch is that branch's commit
@@ -237,6 +245,13 @@ type ResolveResult struct {
 	// soft-deleted the contributor they named since they were cached
 	// (syncCaches; review 25, H2).
 	CachedRowsMergedAway int
+	// ProfileCopyChecks: the database hits whose row this run asked the
+	// store to copy the account's profile onto (FillGitHubMirrorProfile, at
+	// most one statement per contributor row per run; 0.29.331). It counts
+	// statements sent, not rows filled: a statement that found the mirror
+	// already full, found no identity row of the mirror's number, met a
+	// soft-deleted row or failed wrote nothing, and is counted.
+	ProfileCopyChecks int
 	// AliasesOnMergedRows: alias writes not made because the row was
 	// soft-deleted by a merge meanwhile (review 28, F6).
 	AliasesOnMergedRows int
@@ -522,6 +537,7 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 		"contribs_created", result.ContribsCreated,
 		"contribs_updated", result.ContribsUpdated,
 		"aliases", result.AliasesCreated,
+		"db_hit_profile_copy_checks", result.ProfileCopyChecks,
 		// What attribution by login left (review 17, R17-2): commits whose
 		// login names no one live row, counted, in this one line.
 		"aliases_login_names_no_single_row", result.AliasesNoSingleRow,
@@ -593,6 +609,12 @@ func (r *CommitResolver) resolveOne(ctx context.Context, repoID int64, owner, re
 		r.emailCache[email] = author
 		r.hashCache[cmt.Hash] = author
 		result.ResolvedDBHit++
+		// The row's mirror profile, from the identity row of the account
+		// its mirror names, as the API arm's upsert copies it (0.29.331):
+		// another writer may have given the row its login and number
+		// without it (the staged processor's resolver writes only those),
+		// and the API arm no longer runs for an address the store knows.
+		r.copyProfile(ctx, found.CntrbID, result)
 		return author, false, nil
 	}
 
@@ -837,6 +859,9 @@ func (r *CommitResolver) ensureContributor(ctx context.Context, login string, gh
 	} else {
 		result.ContribsUpdated++
 	}
+	// UpsertContributorFull copied the account's profile onto the row: a
+	// later database hit on it asks nothing more this run.
+	r.markProfileCopied(actualID)
 
 	// Create alias using the actual cntrb_id (may differ from desiredID
 	// if the login already existed under a different UUID).
@@ -848,6 +873,33 @@ func (r *CommitResolver) ensureContributor(ctx context.Context, login string, gh
 		return "", nil
 	}
 	return actualID, nil
+}
+
+// copyProfile asks the store, once per contributor row per run, to copy the
+// profile of the GitHub account the row's mirror names into its empty mirror
+// columns (db.FillGitHubMirrorProfile: backfillGHColumns, the one writer of
+// that copy). The store logs a failure and the resolution goes on; the
+// commit is still stamped resolved, so a later run asks again only when it
+// meets another unresolved commit of the row.
+func (r *CommitResolver) copyProfile(ctx context.Context, cntrbID string, result *ResolveResult) {
+	if cntrbID == "" || r.profileCopied[cntrbID] {
+		return
+	}
+	r.markProfileCopied(cntrbID)
+	r.store.FillGitHubMirrorProfile(ctx, cntrbID)
+	result.ProfileCopyChecks++
+}
+
+// markProfileCopied records that the row's profile copy was asked for this
+// run. The map is made on first use (a read of a nil map answers false).
+func (r *CommitResolver) markProfileCopied(cntrbID string) {
+	if cntrbID == "" {
+		return
+	}
+	if r.profileCopied == nil {
+		r.profileCopied = make(map[string]bool)
+	}
+	r.profileCopied[cntrbID] = true
 }
 
 // commitEpochCheckEvery is how many commits the run resolves between two

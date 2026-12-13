@@ -195,8 +195,19 @@ func TestTheContentionMixWithTwoCollectorProcesses(t *testing.T) {
 							}
 							return fmt.Errorf("process %d canonical: %w", pi, err)
 						}
-						owner := pathsText(t, store, `SELECT COALESCE((SELECT cntrb_id::text FROM aveloxis_data.contributors_aliases WHERE alias_email=$1), '')`, addr)
-						if owner != "" && !rowIsLive(t, store, owner) {
+						// The owner and its liveness in ONE statement, so one
+						// snapshot: a merge repoints the loser's aliases and
+						// soft-deletes it in one transaction, so an alias on a
+						// dead row in one snapshot is real. Two reads (the owner,
+						// then rowIsLive) let a merge commit between them and read
+						// the alias's old, now dead owner: a false alarm the
+						// round-end check (one statement) never saw (0.29.331,
+						// about 1 run in 10 under load, on 0.29.330 as well).
+						deadOwner := pathsText(t, store, `SELECT COALESCE((SELECT a.cntrb_id::text
+							FROM aveloxis_data.contributors_aliases a
+							JOIN aveloxis_data.contributors c ON c.cntrb_id = a.cntrb_id
+							WHERE a.alias_email = $1 AND COALESCE(c.cntrb_deleted, 0) <> 0), '')`, addr)
+						if deadOwner != "" {
 							if liveBefore {
 								bump("alias-on-dead-row(merge-around-write)", 1)
 							} else {

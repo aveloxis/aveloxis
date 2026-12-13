@@ -677,6 +677,11 @@ func (s *PostgresStore) UpsertContributorFull(ctx context.Context, cntrbID, logi
 // holds no number gets nothing from here (the batch upsert fills it under
 // the mirror rule). Platform 1, a literal: the gh_* mirror is github.com's
 // account and no other server's (0.30.0's mirror rule, summary/77).
+//
+// A soft-deleted row is never written (0.29.331), in the statement's own
+// WHERE so that a merge that soft-deleted the row while this statement
+// waited for its lock is seen: a merge's loser is no attribution target,
+// and the alias and canonical writes refuse it as well.
 func (s *PostgresStore) backfillGHColumns(ctx context.Context, cntrbID string) {
 	// v0.25.36: error captured + logged. This ran as a bare Exec for
 	// years — a failed backfill UPDATE (constraint, connection blip)
@@ -694,6 +699,7 @@ func (s *PostgresStore) backfillGHColumns(ctx context.Context, cntrbID string) {
 		  AND c.cntrb_id = $1::uuid
 		  AND ci.platform_id = 1
 		  AND ci.platform_user_id = c.gh_user_id
+		  AND COALESCE(c.cntrb_deleted, 0) = 0
 		  AND (c.gh_node_id IS NULL OR c.gh_node_id = ''
 		    OR c.gh_avatar_url IS NULL OR c.gh_avatar_url = '')`,
 		cntrbID)
@@ -705,6 +711,27 @@ func (s *PostgresStore) backfillGHColumns(ctx context.Context, cntrbID string) {
 			s.logger.Warn("backfillGHColumns failed", "cntrb_id", cntrbID, "error", err)
 		}
 	}
+}
+
+// FillGitHubMirrorProfile copies the profile of the GitHub account a live
+// contributor's mirror describes (its gh_user_id) from that account's
+// identity row into the row's empty gh_node_id, gh_avatar_url, gh_url,
+// gh_html_url and gh_type: backfillGHColumns, the one writer of that copy,
+// for the commit resolver's database hit (0.29.331). UpsertContributorFull
+// runs the same copy after every row it writes; a commit whose address names
+// a row the store already holds wrote nothing before, so a row another
+// writer gave a login and a number (the staged processor's resolver writes
+// those, not the profile) kept an empty avatar and empty profile urls.
+//
+// It fills nothing for a row whose mirror holds no number, from an identity
+// row of another number, or on a soft-deleted row; it never writes gh_login
+// or gh_user_id; a stored value is kept. A failure is logged at WARN (a
+// cancelled context silently) and not returned: a missing mirror profile
+// does not fail the commit's resolution. The commit is still stamped
+// resolved, so a later run copies it only when it meets another unresolved
+// commit of the row.
+func (s *PostgresStore) FillGitHubMirrorProfile(ctx context.Context, cntrbID string) {
+	s.backfillGHColumns(ctx, cntrbID)
 }
 
 // InsertUnresolvedEmail records a commit email that could not be resolved to

@@ -1278,8 +1278,12 @@ paths:
       operationId: advisoryText
       summary: Returns one advisory's own text, whole.
       description: |
-        The vulnerability list carries an excerpt of an advisory's details
-        (2,000 bytes). This route returns the whole text with the
+        The vulnerability list carries an excerpt of an advisory's details:
+        details of up to 2,000 bytes whole; longer ones cut at or just before
+        byte 2,000, at a character boundary so the excerpt stays valid UTF-8
+        (details that are not valid UTF-8 there are cut at byte 2,000), with
+        "..." appended, so an excerpt is at most 2,003 bytes. This route
+        returns the whole text with the
         references, the aliases in the record's order and the record's
         dates. `text_complete` is false for an advisory the store still
         holds as a copy from a finding, or by its identifier alone, which

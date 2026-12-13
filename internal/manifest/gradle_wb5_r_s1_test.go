@@ -257,7 +257,7 @@ func TestWB5S1AnIncludeBuildFormFollowedByMoreIsNotRead(t *testing.T) {
 // followed.
 func TestWB5S1IncludedBuildDirEdges(t *testing.T) {
 	toks := func(src string) []gradleTok {
-		ts := gradleTokens(src)
+		ts := gradleTokens(src, gradleGroovy)
 		if len(ts) > 0 && ts[0].kind == 'p' && ts[0].text == "(" {
 			ts = ts[1:]
 		}

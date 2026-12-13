@@ -1987,10 +1987,16 @@ ran. When no deploy was ever acknowledged, pass the schema stamp (`SELECT
 schema_version FROM aveloxis_ops.schema_meta`, read before the migrate
 moves it) with `--inclusive`, which prints the stamp release's own block as
 well: its steps were never acknowledged either.
-`--inclusive` without `--since` is an error. Consecutive releases with identical steps print as one block
-labelled with the range it covers. When more than one release has steps, a
-header comes first: run `aveloxis stop all`, the migrate and `aveloxis start
-all` **once**, not once per block — the migrate is the strongest any block
+`--inclusive` without `--since` is an error. Consecutive releases print as one block,
+labelled with the range it covers, when they have the same steps or each later release
+says everything the one before it does: since 0.29.207 a release that only prepends notes
+to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
+plain one, or replaces a step it supersedes. A block lists the checks to run before
+the stop step first, and a plain migrate an earlier release needs is carried onto the
+later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+header comes first: run the checks each block lists before its stop step (they read
+the running release's database), then `aveloxis stop all`, the migrate and `aveloxis
+start all` **once**, not once per block — the migrate is the strongest any block
 asks for (a plain `aveloxis migrate` if any block needs one and no later
 release in the range lifts it, as 0.29.61 lifts 0.29.60's; otherwise
 `aveloxis migrate --skip-views`) — then every block's checks, heals and

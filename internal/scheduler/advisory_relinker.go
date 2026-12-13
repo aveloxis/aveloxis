@@ -6,6 +6,7 @@ package scheduler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"time"
@@ -27,6 +28,9 @@ type advisoryRelinkStore interface {
 	NoteRelinkFailure(ctx context.Context, repoID int64, keys []string, fromNewChange bool) error
 	ClearRelinkPending(ctx context.Context, repoID int64, keys []string) error
 	DeleteOwedAdvisoryRows(ctx context.Context, owedIDs []int64) error
+	// DatabaseNow is the database's clock: the pass's start is read from
+	// it, the clock every scan's asked time comes from.
+	DatabaseNow(ctx context.Context) (time.Time, error)
 }
 
 // relinkRepo re-links one repository for the packages in scope and reports
@@ -231,7 +235,14 @@ func advisoryRelinkPass(ctx context.Context, store advisoryRelinkStore, relink r
 	// One pass over this batch: a question OSV answered for one of its
 	// repositories is not asked again for the next that holds the same
 	// package. The clock is read HERE, after the take: see WithRelinkPass.
-	batchCtx := collector.WithRelinkPass(ctx, time.Now())
+	// It is the DATABASE's clock (Copilot's review of PR #264): a cached
+	// answer counts for the pass by the time it was asked, which a scan
+	// reads from the database before its network phase.
+	started, err := store.DatabaseNow(ctx)
+	if err != nil {
+		return false, changed, fmt.Errorf("reading the database clock for the re-link pass: %w", err)
+	}
+	batchCtx := collector.WithRelinkPass(ctx, started)
 	seen := map[string]bool{}
 	var vulnIDs []string
 	owedIDs := make([]int64, 0, len(taken))

@@ -49,6 +49,25 @@ type fakeEnrichStore struct {
 	// lostAt: the source lock's confirmation fails from this one on (1 =
 	// the first); 0 never.
 	lostAt int
+	// handed is the source lock the store last handed out. Every write
+	// must be given it, as the real store's fence needs (db.SourceLock in
+	// sourceLoadTx): a write given anything else fails, so every loader
+	// test also pins that each write carries the load's lock.
+	handed *fakeSourceLock
+}
+
+// errWriteWithoutTheLoadsLock: a write was not given the source lock the
+// load holds.
+var errWriteWithoutTheLoadsLock = errors.New("a write was not given the source lock the load holds")
+
+// fenced is the fake's stand-in for the real store's fence: nil only when
+// held is the lock this store handed out.
+func (f *fakeEnrichStore) fenced(held db.SourceLock) error {
+	if f.handed == nil || held != db.SourceLock(f.handed) {
+		f.note("unfenced")
+		return errWriteWithoutTheLoadsLock
+	}
+	return nil
 }
 
 func newFakeEnrichStore() *fakeEnrichStore {
@@ -66,7 +85,8 @@ func (f *fakeEnrichStore) HoldAdvisorySourceLock(_ context.Context, source strin
 		return nil, false, nil
 	}
 	f.note("lock")
-	return &fakeSourceLock{f: f}, true, nil
+	f.handed = &fakeSourceLock{f: f}
+	return f.handed, true, nil
 }
 
 // fakeSourceLock is the fake store's source lock. lostAt makes the
@@ -102,7 +122,10 @@ func (f *fakeEnrichStore) GetAdvisorySourceState(_ context.Context, source strin
 	return f.state[source], nil
 }
 
-func (f *fakeEnrichStore) RecordAdvisorySourceLoad(_ context.Context, source, stamp string, rows int) error {
+func (f *fakeEnrichStore) RecordAdvisorySourceLoad(_ context.Context, held db.SourceLock, source, stamp string, rows int) error {
+	if err := f.fenced(held); err != nil {
+		return err
+	}
 	f.note("record")
 	st := f.state[source]
 	now := time.Now()
@@ -111,17 +134,26 @@ func (f *fakeEnrichStore) RecordAdvisorySourceLoad(_ context.Context, source, st
 	return nil
 }
 
-func (f *fakeEnrichStore) StartAdvisorySourceHold(context.Context, string) error {
+func (f *fakeEnrichStore) StartAdvisorySourceHold(_ context.Context, held db.SourceLock, _ string) error {
+	if err := f.fenced(held); err != nil {
+		return err
+	}
 	f.note("hold")
 	return nil
 }
 
-func (f *fakeEnrichStore) EndAdvisorySourceHold(context.Context, string) error {
+func (f *fakeEnrichStore) EndAdvisorySourceHold(_ context.Context, held db.SourceLock, _ string) error {
+	if err := f.fenced(held); err != nil {
+		return err
+	}
 	f.note("release-hold")
 	return nil
 }
 
-func (f *fakeEnrichStore) ApplyExploitedSnapshot(_ context.Context, source string, ids []string, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+func (f *fakeEnrichStore) ApplyExploitedSnapshot(_ context.Context, held db.SourceLock, source string, ids []string, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+	if err := f.fenced(held); err != nil {
+		return db.AdvisoryFactLoad{}, err
+	}
 	f.note("snapshot")
 	if f.applyErr != nil {
 		return db.AdvisoryFactLoad{}, f.applyErr
@@ -133,19 +165,28 @@ func (f *fakeEnrichStore) ApplyExploitedSnapshot(_ context.Context, source strin
 	return f.result, nil
 }
 
-func (f *fakeEnrichStore) AddExploitedAssertions(_ context.Context, source string, ids []string) (db.AdvisoryFactLoad, error) {
+func (f *fakeEnrichStore) AddExploitedAssertions(_ context.Context, held db.SourceLock, source string, ids []string) (db.AdvisoryFactLoad, error) {
+	if err := f.fenced(held); err != nil {
+		return db.AdvisoryFactLoad{}, err
+	}
 	f.note("add")
 	f.added[source] = ids
 	return f.result, nil
 }
 
-func (f *fakeEnrichStore) ApplyExploitScores(_ context.Context, scores []model.ExploitScore, date time.Time, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+func (f *fakeEnrichStore) ApplyExploitScores(_ context.Context, held db.SourceLock, scores []model.ExploitScore, date time.Time, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+	if err := f.fenced(held); err != nil {
+		return db.AdvisoryFactLoad{}, err
+	}
 	f.note("scores")
 	f.scores, f.scoreDate, f.guard = scores, date, guard
 	return f.result, nil
 }
 
-func (f *fakeEnrichStore) ApplyCVERecords(_ context.Context, recs []model.CVERecordState) (db.AdvisoryFactLoad, error) {
+func (f *fakeEnrichStore) ApplyCVERecords(_ context.Context, held db.SourceLock, recs []model.CVERecordState) (db.AdvisoryFactLoad, error) {
+	if err := f.fenced(held); err != nil {
+		return db.AdvisoryFactLoad{}, err
+	}
 	f.note("records")
 	f.records = recs
 	return f.result, nil

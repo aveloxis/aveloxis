@@ -3,7 +3,10 @@
 
 package advisory
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // CVE finds the first CVE identifier in an alias list.
 func CVE(aliases []string) string {
@@ -22,25 +25,19 @@ func CVE(aliases []string) string {
 // real CVSS base-score formula (cvss.go, v0.27.23): records carry the
 // vector, not the number.
 //
-// Vector preference: a v3 vector is chosen over v2, and v2 over v4-only,
-// because v3 and v2 can be scored (BaseScore) while v4's MacroVector
-// scoring is deliberately not implemented. A v4-only record keeps its
-// vector for display and yields score 0 ("no score"), never a guessed
-// number.
+// Vector preference: CVSS_V3, CVSS_V3_1, CVSS_V2, CVSS_V4, and within a type
+// the record's order. The score, the score-derived label and the returned
+// vector are those of the FIRST vector in that order that can be scored
+// (Copilot's review of PR #264, operator 2026-12-12): a v3 vector that says
+// two things (a metric repeated with different values) or is malformed no
+// longer hides a valid v2 vector of the same record. Before, the first
+// vector found was the only one tried. A vector scoring 0.0 (no impact) is
+// scored: it is the answer. When none can be scored (v4 only, or every
+// vector invalid) the score is 0 ("no score") and the vector is the first in
+// that order, kept for display as before.
 func SeverityOf(v *Record) (label string, score float64, vector string) {
-	pick := func(types ...string) string {
-		for _, want := range types {
-			for _, s := range v.Severity {
-				if s.Type == want {
-					return s.Score
-				}
-			}
-		}
-		return ""
-	}
-	vector = pick("CVSS_V3", "CVSS_V3_1", "CVSS_V2", "CVSS_V4")
-	if sc, ok := BaseScore(vector); ok {
-		score = sc
+	vector, score, scored := pickVector(v.Severity)
+	if scored {
 		label = ScoreLabel(score)
 	}
 	if dbLabel := strings.ToUpper(v.DatabaseSpecific.Severity); dbLabel != "" {
@@ -53,6 +50,30 @@ func SeverityOf(v *Record) (label string, score float64, vector string) {
 		return "UNKNOWN", score, vector
 	}
 	return label, score, vector
+}
+
+// vectorPreference is the order SeverityOf tries a record's vectors in.
+var vectorPreference = []string{"CVSS_V3", "CVSS_V3_1", "CVSS_V2", "CVSS_V4"}
+
+// pickVector is SeverityOf's choice: the first vector, in vectorPreference
+// and then record order, that BaseScore can score, with its score; else the
+// first vector in that order, unscored.
+func pickVector(severities []Severity) (vector string, score float64, scored bool) {
+	first := ""
+	for _, want := range vectorPreference {
+		for _, s := range severities {
+			if s.Type != want {
+				continue
+			}
+			if sc, ok := BaseScore(s.Score); ok {
+				return s.Score, sc, true
+			}
+			if first == "" {
+				first = s.Score
+			}
+		}
+	}
+	return first, 0, false
 }
 
 // ScoreLabel is the severity label of a CVSS base score.
@@ -93,17 +114,41 @@ func VersionRange(affected []Affected, pkgName string) (fixed, introduced string
 }
 
 // DetailsExcerptBytes is where a finding list cuts an advisory's details:
-// the excerpt is the first 2,000 bytes and the suffix "...", as the copy on
-// a finding has always been. The full text is the stored advisory's.
+// the excerpt is at most the first 2,000 bytes, cut at the start of a
+// character, and the suffix "...". The full text is the stored advisory's.
 const DetailsExcerptBytes = 2000
 
 // DetailsExcerpt is the excerpt of an advisory's details that a finding
 // carries and a finding list shows. It is the one cut: the scan applies it
 // to the copy it writes on a finding, and the list reader to the stored
 // text.
+//
+// The cut never splits a character (Copilot's review of PR #264): a
+// character that straddles byte 2,000 is left out whole. Before, the cut
+// was the byte, so the excerpt could end in half a character: invalid
+// UTF-8, which the database tracer scrubs to U+FFFD on the way in (so the
+// copy a scan wrote ended "\uFFFD..." and no longer equalled the excerpt
+// computed from the advisory) and which the finding list handed out as it
+// was. Copies written before this fix keep that scrubbed form; the copy
+// check accepts it (db.copyValueEquals).
+//
+// The back-up is bounded by the longest character (utf8.UTFMax bytes):
+// past it no character can straddle the cut, the text is not valid UTF-8
+// there anyway, and the byte cut stands (it is scrubbed where it is
+// stored). platform.TruncateForLog cuts the same way for log attributes;
+// it is not shared: this package imports nothing of Aveloxis outside
+// internal/model and internal/pkgid (record.go), and that one also strips
+// control characters and backs up without a bound.
 func DetailsExcerpt(details string) string {
 	if len(details) <= DetailsExcerptBytes {
 		return details
 	}
-	return details[:DetailsExcerptBytes] + "..."
+	cut := DetailsExcerptBytes
+	for back := 1; back < utf8.UTFMax && !utf8.RuneStart(details[cut]); back++ {
+		cut--
+	}
+	if !utf8.RuneStart(details[cut]) {
+		cut = DetailsExcerptBytes // no character starts in reach: not UTF-8 here
+	}
+	return details[:cut] + "..."
 }

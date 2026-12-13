@@ -51,13 +51,13 @@ func TestASecondRejectedCVEOfARejectedAdvisoryOwesAStamp(t *testing.T) {
 	factCleanup(t, store)
 	ctx := context.Background()
 	advUpsert(t, store, nil, factAdvisory("AVF-45", "2026-01-01T00:00:00Z", "CVE-2098-0451", "CVE-2098-0452"))
-	if _, err := store.ApplyCVERecords(ctx, []model.CVERecordState{{CVEID: "CVE-2098-0451", State: model.CVEStateRejected}}); err != nil {
+	if _, err := store.ApplyCVERecords(ctx, nil, []model.CVERecordState{{CVEID: "CVE-2098-0451", State: model.CVEStateRejected}}); err != nil {
 		t.Fatal(err)
 	}
 	if n := factOwed(t, store, "AVF-45"); n != 1 {
 		t.Fatalf("owed after the first rejected record = %d, want 1", n)
 	}
-	res, err := store.ApplyCVERecords(ctx, []model.CVERecordState{{CVEID: "CVE-2098-0452", State: model.CVEStateRejected}})
+	res, err := store.ApplyCVERecords(ctx, nil, []model.CVERecordState{{CVEID: "CVE-2098-0452", State: model.CVEStateRejected}})
 	if err != nil {
 		t.Fatal(err)
 	}

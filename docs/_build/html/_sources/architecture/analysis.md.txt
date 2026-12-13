@@ -235,7 +235,7 @@ Each stored row also carries the registry-reported `license` (normalized to SPDX
 ## Gradle build files
 
 A Gradle build file is a program, and Aveloxis does not run it: the repositories it reads
-are untrusted. From 0.29.294 the reader follows **Gradle's own evaluation order** and
+are untrusted. From 0.29.295 the reader follows **Gradle's own evaluation order** and
 evaluates every statement whose effect Gradle's code fixes, without running anything. The
 rules below were read in Gradle 9.9.1's source (shipped with the distribution) and checked
 against a running Gradle 9.9.1 by the build-tool harness and a corpus of build trees
@@ -610,17 +610,27 @@ release by release, and the rows they withhold are listed among the known differ
   child's version Gradle declares may be withheld. An annotation on the same line as the
   block (`@Suppress("DSL_SCOPE_VIOLATION") plugins {`) no longer hides it (since 0.29.326).
   Since 0.29.327 a `plugins {}` entry whose statement leaves a bracket open is not read;
-  since 0.29.328, when its head is readable it keeps its row with the version withheld (a
-  tokenizer misread, such as a Kotlin nested block comment, can leave a bracket open), and
-  only an entry whose head cannot be read takes the project to apply a plugin of the
-  build's own logic. A request through a function reference (`map(this::id)`,
+  since 0.29.328, when its head is readable it keeps its row with the version withheld, and
+  since 0.29.329 the project is taken to apply a plugin of the build's own logic whether or
+  not the head reads (since 0.29.329 an entry is left open only by a script Gradle refuses,
+  or by a lexer misread such as a brace inside a string nested in a template: see the
+  lexing note below). A line that begins inside an earlier entry's brackets is part of
+  that entry, not an entry of its own (since 0.29.329). A request through a function reference (`map(this::id)`,
   `(this::id)("x")`) counts as a request (since 0.29.328).
+- Each Gradle file is lexed in its own language (since 0.29.329): in a Kotlin script
+  (`.gradle.kts`) or a `buildSrc` Kotlin source (`.kt`) block comments nest, as Kotlin's do;
+  in a Groovy script and in Groovy or Java sources a block comment ends at its first `*/`.
+  Before, a nested Kotlin block comment ended early, so a declaration commented out inside
+  it could give a row and one after it could be lost.
 - In the settings' own `plugins {}`, `this.id(..)` is read as `id(..)`, and an `alias`,
   `kotlin` or `embeddedKotlin` request withholds a subproject's versionless entry (since
   0.29.326). For an included build, the reader walks its directory tree (since 0.29.328
-  with its own budget per reading, never charged to the evaluation: past the budget, at a
-  symbolic link, or at a directory it cannot list, it assumes such a plugin may exist; the
-  build is never refused for the walk): a versionless entry's `pluginManagement` version is withheld when a
+  with its own budget per reading, never charged to the evaluation: past the budget, or at
+  a directory it cannot list, it assumes such a plugin may exist; the build is never
+  refused for the walk; since 0.29.329 a link to a file is followed and judged by its own
+  path, and a link to a directory is not followed: the build is then taken to possibly
+  define such a plugin, as it is for a link to a file that is dangling, leads outside the
+  clone (or has an absolute target) or passes through more than 8 links): a versionless entry's `pluginManagement` version is withheld when a
   precompiled script plugin sits in a project two or more levels down, when the included
   settings mention `projectDir` or include a build, or when they cannot be read (since
   0.29.327; 0.29.326 withheld for any nested include path, also in a library build with no
@@ -993,7 +1003,10 @@ release by release, and the rows they withhold are listed among the known differ
   computed project target, `findProject`, or another write the reader does not apply; then
   it is not reported, and its earlier rows are deleted. A root name names only the root's
   file, a write on another literal `project(':y')` names only y's, and a read of the name
-  names none; since 0.29.326 a mention is taken for a read only when it plainly reads,
+  names none. If untrusted settings assign a project's build-file name a value the reader
+  cannot work out, and no literal name is assigned, the project's default build file is
+  still evaluated but its rows are reported as `value_not_read` (since 0.29.329; before, they
+  were stored with versions, from a file Gradle may not read); since 0.29.326 a mention is taken for a read only when it plainly reads,
   prints or compares the name (`buildFileName -= 'a'`, `invokeMethod('setBuildFileName', ..)`
   and `metaClass.setProperty(..)` may name the file). A file named only by a loop or as the
   root's is not reported, so its earlier rows are deleted: such a name may be stale, or name a
@@ -1203,7 +1216,7 @@ What 0.29.216 changed:
 - **Scope.** What `subprojects { }` declares (a platform, a `mavenBom`, a `dependencyManagement` entry) is for the subprojects and not for the root project's own dependencies; `allprojects { }` is for both. Management written for one configuration (`dependencyManagement { <configuration> { ... } }`) is for that configuration's rows only.
 - **Apply order, one sure case.** A script's assignment stands over the file's own only when the file's assignment is a top-level `ext`/`extra` property written before its first `apply from:`, every `apply from:` is a top-level statement, and the script's assignment is a top-level property too. In every other arrangement the file's own value is read, as before 0.29.215.
 
-Known differences from Gradle (platforms and Spring's plugin): a written version is not raised or replaced by a platform's; `overriddenByDependencies = false` is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (`value_not_read`), because when the plugin reads it is not modelled; an entry of a map (`ext.log4j2 = [version: '...']`) is no property `log4j2.version`, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.294 a Spring BOM's property is the project's own as Gradle's evaluation leaves it (its file, the blocks of other files run on it, its `gradle.properties`, its parents'), not a reading of the directories above.
+Known differences from Gradle (platforms and Spring's plugin): a written version is not raised or replaced by a platform's; `overriddenByDependencies = false` is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (`value_not_read`), because when the plugin reads it is not modelled; an entry of a map (`ext.log4j2 = [version: '...']`) is no property `log4j2.version`, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.295 a Spring BOM's property is the project's own as Gradle's evaluation leaves it (its file, the blocks of other files run on it, its `gradle.properties`, its parents'), not a reading of the directories above.
 
 These Maven rules are from the tool's documentation. The Gradle rules for platforms and Spring's plugin are too; Gradle's evaluation order, which feeds them, was checked against Gradle 9.9.1 ("Gradle build files" above).
 

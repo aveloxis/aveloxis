@@ -1,5 +1,4 @@
 # source/index	manifest	dep	class	gradle	reader (TestTheGradleCorpusAnswersAsGradleDid)
-r3-12e/021	tool/build.gradle	g:m	withheld	3.0	withheld:value_not_read
 r3-12e/029	app/build.gradle	g:m	tool-refused	(build failed)	2.0
 r3-12e/029	build.gradle	g:m	tool-refused	(build failed)	2.0
 r3-12e/029	build.gradle	g:shared	tool-refused	(build failed)	withheld:value_not_read

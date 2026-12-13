@@ -79,7 +79,7 @@ func factOwed(t *testing.T, store *PostgresStore, id string) int {
 
 func factSnapshot(t *testing.T, store *PostgresStore, source string, ids ...string) AdvisoryFactLoad {
 	t.Helper()
-	res, err := store.ApplyExploitedSnapshot(context.Background(), source, ids, ClearGuard{})
+	res, err := store.ApplyExploitedSnapshot(context.Background(), nil, source, ids, ClearGuard{})
 	if err != nil {
 		t.Fatalf("ApplyExploitedSnapshot(%s): %v", source, err)
 	}
@@ -88,7 +88,7 @@ func factSnapshot(t *testing.T, store *PostgresStore, source string, ids ...stri
 
 func factScores(t *testing.T, store *PostgresStore, scores ...model.ExploitScore) AdvisoryFactLoad {
 	t.Helper()
-	res, err := store.ApplyExploitScores(context.Background(), scores, time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), ClearGuard{})
+	res, err := store.ApplyExploitScores(context.Background(), nil, scores, time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), ClearGuard{})
 	if err != nil {
 		t.Fatalf("ApplyExploitScores: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestRejectedCVERecordSetsTheFactAndNeverWithdraws(t *testing.T) {
 	ctx := context.Background()
 	advUpsert(t, store, nil, factAdvisory("AVF-11", "2026-01-01T00:00:00Z", "CVE-2098-0021"))
 
-	res, err := store.ApplyCVERecords(ctx, []model.CVERecordState{
+	res, err := store.ApplyCVERecords(ctx, nil, []model.CVERecordState{
 		{CVEID: "CVE-2098-0021", State: model.CVEStateRejected},
 		{CVEID: "CVE-2098-8888", State: model.CVEStateRejected}, // carried by no advisory: not kept
 	})
@@ -396,11 +396,11 @@ func TestRejectedCVERecordSetsTheFactAndNeverWithdraws(t *testing.T) {
 		t.Errorf("owed = %d, want 1", n)
 	}
 	// The same record again: nothing moves.
-	if res, err = store.ApplyCVERecords(ctx, []model.CVERecordState{{CVEID: "CVE-2098-0021", State: model.CVEStateRejected}}); err != nil || res.Advisories != 0 {
+	if res, err = store.ApplyCVERecords(ctx, nil, []model.CVERecordState{{CVEID: "CVE-2098-0021", State: model.CVEStateRejected}}); err != nil || res.Advisories != 0 {
 		t.Errorf("the same record again: %+v, %v", res, err)
 	}
 	// Published again: the fact clears.
-	if _, err = store.ApplyCVERecords(ctx, []model.CVERecordState{{CVEID: "CVE-2098-0021", State: model.CVEStatePublished}}); err != nil {
+	if _, err = store.ApplyCVERecords(ctx, nil, []model.CVERecordState{{CVEID: "CVE-2098-0021", State: model.CVEStatePublished}}); err != nil {
 		t.Fatal(err)
 	}
 	if factRead(t, store, "AVF-11").rejected {
@@ -430,7 +430,7 @@ func TestSourceLoadWaitsForTheIdentifierLock(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := store.ApplyExploitedSnapshot(ctx, factSrcA, []string{"CVE-2098-0022"}, ClearGuard{})
+		_, err := store.ApplyExploitedSnapshot(ctx, nil, factSrcA, []string{"CVE-2098-0022"}, ClearGuard{})
 		done <- err
 	}()
 	select {
@@ -464,7 +464,7 @@ func TestSourceFirstLoadIsHeld(t *testing.T) {
 	advUpsert(t, store, nil,
 		factAdvisory("AVF-13", "2026-01-01T00:00:00Z", "CVE-2098-0023"),
 		factAdvisory("AVF-14", "2026-01-01T00:00:00Z", "CVE-2098-0024"))
-	if err := store.StartAdvisorySourceHold(ctx, factSrcA); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, factSrcA); err != nil {
 		t.Fatalf("StartAdvisorySourceHold: %v", err)
 	}
 	factSnapshot(t, store, factSrcA, "CVE-2098-0023")
@@ -488,7 +488,7 @@ func TestSourceFirstLoadIsHeld(t *testing.T) {
 			t.Error("the settler took a row whose hold still lasts")
 		}
 	}
-	if err := store.EndAdvisorySourceHold(ctx, factSrcA); err != nil {
+	if err := store.EndAdvisorySourceHold(ctx, nil, factSrcA); err != nil {
 		t.Fatalf("EndAdvisorySourceHold: %v", err)
 	}
 	taken, err = store.TakeOwedAdvisoryStamps(ctx, 1000)
@@ -507,7 +507,7 @@ func TestSourceFirstLoadIsHeld(t *testing.T) {
 		t.Errorf("held cause after the hold ended = %q, want none", c)
 	}
 	// Starting the hold again after it ended does not hold again.
-	if err := store.StartAdvisorySourceHold(ctx, factSrcA); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, factSrcA); err != nil {
 		t.Fatal(err)
 	}
 	factSnapshot(t, store, factSrcA, "CVE-2098-0023")
@@ -536,7 +536,7 @@ func TestMassClearOfACatalogueIsHeld(t *testing.T) {
 	}
 	advUpsert(t, store, nil, recs...)
 	guard := ClearGuard{Share: 0.5, Min: 6}
-	if res, err := store.ApplyExploitedSnapshot(ctx, factSrcA, all, guard); err != nil || res.HeldClears != 0 || res.Advisories != 10 {
+	if res, err := store.ApplyExploitedSnapshot(ctx, nil, factSrcA, all, guard); err != nil || res.HeldClears != 0 || res.Advisories != 10 {
 		t.Fatalf("the first load: %+v, %v", res, err)
 	}
 	flagged := func() int {
@@ -555,18 +555,18 @@ func TestMassClearOfACatalogueIsHeld(t *testing.T) {
 	}
 	// Five of ten would clear: exactly the share, not over it, and under
 	// the minimum of six besides. Applied.
-	res, err := store.ApplyExploitedSnapshot(ctx, factSrcA, all[:5], guard)
+	res, err := store.ApplyExploitedSnapshot(ctx, nil, factSrcA, all[:5], guard)
 	if err != nil || res.HeldClears != 0 || res.Cleared != 5 || flagged() != 5 {
 		t.Fatalf("five of ten: %+v, %v, flagged %d; want applied", res, err, flagged())
 	}
 	// Back to ten, then a catalogue that keeps three and adds one: seven of
 	// ten would clear. Over the share and at least the minimum: held.
-	if _, err := store.ApplyExploitedSnapshot(ctx, factSrcA, all, guard); err != nil {
+	if _, err := store.ApplyExploitedSnapshot(ctx, nil, factSrcA, all, guard); err != nil {
 		t.Fatal(err)
 	}
 	advUpsert(t, store, nil, factAdvisory("AVF-GNEW", "2026-01-01T00:00:00Z", "CVE-2098-1999"))
 	shrunken := append(append([]string{}, all[:3]...), "CVE-2098-1999")
-	res, err = store.ApplyExploitedSnapshot(ctx, factSrcA, shrunken, guard)
+	res, err = store.ApplyExploitedSnapshot(ctx, nil, factSrcA, shrunken, guard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,14 +586,14 @@ func TestMassClearOfACatalogueIsHeld(t *testing.T) {
 		t.Error("an advisory write during the hold cleared a held flag")
 	}
 	// Six of ten with a minimum of six: held (the minimum itself counts).
-	res, err = store.ApplyExploitedSnapshot(ctx, factSrcA, append(append([]string{}, all[:4]...), "CVE-2098-1999"), guard)
+	res, err = store.ApplyExploitedSnapshot(ctx, nil, factSrcA, append(append([]string{}, all[:4]...), "CVE-2098-1999"), guard)
 	if err != nil || res.HeldClears != 6 {
 		t.Errorf("six of eleven flags: %+v, %v; want held", res, err)
 	}
 	// A measurement writes nothing and says what would clear.
 	measure := guard
 	measure.MeasureOnly = true
-	if res, err = store.ApplyExploitedSnapshot(ctx, factSrcA, shrunken, measure); err != nil || res.HeldClears != 7 || res.Added != 0 || res.Cleared != 0 {
+	if res, err = store.ApplyExploitedSnapshot(ctx, nil, factSrcA, shrunken, measure); err != nil || res.HeldClears != 7 || res.Added != 0 || res.Cleared != 0 {
 		t.Errorf("a measurement: %+v, %v; want 7 and nothing written", res, err)
 	}
 	if flagged() != 10 || held() != 6 {
@@ -602,7 +602,7 @@ func TestMassClearOfACatalogueIsHeld(t *testing.T) {
 	// The operator's confirmation applies the same file.
 	confirmed := guard
 	confirmed.Confirmed = true
-	res, err = store.ApplyExploitedSnapshot(ctx, factSrcA, shrunken, confirmed)
+	res, err = store.ApplyExploitedSnapshot(ctx, nil, factSrcA, shrunken, confirmed)
 	if err != nil || res.Cleared != 7 || res.HeldClears != 0 {
 		t.Errorf("the confirmed load: %+v, %v; want 7 cleared", res, err)
 	}
@@ -631,7 +631,7 @@ func TestMassClearOfLikelyIsHeld(t *testing.T) {
 	advUpsert(t, store, nil, recs...)
 	guard := ClearGuard{Share: 0.5, Min: 4}
 	date := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
-	if _, err := store.ApplyExploitScores(ctx, high, date, guard); err != nil {
+	if _, err := store.ApplyExploitScores(ctx, nil, high, date, guard); err != nil {
 		t.Fatal(err)
 	}
 	likely := func() int {
@@ -646,7 +646,7 @@ func TestMassClearOfLikelyIsHeld(t *testing.T) {
 	}
 	// A revised model: every score collapses, and another advisory rises.
 	revised := append(append([]model.ExploitScore{}, low...), model.ExploitScore{SourceID: "CVE-2098-2900", Score: 0.95})
-	res, err := store.ApplyExploitScores(ctx, revised, date.AddDate(0, 0, 1), guard)
+	res, err := store.ApplyExploitScores(ctx, nil, revised, date.AddDate(0, 0, 1), guard)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -665,7 +665,7 @@ func TestMassClearOfLikelyIsHeld(t *testing.T) {
 	}
 	confirmed := guard
 	confirmed.Confirmed = true
-	if res, err = store.ApplyExploitScores(ctx, revised, date.AddDate(0, 0, 1), confirmed); err != nil || res.HeldClears != 0 {
+	if res, err = store.ApplyExploitScores(ctx, nil, revised, date.AddDate(0, 0, 1), confirmed); err != nil || res.HeldClears != 0 {
 		t.Fatalf("the confirmed file: %+v, %v", res, err)
 	}
 	if likely() != 1 {
@@ -682,7 +682,7 @@ func TestAdvisorySourceStateAndLock(t *testing.T) {
 	if st, err := store.GetAdvisorySourceState(ctx, factSrcA); err != nil || st.Stamp != "" || st.LoadedAt != nil {
 		t.Fatalf("a source never loaded: %+v, %v", st, err)
 	}
-	if err := store.RecordAdvisorySourceLoad(ctx, factSrcA, "2026.11.27", 1808); err != nil {
+	if err := store.RecordAdvisorySourceLoad(ctx, nil, factSrcA, "2026.11.27", 1808); err != nil {
 		t.Fatal(err)
 	}
 	st, err := store.GetAdvisorySourceState(ctx, factSrcA)
@@ -738,7 +738,7 @@ func TestAdvisorySourceDue(t *testing.T) {
 	if !due(24 * time.Hour) {
 		t.Fatal("a source never loaded is not due")
 	}
-	if err := store.RecordAdvisorySourceLoad(ctx, factSrcA, "v1", 10); err != nil {
+	if err := store.RecordAdvisorySourceLoad(ctx, nil, factSrcA, "v1", 10); err != nil {
 		t.Fatal(err)
 	}
 	if due(24 * time.Hour) {
@@ -781,7 +781,7 @@ func TestAdvisorySourceDue(t *testing.T) {
 		t.Errorf("after a skipped look: due %v, state %+v", due(24*time.Hour), st)
 	}
 	// The hold's bound.
-	if err := store.StartAdvisorySourceHold(ctx, factSrcA); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, factSrcA); err != nil {
 		t.Fatal(err)
 	}
 	if ended, err := store.EndAdvisorySourceHoldAfter(ctx, factSrcA, time.Hour); err != nil || ended {
@@ -814,7 +814,7 @@ func TestAddExploitedAssertionsClearsNothing(t *testing.T) {
 	}
 	before := factOwed(t, store, "AVF-A1")
 
-	res, err := store.AddExploitedAssertions(ctx, factSrcA, []string{"CVE-2098-3002", "CVE-2098-3002", ""})
+	res, err := store.AddExploitedAssertions(ctx, nil, factSrcA, []string{"CVE-2098-3002", "CVE-2098-3002", ""})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -832,7 +832,7 @@ func TestAddExploitedAssertionsClearsNothing(t *testing.T) {
 			factOwed(t, store, "AVF-A1"), before, factOwed(t, store, "AVF-A2"))
 	}
 	// Reading an identifier again keeps when its assertion began.
-	if _, err := store.AddExploitedAssertions(ctx, factSrcA, []string{"CVE-2098-3001"}); err != nil {
+	if _, err := store.AddExploitedAssertions(ctx, nil, factSrcA, []string{"CVE-2098-3001"}); err != nil {
 		t.Fatal(err)
 	}
 	var kept, moved bool
@@ -843,7 +843,7 @@ func TestAddExploitedAssertionsClearsNothing(t *testing.T) {
 	if !kept || !moved {
 		t.Errorf("an assertion read again: changed_at kept %v, read_at moved %v; want both", kept, moved)
 	}
-	if _, err := store.AddExploitedAssertions(ctx, "", []string{"CVE-2098-3001"}); err == nil {
+	if _, err := store.AddExploitedAssertions(ctx, nil, "", []string{"CVE-2098-3001"}); err == nil {
 		t.Error("a load that names no source was accepted")
 	}
 }

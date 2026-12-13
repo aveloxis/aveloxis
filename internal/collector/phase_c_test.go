@@ -130,7 +130,7 @@ func TestScanRoutesThroughCache(t *testing.T) {
 		t.Error("ScanVulnerabilities must ask through fetchOSVQueryAnswers with the scan's cache")
 	}
 	for _, needle := range []string{
-		"cache.GetDetail(", "cache.PutDetail(",
+		"cache.GetDetail(", "cache.putDetail(", // with the scan's asked time (Copilot's review of PR #264)
 	} {
 		if !strings.Contains(s, needle) {
 			t.Errorf("ScanVulnerabilities must route OSV traffic through the C0 cache — missing %s", needle)

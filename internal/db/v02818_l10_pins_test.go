@@ -114,11 +114,18 @@ func TestRefreshAllRepoAggregatesHoldsAnAdvisoryLock(t *testing.T) {
 	}
 	// The lock itself is the shared try-once helper's (whole-branch review
 	// of 0.29.119–0.29.123, A1, moved it out of this pass).
-	try := srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (s *PostgresStore) tryHoldAdvisoryLock("))
-	if !strings.Contains(try, "pg_try_advisory_lock($1)") {
-		t.Error("tryHoldAdvisoryLock must take the lock with pg_try_advisory_lock")
+	// Since Copilot's review of PR #264 the take is tryTakeAdvisoryLock's
+	// (an enrichment source claims between the take and the session's
+	// idle-timeout SET); tryHoldAdvisoryLock is the take and the SET.
+	hold := srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (s *PostgresStore) tryHoldAdvisoryLock("))
+	try := srctest.StripGoComments(srctest.PackageFunc(t, "internal/db", "func (s *PostgresStore) tryTakeAdvisoryLock("))
+	if !strings.Contains(hold, "s.tryTakeAdvisoryLock(ctx, id)") {
+		t.Error("tryHoldAdvisoryLock must take the lock through tryTakeAdvisoryLock")
 	}
-	if strings.Contains(try, "pg_advisory_lock($1)") {
+	if !strings.Contains(try, "pg_try_advisory_lock($1)") {
+		t.Error("tryTakeAdvisoryLock must take the lock with pg_try_advisory_lock")
+	}
+	if strings.Contains(try, "pg_advisory_lock($1)") || strings.Contains(hold, "pg_advisory_lock($1)") {
 		t.Error("the aggregate pass must TRY the lock, never block on it (a blocked waiter holds a snapshot — the v0.27.20 class)")
 	}
 	// The unlock is releaseChecked's since review round 1 of 0.29.301

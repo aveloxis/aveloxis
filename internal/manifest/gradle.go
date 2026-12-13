@@ -37,9 +37,73 @@ func gradleIdentStart(c byte) bool {
 
 func gradleIdentPart(c byte) bool { return gradleIdentStart(c) || (c >= '0' && c <= '9') }
 
-// gradleTokens reads a build file's text. It cannot fail: text that is cut
-// off ends the token it is in.
-func gradleTokens(src string) []gradleTok {
+// gradleLang is the language a source is lexed in. The one difference the
+// lexers here model is the block comment: Kotlin's nest, Groovy's and
+// Java's do not (the whole-branch review of 0.29.315 to 0.29.328, round 10,
+// u24; worklist W-4, B9-1, B10-2, B10-3).
+type gradleLang uint8
+
+const (
+	// gradleGroovy: a .gradle script, a Groovy or Java source; a block
+	// comment ends at its first */ (Gradle 9.9.3: "/* a /* b */ implementation
+	// 'g:a:1.0'" declares g:a:1.0, WB/fix24/fx/oracle-k.txt k02, k11, k12).
+	gradleGroovy gradleLang = iota
+	// gradleKotlin: a .gradle.kts script or a .kt source; block comments
+	// nest (Gradle 9.9.3 declares nothing written between "/* a /* b */"
+	// and its second */, nor in a settings file: oracle-k.txt k01, k03 to
+	// k10, k13).
+	gradleKotlin
+)
+
+// gradleLangOf is the language Gradle compiles path in: Kotlin for a name
+// ending .kts (Gradle's ScriptingLanguages: a script's language is its
+// extension's) or .kt (a buildSrc source), else Groovy.
+func gradleLangOf(path string) gradleLang {
+	if strings.HasSuffix(path, ".kts") || strings.HasSuffix(path, ".kt") {
+		return gradleKotlin
+	}
+	return gradleGroovy
+}
+
+// gradleCommentEnd is the index after the block comment that opens at
+// src[i] ("/*"), or len(src) when it is not closed (the rest of the file is
+// the comment, as it was before Kotlin's rule). In Kotlin a "/*" inside
+// the comment opens a nested one and the comment ends at the "*/" that
+// closes the first (Kotlin's lexer, Kotlin.flex: its BLOCK_COMMENT state
+// counts "/*" and "*/" and reads nothing else, so a quote or a // inside
+// changes nothing: oracle-k.txt k03, k04). One pass, a counter: linear.
+func gradleCommentEnd(src string, i int, lang gradleLang) int {
+	n := len(src)
+	if lang != gradleKotlin {
+		end := strings.Index(src[i+2:], "*/")
+		if end < 0 {
+			return n
+		}
+		return i + end + 4
+	}
+	depth := 1
+	for j := i + 2; j+1 < n; {
+		switch {
+		case src[j] == '/' && src[j+1] == '*':
+			depth++
+			j += 2
+		case src[j] == '*' && src[j+1] == '/':
+			depth--
+			j += 2
+			if depth == 0 {
+				return j
+			}
+		default:
+			j++
+		}
+	}
+	return n
+}
+
+// gradleTokens reads a build file's text, lexed in lang (gradleLangOf of
+// the file it is from; an interpolation's text in its file's). It cannot
+// fail: text that is cut off ends the token it is in.
+func gradleTokens(src string, lang gradleLang) []gradleTok {
 	var out []gradleTok
 	n := len(src)
 	for i := 0; i < n; {
@@ -55,12 +119,7 @@ func gradleTokens(src string) []gradleTok {
 				i++
 			}
 		case c == '/' && i+1 < n && src[i+1] == '*':
-			end := strings.Index(src[i+2:], "*/")
-			if end < 0 {
-				i = n
-			} else {
-				i += end + 4
-			}
+			i = gradleCommentEnd(src, i, lang)
 		case c == '\'' || c == '"':
 			text, next := gradleString(src, i)
 			out = append(out, gradleTok{kind: 's', text: text, interp: c == '"'})
@@ -186,8 +245,8 @@ type gradleBuild struct {
 	inPluginRow bool
 	// pluginSpan: the tokens the last plugins {} entry pluginRow read
 	// took, its statement and every line pluginContinued followed; a line
-	// that begins inside it is part of that entry, never a statement of
-	// its own (pluginOther).
+	// that begins inside it is part of that entry, never a statement or
+	// an entry of its own (inPluginSpan: pluginOther, pluginRow).
 	pluginSpan gradlePluginSpan
 	decls      []gradleDecl
 	// enforcing: the arguments being read are those of enforcedPlatform(...).
@@ -1731,7 +1790,7 @@ func (b *gradleBuild) evInterpolatesCatalogue(written string) bool {
 	for _, m := range gradleInterpolation.FindAllStringSubmatch(written, -1) {
 		expr := m[1] + m[2]
 		b.ev.e.charge(1 + len(expr))
-		if b.evNamesCatalogue(gradleTokens(expr)) {
+		if b.evNamesCatalogue(gradleTokens(expr, gradleLangOf(b.ev.file))) {
 			return true
 		}
 	}
@@ -2826,6 +2885,21 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 	if !b.pluginOwn() {
 		return
 	}
+	if b.inPluginSpan(toks, i) {
+		// A line that begins inside the brackets of the statement before
+		// it (a "{}" inside them begins the line again): part of that
+		// statement, which was read (or marked the project) as a whole,
+		// never an entry of its own (the whole-branch review of 0.29.315
+		// to 0.29.328, round 10, C10-1). Read as an entry, each such line
+		// ran to its far partner: plugins { id( then n lines of {} id( was
+		// n squared work, and from 80 KB the build was refused, every row
+		// lost, where 0.29.316 read 8 MiB (TestGradleHostileFamilies-
+		// ScaleLinearly r10-farhead, r10-farclosed, r10-faralias,
+		// r10-farmixed). O(1). The first such line read as an entry
+		// (inside an unclosed entry or a statement that is no entry) is
+		// read once, to its far partner, and its span covers the rest.
+		return
+	}
 	ev := b.ev
 	alone := ev.e.alone
 	stmt, next := b.statement(toks, i)
@@ -2852,10 +2926,19 @@ func (b *gradleBuild) pluginRow(toks []gradleTok, i int) {
 		// squared work, charged (the scaling guard,
 		// TestGradleHostileFamiliesScaleLinearly r5-b_head_unclosed: x13.9
 		// for four times the input, where 0.29.316 was linear).
+		//
+		// The project is marked whether the head reads or not (round 10,
+		// B10-2): the rest of the statement, which the reader does not
+		// delimit, may hold a lambda that asks for a plugin
+		// (pluginLambdaAsks, which an unclosed entry does not run: .also {
+		// id("x") } after a misread comment, apply (id("x") != null)), and
+		// unmarked the child stored pluginManagement's 2.0 where Gradle
+		// 9.9.3 declares nothing in the child (WB/r10-B/out/oracle-b10.txt
+		// u20, u21, u23). The head's row is kept, withheld (B9-1).
+		if !alone {
+			ev.target.markLogicPlugin()
+		}
 		if req = b.unclosedHead(stmt); !req.ok {
-			if !alone {
-				ev.target.markLogicPlugin()
-			}
 			return
 		}
 		contUnread = true
@@ -3371,17 +3454,27 @@ func gradleSettingsMoveProjects(e *gEval, content string) bool {
 // includedNestedScript walks the included build at dir (gradleWalkListed:
 // its own budget, never the evaluation's work bound) for a script plugin
 // whose project directory, the path before its src/main/groovy or
-// src/main/kotlin, is two or more levels below dir. A hidden directory is
-// passed over (.git, .gradle: no project's). Taken to hold one, an honest
-// hold (SR-5): a directory that cannot be listed; a link, which
-// findScriptPlugins's listings and Gradle follow and the walk does not
-// (the whole-branch review of 0.29.315 to 0.29.327, round 9, B9-3: a
+// src/main/kotlin, is two or more levels below dir. A hidden directory or
+// link is passed over (.git, .gradle: no project's). A link is followed,
+// as findScriptPlugins's listings and Gradle follow it (round 9, B9-3: a
 // project directory reached through one, plugins -> ../shared/plugins,
 // let the child's pluginManagement 2.0 through where Gradle 9.9.3
-// declares none and 0.29.326 withheld it, WB/r9-B/bin/mkn.sh n01, n03);
-// and a tree larger than the reading's walk budget (C9-1: past the
-// evaluation's bound the walk refused the whole build). It stops at the
-// first. One answer per directory in a reading (fs.nested): every build
+// declares none and 0.29.326 withheld it, WB/r9-B/bin/mkn.sh n01, n03),
+// and a file link is judged by its own path: a script plugin by its path
+// or not one (round 10, B10-1: taking every link to hold one withheld
+// every versionless entry of a build whose included build links a
+// gradle.properties, where Gradle 9.9.3 declares pluginManagement's 2.0,
+// WB/r10-B/out/oracle-b10.txt l02). Taken to hold one, an honest hold
+// (SR-5): a directory that cannot be listed; a link to a directory
+// (gradleWalkListed does not list below one: round 11, B11-1, every open
+// below it resolved the link's target again, unpriced; so a build whose
+// included build links its wrapper directory, gradle -> ../gradle, has
+// its versionless entries withheld again, as 0.29.328 withheld them,
+// WB/r10-B l03, l04, square_invert's examples); a link that cannot be
+// followed (outside the clone, dangling, a loop); and a tree larger than
+// the reading's walk budget (C9-1: past the evaluation's bound the walk
+// refused the whole build). It stops at the first. One answer per
+// directory in a reading (fs.nested): every build
 // that includes the directory (examples that each includeBuild('..'))
 // asks the same walk.
 func (e *gEval) includedNestedScript(dir string) bool {
@@ -3390,15 +3483,14 @@ func (e *gEval) includedNestedScript(dir string) bool {
 		return found
 	}
 	var parts []string
-	done := e.t.gradleWalkListed(dir, func(names []string, name string, kind gradleEntryKind) (enter, stop bool) {
+	done := e.t.gradleWalkListed(dir, func(names []string, name string, kind gradleEntryKind, linked bool) (enter, stop bool) {
 		switch kind {
-		case gradleEntryLink:
-			return false, true
-		case gradleEntryDir:
+		case gradleEntryLink, gradleEntryDir:
 			return !strings.HasPrefix(name, "."), false
 		case gradleEntryFile:
 			parts = append(append(parts[:0], names...), name)
-			return false, gradleNestedScriptPath(parts)
+			k, script := gradleScriptPathAt(parts)
+			return false, script && (k >= 2 || linked)
 		}
 		return false, false
 	})
@@ -3409,12 +3501,15 @@ func (e *gEval) includedNestedScript(dir string) bool {
 	return !done
 }
 
-// gradleNestedScriptPath says whether parts, a file's path below an
-// included build's directory, is a precompiled script plugin of a project
-// two or more levels down: the first src/main/groovy (a *.gradle below it)
-// or src/main/kotlin (a *.gradle.kts) of the path follows two names or
-// more.
-func gradleNestedScriptPath(parts []string) bool {
+// gradleScriptPathAt says whether parts, a file's path below an included
+// build's directory, is a precompiled script plugin's: the first
+// src/main/groovy (a *.gradle below it) or src/main/kotlin (a *.gradle.kts)
+// of the path; k is the number of names before it, the project's depth.
+// One of a project two or more levels down (k >= 2) is nested
+// (includedNestedScript); a file link at any depth is taken to be too:
+// includedBuildLogic's one-level search and findScriptPlugins do not
+// follow a link they list (round 9, B9-3; round 10, B10-1).
+func gradleScriptPathAt(parts []string) (k int, ok bool) {
 	name := parts[len(parts)-1]
 	for k := 0; k+3 < len(parts); k++ {
 		if parts[k] != "src" || parts[k+1] != "main" {
@@ -3422,12 +3517,12 @@ func gradleNestedScriptPath(parts []string) bool {
 		}
 		switch parts[k+2] {
 		case "groovy":
-			return k >= 2 && strings.HasSuffix(name, ".gradle")
+			return k, strings.HasSuffix(name, ".gradle")
 		case "kotlin":
-			return k >= 2 && strings.HasSuffix(name, ".gradle.kts")
+			return k, strings.HasSuffix(name, ".gradle.kts")
 		}
 	}
-	return false
+	return 0, false
 }
 
 // gradlePluginRequestWord says whether t is a word that names a function
@@ -3480,6 +3575,13 @@ func (b *gradleBuild) pluginEntry(toks []gradleTok, i int, head string) {
 	b.pluginRow(toks, i)
 }
 
+// inPluginSpan says whether the plugins {} line that begins at toks[i]
+// begins inside the statement before it (pluginSpan). O(1).
+func (b *gradleBuild) inPluginSpan(toks []gradleTok, i int) bool {
+	sp := b.pluginSpan
+	return len(toks) > 0 && sp.toks == &toks[0] && sp.lo < i && i < sp.hi
+}
+
 // unclosed says whether stmt, a statement the index handed out, leaves a
 // bracket open at its end (the index's depth after it is greater than
 // before it): it ran to the end of the file. O(1); false for a statement
@@ -3521,7 +3623,8 @@ func (b *gradleBuild) pluginOwn() bool {
 // Not marked:
 //   - a line inside the span of the entry before it (pluginSpan): its
 //     continuation (.version(..), "1.0" after an infix version, "0" after
-//     "1." +), part of that entry;
+//     "1." +), or a line begun again inside its brackets by a "{}"
+//     (C10-1), part of that entry;
 //   - an accessor written alone, a path of words and backtick names
 //     (java, application, idea, calcite.fmpp, calcite.`my-conv`) with no
 //     lambda after it: Kotlin has one for a core plugin and for a
@@ -3539,7 +3642,7 @@ func (b *gradleBuild) pluginOther(toks []gradleTok, i int) {
 		return
 	}
 	b.ev.e.charge(1)
-	if sp := b.pluginSpan; (sp.toks == &toks[0] && sp.lo < i && i < sp.hi) || b.ev.target.logicPlugin() {
+	if b.inPluginSpan(toks, i) || b.ev.target.logicPlugin() {
 		return
 	}
 	stmt, next := b.statement(toks, i)

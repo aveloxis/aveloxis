@@ -135,13 +135,15 @@ type EnrichOutcome struct {
 type enrichStore interface {
 	HoldAdvisorySourceLock(ctx context.Context, source string) (lock db.SourceLock, held bool, err error)
 	GetAdvisorySourceState(ctx context.Context, source string) (db.AdvisorySourceState, error)
-	RecordAdvisorySourceLoad(ctx context.Context, source, stamp string, fileRows int) error
-	StartAdvisorySourceHold(ctx context.Context, source string) error
-	EndAdvisorySourceHold(ctx context.Context, source string) error
-	ApplyExploitedSnapshot(ctx context.Context, source string, ids []string, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
-	AddExploitedAssertions(ctx context.Context, source string, ids []string) (db.AdvisoryFactLoad, error)
-	ApplyExploitScores(ctx context.Context, scores []model.ExploitScore, scoreDate time.Time, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
-	ApplyCVERecords(ctx context.Context, recs []model.CVERecordState) (db.AdvisoryFactLoad, error)
+	// The writes take the source lock the load holds: each is fenced by
+	// it (db.ErrSourceLoadSuperseded once another load claimed the source).
+	RecordAdvisorySourceLoad(ctx context.Context, held db.SourceLock, source, stamp string, fileRows int) error
+	StartAdvisorySourceHold(ctx context.Context, held db.SourceLock, source string) error
+	EndAdvisorySourceHold(ctx context.Context, held db.SourceLock, source string) error
+	ApplyExploitedSnapshot(ctx context.Context, held db.SourceLock, source string, ids []string, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
+	AddExploitedAssertions(ctx context.Context, held db.SourceLock, source string, ids []string) (db.AdvisoryFactLoad, error)
+	ApplyExploitScores(ctx context.Context, held db.SourceLock, scores []model.ExploitScore, scoreDate time.Time, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
+	ApplyCVERecords(ctx context.Context, held db.SourceLock, recs []model.CVERecordState) (db.AdvisoryFactLoad, error)
 	HeldSourceIDs(ctx context.Context) ([]string, error)
 }
 
@@ -188,7 +190,9 @@ func (e *loadStageError) Unwrap() []error { return []error{e.err, e.stage} }
 
 // sourceFile is a source's file after it was fetched and read whole: what
 // it calls itself, its rows, and how to apply it under a guard. note is
-// what the read went without, for the outcome (EnrichOutcome.Note).
+// what the read went without, for the outcome (EnrichOutcome.Note). Both
+// write under held, the source lock the load holds, which fences each of
+// their transactions (db.HoldAdvisorySourceLock).
 //
 // additions is what a read that FAILED may still apply, returned beside
 // its error: assertions to add, never a clear (EUVD's partial walk). The
@@ -199,8 +203,8 @@ type sourceFile struct {
 	stamp     string
 	rows      int
 	note      string
-	apply     func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
-	additions func(ctx context.Context) (db.AdvisoryFactLoad, error)
+	apply     func(ctx context.Context, held db.SourceLock, guard db.ClearGuard) (db.AdvisoryFactLoad, error)
+	additions func(ctx context.Context, held db.SourceLock) (db.AdvisoryFactLoad, error)
 }
 
 // sourceReader fetches and reads a source's file. prev is the source's
@@ -222,10 +226,18 @@ type sourceReader func(ctx context.Context, store enrichStore, logger *slog.Logg
 // unrecorded, and the next load applies it again whole. A failure at the
 // apply or after it carries its stage (ErrEnrichApplyStopped,
 // ErrEnrichApplied), so its caller does not report that nothing was
-// cleared. What is left is the apply itself, on other connections: a
-// second loader can take the lock lost during it and apply at the same
-// time; the stamp it records may then stand over a mixed result until the
-// source's file next changes.
+// cleared.
+//
+// The apply itself runs on other connections, batch by batch, so a lock
+// lost DURING it could let a second loader take the lock and apply at the
+// same time (Copilot's review of PR #264). Taking the lock claims the
+// source (the state row's load_generation), and every write the load makes
+// is handed the lock and checks that claim in its own transaction: each
+// fact batch, the read time, the held removals, the record and the
+// first-load hold. A newer loader's claim waits for a write of this load
+// in flight, and every write of this load after it is refused
+// (db.ErrSourceLoadSuperseded): the load stops, records nothing, and the
+// newer load's file is applied over what this one wrote before it.
 func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, source string, opts EnrichOptions,
 	read sourceReader, confirm func(stamp string, wouldClear int) bool) (EnrichOutcome, error) {
 	out := EnrichOutcome{Source: source}
@@ -243,7 +255,7 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		return out, fmt.Errorf("reading the state of source %s: %w", source, err)
 	}
 	// Started once, by the first load ever; a later call finds it.
-	if err := store.StartAdvisorySourceHold(ctx, source); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, lock, source); err != nil {
 		return out, fmt.Errorf("starting the first-load hold of source %s: %w", source, err)
 	}
 	if confirm != nil {
@@ -261,7 +273,7 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 		if file.additions != nil && ctx.Err() == nil {
 			if cerr := lock.Confirm(ctx); cerr != nil {
 				err = fmt.Errorf("%w (and its lock could not be confirmed held, so what was read was not added: %v)", err, cerr)
-			} else if _, aerr := file.additions(ctx); aerr != nil {
+			} else if _, aerr := file.additions(ctx, lock); aerr != nil {
 				err = fmt.Errorf("%w (and adding what was read failed: %v)", err, aerr)
 			}
 		}
@@ -272,7 +284,7 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 	if confirm != nil {
 		measure := guard
 		measure.MeasureOnly = true
-		would, err := file.apply(ctx, measure)
+		would, err := file.apply(ctx, lock, measure)
 		if err != nil {
 			return out, fmt.Errorf("measuring what source %s would clear: %w", source, err)
 		}
@@ -286,17 +298,20 @@ func loadSource(ctx context.Context, store enrichStore, logger *slog.Logger, sou
 	if err := lock.Confirm(ctx); err != nil {
 		return out, fmt.Errorf("source %s: its lock could not be confirmed held before the apply, so nothing was applied: %w", source, err)
 	}
-	if out.Load, err = file.apply(ctx, guard); err != nil {
+	if out.Load, err = file.apply(ctx, lock, guard); err != nil {
+		if errors.Is(err, db.ErrSourceLoadSuperseded) {
+			return out, &loadStageError{ErrEnrichApplyStopped, fmt.Errorf("loading source %s: another load claimed the source during this one's apply, so it stopped; what it wrote before that claim stays, under the newer load's apply, and this file is not recorded as applied: %w", source, err)}
+		}
 		return out, &loadStageError{ErrEnrichApplyStopped, fmt.Errorf("loading source %s: its apply stopped before it completed; what it wrote stays, and the file is not recorded as applied, so the next load applies it again: %w", source, err)}
 	}
 	if err := lock.Confirm(ctx); err != nil {
 		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("source %s: its lock could not be confirmed held after the apply, so the file is not recorded as applied and the next load applies it again: %w", source, err)}
 	}
-	if err := store.RecordAdvisorySourceLoad(ctx, source, file.stamp, file.rows); err != nil {
+	if err := store.RecordAdvisorySourceLoad(ctx, lock, source, file.stamp, file.rows); err != nil {
 		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("recording the load of source %s: %w", source, err)}
 	}
 	// The first load is complete: its held stamps may settle.
-	if err := store.EndAdvisorySourceHold(ctx, source); err != nil {
+	if err := store.EndAdvisorySourceHold(ctx, lock, source); err != nil {
 		return out, &loadStageError{ErrEnrichApplied, fmt.Errorf("ending the first-load hold of source %s: %w", source, err)}
 	}
 	if out.Load.HeldClears > 0 {
@@ -402,8 +417,8 @@ func readKEV(ctx context.Context, store enrichStore, _ *slog.Logger, prev db.Adv
 		if kev.CatalogVersion != "" && kev.CatalogVersion == prev.Stamp && prev.HeldClears == 0 {
 			return sourceFile{}, errSameFile
 		}
-		return sourceFile{stamp: kev.CatalogVersion, rows: kev.Entries, apply: func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
-			return store.ApplyExploitedSnapshot(ctx, db.SourceKEV, kev.IDs, guard)
+		return sourceFile{stamp: kev.CatalogVersion, rows: kev.Entries, apply: func(ctx context.Context, held db.SourceLock, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+			return store.ApplyExploitedSnapshot(ctx, held, db.SourceKEV, kev.IDs, guard)
 		}}, nil
 	}
 }
@@ -451,8 +466,8 @@ func readEPSS(ctx context.Context, store enrichStore, _ *slog.Logger, prev db.Ad
 		if prev.Stamp != "" && opts.Guard.Share > 0 && float64(file.Rows) < float64(prev.FileRows)*(1-opts.Guard.Share) {
 			return sourceFile{}, fmt.Errorf("%w: the score file has %d rows, the one applied before it had %d", enrich.ErrInconsistent, file.Rows, prev.FileRows)
 		}
-		return sourceFile{stamp: stamp, rows: file.Rows, apply: func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
-			return store.ApplyExploitScores(ctx, file.Scores, file.ScoreDate, guard)
+		return sourceFile{stamp: stamp, rows: file.Rows, apply: func(ctx context.Context, held db.SourceLock, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+			return store.ApplyExploitScores(ctx, held, file.Scores, file.ScoreDate, guard)
 		}}, nil
 	}
 }
@@ -567,14 +582,14 @@ func readEUVD(ctx context.Context, store enrichStore, logger *slog.Logger, _ db.
 			// clear) by the load, under its lock (loadSource).
 			var failed sourceFile
 			if len(ids) > 0 {
-				failed.additions = func(ctx context.Context) (db.AdvisoryFactLoad, error) {
-					return store.AddExploitedAssertions(ctx, db.SourceEUVD, ids)
+				failed.additions = func(ctx context.Context, held db.SourceLock) (db.AdvisoryFactLoad, error) {
+					return store.AddExploitedAssertions(ctx, held, db.SourceEUVD, ids)
 				}
 			}
 			return failed, fmt.Errorf("the walk did not complete, so nothing was cleared: %w", walkErr)
 		}
-		return sourceFile{stamp: strconv.Itoa(total) + " entries", rows: items, note: note, apply: func(ctx context.Context, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
-			return store.ApplyExploitedSnapshot(ctx, db.SourceEUVD, ids, guard)
+		return sourceFile{stamp: strconv.Itoa(total) + " entries", rows: items, note: note, apply: func(ctx context.Context, held db.SourceLock, guard db.ClearGuard) (db.AdvisoryFactLoad, error) {
+			return store.ApplyExploitedSnapshot(ctx, held, db.SourceEUVD, ids, guard)
 		}}, nil
 	}
 }
@@ -650,8 +665,8 @@ func readCVERecords(ctx context.Context, store enrichStore, logger *slog.Logger,
 			logger.Warn("the CVE release file holds more than one record file for some identifiers; the first readable one of each in the file's order was used and the others were not",
 				"file", name, "duplicates", archive.Duplicates)
 		}
-		return sourceFile{stamp: name, rows: archive.Records, apply: func(ctx context.Context, _ db.ClearGuard) (db.AdvisoryFactLoad, error) {
-			return store.ApplyCVERecords(ctx, archive.States)
+		return sourceFile{stamp: name, rows: archive.Records, apply: func(ctx context.Context, held db.SourceLock, _ db.ClearGuard) (db.AdvisoryFactLoad, error) {
+			return store.ApplyCVERecords(ctx, held, archive.States)
 		}}, nil
 	}
 }

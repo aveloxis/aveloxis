@@ -114,7 +114,7 @@ func gradleIncludedBuildDir(args []gradleTok) (string, bool) {
 // file(..) normalises.
 func TestWB6W1IncludedBuildDirDotEdges(t *testing.T) {
 	toks := func(src string) []gradleTok {
-		ts := gradleTokens(src)
+		ts := gradleTokens(src, gradleGroovy)
 		if len(ts) > 0 && ts[0].kind == 'p' && ts[0].text == "(" {
 			ts = ts[1:]
 		}
@@ -165,7 +165,7 @@ func TestWB6X1IncludeBuildAccessorsAreLinearAndCharged(t *testing.T) {
 		"one token":  "(file(" + lit + ")" + strings.Repeat(".parentFile", p) + ")",
 		"separately": "(file(" + lit + ")" + strings.Repeat(" .parentFile", p) + ")",
 	} {
-		ts := gradleTokens(src)[1:]
+		ts := gradleTokens(src, gradleGroovy)[1:]
 		start := time.Now()
 		got, ok, steps := gradleIncludedBuildDirSteps(ts)
 		if d := time.Since(start); d > 5*time.Second {

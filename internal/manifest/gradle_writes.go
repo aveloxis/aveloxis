@@ -68,8 +68,9 @@ var gwContinues = map[string]bool{"else": true, "do": true, "try": true, "return
 var gwDeclWords = map[string]bool{"def": true, "val": true, "var": true, "final": true, "static": true, "private": true, "public": true,
 	"protected": true, "const": true, "lateinit": true}
 
-// gradleWriteScan lexes a script for the scan.
-func gradleWriteScan(src string) []gwTok {
+// gradleWriteScan lexes a script for the scan, in lang (a block comment
+// ends as gradleTokens ends it: gradleCommentEnd).
+func gradleWriteScan(src string, lang gradleLang) []gwTok {
 	var out []gwTok
 	n := len(src)
 	for i := 0; i < n; {
@@ -87,12 +88,7 @@ func gradleWriteScan(src string) []gwTok {
 				i++
 			}
 		case c == '/' && i+1 < n && src[i+1] == '*':
-			end := strings.Index(src[i+2:], "*/")
-			if end < 0 {
-				i = n
-			} else {
-				i += end + 4
-			}
+			i = gradleCommentEnd(src, i, lang)
 		case c == '\'' || c == '"':
 			text, next := gradleString(src, i)
 			out = append(out, gwTok{kind: 's', text: text})
@@ -154,7 +150,11 @@ type gwScan struct {
 // all is true when a write's name is computed (any name may be written);
 // steps is the work the scan did, which the caller charges.
 func gradleUnmodelledWrites(src string, kotlin bool) (names map[string]bool, all bool, steps int) {
-	s := &gwScan{toks: gradleWriteScan(src), kotlin: kotlin, names: map[string]bool{}, aliases: map[string][]string{}, aliasDone: map[string]bool{},
+	lang := gradleGroovy
+	if kotlin {
+		lang = gradleKotlin
+	}
+	s := &gwScan{toks: gradleWriteScan(src, lang), kotlin: kotlin, names: map[string]bool{}, aliases: map[string][]string{}, aliasDone: map[string]bool{},
 		locals: map[string]bool{}}
 	s.match()
 	for k, t := range s.toks {

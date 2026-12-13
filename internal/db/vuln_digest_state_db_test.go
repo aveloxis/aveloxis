@@ -233,23 +233,23 @@ func TestDigestTopState(t *testing.T) {
 	if err := store.CommitDigestRun(ctx, DigestCommit{Recorded: []DigestKey{malKey, exKey}, Baseline: true, MarkSources: []string{"dgs-src"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StartAdvisorySourceHold(ctx, "dgs-over"); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, "dgs-over"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StartAdvisorySourceHold(ctx, "dgs-running"); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, "dgs-running"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.EndAdvisorySourceHold(ctx, "dgs-over"); err != nil {
+	if err := store.EndAdvisorySourceHold(ctx, nil, "dgs-over"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.RecordAdvisorySourceLoad(ctx, "dgs-over", "stamp", 3); err != nil {
+	if err := store.RecordAdvisorySourceLoad(ctx, nil, "dgs-over", "stamp", 3); err != nil {
 		t.Fatal(err)
 	}
 	// A source whose first load never completed and whose hold ended by
 	// its time bound is NOT over (review round 2): when it loads at last,
 	// the run that first sees its facts must record them, not mail the
 	// whole backlog.
-	if err := store.StartAdvisorySourceHold(ctx, "dgs-bound"); err != nil {
+	if err := store.StartAdvisorySourceHold(ctx, nil, "dgs-bound"); err != nil {
 		t.Fatal(err)
 	}
 	mustExecRetry(ctx, t, store, `UPDATE aveloxis_ops.program_markers SET started_at = NOW() - interval '2 days' WHERE marker = 'advisory_hold_dgs-bound'`)

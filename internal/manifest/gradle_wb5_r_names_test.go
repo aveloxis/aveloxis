@@ -315,7 +315,7 @@ func TestWB5RComputedWriteEdges(t *testing.T) {
 		{"ext\n  .n = 'z'", 0, false},
 		{"ext?.n = 'z'", 0, false},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		if c.at >= len(toks) {
 			t.Fatalf("%q: no token %d", c.src, c.at)
 		}
@@ -327,7 +327,7 @@ func TestWB5RComputedWriteEdges(t *testing.T) {
 	// An index past the bound is taken for a write, and its steps are
 	// counted for the charge.
 	long := "ext[" + strings.Repeat("a + ", gradleParamTokens) + "a]"
-	if got, steps := gradleSettingsComputedAt(gradleTokens(long), 0, false); !got || steps <= gradleParamTokens {
+	if got, steps := gradleSettingsComputedAt(gradleTokens(long, gradleGroovy), 0, false); !got || steps <= gradleParamTokens {
 		t.Errorf("an index past the bound: %v after %d steps; want a write after more than %d", got, steps, gradleParamTokens)
 	}
 }

@@ -774,6 +774,23 @@ func TestBuildFileReadersScaleLinearly(t *testing.T) {
 		}
 		allocRatio := float64(bigAlloc) / float64(smallAlloc+1)
 		keptRatio := float64(bigKept) / float64(smallKept+1)
+		// What a walk keeps is read as a process-wide heap difference, so
+		// garbage another test left behind can make one size's reading low
+		// (CI, 0.29.327: a linear shape read 0.7 MB where it keeps 1.8 MB at
+		// the small size, and 7.0 MB at the large one, x10.1). Before calling
+		// it super-linear, measure both sizes again (up to twice), keeping the
+		// largest small reading and the smallest large one: a real
+		// super-linear walk keeps about sixteen times, far past the limit, on
+		// every reading.
+		for again := 0; again < 2 && bigKept > scalingRetainedFloor && keptRatio > scalingLimit; again++ {
+			if _, k, d := scalingCost(t, s, scalingN); d >= 0 && k > smallKept {
+				smallKept = k
+			}
+			if _, k, d := scalingCost(t, s, 4*scalingN); d >= 0 && k < bigKept {
+				bigKept = k
+			}
+			keptRatio = float64(bigKept) / float64(smallKept+1)
+		}
 		t.Logf("%-78s alloc %6.1f -> %7.1f MB (x%.1f)  kept %5.1f -> %5.1f MB (x%.1f)  time %8s -> %8s", s.name,
 			float64(smallAlloc)/1e6, float64(bigAlloc)/1e6, allocRatio, float64(smallKept)/1e6, float64(bigKept)/1e6, keptRatio,
 			smallTime.Round(time.Microsecond), bigTime.Round(time.Microsecond))

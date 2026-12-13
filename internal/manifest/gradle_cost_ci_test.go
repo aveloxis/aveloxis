@@ -4,6 +4,7 @@
 package manifest
 
 import (
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -18,16 +19,36 @@ import (
 // whole-branch review of 0.29.315 to 0.29.327, round 9, C9-2: the guard
 // judges wall time only without it, every other step of the job runs this
 // package under it, and the reverted X-1 and Q7-1 passed all its families
-// there; only the weekly manifest-speed job judged their time). The test
-// job of a workflow that runs on every push and on pull requests has
-// exactly one go test step for this package that selects tests by name:
-// its whole command is go test -count=1 over an anchored list of
-// full-form tests (fullFormTests, so a renamed test fails here), the guard
-// among them, with no -race; no if, continue-on-error, env, shell or
-// working-directory on it; no env on the job or the workflow, and no step
-// of the job that can switch the detector on for a later one (GOFLAGS,
-// go env -w, a line appended to $GITHUB_ENV).
+// there; only the weekly manifest-speed job judged their time). The rules
+// are fullFormGuardFindings's.
 func TestTheFullFormGuardRunsOnEveryPush(t *testing.T) {
+	findings, fatal := fullFormGuardFindings(srctest.Read(t, ".github/workflows/test.yml"), fullFormTestNames())
+	for _, f := range findings {
+		t.Error(f)
+	}
+	if fatal {
+		t.FailNow()
+	}
+}
+
+// fullFormGuardFindings says what is wrong with src, a test.yml, for the
+// full-form guard. The test job of a workflow that runs on every push and
+// on pull requests has exactly one go test step for this package that
+// selects tests by name: its whole command is go test -count=1 over an
+// anchored list of full-form tests (full, so a renamed test fails here),
+// the guard among them, with no -race; no if, continue-on-error, env,
+// shell or working-directory on it; no env on the job or the workflow,
+// and no step of the job that can switch the detector on for a later one
+// (GOFLAGS, go env -w, a line appended to $GITHUB_ENV). Nothing else may
+// narrow when the job runs or change how its steps run (the whole-branch
+// review of 0.29.315 to 0.29.328, round 10, C10-3: a paths-ignore on push
+// stopped the job for a change to the reader, and a container's env or a
+// defaults shell changed every step, and each passed): push names its
+// branches, ['**'], and nothing else; pull_request names its branches and
+// nothing else (no paths, paths-ignore, branches-ignore, tags or types);
+// no container, services or defaults on the job, and no defaults on the
+// workflow. fatal: the step could not be judged at all.
+func fullFormGuardFindings(src string, full []string) (findings []string, fatal bool) {
 	type step struct {
 		Name             string `yaml:"name"`
 		Run              string `yaml:"run"`
@@ -39,63 +60,135 @@ func TestTheFullFormGuardRunsOnEveryPush(t *testing.T) {
 	}
 	var wf struct {
 		On struct {
-			Push struct {
-				Branches []string `yaml:"branches"`
-			} `yaml:"push"`
-			PullRequest any `yaml:"pull_request"`
+			Push        map[string]any `yaml:"push"`
+			PullRequest map[string]any `yaml:"pull_request"`
 		} `yaml:"on"`
-		Env  any `yaml:"env"`
-		Jobs map[string]struct {
+		Env      any `yaml:"env"`
+		Defaults any `yaml:"defaults"`
+		Jobs     map[string]struct {
 			Env             any    `yaml:"env"`
 			If              any    `yaml:"if"`
 			ContinueOnError any    `yaml:"continue-on-error"`
+			Container       any    `yaml:"container"`
+			Services        any    `yaml:"services"`
+			Defaults        any    `yaml:"defaults"`
 			Steps           []step `yaml:"steps"`
 		} `yaml:"jobs"`
 	}
-	if err := yaml.Unmarshal([]byte(srctest.Read(t, ".github/workflows/test.yml")), &wf); err != nil {
-		t.Fatalf("test.yml does not parse: %v", err)
+	add := func(format string, a ...any) { findings = append(findings, fmt.Sprintf(format, a...)) }
+	if err := yaml.Unmarshal([]byte(src), &wf); err != nil {
+		add("test.yml does not parse: %v", err)
+		return findings, true
 	}
-	if !slices.Equal(wf.On.Push.Branches, []string{"**"}) || wf.On.PullRequest == nil {
-		t.Errorf("test.yml must run on a push to every branch and on pull requests (push branches %v, pull_request %v)", wf.On.Push.Branches, wf.On.PullRequest)
+	var branches []string
+	if b, ok := wf.On.Push["branches"].([]any); ok {
+		for _, x := range b {
+			s, _ := x.(string)
+			branches = append(branches, s)
+		}
+	}
+	if !slices.Equal(branches, []string{"**"}) || wf.On.PullRequest == nil {
+		add("test.yml must run on a push to every branch and on pull requests (push branches %v, pull_request %v)", wf.On.Push["branches"], wf.On.PullRequest)
+	}
+	for _, ev := range []struct {
+		name string
+		keys map[string]any
+	}{{"push", wf.On.Push}, {"pull_request", wf.On.PullRequest}} {
+		for k := range ev.keys {
+			if k != "branches" {
+				add("test.yml's %s must name its branches and nothing else: %s narrows when the job runs", ev.name, k)
+			}
+		}
 	}
 	job, ok := wf.Jobs["test"]
 	if !ok {
-		t.Fatal("test.yml must keep its test job")
+		add("test.yml must keep its test job")
+		return findings, true
 	}
 	if wf.Env != nil || job.Env != nil || job.If != nil || job.ContinueOnError != nil {
-		t.Errorf("the test job must have no env (on it or the workflow), if or continue-on-error: GOFLAGS there changes what go test does (workflow env=%v job env=%v if=%v continue-on-error=%v)",
+		add("the test job must have no env (on it or the workflow), if or continue-on-error: GOFLAGS there changes what go test does (workflow env=%v job env=%v if=%v continue-on-error=%v)",
 			wf.Env, job.Env, job.If, job.ContinueOnError)
+	}
+	if wf.Defaults != nil || job.Defaults != nil || job.Container != nil || job.Services != nil {
+		add("the test job must have no container, services or defaults (on it or the workflow): each changes how every step runs (workflow defaults=%v job defaults=%v container=%v services=%v)",
+			wf.Defaults, job.Defaults, job.Container, job.Services)
 	}
 	switchesRace := regexp.MustCompile(`GOFLAGS|go env -w|GITHUB_ENV`)
 	want := regexp.MustCompile(`^go test -count=1 -run '\^\(([A-Za-z|]+)\)\$' \./internal/manifest/$`)
 	var steps []step
 	for _, st := range job.Steps {
 		if switchesRace.MatchString(st.Run) {
-			t.Errorf("step %q can switch the race detector on for a later step: %s", st.Name, st.Run)
+			add("step %q can switch the race detector on for a later step: %s", st.Name, st.Run)
 		}
 		if strings.Contains(st.Run, "go test") && strings.Contains(st.Run, "./internal/manifest/") && strings.Contains(st.Run, "-run ") {
 			steps = append(steps, st)
 		}
 	}
 	if len(steps) != 1 {
-		t.Fatalf("the test job must have one go test step that selects tests of ./internal/manifest/ by name, found %d", len(steps))
+		add("the test job must have one go test step that selects tests of ./internal/manifest/ by name, found %d", len(steps))
+		return findings, true
 	}
 	st := steps[0]
 	if st.Env != nil || st.If != nil || st.ContinueOnError != nil || st.Shell != nil || st.WorkingDirectory != nil {
-		t.Errorf("step %q must have no env, if, continue-on-error, shell or working-directory", st.Name)
+		add("step %q must have no env, if, continue-on-error, shell or working-directory", st.Name)
 	}
 	m := want.FindStringSubmatch(strings.TrimSpace(st.Run))
 	if m == nil {
-		t.Fatalf("step %q must be exactly go test -count=1 -run '^(A|B)$' ./internal/manifest/ (no -race), got: %s", st.Name, st.Run)
+		add("step %q must be exactly go test -count=1 -run '^(A|B)$' ./internal/manifest/ (no -race), got: %s", st.Name, st.Run)
+		return findings, true
 	}
 	names := strings.Split(m[1], "|")
 	if !slices.Contains(names, "TestGradleHostileFamiliesScaleLinearly") {
-		t.Errorf("step %q must run TestGradleHostileFamiliesScaleLinearly, runs %v", st.Name, names)
+		add("step %q must run TestGradleHostileFamiliesScaleLinearly, runs %v", st.Name, names)
 	}
-	full := fullFormTestNames()
 	for _, n := range names {
 		if !slices.Contains(full, n) {
-			t.Errorf("step %q runs %s, which is not a full-form test (fullFormTests): renamed, or not a test that does less under the detector", st.Name, n)
+			add("step %q runs %s, which is not a full-form test (fullFormTests): renamed, or not a test that does less under the detector", st.Name, n)
+		}
+	}
+	return findings, false
+}
+
+// Each way round 10's reviewer (C10-3) and round 9's rules found to keep
+// the guard from running, or to run it under the detector, planted in a
+// copy of test.yml, is a finding; the file as it is has none (the
+// denominator: every planted evasion must change the file, and fail).
+func TestTheFullFormGuardRefusesEveryPlantedEvasion(t *testing.T) {
+	src := srctest.Read(t, ".github/workflows/test.yml")
+	full := fullFormTestNames()
+	if f, fatal := fullFormGuardFindings(src, full); len(f) != 0 || fatal {
+		t.Fatalf("test.yml as it is: %v (fatal %v); want none", f, fatal)
+	}
+	const push = "  push:\n    branches: ['**']\n"
+	const pr = "  pull_request:\n    branches: [main]\n"
+	const runsOn = "    runs-on: ubuntu-latest\n"
+	const guard = "./internal/manifest/\n"
+	for _, c := range []struct{ name, old, new string }{
+		{"push paths-ignore (C10-3)", push, push + "    paths-ignore: ['internal/manifest/**']\n"},
+		{"push paths", push, push + "    paths: ['docs/**']\n"},
+		{"push tags", push, push + "    tags: ['v*']\n"},
+		{"push branches-ignore", push, push + "    branches-ignore: ['feature/**']\n"},
+		{"pull_request paths-ignore", pr, pr + "    paths-ignore: ['internal/**']\n"},
+		{"pull_request types", pr, pr + "    types: [closed]\n"},
+		{"push branches narrowed", push, "  push:\n    branches: [main]\n"},
+		{"job container env GOFLAGS (C10-3)", runsOn, runsOn + "    container:\n      image: golang:1.26\n      env:\n        GOFLAGS: -race\n"},
+		{"job services", runsOn, runsOn + "    services:\n      db:\n        image: postgres:17\n"},
+		{"job defaults shell (C10-3)", runsOn, runsOn + "    defaults:\n      run:\n        shell: \"true {0}\"\n"},
+		{"workflow defaults shell", "\njobs:\n", "\ndefaults:\n  run:\n    shell: \"true {0}\"\n\njobs:\n"},
+		{"workflow env", "\njobs:\n", "\nenv:\n  GOFLAGS: -race\n\njobs:\n"},
+		{"job env", runsOn, runsOn + "    env:\n      GOFLAGS: -race\n"},
+		{"job if", runsOn, runsOn + "    if: false\n"},
+		{"step race", "go test -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly", "go test -race -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly"},
+		{"step shell", guard, guard + "        shell: \"true {0}\"\n"},
+		{"a step setting GOFLAGS", "      - name: Download dependencies\n        run: go mod download\n", "      - name: Download dependencies\n        run: go mod download && echo GOFLAGS=-race >> \"$GITHUB_ENV\"\n"},
+	} {
+		if strings.Count(src, c.old) != 1 {
+			t.Errorf("%s: the text it plants beside is in test.yml %d times; want once", c.name, strings.Count(src, c.old))
+			continue
+		}
+		mutated := strings.Replace(src, c.old, c.new, 1)
+		if f, fatal := fullFormGuardFindings(mutated, full); len(f) == 0 && !fatal {
+			t.Errorf("%s: no finding", c.name)
 		}
 	}
 }

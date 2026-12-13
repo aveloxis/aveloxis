@@ -29,32 +29,56 @@ func wb9uTree(body string) map[string]string {
 // and kept 2.0 (WB/r9-B/out/oracle-q1.txt u01, u10, u16;
 // WB/fix20/fx/oracle-20.txt p06, p07). An entry whose head is read is
 // read as an entry continued in a way the reader does not read: its row
-// withheld, the project not marked. One whose head is not read either
-// (p01: id( unclosed) is marked, as before: a's x withheld, never a wrong
-// value (Gradle declares 2.0), the root's entry with no row (a known
-// difference).
+// withheld. One whose head is not read either (p01: id( unclosed) gives no
+// row (a known difference). Either marks the project (round 10, B10-2:
+// the rest of an unclosed entry, which the reader does not delimit, may
+// ask for a plugin; unmarked, a's x took 2.0 where Gradle 9.9.3 declares
+// nothing in a, WB/r10-B/out/oracle-b10.txt u20, u21, u23): a's x is
+// withheld, never a wrong value, where Gradle declares 2.0 (u01, u10,
+// u16, p07: 0.29.327's answer). A '{' in a template (p06) leaves no
+// bracket of the index open: not an unclosed entry, a's 2.0 stands.
 func TestWB9UnclosedEntryKeepsItsHead(t *testing.T) {
 	x2, xw := wb4oX+":2.0", wb4oX+"/value_not_read"
 	y1, yw := wb4oY+":1.0", wb4oY+"/value_not_read"
 	z1 := "com.example.z:com.example.z.gradle.plugin:1.0"
+	// Since round 10's u24 fix (Kotlin's block comments nest), the nested
+	// comment no longer leaves the entry open: these are read as Gradle
+	// 9.9.3 reads them (WB/r9-B/out/oracle-q1.txt u01, u10, u16;
+	// WB/fix20/fx/oracle-20.txt p07: the root's y 1.0, a's x 2.0). The
+	// unclosed arm is pinned by the twins below with an open "(", which
+	// Gradle refuses: the head's row withheld, the project marked.
 	u01 := wb9uTree(`    id("com.example.y") version "1.0" /* a /* b */ ( */`)
 	u10 := wb9uTree("    id(\"com.example.y\") version \"1.0\" /* a /* b */ ( */\n    id(\"com.example.z\") version \"1.0\" apply false")
 	u16 := wb9uTree("    id(\"com.example.z\") version \"1.0\" apply false\n    id(\"com.example.y\") version \"1.0\" /* a /* b */ ( */")
 	p01 := wb9uTree(`    id(/* a /* b */ ( */ "com.example.y") version "1.0"`)
 	p06 := wb9uTree("    id(\"com.example.y\") version \"${'{'.let { \"1.0\" }}\"\n    id(\"com.example.z\") version \"1.0\" apply false")
 	p07 := wb9uTree("    `java-library` /* a /* b */ ( */\n    id(\"com.example.y\") version \"1.0\"")
+	u01o := wb9uTree(`    id("com.example.y") version "1.0" (`)
+	u10o := wb9uTree("    id(\"com.example.y\") version \"1.0\" (\n    id(\"com.example.z\") version \"1.0\" apply false")
+	u16o := wb9uTree("    id(\"com.example.z\") version \"1.0\" apply false\n    id(\"com.example.y\") version \"1.0\" (")
+	p01o := wb9uTree(`    id( ( "com.example.y") version "1.0"`)
+	p07o := wb9uTree("    `java-library` (\n    id(\"com.example.y\") version \"1.0\"")
 	wb4oCheck(t, []wb4oCase{
 		{"u01 a", u01, "a/build.gradle.kts", x2},
-		{"u01 root", u01, "build.gradle.kts", yw},
+		{"u01 root", u01, "build.gradle.kts", y1},
 		{"u10 a", u10, "a/build.gradle.kts", x2},
-		{"u10 root", u10, "build.gradle.kts", yw},
+		{"u10 root", u10, "build.gradle.kts", y1 + " " + z1},
 		{"u16 a", u16, "a/build.gradle.kts", x2},
-		{"u16 root", u16, "build.gradle.kts", yw + " " + z1},
-		{"p01 a (head not read)", p01, "a/build.gradle.kts", xw},
-		{"p01 root (head not read)", p01, "build.gradle.kts", ""},
+		{"u16 root", u16, "build.gradle.kts", y1 + " " + z1},
+		{"p01 a", p01, "a/build.gradle.kts", x2},
+		{"p01 root", p01, "build.gradle.kts", y1},
+		{"p07 a", p07, "a/build.gradle.kts", x2},
+		{"u01o a", u01o, "a/build.gradle.kts", xw},
+		{"u01o root", u01o, "build.gradle.kts", yw},
+		{"u10o a", u10o, "a/build.gradle.kts", xw},
+		{"u10o root", u10o, "build.gradle.kts", yw},
+		{"u16o a", u16o, "a/build.gradle.kts", xw},
+		{"u16o root", u16o, "build.gradle.kts", yw + " " + z1},
+		{"p01o a (head not read)", p01o, "a/build.gradle.kts", xw},
+		{"p01o root (head not read)", p01o, "build.gradle.kts", ""},
 		{"p06 a", p06, "a/build.gradle.kts", x2},
 		{"p06 root", p06, "build.gradle.kts", yw},
-		{"p07 a", p07, "a/build.gradle.kts", x2},
+		{"p07o a", p07o, "a/build.gradle.kts", xw},
 		// What must still work: the control (u00) and a closed entry.
 		{"u00 a", wb9uTree(`    id("com.example.y") version "1.0"`), "a/build.gradle.kts", x2},
 		{"u00 root", wb9uTree(`    id("com.example.y") version "1.0"`), "build.gradle.kts", y1},
@@ -74,9 +98,11 @@ func TestWB9UnclosedEntryKeepsItsHead(t *testing.T) {
 // would take sixteen).
 func TestWB9UnclosedHeadIsLinear(t *testing.T) {
 	for _, c := range []struct{ name, line string }{
-		{"head read", "    id(\"x\") version \"1.0\" /* a /* b */ ( */ .also { }\n"},
-		{"head not read", "    id(/* a /* b */ ( */ \"x\").also { }\n"},
-		{"backtick", "    `a` /* a /* b */ ( */ .also { }\n"},
+		// An open "(" (a nested comment holding one no longer leaves the
+		// entry open since round 10's u24 fix: Kotlin's comments nest).
+		{"head read", "    id(\"x\") version \"1.0\" ( .also { }\n"},
+		{"head not read", "    id( ( \"x\").also { }\n"},
+		{"backtick", "    `a` ( .also { }\n"},
 		{"backtick open", "    `a ( b .also { }\n"},
 	} {
 		run := func(n int) (int, time.Duration) {
@@ -153,7 +179,7 @@ func TestWB9RequestRefEdges(t *testing.T) {
 		{"this.id", false},
 		{"a ? b : id", false},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		k := len(toks) - 1
 		if got := gradleRequestRef(toks, k); got != c.want {
 			t.Errorf("tokens %q: %v; want %v", c.src, got, c.want)

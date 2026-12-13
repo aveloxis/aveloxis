@@ -51,6 +51,24 @@ type fakeRelinkStore struct {
 	changedCalls int
 	// onDelete runs when the owed rows of a finished pass are deleted.
 	onDelete func()
+	// dbNow is the database's clock (nil: this process's); dbNowErr fails
+	// it; nowCalls records, for each read, how many takes came before it
+	// (Copilot's review of PR #264).
+	dbNow    func() time.Time
+	dbNowErr error
+	takes    int
+	nowCalls []int
+}
+
+func (f *fakeRelinkStore) DatabaseNow(context.Context) (time.Time, error) {
+	f.nowCalls = append(f.nowCalls, f.takes)
+	if f.dbNowErr != nil {
+		return time.Time{}, f.dbNowErr
+	}
+	if f.dbNow != nil {
+		return f.dbNow(), nil
+	}
+	return time.Now(), nil
 }
 
 func (f *fakeRelinkStore) GetRelinkCursor(context.Context) (bound, after int64, rows int, ok bool, err error) {
@@ -77,6 +95,7 @@ func (f *fakeRelinkStore) SetAdvisoryRelink(_ context.Context, on bool) error {
 }
 
 func (f *fakeRelinkStore) TakeOwedAdvisoryRelinks(_ context.Context, limit int, through int64) ([]db.OwedAdvisoryStamp, error) {
+	f.takes++
 	if f.onTake != nil {
 		f.onTake()
 	}

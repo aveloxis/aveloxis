@@ -84,7 +84,7 @@ func TestASourceLockOutlivesAnIdleSessionTimeout(t *testing.T) {
 	read := func(context.Context, enrichStore, *slog.Logger, db.AdvisorySourceState, EnrichOptions) (sourceFile, error) {
 		// The fetch: the lock's session sits idle well past the timeout.
 		time.Sleep(lockIdleTimeout * 5 / 2)
-		return sourceFile{stamp: stamp, rows: 1, apply: func(context.Context, db.ClearGuard) (db.AdvisoryFactLoad, error) {
+		return sourceFile{stamp: stamp, rows: 1, apply: func(context.Context, db.SourceLock, db.ClearGuard) (db.AdvisoryFactLoad, error) {
 			applied = true
 			return db.AdvisoryFactLoad{}, nil
 		}}, nil

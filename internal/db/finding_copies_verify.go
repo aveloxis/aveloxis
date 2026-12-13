@@ -101,15 +101,17 @@ func referencesEmpty(v any) bool {
 }
 
 // copyValueEquals reports whether a copy's column says what a form of the
-// advisory says. The details are compared through the copy's own cut; the
-// aliases as the store keeps them (without the advisory's own identifier,
-// empty strings and repeats, in order).
+// advisory says. The details are compared through the copy's own cut (the
+// current one, or the byte cut that copies written before it carry, as the
+// tracer stored it); the aliases as the store keeps them (without the
+// advisory's own identifier, empty strings and repeats, in order).
 func copyValueEquals(column, vulnID string, c, form advisoryForm) bool {
 	switch column {
 	case "summary":
 		return c.Summary == form.Summary
 	case "details":
-		return c.Details == form.Details || c.Details == advisory.DetailsExcerpt(form.Details)
+		return c.Details == form.Details || c.Details == advisory.DetailsExcerpt(form.Details) ||
+			c.Details == SafeUTF8(oldByteCutExcerpt(form.Details))
 	case "severity":
 		return c.Severity == form.Severity
 	case "cvss_score":
@@ -126,6 +128,19 @@ func copyValueEquals(column, vulnID string, c, form advisoryForm) bool {
 		return c.Source == form.Source
 	}
 	return false
+}
+
+// oldByteCutExcerpt is the details excerpt as scans wrote it before the cut
+// moved to a character's start (Copilot's review of PR #264): the first
+// advisory.DetailsExcerptBytes bytes and the suffix. A character that
+// straddled the cut was split, and the tracer scrubbed the half to U+FFFD,
+// so a copy written then equals SafeUTF8 of this, not the current excerpt.
+// Only the check reads it; nothing writes it any more.
+func oldByteCutExcerpt(details string) string {
+	if len(details) <= advisory.DetailsExcerptBytes {
+		return details
+	}
+	return details[:advisory.DetailsExcerptBytes] + "..."
 }
 
 func storedAliasForm(vulnID string, aliases []string) []string {

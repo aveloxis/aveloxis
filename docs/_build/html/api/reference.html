@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API reference &mdash; Aveloxis 0.29.328 documentation</title>
+  <title>API reference &mdash; Aveloxis 0.29.330 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=873f3b4a"></script>
+      <script src="../_static/documentation_options.js?v=c063d801"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -4502,8 +4502,12 @@ Not cached.</p>
 </dd>
 </dl>
 <p><strong>Returns one advisory’s own text, whole.</strong></p>
-<p>The vulnerability list carries an excerpt of an advisory’s details
-(2,000 bytes). This route returns the whole text with the
+<p>The vulnerability list carries an excerpt of an advisory’s details:
+details of up to 2,000 bytes whole; longer ones cut at or just before
+byte 2,000, at a character boundary so the excerpt stays valid UTF-8
+(details that are not valid UTF-8 there are cut at byte 2,000), with
+“…” appended, so an excerpt is at most 2,003 bytes. This route
+returns the whole text with the
 references, the aliases in the record’s order and the record’s
 dates. <code class="docutils literal notranslate"><span class="pre">text_complete</span></code> is false for an advisory the store still
 holds as a copy from a finding, or by its identifier alone, which

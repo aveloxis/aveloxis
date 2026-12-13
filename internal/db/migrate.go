@@ -2975,6 +2975,16 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// 0.29.237 (summary/70, 5.1): the advisory store's index, seed and
 	// foreign key.
 	migrateAdvisoryStore(ctx, pg, logger, errs)
+	// Worklist §9.2: expression statistics on the contributors table, so
+	// the planner stops guessing 0.5% for COALESCE(cntrb_deleted, 0) = 0
+	// and lower(gh_login). The end of stage 10: it depends on no other step.
+	migrateContributorExpressionStatistics(ctx, pg, logger, errs)
+	// Copilot's review of PR #264: the fence of an enrichment source's load
+	// (sourceLoadTx). The table exists on every database that ran 0.29.242,
+	// so the column needs its guard (SR-8); 0 on every existing row, and
+	// the next load's claim moves it on. No index: four rows. The end of
+	// stage 10: it depends on no other step.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_source_state", "load_generation", "BIGINT NOT NULL DEFAULT 0")
 }
 
 // migrateAdvisoryStore runs the advisory store's migrate steps
@@ -3221,6 +3231,133 @@ func expressionIndexTableWithoutStatistics(ctx context.Context, pg *PostgresStor
 // quote_ident, and the statement took that text as it came.
 func analyzeTableSQL(schema, table string) string {
 	return `ANALYZE ` + pgx.Identifier{schema, table}.Sanitize()
+}
+
+// contributorExpressionStatistics names the extended statistics
+// migrateContributorExpressionStatistics owns on aveloxis_data.contributors,
+// in the order its steps create them.
+var contributorExpressionStatistics = []string{"contributors_deleted_expr", "contributors_gh_login_lower_expr"}
+
+// migrateContributorExpressionStatistics gives the planner statistics for two
+// expressions the contributor SQL filters and joins on (worklist §9.2).
+// Without them PostgreSQL prices `COALESCE(cntrb_deleted, 0) = 0` (in about a
+// hundred statements: contributor, resolver, mailing-list and view SQL) and
+// `lower(gh_login) = …` at its 0.5% default, however current the table's
+// statistics are: an expression has none of its own, and the planner ignores
+// the statistics of a PARTIAL index, so idx_contributors_gh_login_lower
+// (WHERE gh_login != "") gives it nothing. On a production database the
+// deleted filter was estimated at 16,730 rows where 3,351,285 pass, and the
+// contributor-retention series planned a nested loop over the whole table
+// (killed after ten minutes; 195 ms with the statistic).
+//
+// contributors_deleted_expr is the name an operator gave the same object made
+// by hand on that database: CREATE … IF NOT EXISTS keeps it as it is (the
+// object is adopted). The lower(gh_login) statistic is on the expression the
+// SQL writes, which parses the same whatever its case or table alias
+// (LOWER(c.gh_login), lower(gh_login)), and is what the planner matches.
+//
+// The table is analyzed when any of the statistics has no data yet: a new
+// object, one made by hand and never analyzed, or an ANALYZE that failed at an
+// earlier migrate — decided on the missing data, as execCreateIndexConcurrently
+// decides for an expression index, so a migrate that finds them analyzed never
+// analyzes again. The data probe reads pg_stats_ext_exprs, which shows a row's
+// statistics only to the table's owner (the migrate's role); another role reads
+// "none" and analyzes, the safe direction. An empty table never gets the data,
+// so on an empty table the ANALYZE runs at each migrate, which costs nothing.
+//
+// Locks: CREATE STATISTICS and ANALYZE take SHARE UPDATE EXCLUSIVE on the
+// table, which blocks neither reads nor writes, so collection keeps running;
+// they wait only behind autovacuum (cancelled for them unless it is a
+// wraparound vacuum), another ANALYZE or an index built CONCURRENTLY. ANALYZE
+// samples a fixed number of rows whatever the table's size.
+//
+// A failed probe, CREATE or ANALYZE is the step's error (logged, collected in
+// errs): the migrate then leaves no schema stamp and the next one walks the
+// step again.
+func migrateContributorExpressionStatistics(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	const schema, table = "aveloxis_data", "contributors"
+	var present, created []string
+	for _, name := range contributorExpressionStatistics {
+		exists, _, err := extendedStatisticsState(ctx, pg, schema, name)
+		if err != nil {
+			// SR-5: an error is not "absent". The step stops here; IF NOT
+			// EXISTS would be safe, but the log could not say what it did.
+			logger.Error("schema migration error", "step", "statistics "+name, "error", err)
+			*errs = append(*errs, fmt.Errorf("statistics %s: %w", name, err))
+			return
+		}
+		if exists {
+			present = append(present, name)
+		} else {
+			created = append(created, name)
+		}
+	}
+	before := len(*errs)
+	execMigrationStep(ctx, pg, logger, errs, "statistics contributors_deleted_expr",
+		`CREATE STATISTICS IF NOT EXISTS aveloxis_data.contributors_deleted_expr
+		 ON (COALESCE(cntrb_deleted, 0)) FROM aveloxis_data.contributors`)
+	execMigrationStep(ctx, pg, logger, errs, "statistics contributors_gh_login_lower_expr",
+		`CREATE STATISTICS IF NOT EXISTS aveloxis_data.contributors_gh_login_lower_expr
+		 ON (lower(gh_login)) FROM aveloxis_data.contributors`)
+	if len(*errs) > before {
+		return // logged by execMigrationStep; the next migrate creates and analyzes
+	}
+
+	analyzeLabel := "analyze " + schema + "." + table + " for its expression statistics"
+	analyzed := false
+	var took time.Duration
+	err := retryOnDeadlock(ctx, logger, analyzeLabel, func() error {
+		missing := false
+		for _, name := range contributorExpressionStatistics {
+			_, hasData, err := extendedStatisticsState(ctx, pg, schema, name)
+			if err != nil {
+				return err
+			}
+			missing = missing || !hasData
+		}
+		if !missing {
+			return nil
+		}
+		start := time.Now()
+		if _, err := pg.pool.Exec(ctx, analyzeTableSQL(schema, table)); err != nil {
+			return fmt.Errorf("analyze %s.%s: %w", schema, table, err)
+		}
+		analyzed, took = true, time.Since(start).Round(time.Millisecond)
+		return nil
+	})
+	if err != nil {
+		logger.Error("schema migration error", "step", analyzeLabel, "error", err)
+		*errs = append(*errs, fmt.Errorf("%s: %w", analyzeLabel, err))
+	}
+	// The effective action, once per migrate: INFO when it created or
+	// analyzed something, DEBUG when everything was already in place.
+	level := slog.LevelDebug
+	if len(created) > 0 || analyzed {
+		level = slog.LevelInfo
+	}
+	logger.Log(ctx, level, "contributor expression statistics",
+		"table", schema+"."+table, "created", created, "already_present", present,
+		"analyzed", analyzed, "analyze_duration", took)
+}
+
+// extendedStatisticsState reports whether the extended statistics object
+// schema.name exists, and whether ANALYZE has stored its expression
+// statistics. A statistics object with no data still has rows in
+// pg_stats_ext_exprs, with every statistic NULL, so the data is null_frac
+// being set. Any query failure is the caller's error (SR-5).
+func extendedStatisticsState(ctx context.Context, pg *PostgresStore, schema, name string) (exists, hasData bool, err error) {
+	err = pg.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_statistic_ext s
+		               JOIN pg_namespace n ON n.oid = s.stxnamespace
+		               WHERE n.nspname = $1 AND s.stxname = $2),
+		       EXISTS (SELECT 1 FROM pg_stats_ext_exprs e
+		               WHERE e.statistics_schemaname = $1 AND e.statistics_name = $2
+		                 AND e.null_frac IS NOT NULL)`,
+		schema, name).Scan(&exists, &hasData)
+	if err != nil {
+		return false, false, fmt.Errorf("probe statistics %s.%s: %w", schema, name, err)
+	}
+	return exists, hasData, nil
 }
 
 // watchBlockers periodically polls pg_stat_activity for aveloxis

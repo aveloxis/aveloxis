@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.328 documentation</title>
+  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.330 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=873f3b4a"></script>
+      <script src="_static/documentation_options.js?v=c063d801"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -2831,6 +2831,7 @@ the 0.29.140 migrate): the visibility is then unknown.</p>
 </tbody>
 </table>
 <p><strong>Unique index:</strong> <code class="docutils literal notranslate"><span class="pre">(cntrb_login)</span> <span class="pre">WHERE</span> <span class="pre">cntrb_login</span> <span class="pre">!=</span> <span class="pre">''</span></code></p>
+<p><strong>Expression statistics (created by <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, 0.29.329):</strong> <code class="docutils literal notranslate"><span class="pre">contributors_deleted_expr</span></code> on <code class="docutils literal notranslate"><span class="pre">COALESCE(cntrb_deleted,</span> <span class="pre">0)</span></code> and <code class="docutils literal notranslate"><span class="pre">contributors_gh_login_lower_expr</span></code> on <code class="docutils literal notranslate"><span class="pre">lower(gh_login)</span></code>. Without them the planner prices the “not deleted” filter and a login lookup at 0.5% of the table whatever the data says (an expression has no statistics of its own, and the partial index on <code class="docutils literal notranslate"><span class="pre">LOWER(gh_login)</span></code> gives the planner none for the whole table). The migrate analyzes the table only while one of them has no statistics yet, and keeps an object made by hand under the same name.</p>
 </section>
 <hr class="docutils" />
 <section id="contributor-identities">
@@ -6504,7 +6505,7 @@ repository’s bad hour does not change a dependency’s version.</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">details</span></code></p></td>
 <td><p>TEXT</p></td>
 <td><p>OSV</p></td>
-<td><p>The full description. A <code class="docutils literal notranslate"><span class="pre">seeded</span></code> row holds the excerpt that was copied (cut at 2,000 bytes).</p></td>
+<td><p>The full description. A <code class="docutils literal notranslate"><span class="pre">seeded</span></code> row holds the excerpt that was copied: details of up to 2,000 bytes whole; longer ones cut at or just before byte 2,000, never inside a character (details that are not valid UTF-8 there are cut at byte 2,000), with “…” appended, so at most 2,003 bytes. A copy written before 0.29.329 can end in a replacement character where the cut split one.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">vuln_references</span></code></p></td>
 <td><p>JSONB</p></td>
@@ -9378,6 +9379,11 @@ row; nothing distrusts a host by itself.</p>
 <td><p>INTEGER</p></td>
 <td><p>Computed</p></td>
 <td><p>Tries that failed in a row since the last applied load. The next try waits the square of this in hours, at most one interval.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">load_generation</span></code></p></td>
+<td><p>BIGINT</p></td>
+<td><p>The loader</p></td>
+<td><p>Moves on by one each time a load or a confirmation takes the source’s lock. Every write of that load checks, in its own transaction, that the value is still the one it moved it to, so a load that lost its lock to a newer one writes nothing more and records nothing.</p></td>
 </tr>
 </tbody>
 </table>

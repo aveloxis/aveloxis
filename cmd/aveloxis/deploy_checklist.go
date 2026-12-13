@@ -40,28 +40,82 @@ func withStartNote(prev []deployStep, note string) []deployStep {
 // skipViewsMigrate is the migrate step of an ordinary ladder.
 const skipViewsMigrate = "aveloxis migrate --skip-views"
 
+// plainMigrateCmd is the migrate step of a release that changes a
+// materialized view definition: only it re-creates the 8Knot views.
+const plainMigrateCmd = "aveloxis migrate"
+
+// A plainMigrate is what withPlainMigrate puts on a ladder: the note on the
+// plain migrate step and the check placed directly after it. It is a value
+// of its own so that the collapse of an accumulated range can carry it onto
+// the later releases' ladders (carriedPlainMigrates).
+type plainMigrate struct {
+	note  string
+	check deployStep
+}
+
 // withPlainMigrate is prev with its one skip-views migrate step turned into a
-// plain `aveloxis migrate` (note prepended to its description) and check
-// placed directly after it: the ladder of a release that changes a
+// plain `aveloxis migrate` (pm.note prepended to its description) and
+// pm.check placed directly after it: the ladder of a release that changes a
 // materialized view definition. prev is copied, never edited; a ladder that
 // does not have exactly one skip-views migrate step panics at package
 // initialisation.
-func withPlainMigrate(prev []deployStep, note string, check deployStep) []deployStep {
-	out := make([]deployStep, 0, len(prev)+1)
-	turned := 0
-	for _, st := range prev {
+func withPlainMigrate(prev []deployStep, pm plainMigrate) []deployStep {
+	out, ok := applyPlainMigrate(prev, pm)
+	if !ok {
+		panic(fmt.Sprintf("deploy checklist: the previous ladder has %d `%s` steps, want exactly one to turn into a plain migrate", countCmd(prev, skipViewsMigrate), skipViewsMigrate))
+	}
+	return out
+}
+
+// applyPlainMigrate is withPlainMigrate without the panic: false when steps
+// do not have exactly one skip-views migrate step.
+func applyPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool) {
+	if countCmd(steps, skipViewsMigrate) != 1 {
+		return nil, false
+	}
+	out := make([]deployStep, 0, len(steps)+1)
+	for _, st := range steps {
 		if st.cmd == skipViewsMigrate {
-			st = deployStep{"aveloxis migrate", note + st.desc}
-			turned++
-			out = append(out, st, check)
+			out = append(out, deployStep{plainMigrateCmd, pm.note + st.desc}, pm.check)
 			continue
 		}
 		out = append(out, st)
 	}
-	if turned != 1 {
-		panic(fmt.Sprintf("deploy checklist: the previous ladder has %d `%s` steps, want exactly one to turn into a plain migrate", turned, skipViewsMigrate))
+	return out, true
+}
+
+// lowerPlainMigrate undoes applyPlainMigrate: the ladder pm was applied to.
+// False when steps are not of that shape (exactly one plain migrate step
+// whose note starts with pm.note, followed by pm.check).
+func lowerPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool) {
+	if countCmd(steps, plainMigrateCmd) != 1 {
+		return nil, false
 	}
-	return out
+	out := make([]deployStep, 0, len(steps))
+	for i := 0; i < len(steps); i++ {
+		st := steps[i]
+		if st.cmd != plainMigrateCmd {
+			out = append(out, st)
+			continue
+		}
+		if !strings.HasPrefix(st.desc, pm.note) || i+1 >= len(steps) || steps[i+1] != pm.check {
+			return nil, false
+		}
+		out = append(out, deployStep{skipViewsMigrate, st.desc[len(pm.note):]})
+		i++ // the check
+	}
+	return out, true
+}
+
+// countCmd counts the steps whose command is cmd.
+func countCmd(steps []deployStep, cmd string) int {
+	n := 0
+	for _, st := range steps {
+		if st.cmd == cmd {
+			n++
+		}
+	}
+	return n
 }
 
 // withNoteOn is prev with note prepended to the description of its one step
@@ -84,6 +138,112 @@ func withNoteOn(prev []deployStep, cmd, note string) []deployStep {
 			version = note[:i]
 		}
 		panic(fmt.Sprintf("deploy checklist %s: the previous ladder has %d `%s` steps, want exactly one to carry the note", version, noted, cmd))
+	}
+	return out
+}
+
+// withStepsBefore is prev with steps inserted directly before its one step
+// whose command is cmd: a check that must run before that step (0.29.284:
+// read-only checks on the running release, before `aveloxis stop all`).
+// withStepsAfter inserts them directly after it (0.29.237: checks of what
+// the migrate built). The later ladder still says everything the earlier
+// one does, so a range of them stays one block (containsSteps). prev is
+// copied, never edited; a ladder with no such step, or with two, panics at
+// package initialisation.
+func withStepsBefore(prev []deployStep, cmd string, steps ...deployStep) []deployStep {
+	return withStepsAt(prev, cmd, false, steps)
+}
+
+// withStepsAfter: see withStepsBefore.
+func withStepsAfter(prev []deployStep, cmd string, steps ...deployStep) []deployStep {
+	return withStepsAt(prev, cmd, true, steps)
+}
+
+func withStepsAt(prev []deployStep, cmd string, after bool, steps []deployStep) []deployStep {
+	if n := countCmd(prev, cmd); n != 1 || len(steps) == 0 {
+		panic(fmt.Sprintf("deploy checklist: the previous ladder has %d `%s` steps, want exactly one to place %d step(s) beside", n, cmd, len(steps)))
+	}
+	out := make([]deployStep, 0, len(prev)+len(steps))
+	for _, st := range prev {
+		if st.cmd == cmd && after {
+			out = append(out, st)
+			out = append(out, steps...)
+			continue
+		}
+		if st.cmd == cmd {
+			out = append(out, steps...)
+		}
+		out = append(out, st)
+	}
+	return out
+}
+
+// withStepReplaced is prev with its one step whose command is cmd replaced
+// by step: an inherited check whose facts a later release changed, while the
+// earlier ladder's text stays as its operators saw it (0.29.253: the
+// supply-chain view count is three, not 0.29.67's two). The pair must be
+// registered in stepSupersededBy, which is how the collapse of an
+// accumulated range knows the later block still covers the earlier one; an
+// unregistered pair, or a ladder with no such step or two, panics at package
+// initialisation.
+func withStepReplaced(prev []deployStep, cmd string, step deployStep) []deployStep {
+	if stepSupersededBy[cmd] != step.cmd {
+		panic(fmt.Sprintf("deploy checklist: replacing `%s` with `%s` is not registered in stepSupersededBy", cmd, step.cmd))
+	}
+	if n := countCmd(prev, cmd); n != 1 {
+		panic(fmt.Sprintf("deploy checklist: the previous ladder has %d `%s` steps, want exactly one to replace", n, cmd))
+	}
+	out := make([]deployStep, len(prev))
+	copy(out, prev)
+	for i, st := range out {
+		if st.cmd == cmd {
+			out[i] = step
+		}
+	}
+	return out
+}
+
+// readOnlyTimeout leads every read-only psql step of the ladders from
+// 0.29.236 on: a query run against a production database carries a
+// statement timeout (0.29.284's measurement queries had it first; the
+// checks of 0.29.237 to 0.29.310 and the ones carried from released
+// ladders were given it before release, round 12 of the chunk-2 review,
+// D12-1). The VACUUM step runs without it: a VACUUM is not a query and is
+// meant to run to its end.
+const readOnlyTimeout = "PGOPTIONS='-c statement_timeout=15min' "
+
+// restated is a step that the 0.29.236 ladder, the first one after the
+// release fleets run, carries from the 0.29.235 ladder, as 0.29.236 says
+// it: a read-only psql query (a bare `psql` whose -c runs a SELECT) gains
+// readOnlyTimeout, and a note that calls the migrate "step 2", which it
+// was until 0.29.284 put checks before the stop, names the migrate step
+// instead (C12-1). A restated step says everything the old one does, so
+// the collapse of an accumulated range takes it to cover the old one
+// (stepCovers). Any other step comes back unchanged, and restated is
+// idempotent: restated(restated(st)) == restated(st).
+func restated(st deployStep) deployStep {
+	if strings.HasPrefix(st.cmd, "psql ") && strings.Contains(st.cmd, `c "SELECT `) {
+		st.cmd = readOnlyTimeout + st.cmd
+	}
+	st.desc = strings.ReplaceAll(st.desc, "step 2 stamped the version", "the migrate step stamped the version")
+	return st
+}
+
+// withCarriedStepsRestated is prev with every step restated (0.29.236).
+// prev is copied, never edited: the 0.29.235 ladder keeps the text its
+// operators saw. A ladder in which nothing is restated panics at package
+// initialisation.
+func withCarriedStepsRestated(prev []deployStep) []deployStep {
+	out := make([]deployStep, len(prev))
+	changed := 0
+	for i, st := range prev {
+		out[i] = restated(st)
+		if out[i] != st {
+			changed++
+		}
+	}
+	if changed == 0 {
+		panic("deploy checklist: the previous ladder has no step to restate")
 	}
 	return out
 }
@@ -860,6 +1020,8 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.326": v029326DeployChecklist,
 	"0.29.327": v029327DeployChecklist,
 	"0.29.328": v029328DeployChecklist,
+	"0.29.329": v029329DeployChecklist,
+	"0.29.330": v029330DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -1330,6 +1492,31 @@ var migrateSupersededBy = map[string]string{
 	"0.29.60": "0.29.61",
 }
 
+// stepSupersededBy records, as data, an inherited step a later ladder
+// replaces (withStepReplaced): old command → the command that replaces it.
+// The earlier ladders keep their text; in an accumulated range the later
+// block covers the earlier step, so the two still collapse (stepCovers).
+//
+// 0.29.253 added a third supply-chain view (explorer_package_usage); the
+// count every ladder from 0.29.67 inherited names the first two and says
+// "must print 2". The key is that count as 0.29.236 restated it (restated:
+// with the statement timeout), the form the 0.29.252 ladder carries.
+var stepSupersededBy = map[string]string{
+	restated(v02967DeployChecklist[2]).cmd: supplyChainViewsCheck.cmd,
+}
+
+// carriedPlainMigrates records, as data, the releases whose ladder
+// withPlainMigrate built, with what it put there. The release after one
+// builds on the skip-views base (a fleet already on it must not rebuild the
+// 8Knot views again), so in an accumulated range holding both, the later
+// block would say --skip-views while the range needs the plain migrate. The
+// collapse carries the plain migrate and its check onto the later block
+// instead (collapseIdenticalChecklists), so the range prints one migrate
+// instruction. TestEveryPlainMigrateIsCarried keeps this complete.
+var carriedPlainMigrates = map[string]plainMigrate{
+	"0.29.291": v029291PlainMigrate,
+}
+
 // deployChecklistFor returns the steps for a version, if any.
 func deployChecklistFor(version string) ([]deployStep, bool) {
 	steps, ok := deployChecklists[version]
@@ -1461,11 +1648,18 @@ func rangeMigrateStep(list []versionSteps, version string) string {
 // `start all` in the middle of the list re-enters the deploy gate. The
 // ladder runs once, with the strongest migrate any block asks for.
 func printStepBlocks(out io.Writer, list []versionSteps, origin string) {
+	blocks := collapseIdenticalChecklists(list)
 	if len(list) > 1 {
 		migrate := strongestMigrate(list)
+		// 0.29.284: a block can list read-only checks before its stop step;
+		// they read the running release's database, so they come first.
+		first := "`aveloxis stop all`"
+		if checksBeforeStop(blocks) {
+			first = "first the checks a block lists before its own stop step (they read the running release's database), then `aveloxis stop all`"
+		}
 		fmt.Fprintln(out)
-		prose(out, "%d releases have deploy steps %s. Stop, migrate and start ONCE, not once per block: `aveloxis stop all`, then %s (the migrate this range needs), then every block's checks, heals and audits, oldest first, then `aveloxis ack-deploy`, then `aveloxis start all` (a step that needs the running release, such as adopt-forge-id or the approvals page, after it). Each block's own stop, migrate, ack and start lines are covered by these, and their notes all apply.",
-			len(list), origin, "`"+migrate+"`")
+		prose(out, "%d releases have deploy steps %s. Stop, migrate and start ONCE, not once per block: %s, then %s (the migrate this range needs), then every block's checks, heals and audits, oldest first, then `aveloxis ack-deploy`, then `aveloxis start all` (a step that needs the running release, such as adopt-forge-id or the approvals page, after it). Each block's own stop, migrate, ack and start lines are covered by these, and their notes all apply.",
+			len(list), origin, first, "`"+migrate+"`")
 		// PR #218 fix review r2 F4: a lifted block still prints its own
 		// "NOT --skip-views"; when the header then names --skip-views, say
 		// which later release lifted it. (With a plain migrate named, the
@@ -1476,10 +1670,49 @@ func printStepBlocks(out io.Writer, list []versionSteps, origin string) {
 			}
 			prose(out, "%s lifts %s's plain migrate: its block's migrate instruction is superseded here.", l.by, l.version)
 		}
+		if !migrateSkipsViews(migrate) {
+			for i := range blocks {
+				blocks[i].steps = skipViewsCoveredBy(blocks[i].steps, migrate)
+			}
+		}
 	}
-	for _, block := range collapseIdenticalChecklists(list) {
+	for _, block := range blocks {
 		printChecklist(out, block.version, block.steps)
 	}
+}
+
+// checksBeforeStop reports whether any block lists a step before its
+// `aveloxis stop all` step.
+func checksBeforeStop(blocks []versionSteps) bool {
+	for _, b := range blocks {
+		for i, st := range b.steps {
+			if st.cmd == "aveloxis stop all" {
+				if i > 0 {
+					return true
+				}
+				break
+			}
+		}
+	}
+	return false
+}
+
+// skipViewsCoveredBy is steps with its skip-views migrate step's note made
+// conditional on the plain migrate the range needs (0.29.291): the header
+// names that one migrate, and a block that still says --skip-views would
+// otherwise contradict it. The collapse carries a plain migrate onto the
+// blocks after its release (carriedPlainMigrates), so this reaches only a
+// block it could not carry onto, or one before the plain migrate's release.
+// steps is copied, never edited.
+func skipViewsCoveredBy(steps []deployStep, migrate string) []deployStep {
+	out := make([]deployStep, len(steps))
+	copy(out, steps)
+	for i := range out {
+		if out[i].cmd == skipViewsMigrate {
+			out[i].desc = "IN THIS RANGE run `" + migrate + "` instead, the migrate the header names: it does everything this step does and also re-creates the 8Knot views. Run this --skip-views form only once that migrate has completed in this upgrade, where a check below asks for the migrate again. " + out[i].desc
+		}
+	}
+	return out
 }
 
 // strongestMigrate is the migrate the accumulated ladder runs once: the
@@ -1549,7 +1782,7 @@ func migrateSkipsViews(cmd string) bool {
 }
 
 // collapseIdenticalChecklists merges consecutive versions into one block
-// labelled with the range, in two cases:
+// labelled with the range, in three cases:
 //
 //   - their steps are the same list (review round 1: a fleet with no
 //     acknowledgement printed 0.29.0–0.29.56's identical seven steps once
@@ -1559,60 +1792,129 @@ func migrateSkipsViews(cmd string) bool {
 //     put in front, so the later block says everything the earlier one does.
 //     0.29.207: a range of sixty such releases (0.29.147–0.29.206, released
 //     together) printed sixty blocks, 71,288 lines, of which the last block
-//     held all of it.
+//     held all of it. A ladder that adds a step (withStepsBefore,
+//     withStepsAfter), turns its migrate plain (withPlainMigrate) or replaces
+//     a registered step (withStepReplaced) still contains its predecessor;
+//   - the earlier block ends with a release whose plain migrate the next
+//     release does not inherit (carriedPlainMigrates: the next ladder builds
+//     on the skip-views base), and the later release contains that base. The
+//     merged block is the later release's ladder with the plain migrate and
+//     its check carried onto it, so a range that needs the plain migrate
+//     prints it once, in the block that holds every later note, and no later
+//     block says --skip-views (0.29.291: --since 0.29.235 printed three
+//     blocks, the last one, labelled 0.29.328, with --skip-views). A plain
+//     migrate a later release in the range lifts (migrateSupersededBy) is
+//     not carried.
 //
 // The block that is printed is the LATEST release's, which is the one that
-// holds every note. A release that says something its successor does not
-// (a changed or added command, a rewritten note) is its own block.
+// holds every note (with a carried plain migrate on it). A release that says
+// something its successor does not (a changed command, a rewritten note) is
+// its own block.
 func collapseIdenticalChecklists(list []versionSteps) []versionSteps {
+	lifted := make(map[string]bool)
+	for _, l := range liftedInRange(list) {
+		lifted[l.version] = true
+	}
 	var out []versionSteps
+	var raw [][]deployStep       // per block: its latest release's own ladder (out holds what prints)
+	var carried []*plainMigrate  // per block: the plain migrate carried onto it, if any
+	var carriedFrom []string     // per block: the release that plain migrate is from
 	var runStart, runPrev string // the collapsed run's first and previous versions
 	contained := false           // the run holds a release whose steps are contained, not equal
 	for _, vs := range list {
-		if n := len(out); n > 0 && containsSteps(vs.steps, out[n-1].steps) {
-			if !sameSteps(out[n-1].steps, vs.steps) {
-				contained = true
-			}
-			// The block is labelled by its LATEST version — the header a
-			// reader (and the gate tests) look for — with the earlier
-			// versions it also covers.
-			if runStart == "" {
-				runStart = runPrev
-			}
-			covers := runStart
-			if runStart != runPrev {
-				covers = runStart + "–" + runPrev
-			}
-			how := "same steps"
-			if contained {
-				how = "whose steps and notes this block contains"
-			}
-			out[n-1].version = vs.version + " (also " + covers + ", " + how + ")"
-			out[n-1].steps = vs.steps
-			runPrev = vs.version
+		n := len(out)
+		if n == 0 {
+			out, raw, carried, carriedFrom = append(out, vs), append(raw, vs.steps), append(carried, nil), append(carriedFrom, "")
+			runStart, runPrev, contained = "", vs.version, false
 			continue
 		}
-		out = append(out, vs)
-		runStart, runPrev, contained = "", vs.version, false
+		pm := carried[n-1]
+		merges := containsSteps(vs.steps, raw[n-1])
+		if !merges && pm == nil {
+			if c, ok := carriedPlainMigrates[runPrev]; ok && !lifted[runPrev] {
+				if base, ok := lowerPlainMigrate(raw[n-1], c); ok && containsSteps(vs.steps, base) {
+					pm, merges = &c, true
+					carriedFrom[n-1] = runPrev
+				}
+			}
+		}
+		steps := vs.steps
+		if merges && pm != nil {
+			// A carry lands on the one skip-views migrate step; a later
+			// ladder without one starts a block of its own.
+			steps, merges = applyPlainMigrate(vs.steps, *pm)
+		}
+		if !merges {
+			out, raw, carried, carriedFrom = append(out, vs), append(raw, vs.steps), append(carried, nil), append(carriedFrom, "")
+			runStart, runPrev, contained = "", vs.version, false
+			continue
+		}
+		if !sameSteps(raw[n-1], vs.steps) {
+			contained = true
+		}
+		// The block is labelled by its LATEST version — the header a
+		// reader (and the gate tests) look for — with the earlier
+		// versions it also covers.
+		if runStart == "" {
+			runStart = runPrev
+		}
+		covers := runStart
+		if runStart != runPrev {
+			covers = runStart + "–" + runPrev
+		}
+		how := "same steps"
+		if contained {
+			how = "whose steps and notes this block contains"
+		}
+		if pm != nil {
+			how += "; its plain migrate and the check after it are " + carriedFrom[n-1] + "'s, carried onto this release's ladder"
+		}
+		out[n-1].version = vs.version + " (also " + covers + ", " + how + ")"
+		out[n-1].steps = steps
+		raw[n-1], carried[n-1] = vs.steps, pm
+		runPrev = vs.version
 	}
 	return out
 }
 
-// containsSteps reports whether later says everything earlier does: the same
-// commands in the same order, and each of later's notes with earlier's at
-// its end (equal notes included). It is what withStartNote produces, and
-// nothing looser: a note that drops, reorders or rewrites the earlier text
-// is not contained.
+// containsSteps reports whether later says everything earlier does: every
+// step of earlier is covered by a step of later (stepCovers), in the same
+// order. later may hold steps earlier has not (withStepsBefore,
+// withStepsAfter, withPlainMigrate's check): nothing of earlier is lost by
+// printing later. A note that drops, reorders or rewrites the earlier text,
+// or a changed command, is not contained.
 func containsSteps(later, earlier []deployStep) bool {
-	if len(later) != len(earlier) {
-		return false
-	}
-	for i := range later {
-		if later[i].cmd != earlier[i].cmd || !strings.HasSuffix(later[i].desc, earlier[i].desc) {
+	j := 0
+	for _, e := range earlier {
+		for j < len(later) && !stepCovers(later[j], e) {
+			j++
+		}
+		if j == len(later) {
 			return false
 		}
+		j++
 	}
 	return true
+}
+
+// stepCovers reports whether the later step l says everything the earlier
+// step e does: the same command with e's note at the end of l's (what
+// withStartNote and withNoteOn produce); a plain migrate over a skip-views
+// one with the same note at its end (a plain migrate does all a skip-views
+// migrate does, withPlainMigrate); or l replaces e by registration
+// (stepSupersededBy, withStepReplaced); or l covers e as 0.29.236 restated
+// it (restated: the statement timeout added, the migrate step named).
+func stepCovers(l, e deployStep) bool {
+	if r := restated(e); r != e && stepCovers(l, r) {
+		return true
+	}
+	switch {
+	case l.cmd == e.cmd, l.cmd == plainMigrateCmd && e.cmd == skipViewsMigrate:
+		return strings.HasSuffix(l.desc, e.desc)
+	default:
+		by, ok := stepSupersededBy[e.cmd]
+		return ok && by == l.cmd
+	}
 }
 
 func sameSteps(a, b []deployStep) bool {
@@ -2260,6 +2562,14 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
 
+// v029330DeployChecklist — 0.29.330: the whole-branch review of chunk 2's tail, round 12 (clean under the operator's policy), its text and safety items: production query timeouts on every read-only ladder check, the migrate step named, the guides and API reference corrected, one test made robust.
+// No schema change; --skip-views.
+var v029330DeployChecklist = withStartNote(v029329DeployChecklist, "0.29.330: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. Text and one test only: every read-only psql check of the ladder carries a 15-minute statement timeout, and the notes after the start name the migrate step instead of counting it.")
+
+// v029329DeployChecklist — 0.29.329: the whole-branch review of chunk 2's tail, rounds 10 and 11 (Gradle), Copilot's review of PR #264 at eeeddd46 (the advisory-load fence and three findings named in its overview), the contributor expression statistics (worklist 9.2), and a complete deploy ladder from 0.29.235.
+// One new column; --skip-views.
+var v029329DeployChecklist = withStartNote(v029328DeployChecklist, "0.29.329: ONE NEW COLUMN and two expression statistics, both made by this migrate; no configuration change. `aveloxis migrate --skip-views` adds `aveloxis_ops.advisory_source_state.load_generation` (no index, no backfill) and creates the expression statistics `aveloxis_data.contributors_deleted_expr` on COALESCE(cntrb_deleted, 0) and `aveloxis_data.contributors_gh_login_lower_expr` on lower(gh_login), analyzing aveloxis_data.contributors once, only while one of them has no statistics yet; a statistic already made by hand under either name is kept, and the migrate log line \"contributor expression statistics\" names what it created, what was already present and whether it analyzed (SHARE UPDATE EXCLUSIVE: reads and writes are not blocked). Stop every serve process before the migrate: a catalogue load (KEV, EPSS, CVE, EUVD) and `aveloxis advisory-sources confirm` now claim their source when they take its lock, and every write of the load checks that claim, so a load whose lock was lost to a newer one stops at its next write and records nothing; an older serve neither claims nor checks. Advisory scores of vectors that repeat a metric with different values change only as advisories are rewritten (`heal-vulnerabilities --rescore-only` is not the remedy: it cannot apply the fallback to the next scorable vector, and on an advisory whose vector repeats a metric with different values it would set the score to 0 but keep the old severity label; do not run it for these advisories). Some Gradle rows change at each repository's next analysis: Kotlin block comments nest (a declaration commented out inside a nested comment no longer gives a row, and one after it is read); plugins entries nested inside an earlier entry's brackets are part of it (before, a crafted file was refused at the work bound); a directory link inside an included build again withholds versionless plugin entries instead of being walked, and a file link is followed and charged for every step through its target; a project whose custom build-file name cannot be worked out in untrusted settings has its default build file's rows withheld.")
+
 // v029328DeployChecklist — 0.29.328: the whole-branch review of chunk 2's tail, round 9, fixed; the scaling guard runs without the race detector on every push and covers the included-build walk and the settings evaluator's caps.
 // No schema change; --skip-views.
 var v029328DeployChecklist = withStartNote(v029327DeployChecklist, "0.29.328: no new table or column and no configuration change. Some Gradle rows change at each repository's next analysis: a build with a large included build (an `includeBuild('..')` of the whole repository, a deep or wide tree) is read again instead of being refused at the work bound, because the included-build walk has its own budget and, past it, at a link or at a directory it cannot list, withholds versionless plugin versions instead; a `plugins {}` entry the tokenizer reads as unclosed keeps its row with the version withheld; a request through a function reference (`map(this::id)`) withholds a child's versionless plugin version; settings that pass a held list's read call a closure or argument over a line break, or run a command after a braceless `if`/`else`/`for`/`while`/`case` inside its closure, get 0.29.316's answer for custom build-file names; a short settings list built from `$rootDir` or `gradle.properties` values no longer depends on the clone's path. CI's test job runs one more step (the manifest readers' scaling guard without the race detector).")
@@ -2350,9 +2660,12 @@ var v029312DeployChecklist = withStartNote(v029311DeployChecklist, "0.29.312: no
 // a separate counter for non-forge identities, the docs' count census); no schema change.
 var v029311DeployChecklist = withStartNote(v029310DeployChecklist, "0.29.311: no new table or column and no configuration change. Some Gradle and Maven rows change at the next analysis, where the readers now answer as Gradle 9.9.1 and Maven 3.10.0 do or withhold. Every statement that locks several advisories locks them in byte order (COLLATE \"C\"). Deploy the backend before the web GUI.")
 
+// The 0.29.310 upgrade note's query, before the stop.
+var v029310IdentityPlatformCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT platform_id, count(*) FROM aveloxis_data.contributor_identities WHERE platform_user_id > 0 GROUP BY 1"`, "0.29.310, BEFORE THE STOP, read-only, on each database: should list only platform_id 1, 2 and 100-199. From this release an identity on any other platform, or on a platform value past the database's range, is no longer a contributor's key and gets no identity row; the forge identity after it is used (no collector produces one). Optional: `grep -c 'failed to fetch git contributors' ~/.aveloxis/aveloxis.log` counts how often the GitLab git-contributors listing fails today; from this release such a failure is a WARN and no longer fails the collection"}
+
 // v029310DeployChecklist — 0.29.310: whole-chunk review round 2 fixed (Gradle and Maven against their tools, one forge rule for contributor
 // identities, GitLab's optional listing no longer fails a job, the rescore's lock, docs); no schema change.
-var v029310DeployChecklist = withStartNote(v029309DeployChecklist, "0.29.310: no new table or column and no configuration change. Some Maven and Gradle rows change at the next analysis. A GitLab git-contributors listing that fails no longer fails the collection (0.29.309 made it fail). merge-cntrb-collisions ends at a batch that merges nothing. Before deploying, check that contributor_identities holds no numbered identity on a platform other than 1, 2 or 100-199. Deploy the backend before the web GUI.")
+var v029310DeployChecklist = withStepsBefore(withStartNote(v029309DeployChecklist, "0.29.310: no new table or column and no configuration change. Some Maven and Gradle rows change at the next analysis. A GitLab git-contributors listing that fails no longer fails the collection (0.29.309 made it fail). merge-cntrb-collisions ends at a batch that merges nothing. Before deploying, run the identity check among the steps before the stop. Deploy the backend before the web GUI."), "aveloxis stop all", v029310IdentityPlatformCheck)
 
 // v029309DeployChecklist — 0.29.309: 0.29.309: whole-chunk review round 1 fixed (Maven and Gradle readers against Maven 3.10.0 and Gradle 9.9.1, the rescore race,
 // migrate-cntrb-ids convergence, advisory and API corrections, public docs); one idempotent migrate step (dev databases).
@@ -2386,9 +2699,12 @@ var v029303DeployChecklist = withStartNote(v029302DeployChecklist, "0.29.303: no
 // the link lock confirmed before a close and bounded, an exposure entry always timed; one new column.
 var v029302DeployChecklist = withStartNote(v029301DeployChecklist, "0.29.302: one new column (vuln_digest_state.last_run_at); no configuration change. Whether a vulnerability digest is due goes by the clock of the last digest sent, so a long transaction (the weekly view rebuild) no longer makes every hourly check send one. A repository's link lock is confirmed held before findings are closed, a process holds at most one per five pool connections, and a wait over 60 s is logged with the holder's pid; the advisory re-linker skips such a repository for the pass. A finding whose stored decision moves it into exposure now gets its exposure time, so it reaches the digest.")
 
+// The 0.29.301 migrate's work, on the migrate step.
+const v029301MigrateNote = "0.29.301: adds advisories.assertions_digest and fills it, recording today's assertions as the baseline, so the upgrade itself refreshes no cached page. "
+
 // v029301DeployChecklist — 0.29.301: 0.29.301: one linker per repository (B5), the digest window ends at the oldest open transaction (R7-3),
 // advisories.assertions_digest (R4-4); zsh installed in CI; one new column.
-var v029301DeployChecklist = withStartNote(v029300DeployChecklist, "0.29.301: one new column (advisories.assertions_digest), filled by the migrate; no configuration change. Every link of a repository's vulnerability findings (a scan, a re-link, heal-vulnerabilities) takes a per-repository lock, so a scan can no longer close a finding a re-link wrote moments earlier. The weekly vulnerability digest's window ends at the start of the oldest transaction still open, so a finding committed late is in the next digest instead of none. A second catalogue's statement about an advisory already flagged now refreshes the cached answers of the repositories that hold it; the migrate records today's assertions as the baseline, so the upgrade itself refreshes nothing.")
+var v029301DeployChecklist = withNoteOn(withStartNote(v029300DeployChecklist, "0.29.301: one new column (advisories.assertions_digest), filled by the migrate; no configuration change. Every link of a repository's vulnerability findings (a scan, a re-link, heal-vulnerabilities) takes a per-repository lock, so a scan can no longer close a finding a re-link wrote moments earlier. The weekly vulnerability digest's window ends at the start of the oldest transaction still open, so a finding committed late is in the next digest instead of none. A second catalogue's statement about an advisory already flagged now refreshes the cached answers of the repositories that hold it; the migrate records today's assertions as the baseline, so the upgrade itself refreshes nothing."), skipViewsMigrate, v029301MigrateNote)
 
 // v029300DeployChecklist — 0.29.300: 0.29.300: the closing Low items of the review loop of 0.29.296-0.29.299 (summary/77): a demoted GitLab add
 // is serialised by an advisory lock; three lookup commands told the GitLab instance; no schema change.
@@ -2406,13 +2722,16 @@ var v029298DeployChecklist = withStartNote(v029297DeployChecklist, "0.29.298: no
 // package-key fills is logged once per change of state; no schema change.
 var v029297DeployChecklist = withStartNote(v029296DeployChecklist, "0.29.297: no new table or column and no configuration change. The advisory re-linker's line about waiting for the package-key fills is logged once each time it starts waiting, not on every pass, and at WARN, naming collection.package_key_fill_rows, when that setting is 0. Everything else in this release is tests, CI steps and documentation wording.")
 
+// The 0.29.296 upgrade note's query, before the stop.
+var v029296OffHostGitLabCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT repo_id, repo_git FROM aveloxis_data.repos WHERE platform_id = 2 AND repo_git NOT ILIKE 'https://gitlab.com/%'"`, "0.29.296, BEFORE THE STOP, read-only, on each database: lists the repositories stored as GitLab on a host other than gitlab.com; for a self-hosted instance (gitlab.base_url) put its address in place of https://gitlab.com/ first. From this release such a repository is collected git-only: its job is recorded not successful with the reason in last_error, force_full_collect is set, and it is never marked gone. No row: nothing changes"}
+
 // v029296DeployChecklist — 0.29.296: 0.29.296: contributors from several servers, the storage step (summary/77): one platform_id per server,
 // the GitLab host guard, layout B' for numbers above 2^32; no schema change.
-var v029296DeployChecklist = withStartNote(v029295DeployChecklist, "0.29.296: no new table or column and no configuration change. A GitLab repository on a host that is not the configured GitLab instance (gitlab.base_url) is stored as generic git when added; one an earlier release stored as GitLab on such a host is collected git-only, its job recorded not successful with the reason in last_error and force_full_collect set, and it is never marked gone. Find such rows before you start: platform_id 2 with a repo_git off the configured host. A contributor id for a user number above 2^32 carries a marker byte; no stored id changes.")
+var v029296DeployChecklist = withStepsBefore(withStartNote(v029295DeployChecklist, "0.29.296: no new table or column and no configuration change. A GitLab repository on a host that is not the configured GitLab instance (gitlab.base_url) is stored as generic git when added; one an earlier release stored as GitLab on such a host is collected git-only, its job recorded not successful with the reason in last_error and force_full_collect set, and it is never marked gone. Find such rows before the stop: a step before the stop lists them. A contributor id for a user number above 2^32 carries a marker byte; no stored id changes."), "aveloxis stop all", v029296OffHostGitLabCheck)
 
 // v029295DeployChecklist — 0.29.295: the Gradle reader evaluates a build in Gradle's own order (summary/76): settings, then each project
 // in one pass; lockfiles decide where locking is on; paths resolved through os.Root; no schema change.
-var v029295DeployChecklist = withStartNote(v029294DeployChecklist, "0.29.295: no new table or column and no configuration change. The Gradle reader evaluates each build the way Gradle does: the settings file first (which directories are projects), gradle.properties as Java reads them, then each project root first in ONE pass top to bottom, cross-project blocks and apply from: where they are written, afterEvaluate last; a statement the reader cannot evaluate makes only the names it could set unknown; lock state decides a version where dependency locking is on. A build file no build evaluates keeps its rows without a version (version_reason not_a_project, a new reason the REST API lists). Every file the reader opens is opened through os.Root on the clone, so nothing outside the clone is read and links are followed as the kernel does, within bounds. Dependency versions of Gradle repositories change at their next analysis, toward what Gradle builds; some are now withheld. The per-package test timeout is 120 minutes. This release completes the Maven and Gradle corrections to 0.29.286.")
+var v029295DeployChecklist = withStartNote(v029294DeployChecklist, "0.29.295: no new table or column and no configuration change. The Gradle reader evaluates each build the way Gradle does: the settings file first (which directories are projects), gradle.properties as Java reads them, then each project root first in ONE pass top to bottom, cross-project blocks and apply from: where they are written, afterEvaluate last; a statement the reader cannot evaluate makes only the names it could set unknown; lock state decides a version where dependency locking is on. A build file no build evaluates keeps its rows without a version (version_reason not_a_project, a new reason the REST API lists). Every file the reader opens is opened through os.Root on the clone, so nothing outside the clone is read and links are followed as the kernel does, within bounds. Dependency versions of Gradle repositories change at their next analysis, toward what Gradle builds; some are now withheld. The per-package test timeout is 120 minutes. This release completes the Maven and Gradle corrections to 0.29.286. THE DEPLOYMENT HOLD IS LIFTED: the 'do not deploy' and 'still not for deployment' lines of 0.29.284 to 0.29.294 below do not apply to this release or any later one.")
 
 // v029294DeployChecklist — 0.29.294: tests and CI only (PR #264): the test fixtures' GitLab numbers are handed out by one allocator,
 // and the per-package test timeout is 60 minutes.
@@ -2430,22 +2749,32 @@ var v029292DeployChecklist = withStartNote(v029291SkipViewsBase, "0.29.292: no n
 // cntrb_login, gh_login, gl_username), in the API and in three 8Knot views: a PLAIN migrate.
 var v029291SkipViewsBase = withStartNote(v029290DeployChecklist, "0.29.291: the REST API's login for a contributor is now the first non-empty of cntrb_login, gh_login and gl_username (a contributor known only by a GitLab username showed an empty login), and hiding automation accounts tests that login. No configuration change. Still not for deployment: the Maven and Gradle corrections to 0.29.286 follow.")
 
-// v029291DeployChecklist is the base with a PLAIN migrate and a check: three
-// 8Knot view definitions changed (their login label), and only a plain
-// migrate applies a changed definition. The NEXT release builds on
-// v029291SkipViewsBase, not on this, so it does not inherit the rebuild.
-var v029291DeployChecklist = withPlainMigrate(v029291SkipViewsBase,
-	"0.29.291: NOT --skip-views. This release changes the definition of three 8Knot views (explorer_contributor_actions with its alias augur_new_contributors, explorer_new_contributors, explorer_contributor_recent_actions): their login column is the first non-empty of cntrb_login, gh_login and gl_username. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild, so allow that time, and run it on every database. Column names, types and order are unchanged. ",
-	deployStep{`psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_contributor_actions', 'explorer_new_contributors', 'explorer_contributor_recent_actions') AND definition LIKE '%gl_username%'"`, "must print 3: the three views carry the new login label. A smaller number means the migrate ran with --skip-views or did not finish; run the plain migrate again before starting"})
+// v029291PlainMigrate is what 0.29.291's ladder adds to its skip-views base:
+// three 8Knot view definitions changed (their login label), and only a plain
+// migrate applies a changed definition.
+var v029291PlainMigrate = plainMigrate{
+	note:  "0.29.291: NOT --skip-views. This release changes the definition of three 8Knot views (explorer_contributor_actions with its alias augur_new_contributors, explorer_new_contributors, explorer_contributor_recent_actions): their login column is the first non-empty of cntrb_login, gh_login and gl_username. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild (hours on a large database), so allow that time, and run it on every database. Column names, types and order are unchanged. ",
+	check: deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_contributor_actions', 'explorer_new_contributors', 'explorer_contributor_recent_actions') AND definition LIKE '%gl_username%'"`, "must print 3: the three views carry the new login label. A smaller number means the migrate ran with --skip-views or did not finish; run the plain migrate again before starting"},
+}
+
+// v029291DeployChecklist is the base with a PLAIN migrate and a check
+// (v029291PlainMigrate). The NEXT release builds on v029291SkipViewsBase,
+// not on this, so it does not inherit the rebuild; an accumulated range that
+// holds this release and later ones carries the plain migrate and its check
+// onto the later block (carriedPlainMigrates).
+var v029291DeployChecklist = withPlainMigrate(v029291SkipViewsBase, v029291PlainMigrate)
 
 // v029290DeployChecklist — 0.29.290: tests only: the test of the contributor steps' lock bound fails, and asks for the
 // privilege, where the test database role may not set deadlock_timeout (it skipped by name before).
 var v029290DeployChecklist = withStartNote(v029289DeployChecklist, "0.29.290: no new table or column and nothing to run by hand. Still not for deployment: the Maven and Gradle corrections to 0.29.286 follow.")
 
+// The 0.29.289 upgrade note's condition, before the stop.
+var v029289MigrateCntrbIDsCheck = deployStep{"decide, per database: has aveloxis migrate-cntrb-ids ever been run on it?", "0.29.289, BEFORE THE STOP: if it has, check that database before deploying. That command moves a contributor row to the id derived from a forge account linked to it without testing how the link was made, so it can have moved a row onto another person's id; from 0.29.284 on, that person's later addresses and replaced logins are kept for the row. No query tells such a row apart, and the two 0.29.284 counts above include it. Do NOT run the command to widen what is kept, and from 0.29.292 run it only with collection stopped. If it was never run, there is nothing to check"}
+
 // v029289DeployChecklist — 0.29.289: the correction to 0.29.284 (review round 11, High): a later address or a replaced login
 // is kept only for the contributor row created for that forge user id, so a row reached by a matching
 // login keeps neither. Plus four smaller corrections to the same steps.
-var v029289DeployChecklist = withStartNote(v029288DeployChecklist, "0.29.289: no new table or column and nothing to run by hand. DO NOT run `aveloxis migrate-cntrb-ids` to widen what this release keeps: that command can move a row onto another person's id. The Maven and Gradle corrections to 0.29.286 are still to come; do not deploy until the release that carries them.")
+var v029289DeployChecklist = withStepsBefore(withStartNote(v029288DeployChecklist, "0.29.289: no new table or column and nothing to run by hand. DO NOT run `aveloxis migrate-cntrb-ids` to widen what this release keeps: that command can move a row onto another person's id. The Maven and Gradle corrections to 0.29.286 are still to come; do not deploy until the release that carries them."), "aveloxis stop all", v029289MigrateCntrbIDsCheck)
 
 // v029288DeployChecklist — 0.29.288: a GitLab git author is no longer stored under its human name in cntrb_login (the
 // operator, 2026-11-29: "That is not the intent and never was"): it is an email-only contributor,
@@ -2467,10 +2796,18 @@ var v029286DeployChecklist = withStartNote(v029285DeployChecklist, "0.29.286: no
 // answer; one digest sentence; stale documentation of the enrichment.
 var v029285DeployChecklist = withStartNote(v029284DeployChecklist, "0.29.285: no new table or column and nothing to run by hand. If gitlab.base_url has ever been changed on this database, read the upgrade note of this version: the GitLab profile lookup records the instance it first asks and stays off for any other.")
 
+// The two read-only measurement queries of the 0.29.284 upgrade note, before
+// the stop. The SQL is internal/db's (AliasMeasurementQueries, built on the
+// layout's one SQL twin of the derived id); TestPreDeployChecksQuoteTheUpgradeNotes
+// holds the note to it, and the internal/db tests run it.
+var v029284AliasGainCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -xc "` + db.AliasMeasurementQueries()[0] + `"`, "0.29.284, BEFORE THE STOP, read-only, on each database (it needs the two lower() address indexes of 0.29.141; set PGHOST, PGPORT, PGUSER and PGDATABASE from the database block of aveloxis.json first): how many contributors would gain an alias when next observed, as far as stored data shows (it cannot show addresses that were never stored), how many identity rows carry such an address, and of those contributors how many have no stored address and how many are on GitHub and on GitLab. Read the counts; nothing to fix. From this release a later address a forge reports is kept as an alias of the row at that forge user's derived id, and a commit authored with it is attributed to that contributor: the first collection cycle after the deploy writes the backlog"}
+
+var v029284AliasLeftCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -xc "` + db.AliasMeasurementQueries()[1] + `"`, "0.29.284, BEFORE THE STOP, read-only, on each database: how many observations would be logged and left because another live contributor holds the address (roughly the pairs each collection cycle's warning will count), and the two standing populations behind that: aliases that are another live contributor's own address, and addresses that are the own address of two or more live contributors. Read the counts; nothing to fix"}
+
 // v029284DeployChecklist — 0.29.284: a later address a forge reports for a contributor it names by number is kept as an
 // alias, and a login an observation replaces is kept in the login history: the hardened form of what
 // 0.29.216 built and 0.29.217 took out (summary/70, 5.11; the operator's design of 2026-11-29).
-var v029284DeployChecklist = withStartNote(v029283DeployChecklist, "0.29.284: no new table or column. BEFORE DEPLOYING run the two read-only measurement queries in the upgrade note of this version on each database, and read their counts: this release starts writing contributor alias rows and login-history rows.")
+var v029284DeployChecklist = withStepsBefore(withStartNote(v029283DeployChecklist, "0.29.284: no new table or column. BEFORE DEPLOYING run the two read-only measurement queries (among the steps before the stop) on each database, and read their counts: this release starts writing contributor alias rows and login-history rows."), "aveloxis stop all", v029284AliasGainCheck, v029284AliasLeftCheck)
 
 // v029283DeployChecklist — 0.29.283: the fresh review of 0.29.277 to 0.29.282 (5 Medium, 17 Low): the GitHub profile lookup
 // requires GitHub evidence and GitLab members are looked up on GitLab by id (the operator's decisions
@@ -2479,7 +2816,7 @@ var v029283DeployChecklist = withStartNote(v029282DeployChecklist, "0.29.283: no
 
 // v029282DeployChecklist — 0.29.282: a temporary analysis clone that failed to be made is removed (it was left when the
 // clone was to be retained for scorecard, which a stop during the clone made happen).
-var v029282DeployChecklist = withStartNote(v029281DeployChecklist, "0.29.282: no new table or column and nothing to run by hand.")
+var v029282DeployChecklist = withStartNote(v029281DeployChecklist, "0.29.282: no new table or column. A failed analysis clone is now removed. Optional, by hand, with serve and every `aveloxis collect` stopped and as the user serve runs as: delete the directories earlier releases left in aveloxis-analysis under the system's temporary directory, `rm -rf -- \"${TMPDIR:-/tmp}\"/aveloxis-analysis/repo_*_*`.")
 
 // v029281DeployChecklist — 0.29.281: collect gains --analysis (dependency analysis, SBOMs, vulnerability scan), their settings
 // owned by one constructor the scheduler shares; data-test passes it to a binary that has it.
@@ -2572,7 +2909,7 @@ var v029258DeployChecklist = withStartNote(v029257DeployChecklist, "0.29.258: NO
 var v029257DeployChecklist = withStartNote(v029256DeployChecklist, "0.29.257: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The repository page of the built-in web GUI and the public showcase pages now show an alert, in words, when a repository has a current finding on a malicious package or a known-exploited advisory; regenerate the showcase after the deploy as usual to show it there. The statistics answer gains one nested object; see Changes for API clients in 0.29.257. `aveloxis data-verify` compares the two statistics reads on every new count, and samples repositories that hold a flagged or withdrawn finding as well.")
 
 // v029256DeployChecklist — 0.29.256: the scanned version as a stored column on a finding (summary/70, 5.7). One column; two views change definition.
-var v029256DeployChecklist = withStartNote(v029255DeployChecklist, "0.29.256: ONE NEW COLUMN: repo_deps_vulnerabilities.scanned_version, added by the migrate (nullable, no rewrite of the table). The two package views read it and are rebuilt by this migrate, with or without --skip-views. Deploy the backend before the web GUI. The findings key fill that serve runs in the background also gives existing findings their scanned version; if that fill had already completed on this database under an earlier release, existing rows keep reading their version from the purl, which gives the same answer except in the four cases listed in the upgrade notes for 0.29.256.")
+var v029256DeployChecklist = withStartNote(v029255DeployChecklist, "0.29.256: ONE NEW COLUMN: repo_deps_vulnerabilities.scanned_version, added by the migrate (nullable, no rewrite of the table). The two package views read it and are rebuilt by this migrate, with or without --skip-views. Deploy the backend before the web GUI. The findings key fill that serve runs in the background also gives existing findings their scanned version; if that fill had already completed on this database under an earlier release, existing rows keep reading their version from the purl, which gives the same answer except in the eight cases listed in the upgrade notes for 0.29.256 (this note said four at first).")
 
 // v029255DeployChecklist — 0.29.255: the registry lookup's status on a finding's row (summary/70, 8.2). No schema change.
 var v029255DeployChecklist = withStartNote(v029254DeployChecklist, "0.29.255: NO SCHEMA CHANGE. Deploy the backend before the web GUI. Each finding of a direct dependency in a repository's vulnerability answer gains libyear_status; see Changes for API clients in 0.29.255. Nothing else changes.")
@@ -2581,9 +2918,16 @@ var v029255DeployChecklist = withStartNote(v029254DeployChecklist, "0.29.255: NO
 // (summary/70, 8.5). No schema change.
 var v029254DeployChecklist = withStartNote(v029253DeployChecklist, "0.29.254: NO SCHEMA CHANGE. Deploy the backend before the web GUI. The package profile answer gains fields and one list; see Changes for API clients in 0.29.254. Nothing else changes.")
 
+// The 0.29.253 migrate's work, on the migrate step, and the count of the
+// supply-chain views, which replaces the two-view count every ladder from
+// 0.29.67 inherited (stepSupersededBy).
+const v029253MigrateNote = "0.29.253: re-creates THREE supply-chain views from Go, with or without --skip-views: explorer_package_exposure, explorer_package_advisory and the new explorer_package_usage (where older text below counts them, it gives the count before this release). "
+
+var supplyChainViewsCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_package_exposure', 'explorer_package_advisory', 'explorer_package_usage')"`, "0.29.253: must print 3 (explorer_package_usage is new in this release; this count replaces the two-view count of earlier ladders) AND the migrate must have exited 0 with no `supply-chain view` ERROR in its log (a failed re-create keeps the PREVIOUS definition, so the count alone cannot tell). Set PGHOST, PGPORT, PGUSER and PGDATABASE from the database block of aveloxis.json first"}
+
 // v029253DeployChecklist — 0.29.253: repositories declaring a package: a third supply-chain view, the declaring count and sort, packages that are
 // only declared (summary/70, 8.5, 5.7). One new view; one view changes definition.
-var v029253DeployChecklist = withStartNote(v029252DeployChecklist, "0.29.253: NO NEW TABLE; ONE NEW VIEW. This migrate builds the new supply-chain view explorer_package_usage and rebuilds the other two (one gains a column), with or without --skip-views; until it has run, fleet package reads aggregate live, which is slower, and serve says so once. Deploy the backend before the web GUI. The package list gains repositories declaring and lists packages that are only declared, so its total grows. That count reads not known, and no declared-only package is listed, until the package key fill that serve runs in the background has completed and the views have been refreshed after it; serve requests that refresh itself. If collection.supply_chain_refresh_hours is 0, run `aveloxis refresh-views --set supply-chain` once after the log line `package-key fill complete` for repo_deps_vulnerabilities.")
+var v029253DeployChecklist = withStepReplaced(withNoteOn(withStartNote(v029252DeployChecklist, "0.29.253: NO NEW TABLE; ONE NEW VIEW. This migrate builds the new supply-chain view explorer_package_usage and rebuilds the other two (one gains a column), with or without --skip-views; until it has run, fleet package reads aggregate live, which is slower, and serve says so once. Deploy the backend before the web GUI. The package list gains repositories declaring and lists packages that are only declared, so its total grows. That count reads not known, and no declared-only package is listed, until the package key fill that serve runs in the background has completed and the views have been refreshed after it; serve requests that refresh itself. If collection.supply_chain_refresh_hours is 0, run `aveloxis refresh-views --set supply-chain` once after the log line `package-key fill complete` for repo_deps_vulnerabilities."), skipViewsMigrate, v029253MigrateNote), restated(v02967DeployChecklist[2]).cmd, supplyChainViewsCheck)
 
 // v029252DeployChecklist — 0.29.252: the package list: packages flagged only on undetermined versions, exposure by evidence grade, a second lead by
 // tier, dates on both leads (summary/70, 8.5). The supply-chain views change definition.
@@ -2610,15 +2954,21 @@ var v029247DeployChecklist = withStartNote(v029246DeployChecklist, "0.29.247: NO
 
 // v029246DeployChecklist — 0.29.246: the ticker's feed (summary/70, 5.5): OSV's modified lists read every quarter hour, new and changed advisories
 // fetched; the supply-chain views refreshed on request. No schema change.
-var v029246DeployChecklist = withStartNote(v029245DeployChecklist, "0.29.246: NO SCHEMA CHANGE. FROM THIS RELEASE serve makes ONE MORE KIND OF OUTBOUND REQUEST, anonymously: every 15 minutes it reads the top of OSV's per-ecosystem lists of modified advisories from osv-vulnerabilities.storage.googleapis.com (a few hundred kilobytes in all) and asks api.osv.dev for each advisory that is new or changed, about 350 a day. Allow that host on an egress-filtered network, or set collection.advisory_ticker to false. The first read after this start only notes where each list stands; nothing is fetched for what already exists. With 0.29.245 this completes re-linking: a new advisory for a package reaches the repositories that hold it within minutes, once the package-key fills are complete.")
+var v029246DeployChecklist = withStartNote(v029245DeployChecklist, "0.29.246: NO SCHEMA CHANGE. FROM THIS RELEASE serve makes ONE MORE KIND OF OUTBOUND REQUEST, anonymously: every 15 minutes it reads the top of OSV's per-ecosystem lists of modified advisories from osv-vulnerabilities.storage.googleapis.com (about 2 MB every 15 minutes; this note said a few hundred kilobytes at first) and asks api.osv.dev for each advisory that is new or changed, about 350 a day. Allow that host on an egress-filtered network, or set collection.advisory_ticker to false. The first read after this start only notes where each list stands; nothing is fetched for what already exists. With 0.29.245 this completes re-linking: a new advisory for a package reaches the repositories that hold it within minutes, once the package-key fills are complete.")
 
 // v029245DeployChecklist — 0.29.245: re-linking (summary/70, 5.5): a new or changed advisory is matched against the repositories that hold its
 // package at once, by a package-scoped pass of the scan. One table, one configuration key.
 var v029245DeployChecklist = withStartNote(v029244DeployChecklist, "0.29.245: ONE NEW TABLE (aveloxis_ops.advisory_relink_pending), made by this migrate, and ONE NEW CONFIGURATION KEY with a default: collection.advisory_ticker (true). FROM THIS RELEASE, when an advisory is new or the packages and versions it affects change, serve matches the repositories that hold one of its packages against it at once, one repository at a time, instead of at each repository's next scan. It starts only when the three package-key fills are complete (log line: advisory re-linker: waiting for the package-key fills); until then scans carry every change, as before. Expect additional OSV requests from serve in step with advisory changes. Set advisory_ticker to false to keep the earlier behaviour.")
 
+// The 0.29.244 migrate's work, on the migrate step, and the check of the
+// index it builds.
+const v029244MigrateNote = "0.29.244: adds repo_deps_vulnerabilities.package_key and builds idx_repo_deps_vulns_package_key on it CONCURRENTLY: about one pass over the findings table; reads and writes continue. "
+
+var v029244PackageKeyIndexCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'aveloxis_data' AND c.relname = 'idx_repo_deps_vulns_package_key'"`, "0.29.244: must print t: the findings' package-key index (partial, package_key IS NOT NULL) exists and is valid. No row means the build did not run, f that it was left INVALID (the migrate logs `schema migration error` naming it). With no CREATE INDEX CONCURRENTLY still running on this database (the 0.29.71 'must print 4' check below shows how to look), rerun `aveloxis migrate --skip-views`, which drops the invalid leftover and rebuilds it, before the start"}
+
 // v029244DeployChecklist — 0.29.244: a package key on every finding, with its index and fill, and the advisory write's record of what must be
 // re-linked (summary/70, 5.5). One column, one index; nothing changes on any page.
-var v029244DeployChecklist = withStartNote(v029243DeployChecklist, "0.29.244: ONE NEW COLUMN (aveloxis_data.repo_deps_vulnerabilities.package_key) and ONE NEW INDEX on it, both made by this migrate; the index is built concurrently and takes as long as one pass over the findings table. After the start, the package-key fill of 0.29.173 walks a third table, the findings, once, in the background (log line: package-key fill complete, table repo_deps_vulnerabilities). Nothing changes on any page.")
+var v029244DeployChecklist = withStepsAfter(withNoteOn(withStartNote(v029243DeployChecklist, "0.29.244: ONE NEW COLUMN (aveloxis_data.repo_deps_vulnerabilities.package_key) and ONE NEW INDEX on it, both made by this migrate; the index is built concurrently and takes as long as one pass over the findings table. After the start, the package-key fill of 0.29.173 walks a third table, the findings, once, in the background (log line: package-key fill complete, table repo_deps_vulnerabilities). Nothing changes on any page."), skipViewsMigrate, v029244MigrateNote), v029237FindingsIndexCheck.cmd, v029244PackageKeyIndexCheck)
 
 // v029243DeployChecklist — 0.29.243: the OSV client is under the outbound-address rule and the redirect rule of the hardened request path
 // (summary/70, 5.6). No schema change.
@@ -2626,7 +2976,7 @@ var v029243DeployChecklist = withStartNote(v029242DeployChecklist, "0.29.243: NO
 
 // v029242DeployChecklist — 0.29.242: the enrichment sources are loaded (summary/70, 5.6, 5.3): KEV, EPSS, CVE records, EUVD (off), with the
 // mass-clear guard, the per-source hold and the advisory-sources command. One table, eight configuration keys.
-var v029242DeployChecklist = withStartNote(v029241DeployChecklist, "0.29.242: ONE NEW TABLE (aveloxis_ops.advisory_source_state), made by this migrate, and EIGHT NEW CONFIGURATION KEYS, all with defaults (see the configuration reference: exploited_catalogues, epss_scores, cve_records_days, advisory_source_hours, likely_upper_percent, likely_lower_percent, source_clear_share_percent, source_clear_min). FROM THIS RELEASE serve makes NEW OUTBOUND REQUESTS, anonymously: www.cisa.gov (the known-exploited catalogue, daily), epss.empiricalsecurity.com (exploit-probability scores, daily), and api.github.com then github.com release downloads (the CVE records file, about 700 MB, weekly, unpacked under the system temporary directory: keep about 1.5 GB free there). Allow these hosts on an egress-filtered network, or switch a source off with its key. ENISA EUVD is built and OFF: read its terms, then add euvd to exploited_catalogues. After the first loads, findings can show known exploited and likely, and their tier changes with it; the cached pages of the repositories concerned are replaced once per source when its first load completes. If serve logs that a source's removals are HELD, see `aveloxis advisory-sources`.")
+var v029242DeployChecklist = withStartNote(v029241DeployChecklist, "0.29.242: ONE NEW TABLE (aveloxis_ops.advisory_source_state), made by this migrate, and EIGHT NEW CONFIGURATION KEYS, all with defaults (see the configuration reference: exploited_catalogues, epss_scores, cve_records_days, advisory_source_hours, likely_upper_percent, likely_lower_percent, source_clear_share_percent, source_clear_min). FROM THIS RELEASE serve makes NEW OUTBOUND REQUESTS, anonymously: www.cisa.gov (the known-exploited catalogue, daily), epss.empiricalsecurity.com (exploit-probability scores, daily), and api.github.com then github.com release downloads and the host GitHub redirects them to (GitHub chooses its name; it has been under githubusercontent.com, and this note did not name it at first) (the CVE records file, about 700 MB, weekly, unpacked under the system temporary directory: keep about 1.5 GB free there). Allow these hosts on an egress-filtered network, or switch a source off with its key. ENISA EUVD is built and OFF: read its terms, then add euvd to exploited_catalogues. After the first loads, findings can show known exploited and likely, and their tier changes with it; the cached pages of the repositories concerned are replaced once per source when its first load completes. If serve logs that a source's removals are HELD, see `aveloxis advisory-sources`.")
 
 // v029241DeployChecklist — 0.29.241: the withdrawn class, the tier and the advisory's stored facts on every finding (summary/70, 5.4, 8.2); an
 // omission is checked for a withdrawal before it closes a finding. No schema change.
@@ -2644,13 +2994,23 @@ var v029239DeployChecklist = withStartNote(v029238DeployChecklist, "0.29.239: ON
 // two columns on advisories, one on program_markers; collection.advisory_drain.
 var v029238DeployChecklist = withStartNote(v029237DeployChecklist, "0.29.238: THREE NEW COLUMNS, made by this migrate (aveloxis_data.advisories.fetch_failures and fetch_retry_at, on a table 0.29.237 creates; aveloxis_ops.program_markers.cursor_text). ONE NEW CONFIGURATION KEY, collection.advisory_drain, on when unset. Deploy the backend before the web GUI. After the start, serve runs the advisory drain: one request at a time to OSV for every stored advisory that has no fetched record, which after the 0.29.237 migrate is every advisory the fleet holds. It needs no action. Its first pass ends with the log line 'advisory drain: pass complete' carrying initial_pass=true; on a fleet with tens of thousands of advisories expect that hours after the start. Until an advisory is fetched the store holds for it what the findings held. A stopped serve resumes the pass where it was. To turn the loop off set collection.advisory_drain to false.")
 
+// The 0.29.237 migrate's work, said on the migrate step, where it is read
+// before the migrate runs, and the two checks of what it built.
+const v029237MigrateNote = "0.29.237: builds idx_repo_deps_vulns_vuln_id on the findings CONCURRENTLY (reads and writes continue), fills the four new advisory tables from the values every finding carries, in windows of 10,000 findings, then adds the foreign key fk_repo_deps_vulnerabilities_advisory from every finding to its advisory and validates it: minutes on a large database; the last log lines of this step are 'advisory store seeded from the finding copies' and the key's validation. Every process that writes findings must be stopped first (the stop step): once the key exists, a finding the previous release writes for an advisory the store does not hold is refused. "
+
+var v029237AdvisoryKeyCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT convalidated FROM pg_constraint WHERE conname = 'fk_repo_deps_vulnerabilities_advisory'"`, "0.29.237: must print t (on each database the deployment serves; set PGHOST, PGPORT, PGUSER and PGDATABASE from the database block of aveloxis.json first): the findings' foreign key to the advisory store exists and is validated. f, or no row, means the migrate did not finish this step (it logs `schema migration error` naming it): fix the cause and rerun `aveloxis migrate --skip-views`, which does again what did not complete, before the start"}
+
+var v029237FindingsIndexCheck = deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'aveloxis_data' AND c.relname = 'idx_repo_deps_vulns_vuln_id'"`, "0.29.237: must print t: the findings' index on the advisory identifier (the foreign key's child index) exists and is valid. No row means the build did not run, f that it was left INVALID (the migrate logs `schema migration error` naming it). With no CREATE INDEX CONCURRENTLY still running on this database (the 0.29.71 'must print 4' check below shows how to look), rerun `aveloxis migrate --skip-views`, which drops the invalid leftover and rebuilds it, before the start"}
+
 // v029237DeployChecklist — 0.29.237: the advisory store (summary/70, 5.1): four tables, the findings index, the seed
 // from the finding copies, and the foreign key from a finding to its advisory. Scans write advisories.
-var v029237DeployChecklist = withStartNote(v029236DeployChecklist, "0.29.237: FOUR NEW TABLES (aveloxis_data.advisories, advisory_aliases, advisory_affected, advisory_history), ONE NEW INDEX on the findings (idx_repo_deps_vulns_vuln_id, built CONCURRENTLY) and ONE FOREIGN KEY from every finding to its advisory (fk_repo_deps_vulnerabilities_advisory), all made by this migrate. No configuration change. Deploy the backend before the web GUI. This is the first release of the second part of the vulnerability program: an advisory is now stored once, and each finding names it. The migrate fills the new tables from the values every finding already carries, in windows of 10,000 findings, then adds the key and validates it; on a large database expect the index build, the fill and the validation to take minutes, and the migrate's last log lines for this step to be 'advisory store seeded from the finding copies' and the key's validation. Stop every process that writes findings before the migrate, not only serve: a running `aveloxis heal-vulnerabilities` or `aveloxis collect` from the previous release would have its finding writes refused once the key exists. Check after the migrate: `SELECT convalidated FROM pg_constraint WHERE conname = 'fk_repo_deps_vulnerabilities_advisory'` answers t. Rollback: a binary older than 0.29.237 started after this migrate fails every finding batch that names an advisory the store does not hold. Either do not roll back, or drop the key first (`ALTER TABLE aveloxis_data.repo_deps_vulnerabilities DROP CONSTRAINT fk_repo_deps_vulnerabilities_advisory`); the next migrate of this release adds it again. What a reader sees is unchanged in this release: every page and API answer still reads the values on the findings.")
+var v029237DeployChecklist = withStepsAfter(withNoteOn(withStartNote(v029236DeployChecklist, "0.29.237: FOUR NEW TABLES (aveloxis_data.advisories, advisory_aliases, advisory_affected, advisory_history), ONE NEW INDEX on the findings (idx_repo_deps_vulns_vuln_id, built CONCURRENTLY) and ONE FOREIGN KEY from every finding to its advisory (fk_repo_deps_vulnerabilities_advisory), all made by this migrate. No configuration change. Deploy the backend before the web GUI. This is the first release of the second part of the vulnerability program: an advisory is now stored once, and each finding names it. The migrate fills the new tables from the values every finding already carries, in windows of 10,000 findings, then adds the key and validates it; on a large database expect the index build, the fill and the validation to take minutes, and the migrate's last log lines for this step to be 'advisory store seeded from the finding copies' and the key's validation. Stop every process that writes findings before the migrate, not only serve: a running `aveloxis heal-vulnerabilities` or `aveloxis collect` from the previous release would have its finding writes refused once the key exists. Check after the migrate: this release's convalidated check and index check, among the steps after the migrate, must each print t. Rollback: a binary older than 0.29.237 started after this migrate fails every finding batch that names an advisory the store does not hold. Either do not roll back, or drop the key first (`ALTER TABLE aveloxis_data.repo_deps_vulnerabilities DROP CONSTRAINT fk_repo_deps_vulnerabilities_advisory`); the next migrate of this release adds it again. What a reader sees is unchanged in this release: every page and API answer still reads the values on the findings."), skipViewsMigrate, v029237MigrateNote), skipViewsMigrate, v029237AdvisoryKeyCheck, v029237FindingsIndexCheck)
 
 // v029236DeployChecklist — 0.29.236: the facade writes the parent links that cross a write batch after the walk
 // (the data test of 2026-11-26: about 2% of a first walk's links were skipped without an error).
-var v029236DeployChecklist = withStartNote(v029235DeployChecklist, "0.29.236: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. Deploy the backend before the web GUI. One change in what the binary does: the git walk stores every parent link of a commit. Before this release a link whose parent commit was written in a later batch of 500 commits was skipped without an error, so the first collection of a repository left about 2% of its rows out of commit_parents (a later collection of the same repository filled most of them, because every collection walks the whole default branch). Nothing to run: each repository's next collection writes what is missing, and the table then gains rows for repositories collected only once.")
+// The steps it carries from 0.29.235 are restated (withCarriedStepsRestated): every read-only psql query with the
+// statement timeout, and the migrate named instead of counted as step 2.
+var v029236DeployChecklist = withCarriedStepsRestated(withStartNote(v029235DeployChecklist, "0.29.236: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. Deploy the backend before the web GUI. One change in what the binary does: the git walk stores every parent link of a commit. Before this release a link whose parent commit was written in a later batch of 500 commits was skipped without an error, so the first collection of a repository left about 2% of its rows out of commit_parents (a later collection of the same repository filled most of them, because every collection walks the whole default branch). Nothing to run: each repository's next collection writes what is missing, and the table then gains rows for repositories collected only once."))
 
 // v029235DeployChecklist — 0.29.235: the first local review of 0.29.228 (three Low): comment lines in shell
 // examples without unpaired apostrophes or backticks, the weekly job's list checked against the tests, that job's steps fixed.

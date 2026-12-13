@@ -86,7 +86,7 @@ func TestLikelyBandKnobReachesTheTier(t *testing.T) {
 		Ecosystem: "npm", Severity: "HIGH", Summary: "s", DependencyKind: "direct", VersionResolution: "locked"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.ApplyExploitScores(ctx, []model.ExploitScore{{SourceID: "CVE-2097-0001", Score: 0.30, Percentile: 0.9}},
+	if _, err := store.ApplyExploitScores(ctx, nil, []model.ExploitScore{{SourceID: "CVE-2097-0001", Score: 0.30, Percentile: 0.9}},
 		time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC), db.ClearGuard{}); err != nil {
 		t.Fatal(err)
 	}

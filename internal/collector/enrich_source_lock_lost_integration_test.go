@@ -101,7 +101,7 @@ func TestALoadWhoseSourceLockWasLostAppliesNothing(t *testing.T) {
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		return sourceFile{stamp: "r2l5-lost", rows: 1, apply: func(context.Context, db.ClearGuard) (db.AdvisoryFactLoad, error) {
+		return sourceFile{stamp: "r2l5-lost", rows: 1, apply: func(context.Context, db.SourceLock, db.ClearGuard) (db.AdvisoryFactLoad, error) {
 			applied = true
 			return db.AdvisoryFactLoad{}, nil
 		}}, nil

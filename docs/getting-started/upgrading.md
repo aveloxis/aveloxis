@@ -13,6 +13,7 @@ Every upgrade is these four steps, in this order, on the primary host:
 AVELOXIS_SRC=/path/to/aveloxis
 cd "$AVELOXIS_SRC" && go install ./cmd/aveloxis && aveloxis version   # 1. the new binary (running processes keep the old one until restarted)
 aveloxis deploy-checklist --pending   #    every step this database still needs, oldest first, and the migrate for step 3 — read it now, before step 3 moves the stamp
+#                                     #    …then the checks each block lists before its stop step, oldest first: they read the database of the running release
 aveloxis stop all                 # 2. nothing runs against the schema while it changes
 aveloxis migrate --skip-views     # 3. the schema — a plain aveloxis migrate instead when the checklist asks for one (a release that changed a view definition)
 #                                 #    …then the checklist's checks, heals and audits, every block's, oldest first
@@ -49,11 +50,18 @@ When the header names `--skip-views` although an older block in the range
 asks for a plain migrate, a line under it says which later release lifts
 that block's instruction.
 The header's sequence ends with `aveloxis ack-deploy`, then `aveloxis start
-all`, as the steps above do. Consecutive releases with identical steps print as
-one block labelled with the range they cover. Each block's own stop, migrate
-and start lines are covered by the four steps; its checks, heals and audits
-are not, and run in step 3, oldest first; a step that needs the running
-release (such as `adopt-forge-id` or the approvals page) runs after step 4.
+all`, as the steps above do. Consecutive releases print as one block labelled
+with the range they cover when each later release says everything the one
+before it does: it only prepends notes, adds steps, turns its migrate into a
+plain one, or replaces a step it supersedes. A plain migrate an earlier
+release in the block needs is carried onto the later block with the check
+after it, unless a later release in the range lifts it. Each block's own stop,
+migrate and start lines are covered by the four steps; its checks, heals and
+audits are not. A block lists first the checks to run before its stop step:
+they read the running release's database, so run them before step 2, every
+block's, oldest first. The rest run in step 3, after the migrate, oldest
+first; a step that needs the running release (such as `adopt-forge-id` or the
+approvals page) runs after step 4.
 A `--since` value that is not a version (dotted numbers such as `0.29.64`)
 is an error and exits non-zero, rather than printing an empty list.
 
@@ -82,7 +90,7 @@ is behind their binary, naming the migrate, instead of serving queries
 against columns the schema does not have yet; and `aveloxis start serve`
 prints the deploy steps of every release since the last acknowledged one,
 oldest first, under the same once-only header and with the same collapsing
-of identical blocks as `deploy-checklist --pending`, not only the current
+of blocks as `deploy-checklist --pending`, not only the current
 version's. Neither web nor api ever migrates. The
 sections below are the detail behind step 3.
 
@@ -165,6 +173,26 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 ```
 
 ## What to watch for in the migrate output
+
+**0.29.330: text and one test. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- Every read-only `psql` check the deploy ladder prints from 0.29.236 on carries `PGOPTIONS='-c statement_timeout=15min'`, including the checks carried from earlier releases. The VACUUM step does not.
+- The ladder's notes on the steps after the start name the migrate step instead of calling it "step 2".
+- The upgrade and command guides describe which consecutive releases print as one block and the checks to run before the stop. The API and schema references state the details excerpt's limit exactly.
+- CI: the Gemfile line-speed test measures again before failing.
+
+**0.29.329: rounds 10 and 11 of that review, Copilot's review of PR #264, contributor expression statistics, and a complete deploy ladder. One new column; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
+
+- **Expression statistics on the contributors table.** The migrate creates `contributors_deleted_expr` (on `COALESCE(cntrb_deleted, 0)`) and `contributors_gh_login_lower_expr` (on `lower(gh_login)`) and analyzes `aveloxis_data.contributors` once. The planner then estimates the not-deleted filter and login lookups from the data instead of 0.5% of the table, so contributor queries that planned a loop over the whole table (such as the contributor-retention series) plan by key. A statistic already made by hand under either name is kept; the log line "contributor expression statistics" lists what it created and what was already present.
+- **Enrichment loads are fenced.** Taking a catalogue's lock moves `advisory_source_state.load_generation` on, and every write of the load checks it in its own transaction. Before, a load whose lock was lost during its apply could keep writing while a second load applied and recorded a newer file, leaving a mix that later loads skipped as already applied. The older load now fails with "another load has claimed the source" and records nothing. Stop every serve before the migrate: an older serve neither claims nor checks.
+- **Advisory data.** A finding list's details excerpt no longer ends in a split character (cut at a character boundary). A CVSS vector that repeats a metric with different values is not scored; one that repeats a metric with the same value is; an advisory whose preferred vector cannot be scored takes its score from its next scorable vector (for example its CVSS v2 vector). Stored advisories change when they are next rewritten, SBOMs at their next generation. Do not run `heal-vulnerabilities --rescore-only` for these advisories: it cannot take the next scorable vector, and on an advisory whose vector repeats a metric with different values it would set the score to 0 but keep the old severity label. A re-link pass asks OSV again for answers asked before it began.
+- **Gradle** (checked against Gradle 9.9.3, offline).
+  - Each Gradle file is lexed in its own language: in Kotlin scripts and `buildSrc` Kotlin sources block comments nest, as Kotlin's do; in Groovy they end at the first `*/`. A declaration commented out inside a nested comment no longer gives a row, and one after it is read.
+  - A `plugins {}` line that begins inside an earlier entry's brackets is part of that entry, so a crafted file of nested entries is read in linear time (before, it was refused at the work bound and its rows lost). An entry left unclosed marks its project, so a child's versionless plugin is withheld.
+  - Inside an included build, a link to a file is followed and judged by its own path, charged for every step through its target; a link to a directory is not followed, and the build is taken to possibly define a script plugin (a crafted build of directory links could otherwise exceed the analysis step's CPU limit).
+  - In settings the reader does not trust, a project whose build-file name is assigned a value the reader cannot work out, with no literal name, has its default build file's rows reported as not read instead of stored with versions.
+- **The deploy ladder from 0.29.235 prints as one block** with one plain `aveloxis migrate` (0.29.291's view check right after it), the pre-deploy checks of 0.29.284, 0.29.289, 0.29.296 and 0.29.310 as numbered steps, the supply-chain check counting three views, validity checks for the two new vulnerability indexes, and the 0.29.284–0.29.294 hold marked as lifted at 0.29.295.
+- **CI:** the manifest readers' scaling guard gained walk families that grow a link target's depth and a time-per-charge check; the retained-memory check of the build-file scaling test measures again before failing.
 
 **0.29.328: the ninth round of that review, fixed. No new table or column, no configuration change; `aveloxis migrate --skip-views`. Some Gradle rows change at each repository's next analysis.**
 
@@ -455,6 +483,8 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 **0.29.295: the Gradle reader follows Gradle's own order. No new table or column, no configuration change; `aveloxis migrate --skip-views`. This release completes the Maven and Gradle corrections to 0.29.286.**
 
+- **Deployment.** The hold of 0.29.284 to 0.29.294 is lifted: their "do not deploy" and "still not for deployment" notes do not apply to this release or any later one.
+
 - **What changes.** Each Gradle build is evaluated the way Gradle evaluates it: the settings file first (which directories are projects), `gradle.properties` as Java reads them, then each project, root first, in one pass from top to bottom. `allprojects`, `subprojects`, `project(':x')` and `apply from:` take effect where they are written; `afterEvaluate` runs last. A statement the reader cannot evaluate makes only the names it could set unknown. Detail and the known differences: the Gradle section of [Analysis](../architecture/analysis.md).
 - **Lockfiles.** Where dependency locking is on, the lock state decides the version; the static reading is not used for that dependency.
 - **`not_a_project`.** A build file that no build evaluates (not included by any settings file) keeps its rows without a version, with the new `version_reason` `not_a_project`. The REST API lists it with the other reasons.
@@ -578,30 +608,32 @@ The API reference, the schema page and the analysis page describe `profile_not_d
 
 **Before deploying, on each database (read-only; they need the two `lower()` address indexes of 0.29.141):**
 
-How many contributors would gain an alias when next observed, as far as stored data shows. It cannot show addresses that were never stored. The third condition is the rule above: the contributor is the row at the deterministic id of the identity row's forge user. Both queries still count a row that `migrate-cntrb-ids` moved onto another user's id.
+How many contributors would gain an alias when next observed, as far as stored data shows. It cannot show addresses that were never stored. The third condition is the rule above: the contributor is the row at the deterministic id of the identity row's forge user, written as the store derives it. That id is empty for an identity on a host that is not a forge (a git-only host), so such a row counts in neither query, as no address is kept for one. Both queries still count a row that `migrate-cntrb-ids` moved onto another user's id.
 
 ```sql
 SET statement_timeout = '15min';
 SELECT count(DISTINCT c.cntrb_id) AS contributors_that_would_gain_an_alias,
        count(*) AS identity_rows_with_such_an_address,
        count(DISTINCT c.cntrb_id) FILTER (WHERE btrim(COALESCE(c.cntrb_email, '')) = '') AS of_them_with_no_stored_address,
-       count(DISTINCT c.cntrb_id) FILTER (WHERE i.platform_id = 1) AS of_them_github,
-       count(DISTINCT c.cntrb_id) FILTER (WHERE i.platform_id = 2) AS of_them_gitlab
-FROM aveloxis_data.contributor_identities i
-JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id
-WHERE i.platform_user_id > 0
+       count(DISTINCT c.cntrb_id) FILTER (WHERE ci.platform_id = 1) AS of_them_github,
+       count(DISTINCT c.cntrb_id) FILTER (WHERE ci.platform_id = 2) AS of_them_gitlab
+FROM aveloxis_data.contributor_identities ci
+JOIN aveloxis_data.contributors c ON c.cntrb_id = ci.cntrb_id
+WHERE ci.platform_user_id > 0
   AND COALESCE(c.cntrb_deleted, 0) = 0
-  AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
-              THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
-  AND btrim(COALESCE(i.email, '')) <> ''
-  AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
-  AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'
-  AND NOT aveloxis_data.is_automation_email(btrim(i.email))
+  AND c.cntrb_id = (CASE WHEN (ci.platform_id IN (1, 2) OR ci.platform_id BETWEEN 100 AND 199) THEN
+        (lpad(to_hex(ci.platform_id::int & 255), 2, '0') ||
+         CASE WHEN ci.platform_user_id::bigint BETWEEN 0 AND 4294967295
+              THEN lpad(to_hex(ci.platform_user_id::bigint), 8, '0') || '0000000000000000000000'
+              ELSE lpad(to_hex(ci.platform_user_id::bigint), 16, '0') || '00000000000001' END)::uuid END)
+  AND btrim(COALESCE(ci.email, '')) <> ''
+  AND lower(btrim(ci.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
+  AND lower(btrim(ci.email)) NOT LIKE '%@users.noreply.github.com'
+  AND NOT aveloxis_data.is_automation_email(btrim(ci.email))
   AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases a
-                  WHERE lower(a.alias_email) = lower(btrim(i.email)))
+                  WHERE lower(a.alias_email) = lower(btrim(ci.email)))
   AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors e
-                  WHERE lower(e.cntrb_email) = lower(btrim(i.email))
+                  WHERE lower(e.cntrb_email) = lower(btrim(ci.email))
                     AND e.cntrb_id <> c.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0);
 ```
 
@@ -611,26 +643,28 @@ How many observations would be logged and left because another live contributor 
 SET statement_timeout = '15min';
 SELECT
   (SELECT count(*)
-   FROM aveloxis_data.contributor_identities i
-   JOIN aveloxis_data.contributors c ON c.cntrb_id = i.cntrb_id
-   WHERE i.platform_user_id > 0
+   FROM aveloxis_data.contributor_identities ci
+   JOIN aveloxis_data.contributors c ON c.cntrb_id = ci.cntrb_id
+   WHERE ci.platform_user_id > 0
      AND COALESCE(c.cntrb_deleted, 0) = 0
-     AND c.cntrb_id = (CASE WHEN i.platform_user_id <= 4294967295
-                 THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-                 ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid
-     AND btrim(COALESCE(i.email, '')) <> ''
-     AND lower(btrim(i.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
-     AND lower(btrim(i.email)) NOT LIKE '%@users.noreply.github.com'
-     AND NOT aveloxis_data.is_automation_email(btrim(i.email))
+     AND c.cntrb_id = (CASE WHEN (ci.platform_id IN (1, 2) OR ci.platform_id BETWEEN 100 AND 199) THEN
+           (lpad(to_hex(ci.platform_id::int & 255), 2, '0') ||
+            CASE WHEN ci.platform_user_id::bigint BETWEEN 0 AND 4294967295
+                 THEN lpad(to_hex(ci.platform_user_id::bigint), 8, '0') || '0000000000000000000000'
+                 ELSE lpad(to_hex(ci.platform_user_id::bigint), 16, '0') || '00000000000001' END)::uuid END)
+     AND btrim(COALESCE(ci.email, '')) <> ''
+     AND lower(btrim(ci.email)) <> lower(btrim(COALESCE(c.cntrb_email, '')))
+     AND lower(btrim(ci.email)) NOT LIKE '%@users.noreply.github.com'
+     AND NOT aveloxis_data.is_automation_email(btrim(ci.email))
      AND (EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases a
                   JOIN aveloxis_data.contributors o ON o.cntrb_id = a.cntrb_id
-                  WHERE lower(a.alias_email) = lower(btrim(i.email))
+                  WHERE lower(a.alias_email) = lower(btrim(ci.email))
                     AND a.cntrb_id <> c.cntrb_id AND COALESCE(o.cntrb_deleted, 0) = 0)
           OR EXISTS (SELECT 1 FROM aveloxis_data.contributors e
-                     WHERE lower(e.cntrb_email) = lower(btrim(i.email))
+                     WHERE lower(e.cntrb_email) = lower(btrim(ci.email))
                        AND e.cntrb_id <> c.cntrb_id AND COALESCE(e.cntrb_deleted, 0) = 0))
      AND NOT EXISTS (SELECT 1 FROM aveloxis_data.contributors_aliases mine
-                     WHERE mine.cntrb_id = c.cntrb_id AND lower(mine.alias_email) = lower(btrim(i.email)))
+                     WHERE mine.cntrb_id = c.cntrb_id AND lower(mine.alias_email) = lower(btrim(ci.email)))
   ) AS observations_that_would_be_logged_and_left,
   (SELECT count(*)
    FROM aveloxis_data.contributors_aliases a
@@ -663,7 +697,11 @@ SELECT
 **0.29.282: a failed analysis clone is cleaned up. No new table or column; nothing to run by hand.**
 
 - For each job `serve` makes a temporary full clone for the dependency analysis and keeps it for the scorecard phase, which removes it. When that clone failed, the scorecard phase never received it, and whatever git had written stayed in the temporary directory. git removes its own target when it fails by itself, so in practice this was a clone cut short by a stop of `serve`. The analysis now removes any clone it does not hand on.
-- Directories left by earlier releases are named `repo_<id>_<number>` in `aveloxis-analysis` under the system's temporary directory; with `serve` stopped they can be deleted by hand.
+- Directories left by earlier releases are named `repo_<id>_<number>` in `aveloxis-analysis` under the system's temporary directory. Deleting them is optional; with `serve` and every `aveloxis collect` stopped, as the user `serve` runs as:
+
+  ```bash
+  rm -rf -- "${TMPDIR:-/tmp}"/aveloxis-analysis/repo_*_*
+  ```
 
 **0.29.281: `aveloxis collect --analysis`. No new table or column; nothing to run by hand.**
 
@@ -901,7 +939,7 @@ Details: "Changes for API clients in 0.29.254" in the REST API guide. Nothing to
 - Each package shows "repositories declaring": repositories whose manifests name it, whether or not it has an advisory. It counts direct declarations, so a package that arrives only through lockfiles shows 0 beside its repositories with findings.
 - Packages with no finding at all are now in the list, sorted last under every measured key. The list's total is therefore much larger.
 - A new sort key, `declaring`.
-- A third supply-chain view, `explorer_package_usage`, built by `aveloxis migrate` (with or without `--skip-views`) and refreshed with the other two.
+- A third supply-chain view, `explorer_package_usage`, built by `aveloxis migrate` (with or without `--skip-views`) and refreshed with the other two. The deploy checklist's count of the supply-chain views now lists all three and must print 3; the count of earlier checklists named only the first two.
 
 **For a while after the upgrade the count reads "not known" and no declared-only package is listed.** Matching a package to its declarations needs the package keys of the findings and of the inventory, which `serve` fills in the background after an upgrade (the log says `package-key fill complete` for each table). When the fill completes `serve` asks for a refresh of the views, and the fleet-wide list shows the counts after it. A group's or a user's list shows them as soon as the fill completes.
 
@@ -1000,7 +1038,11 @@ Nothing to run by hand.
 
 Each finding now stores the key of its package, as the inventory and lockfile tables have since 0.29.172. New findings are written with it. For the findings already stored, the background package-key fill walks the findings table once after the start, at the pace of `collection.package_key_fill_rows`; watch for `package-key fill complete` with `table=repo_deps_vulnerabilities`.
 
-The migrate builds one index on the new column, concurrently. On a large fleet that is one pass over the findings table; collection can run while it builds.
+The migrate builds one index on the new column, concurrently. On a large fleet that is one pass over the findings table; collection can run while it builds. After the migrate this query answers `t` (the index exists and is valid; for `f` or no row, see 0.29.237's index check):
+
+```sql
+SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'aveloxis_data' AND c.relname = 'idx_repo_deps_vulns_package_key';
+```
 
 This is groundwork for a later release of this series, in which a new or changed advisory reaches the repositories that hold its package without waiting for their next scan. Until then nothing reads the key.
 
@@ -1086,6 +1128,12 @@ After the migrate, this query answers `t`:
 
 ```sql
 SELECT convalidated FROM pg_constraint WHERE conname = 'fk_repo_deps_vulnerabilities_advisory';
+```
+
+And so does this one: the index exists and is valid. No row means its build did not run, `f` that it was left invalid; with no `CREATE INDEX CONCURRENTLY` still running on the database, run `aveloxis migrate --skip-views` again, which drops the invalid index and builds it anew.
+
+```sql
+SELECT i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'aveloxis_data' AND c.relname = 'idx_repo_deps_vulns_vuln_id';
 ```
 
 Rolling back: a binary older than 0.29.237 fails every finding batch that names an advisory the store does not hold. Either do not roll back, or drop the key first; the next migrate of this release adds it again:

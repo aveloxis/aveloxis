@@ -79,7 +79,7 @@ func TestWB8PluginLambdaAsksCountsOnlyCalledWordsOutsideLambdas(t *testing.T) {
 		{"id(\"y\").version(run { libs.versions.kotlin })", true},
 		{"id(\"y\") version \"${libs.versions.kotlin}\"", true},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		e := &gEval{limit: 1 << 40}
 		b := &gradleBuild{ev: &gEvalCtx{e: e}}
 		if got := b.pluginLambdaAsks(toks, toks, len(toks)); got != c.want {

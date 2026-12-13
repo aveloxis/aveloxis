@@ -2925,15 +2925,20 @@ CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_settings (
 -- may be stale, until the operator confirms the source. attempted_at and
 -- failures are the loop's backoff: when it last tried, and how many tries
 -- have failed in a row since the last load that was applied.
+-- load_generation (0.29.329) moves on by one each time a load takes the
+-- source's lock; every write of a load checks it still holds the value its
+-- claim returned, so a load that lost its lock to a newer one stops writing.
+-- Existing tables get it from the migrate's ALTER guard (SR-8).
 CREATE TABLE IF NOT EXISTS aveloxis_ops.advisory_source_state (
-    source       TEXT PRIMARY KEY,
-    stamp        TEXT NOT NULL DEFAULT '',
-    file_rows    INTEGER NOT NULL DEFAULT 0,
-    loaded_at    TIMESTAMPTZ,
-    held_clears  INTEGER NOT NULL DEFAULT 0,
-    held_at      TIMESTAMPTZ,
-    attempted_at TIMESTAMPTZ,
-    failures     INTEGER NOT NULL DEFAULT 0
+    source          TEXT PRIMARY KEY,
+    stamp           TEXT NOT NULL DEFAULT '',
+    file_rows       INTEGER NOT NULL DEFAULT 0,
+    loaded_at       TIMESTAMPTZ,
+    held_clears     INTEGER NOT NULL DEFAULT 0,
+    held_at         TIMESTAMPTZ,
+    attempted_at    TIMESTAMPTZ,
+    failures        INTEGER NOT NULL DEFAULT 0,
+    load_generation BIGINT NOT NULL DEFAULT 0
 );
 
 -- package_repository_hosts (v0.29.185; summary/70, 4.5, D14): every package

@@ -109,7 +109,7 @@ func TestWB6WNestedPluginsBlockDoesNotMarkTheProject(t *testing.T) {
 // statement of its top level (after a line end or a "}") is at the top; a
 // body's walk (after its "{" or a closure parameter's "->") is not.
 func TestWB6WWalkAtTop(t *testing.T) {
-	toks := gradleTokens("buildscript { }\nallprojects { p -> plugins { } }\n")
+	toks := gradleTokens("buildscript { }\nallprojects { p -> plugins { } }\n", gradleGroovy)
 	at := func(text string, nth int) int {
 		for k, tk := range toks {
 			if tk.text == text {
@@ -160,7 +160,7 @@ func TestWB6WLambdaScanIsCharged(t *testing.T) {
 		{"in parentheses, a request", "id(\"y\").version(run {" + words + " alias(x) })", true},
 		{"no lambda", "id(\"y\") version \"1.0\"", false},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		end := len(toks)
 		for k, tk := range toks {
 			if tk.kind == 'n' || (tk.kind == 'p' && tk.text == "{" && !strings.Contains(c.name, "parentheses")) {

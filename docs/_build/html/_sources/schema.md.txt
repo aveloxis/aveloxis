@@ -294,6 +294,8 @@ Platform-agnostic contributor identity. Each unique person across GitHub and Git
 
 **Unique index:** `(cntrb_login) WHERE cntrb_login != ''`
 
+**Expression statistics (created by `aveloxis migrate`, 0.29.329):** `contributors_deleted_expr` on `COALESCE(cntrb_deleted, 0)` and `contributors_gh_login_lower_expr` on `lower(gh_login)`. Without them the planner prices the "not deleted" filter and a login lookup at 0.5% of the table whatever the data says (an expression has no statistics of its own, and the partial index on `LOWER(gh_login)` gives the planner none for the whole table). The migrate analyzes the table only while one of them has no statistics yet, and keeps an object made by hand under the same name.
+
 ---
 
 #### contributor_identities
@@ -1434,7 +1436,7 @@ One row per advisory identifier.
 | `cvss_score` | DOUBLE PRECISION | Computed | CVSS base score computed from `cvss_vector` (v3.0, v3.1 and v2). 0 means no score: a v4-only vector is kept and not scored. |
 | `cvss_vector` | TEXT | OSV | The CVSS vector. |
 | `summary` | TEXT | OSV | One-line description. |
-| `details` | TEXT | OSV | The full description. A `seeded` row holds the excerpt that was copied (cut at 2,000 bytes). |
+| `details` | TEXT | OSV | The full description. A `seeded` row holds the excerpt that was copied: details of up to 2,000 bytes whole; longer ones cut at or just before byte 2,000, never inside a character (details that are not valid UTF-8 there are cut at byte 2,000), with "..." appended, so at most 2,003 bytes. A copy written before 0.29.329 can end in a replacement character where the cut split one. |
 | `vuln_references` | JSONB | OSV | The record's links, each with a type and a URL. |
 | `published_at` | TIMESTAMPTZ | OSV | When the source first published the record. |
 | `modified_at` | TIMESTAMPTZ | OSV | When the source last changed the record. NULL for a row that is not `full`. |
@@ -2346,6 +2348,7 @@ One row per enrichment source that has been loaded or tried: what its last appli
 | `held_at` | TIMESTAMPTZ | Computed | When removals were first held. NULL when none are. |
 | `attempted_at` | TIMESTAMPTZ | Computed | When the source was last tried. |
 | `failures` | INTEGER | Computed | Tries that failed in a row since the last applied load. The next try waits the square of this in hours, at most one interval. |
+| `load_generation` | BIGINT | The loader | Moves on by one each time a load or a confirmation takes the source's lock. Every write of that load checks, in its own transaction, that the value is still the one it moved it to, so a load that lost its lock to a newer one writes nothing more and records nothing. |
 
 ### Background walks (v0.29.173)
 

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.328 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.330 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=873f3b4a"></script>
+      <script src="../_static/documentation_options.js?v=c063d801"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2025,7 +2025,7 @@
 <ul>
 <li><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/repos/{id}/vulnerability-scores</span></code>: the EPSS score, percentile and score date of each CVE behind the repository’s live findings, highest first. The scores are served apart because they move with every daily file, and a cached repository answer has no time limit.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/vulnerability-settings</span></code>: the two values of the band behind the <code class="docutils literal notranslate"><span class="pre">likely</span></code> label, and for each enrichment source whether its removals are held for the operator. A page that words the label (“crossed 10%, clears below 5%”) or warns that a source’s facts may be stale reads this.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/advisories/{id}</span></code>: one advisory’s whole text, references, aliases and dates. The list carries a 2,000-byte excerpt of the details; this is the rest. <code class="docutils literal notranslate"><span class="pre">text_complete</span></code> is false while the store holds only a copy from a finding or the identifier alone.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/advisories/{id}</span></code>: one advisory’s whole text, references, aliases and dates. The list carries an excerpt of the details (at most 2,000 bytes, cut at a character boundary, plus “…”); this is the rest. <code class="docutils literal notranslate"><span class="pre">text_complete</span></code> is false while the store holds only a copy from a finding or the identifier alone.</p></li>
 </ul>
 </li>
 </ul>

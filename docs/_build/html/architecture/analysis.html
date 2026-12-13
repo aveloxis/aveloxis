@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.29.328 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.29.330 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=873f3b4a"></script>
+      <script src="../_static/documentation_options.js?v=c063d801"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2279,7 +2279,7 @@ distinction: a <code class="docutils literal notranslate"><span class="pre">path
 <section id="gradle-build-files">
 <h2>Gradle build files<a class="headerlink" href="#gradle-build-files" title="Link to this heading"></a></h2>
 <p>A Gradle build file is a program, and Aveloxis does not run it: the repositories it reads
-are untrusted. From 0.29.294 the reader follows <strong>Gradle’s own evaluation order</strong> and
+are untrusted. From 0.29.295 the reader follows <strong>Gradle’s own evaluation order</strong> and
 evaluates every statement whose effect Gradle’s code fixes, without running anything. The
 rules below were read in Gradle 9.9.1’s source (shipped with the distribution) and checked
 against a running Gradle 9.9.1 by the build-tool harness and a corpus of build trees
@@ -2644,17 +2644,27 @@ in such a lambda is taken for a request too, so a
 child’s version Gradle declares may be withheld. An annotation on the same line as the
 block (<code class="docutils literal notranslate"><span class="pre">&#64;Suppress(&quot;DSL_SCOPE_VIOLATION&quot;)</span> <span class="pre">plugins</span> <span class="pre">{</span></code>) no longer hides it (since 0.29.326).
 Since 0.29.327 a <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code> entry whose statement leaves a bracket open is not read;
-since 0.29.328, when its head is readable it keeps its row with the version withheld (a
-tokenizer misread, such as a Kotlin nested block comment, can leave a bracket open), and
-only an entry whose head cannot be read takes the project to apply a plugin of the
-build’s own logic. A request through a function reference (<code class="docutils literal notranslate"><span class="pre">map(this::id)</span></code>,
+since 0.29.328, when its head is readable it keeps its row with the version withheld, and
+since 0.29.329 the project is taken to apply a plugin of the build’s own logic whether or
+not the head reads (since 0.29.329 an entry is left open only by a script Gradle refuses,
+or by a lexer misread such as a brace inside a string nested in a template: see the
+lexing note below). A line that begins inside an earlier entry’s brackets is part of
+that entry, not an entry of its own (since 0.29.329). A request through a function reference (<code class="docutils literal notranslate"><span class="pre">map(this::id)</span></code>,
 <code class="docutils literal notranslate"><span class="pre">(this::id)(&quot;x&quot;)</span></code>) counts as a request (since 0.29.328).</p></li>
+<li><p>Each Gradle file is lexed in its own language (since 0.29.329): in a Kotlin script
+(<code class="docutils literal notranslate"><span class="pre">.gradle.kts</span></code>) or a <code class="docutils literal notranslate"><span class="pre">buildSrc</span></code> Kotlin source (<code class="docutils literal notranslate"><span class="pre">.kt</span></code>) block comments nest, as Kotlin’s do;
+in a Groovy script and in Groovy or Java sources a block comment ends at its first <code class="docutils literal notranslate"><span class="pre">*/</span></code>.
+Before, a nested Kotlin block comment ended early, so a declaration commented out inside
+it could give a row and one after it could be lost.</p></li>
 <li><p>In the settings’ own <code class="docutils literal notranslate"><span class="pre">plugins</span> <span class="pre">{}</span></code>, <code class="docutils literal notranslate"><span class="pre">this.id(..)</span></code> is read as <code class="docutils literal notranslate"><span class="pre">id(..)</span></code>, and an <code class="docutils literal notranslate"><span class="pre">alias</span></code>,
 <code class="docutils literal notranslate"><span class="pre">kotlin</span></code> or <code class="docutils literal notranslate"><span class="pre">embeddedKotlin</span></code> request withholds a subproject’s versionless entry (since
 0.29.326). For an included build, the reader walks its directory tree (since 0.29.328
-with its own budget per reading, never charged to the evaluation: past the budget, at a
-symbolic link, or at a directory it cannot list, it assumes such a plugin may exist; the
-build is never refused for the walk): a versionless entry’s <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version is withheld when a
+with its own budget per reading, never charged to the evaluation: past the budget, or at
+a directory it cannot list, it assumes such a plugin may exist; the build is never
+refused for the walk; since 0.29.329 a link to a file is followed and judged by its own
+path, and a link to a directory is not followed: the build is then taken to possibly
+define such a plugin, as it is for a link to a file that is dangling, leads outside the
+clone (or has an absolute target) or passes through more than 8 links): a versionless entry’s <code class="docutils literal notranslate"><span class="pre">pluginManagement</span></code> version is withheld when a
 precompiled script plugin sits in a project two or more levels down, when the included
 settings mention <code class="docutils literal notranslate"><span class="pre">projectDir</span></code> or include a build, or when they cannot be read (since
 0.29.327; 0.29.326 withheld for any nested include path, also in a library build with no
@@ -3016,7 +3026,10 @@ that project’s file (since 0.29.324; narrowed in 0.29.325): a later loop, an u
 computed project target, <code class="docutils literal notranslate"><span class="pre">findProject</span></code>, or another write the reader does not apply; then
 it is not reported, and its earlier rows are deleted. A root name names only the root’s
 file, a write on another literal <code class="docutils literal notranslate"><span class="pre">project(':y')</span></code> names only y’s, and a read of the name
-names none; since 0.29.326 a mention is taken for a read only when it plainly reads,
+names none. If untrusted settings assign a project’s build-file name a value the reader
+cannot work out, and no literal name is assigned, the project’s default build file is
+still evaluated but its rows are reported as <code class="docutils literal notranslate"><span class="pre">value_not_read</span></code> (since 0.29.329; before, they
+were stored with versions, from a file Gradle may not read); since 0.29.326 a mention is taken for a read only when it plainly reads,
 prints or compares the name (<code class="docutils literal notranslate"><span class="pre">buildFileName</span> <span class="pre">-=</span> <span class="pre">'a'</span></code>, <code class="docutils literal notranslate"><span class="pre">invokeMethod('setBuildFileName',</span> <span class="pre">..)</span></code>
 and <code class="docutils literal notranslate"><span class="pre">metaClass.setProperty(..)</span></code> may name the file). A file named only by a loop or as the
 root’s is not reported, so its earlier rows are deleted: such a name may be stale, or name a
@@ -3297,7 +3310,7 @@ trees of the repository are unaffected: a broken fixture pom is its own tree.</p
 <li><p><strong>Scope.</strong> What <code class="docutils literal notranslate"><span class="pre">subprojects</span> <span class="pre">{</span> <span class="pre">}</span></code> declares (a platform, a <code class="docutils literal notranslate"><span class="pre">mavenBom</span></code>, a <code class="docutils literal notranslate"><span class="pre">dependencyManagement</span></code> entry) is for the subprojects and not for the root project’s own dependencies; <code class="docutils literal notranslate"><span class="pre">allprojects</span> <span class="pre">{</span> <span class="pre">}</span></code> is for both. Management written for one configuration (<code class="docutils literal notranslate"><span class="pre">dependencyManagement</span> <span class="pre">{</span> <span class="pre">&lt;configuration&gt;</span> <span class="pre">{</span> <span class="pre">...</span> <span class="pre">}</span> <span class="pre">}</span></code>) is for that configuration’s rows only.</p></li>
 <li><p><strong>Apply order, one sure case.</strong> A script’s assignment stands over the file’s own only when the file’s assignment is a top-level <code class="docutils literal notranslate"><span class="pre">ext</span></code>/<code class="docutils literal notranslate"><span class="pre">extra</span></code> property written before its first <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span></code>, every <code class="docutils literal notranslate"><span class="pre">apply</span> <span class="pre">from:</span></code> is a top-level statement, and the script’s assignment is a top-level property too. In every other arrangement the file’s own value is read, as before 0.29.215.</p></li>
 </ul>
-<p>Known differences from Gradle (platforms and Spring’s plugin): a written version is not raised or replaced by a platform’s; <code class="docutils literal notranslate"><span class="pre">overriddenByDependencies</span> <span class="pre">=</span> <span class="pre">false</span></code> is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (<code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>), because when the plugin reads it is not modelled; an entry of a map (<code class="docutils literal notranslate"><span class="pre">ext.log4j2</span> <span class="pre">=</span> <span class="pre">[version:</span> <span class="pre">'...']</span></code>) is no property <code class="docutils literal notranslate"><span class="pre">log4j2.version</span></code>, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.294 a Spring BOM’s property is the project’s own as Gradle’s evaluation leaves it (its file, the blocks of other files run on it, its <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code>, its parents’), not a reading of the directories above.</p>
+<p>Known differences from Gradle (platforms and Spring’s plugin): a written version is not raised or replaced by a platform’s; <code class="docutils literal notranslate"><span class="pre">overriddenByDependencies</span> <span class="pre">=</span> <span class="pre">false</span></code> is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (<code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>), because when the plugin reads it is not modelled; an entry of a map (<code class="docutils literal notranslate"><span class="pre">ext.log4j2</span> <span class="pre">=</span> <span class="pre">[version:</span> <span class="pre">'...']</span></code>) is no property <code class="docutils literal notranslate"><span class="pre">log4j2.version</span></code>, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.295 a Spring BOM’s property is the project’s own as Gradle’s evaluation leaves it (its file, the blocks of other files run on it, its <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code>, its parents’), not a reading of the directories above.</p>
 <p>These Maven rules are from the tool’s documentation. The Gradle rules for platforms and Spring’s plugin are too; Gradle’s evaluation order, which feeds them, was checked against Gradle 9.9.1 (“Gradle build files” above).</p>
 </section>
 <section id="code-complexity-via-scc">

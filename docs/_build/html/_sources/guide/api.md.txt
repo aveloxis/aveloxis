@@ -88,7 +88,7 @@ A finding whose advisory was withdrawn is in neither document (since 0.29.241).
 - **Three new routes, none of them cached:**
   - `GET /api/v1/repos/{id}/vulnerability-scores`: the EPSS score, percentile and score date of each CVE behind the repository's live findings, highest first. The scores are served apart because they move with every daily file, and a cached repository answer has no time limit.
   - `GET /api/v1/vulnerability-settings`: the two values of the band behind the `likely` label, and for each enrichment source whether its removals are held for the operator. A page that words the label ("crossed 10%, clears below 5%") or warns that a source's facts may be stale reads this.
-  - `GET /api/v1/advisories/{id}`: one advisory's whole text, references, aliases and dates. The list carries a 2,000-byte excerpt of the details; this is the rest. `text_complete` is false while the store holds only a copy from a finding or the identifier alone.
+  - `GET /api/v1/advisories/{id}`: one advisory's whole text, references, aliases and dates. The list carries an excerpt of the details (at most 2,000 bytes, cut at a character boundary, plus "..."); this is the rest. `text_complete` is false while the store holds only a copy from a finding or the identifier alone.
 
 ## Changes for API clients in 0.29.241
 

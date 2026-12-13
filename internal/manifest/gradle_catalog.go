@@ -1082,7 +1082,7 @@ func (e *gEval) loadStatic() {
 	for round := 0; round < 2; round++ {
 		for _, p := range files {
 			if content, ok := e.read(p); ok {
-				for k, v := range gradleConstants(content, e.staticVars) {
+				for k, v := range gradleConstants(content, gradleLangOf(p), e.staticVars) {
 					e.staticVars[k] = v
 				}
 			}
@@ -1092,9 +1092,10 @@ func (e *gEval) loadStatic() {
 
 // gradleConstants are the names a source assigns once, read as syntax (the
 // statement reader with no evaluation): a constant of an object is
-// Object.name. known answers the names it reads.
-func gradleConstants(content string, known map[string]string) map[string]string {
-	toks := gradleTokens(content)
+// Object.name. known answers the names it reads; lang is the source's
+// (gradleLangOf: a .kt source's comments nest).
+func gradleConstants(content string, lang gradleLang, known map[string]string) map[string]string {
+	toks := gradleTokens(content, lang)
 	b := &gradleBuild{own: map[string]string{}, conflicted: map[string]bool{}, idx: newGradleIndex(toks), consts: known}
 	b.walk(toks, false)
 	out := make(map[string]string, len(b.own))

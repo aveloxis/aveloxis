@@ -115,14 +115,14 @@ func TestTheStatementIndexIsTheStatementReader(t *testing.T) {
 		"dependencies {\n  implementation 'g:a:1',\n    'g:b:2'\n  api(\"g:c:3\") {\n    exclude group: 'x'\n  }\n}\next {\n  v = [a: '1',\n    b: '2']\n}\n",
 		")))]]] a = 1\n((( b = 2\n", "\n\n\n", "",
 	} {
-		check(gradleTokens(text))
+		check(gradleTokens(text, gradleGroovy))
 	}
 	if compared < 50000 {
 		t.Errorf("only %d statements compared", compared)
 	}
 	// Tokens that are not the file's are not placed in it, though they are
 	// as many and have as much room as a part of it has.
-	own := gradleTokens("a = b\nc = d\ne = f\n")
+	own := gradleTokens("a = b\nc = d\ne = f\n", gradleGroovy)
 	x := newGradleIndex(own)
 	for at := 0; at < len(x.flat); at++ {
 		foreign := make([]gradleTok, 1, cap(x.flat)-at)
@@ -135,13 +135,13 @@ func TestTheStatementIndexIsTheStatementReader(t *testing.T) {
 		}
 	}
 	// set(name, value) takes two arguments and no more.
-	three := gradleTokens("ext {\n  set('n', '5', '6')\n  set('m', '7')\n}\n")
+	three := gradleTokens("ext {\n  set('n', '5', '6')\n  set('m', '7')\n}\n", gradleGroovy)
 	if b := r6SyntaxRead(three, newGradleIndex(three), nil, nil); b.own["n"] != "" || b.own["m"] != "7" {
 		t.Errorf("set with three arguments assigned %q, and with two %q; want nothing and 7", b.own["n"], b.own["m"])
 	}
 	// A slice that is not the file's own tokens is read the slow way, and
 	// rightly: the index is of the whole file.
-	toks := gradleTokens("a = 1\nb = 2\nc = 3\n")
+	toks := gradleTokens("a = 1\nb = 2\nc = 3\n", gradleGroovy)
 	b := &gradleBuild{idx: newGradleIndex(toks)}
 	if got, next := b.statement(toks[4:], 0); len(got) != 3 || got[0].text != "b" || next != 3 {
 		t.Errorf("a statement of a part of the tokens: %v, next %d", got, next)
@@ -279,7 +279,7 @@ func TestAGradleFileIsReadTheSameWithAndWithoutItsIndex(t *testing.T) {
 	decls, statements := 0, 0
 	for k := 0; k < files; k++ {
 		content := r6GradleFile(rng)
-		toks := gradleTokens(content)
+		toks := gradleTokens(content, gradleGroovy)
 		with := r6SyntaxRead(toks, newGradleIndex(toks), outer, libs)
 		without := r6SyntaxRead(toks, nil, outer, libs)
 		decls += len(with.decls)
@@ -321,7 +321,7 @@ func TestAStatementThatBeginsAgainInsideItselfIsNotReadAgain(t *testing.T) {
 		if name == "a plugin line that ends in a comma" {
 			content = "plugins {\n" + content
 		}
-		toks := gradleTokens(content)
+		toks := gradleTokens(content, gradleGroovy)
 		b := r6SyntaxRead(toks, newGradleIndex(toks), nil, nil)
 		// With two from parts a line, every line named 'b' again for every
 		// line after it: four hundred million names. Each is listed for the

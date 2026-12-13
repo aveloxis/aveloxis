@@ -174,6 +174,19 @@ func (l *heldAdvisoryLock) closedByCancel(holderErr func() error) bool {
 // registration lock is transaction-scoped, so they stay apart (whole-branch
 // review of 0.29.119–0.29.123, A1).
 func (s *PostgresStore) tryHoldAdvisoryLock(ctx context.Context, id int64) (*heldAdvisoryLock, bool, error) {
+	l, held, err := s.tryTakeAdvisoryLock(ctx, id)
+	if err != nil || !held {
+		return nil, held, err
+	}
+	s.keepLockSessionAlive(ctx, l)
+	return l, true, nil
+}
+
+// tryTakeAdvisoryLock is tryHoldAdvisoryLock without keepLockSessionAlive,
+// for a holder that runs a statement of its own on the lock's session
+// before it (an enrichment source's claim, HoldAdvisorySourceLock); that
+// holder calls keepLockSessionAlive itself.
+func (s *PostgresStore) tryTakeAdvisoryLock(ctx context.Context, id int64) (*heldAdvisoryLock, bool, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return nil, false, fmt.Errorf("acquiring a connection for advisory lock %#x: %w", id, err)
@@ -187,9 +200,7 @@ func (s *PostgresStore) tryHoldAdvisoryLock(ctx context.Context, id int64) (*hel
 		conn.Release()
 		return nil, false, nil
 	}
-	l := &heldAdvisoryLock{conn: conn, id: id, logger: s.logger}
-	s.keepLockSessionAlive(ctx, l)
-	return l, true, nil
+	return &heldAdvisoryLock{conn: conn, id: id, logger: s.logger}, true, nil
 }
 
 // tryHoldAdvisoryLockPair is tryHoldAdvisoryLock for the two-key lock

@@ -255,7 +255,14 @@ func TestOneRelinkPassAsksOSVOncePerPackage(t *testing.T) {
 	t.Cleanup(func() { osvBatchURL, osvVulnURLBase = oldBatch, oldVulns })
 
 	cache := NewOSVCache()
-	pass := WithRelinkPass(ctx, time.Now())
+	// The pass starts at a database time, as the re-linker reads it after
+	// its take: entries are judged by their asked time, read from the same
+	// clock (Copilot's review of PR #264).
+	started, err := a.store.DatabaseNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass := WithRelinkPass(ctx, started)
 	scope := map[string]bool{"npm|express": true}
 	for _, f := range []*wholeReplaceFixture{a, b} {
 		res, err := RelinkRepository(pass, f.store, f.repoID, logger, cache, true, scope)

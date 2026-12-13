@@ -82,6 +82,10 @@ type gProject struct {
 	// (dropUntrustedNames).
 	name316   string
 	unoffered bool
+	// nameUndecided: a project(':x').buildFileName assignment named this
+	// project with a value the reader could not decide (not a known value
+	// under an undecided condition; dropUntrustedNames).
+	nameUndecided bool
 	// name316At: the token position after the statement that gave name316
 	// (dropUntrustedNames: a later name write may override it).
 	name316At int
@@ -609,7 +613,7 @@ func (e *gEval) index(path, content string) *gradleIndex {
 	if x, ok := e.toks[path]; ok {
 		return x
 	}
-	x := newGradleIndex(gradleTokens(content))
+	x := newGradleIndex(gradleTokens(content, gradleLangOf(path)))
 	e.toks[path] = x
 	if strings.HasSuffix(path, ".gradle") || strings.HasSuffix(path, ".gradle.kts") {
 		names, all, steps := gradleUnmodelledWrites(content, strings.HasSuffix(path, ".kts"))
@@ -1586,7 +1590,7 @@ func gradleSettingsOverridePlugins(toks []gradleTok) bool {
 func (s *gSettingsEval) dropUntrustedNames() {
 	named := false
 	for _, p := range s.e.projects {
-		named = named || p.buildFileName != ""
+		named = named || p.buildFileName != "" || p.nameUndecided
 	}
 	if !named {
 		return // no name given: nothing to drop, and no status changed (freemarker's apply)
@@ -1665,9 +1669,19 @@ func (s *gSettingsEval) dropUntrustedNames() {
 // one); a root's or a loop's name, which it did not follow, is gone (round
 // 16, R16-1: an untrusted custom root script ran where Gradle may not run
 // it; R16-4: a decided name after an undecided run, './build.gradle').
+//
+// A project an undecided name assignment named and no decided one did
+// (nameUndecided, no name316) keeps its default script, run, but not
+// offered (unoffered): Gradle reads the file the undecided name gives
+// (the whole-branch review of 0.29.315 to 0.29.328, round 11, A11-1: a
+// decided name hidden in a nested Kotlin comment, which 0.29.328 read as
+// code, left the default a/build.gradle.kts read with versions where
+// Gradle 9.9.3 reads a/x.gradle.kts, WB/r11-A/or-m.txt m01, m02, and
+// or-n.txt n05).
 func gradleName316(p *gProject) {
 	p.buildFileName = p.name316
-	p.unoffered = p.name316 != "" && !gradleDefaultBuildFileName(p.name316)
+	p.unoffered = p.name316 != "" && !gradleDefaultBuildFileName(p.name316) ||
+		p.name316 == "" && p.nameUndecided
 }
 
 // gradleDefaultBuildFileName: the name's file is build.gradle or
@@ -2373,7 +2387,7 @@ func (s *gSettingsEval) scanGString(text string) bool {
 			}
 		}
 		expr := text[start:end]
-		et := gradleTokens(expr)
+		et := gradleTokens(expr, gradleLangOf(s.path))
 		if !s.e.charge(len(expr) + len(et)) {
 			return false
 		}
@@ -3645,6 +3659,14 @@ func (s *gSettingsEval) projectAssignment(stmt []gradleTok, bind map[string]gVal
 		if target == nil || len(v) != 1 || !v[0].known || poison {
 			s.e.unknownAll = true
 			s.nameUndecided = true
+			if target != nil && (len(v) != 1 || !v[0].known) {
+				// The value is not known (A11-1). A known name under a
+				// condition the reader does not decide (poison) leaves
+				// the default file read, as 0.29.316 read it: a real
+				// build's flavour switch (prey-android-client's
+				// buildFlavor, unset: Gradle reads app/build.gradle).
+				target.nameUndecided = true
+			}
 			return
 		}
 		target.buildFileName, target.name316, target.name316At = v[0].s, v[0].s, s.stmtHi
@@ -3901,7 +3923,7 @@ func (e *gEval) buildLogicClasspath() bool {
 			continue
 		}
 		content, ok := e.t.content(path)
-		if !ok || !gradleBuildSrcAddsNoRuntime(content, strings.HasSuffix(n, ".kts")) {
+		if !ok || !gradleBuildSrcAddsNoRuntime(content, gradleLangOf(n)) {
 			// Not read, or a runtime dependency it may add: the plugin may
 			// be on the classpath (round 3, R3-2: the burden is on "adds
 			// none").
@@ -3923,8 +3945,8 @@ func (e *gEval) buildLogicClasspath() bool {
 // rule is coarse: a dependencies block may put the plugin on the classpath,
 // and the settings' version is withheld (honest; a buildSrc of compileOnly
 // alone withholds too).
-func gradleBuildSrcAddsNoRuntime(content string, _ bool) bool {
-	toks := gradleTokens(content)
+func gradleBuildSrcAddsNoRuntime(content string, lang gradleLang) bool {
+	toks := gradleTokens(content, lang)
 	for k, t := range toks {
 		if t.kind != 'i' {
 			continue
@@ -6234,7 +6256,7 @@ func (b *gradleBuild) evLookup(expr string) (string, bool) {
 		return "", false
 	}
 	if !gradlePlainName(expr) {
-		v := b.evExpr(gradleTokens(expr))
+		v := b.evExpr(gradleTokens(expr, gradleLangOf(b.ev.file)))
 		if !v.known {
 			b.lost = true
 		}

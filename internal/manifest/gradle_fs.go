@@ -191,6 +191,14 @@ var errGradleLinkRefused = errors.New("refused by os.Root's rules: it leaves the
 // done there next (review 55: a number for cost, never a path); 0 when
 // it does not resolve.
 func (t *gradleTree) gradleWalkPriced(base *os.Root, depth int, name string) (gradleWalkVerdict, int) {
+	return t.gradleWalkPricedBy(base, depth, name, t.gradleCharge)
+}
+
+// gradleWalkPricedBy is gradleWalkPriced charging charge: the walk for
+// nested script plugins prices a link it follows to its own budget
+// (gradleWalkListed, gradleWalkSpend), never to the evaluation's work bound
+// (the whole-branch review of 0.29.315 to 0.29.328, round 11, B11-1).
+func (t *gradleTree) gradleWalkPricedBy(base *os.Root, depth int, name string, charge func(int) bool) (gradleWalkVerdict, int) {
 	parts := gradleSplitInRoot(name, nil, nil)
 	if parts == nil {
 		return gradleWalkRefused, 0 // os.Root refuses it before any call
@@ -230,7 +238,7 @@ func (t *gradleTree) gradleWalkPriced(base *os.Root, depth int, name string) (gr
 			descend(base)
 			continue
 		}
-		if !t.gradleCharge(gradlePricedCallSteps * gradleSteps(depth+i, depth+i+1)) {
+		if !charge(gradlePricedCallSteps * gradleSteps(depth+i, depth+i+1)) {
 			return gradleWalkOver, 0
 		}
 		fi, err := cur.Lstat(parts[i])
@@ -861,14 +869,29 @@ func (t *gradleTree) gradleWalkSpend(n int) bool {
 //
 // fn is handed each entry with the names of its directory below dir
 // (names, reused: fn copies what it keeps), its name and its kind, and
-// says whether to enter a directory (enter) and whether to stop (stop).
-// Links are not followed: fn is handed a link as gradleEntryLink. The
-// directories still to list are kept as a name and their parent's place,
-// so memory grows with the entries charged, never with their paths'
-// lengths. done is false when the walk did not list every directory fn
-// entered: fn stopped it, the budget ran out, or one could not be opened
-// or listed.
-func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name string, kind gradleEntryKind) (enter, stop bool)) (done bool) {
+// says whether to enter a directory (enter) and whether to stop (stop);
+// linked says the entry is a followed link. A link is handed first as
+// gradleEntryLink; when fn enters it, the walk follows it once, as Gradle
+// does (the whole-branch review of 0.29.315 to 0.29.328, round 10,
+// B10-1): its target is stat'ed through the clone's root (os.Root: a
+// target outside the clone is refused), that call priced first by every
+// step os.Root takes in it (gradleWalkPricedBy: the link's target and the
+// links in it, name by name, to the walk's budget). A link to a file is
+// handed again as what the target is (gradleEntryFile, gradleEntryOther).
+// A link to a directory is not listed: the walk ends there, not done, an
+// honest "may hold one" (round 11, B11-1: listed under the link's path,
+// every open below it had os.Root resolve the link's target again, name
+// by name, about 500 times what the link's own path was priced, and N
+// links to a directory 400 deep took 212 s, past the child's limit, where
+// 0.29.328 held at the link in 0.04 s). A target that cannot be stat'ed
+// (outside the clone, dangling, a loop) or whose price is past the budget
+// ends the walk, not done. The directories still to list are kept as a
+// name and their parent's place, so memory grows with the entries
+// charged, never with their paths' lengths. done is false when the walk
+// did not list every directory fn entered: fn stopped it, the budget ran
+// out, a directory could not be opened or listed, or a link could not be
+// followed or led to a directory.
+func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name string, kind gradleEntryKind, linked bool) (enter, stop bool)) (done bool) {
 	rel, ok := t.gradleRel(dir)
 	if !ok || !t.gradleDirInClone(dir) {
 		return false
@@ -882,6 +905,7 @@ func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name s
 		parent int
 		name   string
 	}
+	var clone *os.Root // the clone's root, once a link is followed
 	nodes := []pending{{parent: -1}}
 	stack := []int{0}
 	var names []string
@@ -920,7 +944,32 @@ func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name s
 				case typ.IsRegular():
 					kind = gradleEntryFile
 				}
-				enter, stop := fn(names, d.Name(), kind)
+				enter, stop := fn(names, d.Name(), kind, false)
+				if enter && !stop && kind == gradleEntryLink {
+					// Followed once (B10-1), priced first (B11-1).
+					if clone == nil {
+						clone, _ = t.gradleOSRoot()
+					}
+					var fi os.FileInfo
+					var serr error
+					at := filepath.Join(append(append([]string{rel}, names...), d.Name())...)
+					v := gradleWalkRefused
+					if clone != nil {
+						v, _ = t.gradleWalkPricedBy(clone, 0, at, t.gradleWalkSpend)
+					}
+					if v == gradleWalkAsk {
+						fi, serr = clone.Stat(at)
+					}
+					if v != gradleWalkAsk || serr != nil || fi.IsDir() {
+						_ = f.Close()
+						return false
+					}
+					kind = gradleEntryOther
+					if fi.Mode().IsRegular() {
+						kind = gradleEntryFile
+					}
+					enter, stop = fn(names, d.Name(), kind, true)
+				}
 				if stop {
 					_ = f.Close()
 					return false
@@ -944,7 +993,8 @@ func (t *gradleTree) gradleWalkListed(dir string, fn func(names []string, name s
 }
 
 // gradleEntryKind is what gradleWalkListed says an entry of a listing is:
-// a directory, a regular file, a link (not followed), or anything else.
+// a directory, a regular file, a link (before it is followed), or
+// anything else.
 type gradleEntryKind int
 
 const (

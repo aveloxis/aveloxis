@@ -79,7 +79,7 @@ func TestWB7ZAnnotationEnd(t *testing.T) {
 		{"@(\"X\") plugins", "="}, // no name
 		{"@", "="},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		e := &gEval{limit: 1 << 40}
 		j := gradleAnnotationEnd(e, toks, 0, len(toks))
 		got := "="
@@ -169,7 +169,7 @@ func TestWB7ZTemplateScanIsCharged(t *testing.T) {
 		{"template, id in a nested string's template", "id(\"y\") version \"${" + words + " \"a${id(\"x\")}\" }\"", true},
 		{"template, id after a nested string closes", "id(\"y\") version \"${" + words + " \"}\" + alias(x) }\"", true},
 	} {
-		toks := gradleTokens(c.src)
+		toks := gradleTokens(c.src, gradleGroovy)
 		e := &gEval{limit: 1 << 40}
 		b := &gradleBuild{ev: &gEvalCtx{e: e}}
 		if got := b.pluginLambdaAsks(toks, toks, len(toks)); got != c.want {
@@ -367,7 +367,7 @@ func TestWB7ZJavaFileDotSegmentKeptByParentFileIsRead(t *testing.T) {
 		{"(new File(rootDir, 'conv').parentFile)", ""},           // the settings' own directory
 		{"(rootDir.resolve(\"./gradle/plugins/x\").parentFile)", "gradle/plugins"},
 	} {
-		ts := gradleTokens(c.src)[1:]
+		ts := gradleTokens(c.src, gradleGroovy)[1:]
 		got, ok := gradleIncludedBuildDir(ts)
 		if !ok {
 			got = ""
@@ -389,7 +389,7 @@ func TestWB7ZNestedTemplatesAreReadOnce(t *testing.T) {
 		for range 2000 {
 			s = "\"${" + s + "}\""
 		}
-		toks := gradleTokens(s)
+		toks := gradleTokens(s, gradleGroovy)
 		if len(toks) != 1 || toks[0].kind != 's' {
 			t.Fatalf("%d tokens for one nested string", len(toks))
 		}

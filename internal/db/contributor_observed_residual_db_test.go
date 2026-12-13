@@ -13,6 +13,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/srctest"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // What the deterministic-id rule of contributor_observed.go does NOT
@@ -251,70 +252,115 @@ func TestAnEmailOnlyRowLinkedByTheSearchAndThenObservedIsOneRowAndKeepsNoAddress
 	}
 }
 
-// docsDeterministicIDSQL is the SQL spelling of PlatformUUID that the
-// measurement queries of docs/getting-started/upgrading.md (0.29.284) use,
-// over an identity row i (layout B' since summary/77: the eight-byte layout
-// ends in the marker 0x01; the notes' results are unchanged, as no number
-// above 2^32-1 exists). The store sends no such expression: it computes the
-// id in Go, and builds it set-wise with identityDerivedIDSQL. This is a
-// spelling for a person to paste, pinned here against PlatformUUID.
-const docsDeterministicIDSQL = `(CASE WHEN i.platform_user_id <= 4294967295
-              THEN lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 8, '0') || repeat('0', 22)
-              ELSE lpad(to_hex(i.platform_id::int), 2, '0') || lpad(to_hex(i.platform_user_id), 16, '0') || repeat('0', 12) || '01' END)::uuid`
-
-// The upgrade notes' queries test "the contributor is the row at the
-// identity's deterministic id" in SQL. That expression must give what
-// PlatformUUID gives, in both of its layouts, and the notes must carry
-// exactly the expression tested here, in both queries.
-func TestTheUpgradeNotesSQLForTheDeterministicIDIsPlatformUUID(t *testing.T) {
+// The two measurement queries of the 0.29.284 upgrade note are the store's
+// (AliasMeasurementQueries, upgrade_checks.go, built on identityDerivedIDSQL,
+// which TestTheSQLTwinOfTheLayoutIsTheGoLayout holds to PlatformUUID): the
+// note carries each letter for letter after whitespace, in a block of its
+// own beside the operator's statement timeout, each runs, and each counts
+// what the rule of contributor_observed.go keeps or leaves, in both
+// layouts, and nothing for a git-only host or a row off the derived id.
+func TestTheUpgradeNotesMeasurementQueriesAreTheStoresAndRun(t *testing.T) {
 	store := openTestStore(t)
-	const maxUint32 = int64(1)<<32 - 1
-	pairs := 0
-	for _, platform := range []int{int(model.PlatformGitHub), int(model.PlatformGitLab), int(model.PlatformGenericGit)} {
-		for _, uid := range []int64{1, 5, 255, 65_536, 250_000_000, maxUint32, maxUint32 + 1, 5 << 32, 5_000_000_123, pathsUserID(), 1<<63 - 1} {
-			got := pathsText(t, store, `SELECT `+docsDeterministicIDSQL+`::text
-				FROM (SELECT $1::smallint AS platform_id, $2::bigint AS platform_user_id) i`, platform, uid)
-			if want := PlatformUUID(platform, uid).String(); got != want {
-				t.Errorf("platform %d, user id %d: the SQL gives %s, PlatformUUID gives %s", platform, uid, got, want)
-			}
-			pairs++
-		}
-	}
-	srctest.MinCount(t, "(platform, user id) pairs compared", pairs, 30)
+	ctx := context.Background()
+	queries := AliasMeasurementQueries()
 
-	// The notes' queries carry that predicate letter for letter, and run.
-	predicate := srctest.NormalizeWS("c.cntrb_id = " + docsDeterministicIDSQL)
-	const queries = 2 // the two measurement queries of the 0.29.284 entry
-	ran := 0
+	// The note carries both, each in a block whose only other statement is
+	// the timeout the ladder's PGOPTIONS sets.
+	found := [2]int{}
 	for _, block := range regexp.MustCompile("(?s)```sql\n(.*?)```").FindAllStringSubmatch(srctest.Read(t, "docs/getting-started/upgrading.md"), -1) {
-		if !strings.Contains(srctest.NormalizeWS(block[1]), predicate) {
-			continue
-		}
-		// One statement a call: the block's SET line is the operator's.
-		var query string
+		var rest []string
+		which := -1
 		for _, statement := range strings.Split(block[1], ";") {
-			if st := strings.TrimSpace(statement); st != "" && !strings.HasPrefix(st, "SET statement_timeout") {
-				if query != "" {
-					t.Fatalf("a measurement query block holds more than one statement beside its SET:\n%s", block[1])
-				}
-				query = st
+			st := srctest.NormalizeWS(statement)
+			switch {
+			case st == "":
+			case st == queries[0]:
+				which = 0
+			case st == queries[1]:
+				which = 1
+			default:
+				rest = append(rest, st)
 			}
 		}
-		rows, err := store.pool.Query(context.Background(), query)
-		if err != nil {
-			t.Errorf("a measurement query of the upgrade notes does not run: %v\n%s", err, query)
+		if which < 0 {
 			continue
 		}
-		for rows.Next() {
+		found[which]++
+		if len(rest) != 1 || rest[0] != "SET statement_timeout = '15min'" {
+			t.Errorf("the note's block of measurement query %d holds %q beside it, want only SET statement_timeout = '15min'", which+1, rest)
 		}
-		if err := rows.Err(); err != nil {
-			t.Errorf("a measurement query of the upgrade notes does not run: %v\n%s", err, query)
-		}
-		rows.Close()
-		ran++
 	}
-	if ran != queries {
-		t.Errorf("%d measurement queries of docs/getting-started/upgrading.md carry the tested deterministic-id predicate and ran, want %d", ran, queries)
+	for i, n := range found {
+		if n != 1 {
+			t.Errorf("docs/getting-started/upgrading.md carries measurement query %d in %d blocks, want 1: the note is the operator's copy of AliasMeasurementQueries", i+1, n)
+		}
+	}
+
+	// Each counts what the rule decides. One repeatable-read transaction
+	// sees its own fixtures and no other test's commits, so the counts move
+	// by the fixtures alone; it is rolled back.
+	tx, err := store.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	gain := func() [5]int64 {
+		t.Helper()
+		var c [5]int64
+		if err := tx.QueryRow(ctx, queries[0]).Scan(&c[0], &c[1], &c[2], &c[3], &c[4]); err != nil {
+			t.Fatalf("measurement query 1 does not run: %v\n%s", err, queries[0])
+		}
+		return c
+	}
+	left := func() [3]int64 {
+		t.Helper()
+		var c [3]int64
+		if err := tx.QueryRow(ctx, queries[1]).Scan(&c[0], &c[1], &c[2]); err != nil {
+			t.Fatalf("measurement query 2 does not run: %v\n%s", err, queries[1])
+		}
+		return c
+	}
+	gain0, left0 := gain(), left()
+	insert := func(id string, platform model.Platform, uid int64, stored, observed string) {
+		t.Helper()
+		login := pathsTag("measure")
+		if _, err := tx.Exec(ctx, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, cntrb_email, cntrb_deleted)
+			VALUES ($1::uuid, $2, $3, 0)`, id, login, stored); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO aveloxis_data.contributor_identities (cntrb_id, platform_id, platform_user_id, login, email)
+			VALUES ($1::uuid, $2, $3, $4, $5)`, id, int16(platform), uid, login, observed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tag := pathsTag("measure-addr")
+	// Counted by query 1: a GitHub row at layout A, a GitLab row at layout
+	// B', the second with no stored address.
+	githubUID := smallUserID()
+	insert(detID(int16(model.PlatformGitHub), githubUID), model.PlatformGitHub, githubUID, tag+"-a@example.org", tag+"-a2@example.org")
+	gitlabUID := pathsUserID()
+	insert(detID(int16(model.PlatformGitLab), gitlabUID), model.PlatformGitLab, gitlabUID, "", tag+"-b2@example.org")
+	// Counted by neither: a git-only host's row at its PlatformUUID (the
+	// twin derives no id for it), and a row at a random id.
+	genericUID := pathsUserID()
+	insert(detID(int16(model.PlatformGenericGit), genericUID), model.PlatformGenericGit, genericUID, tag+"-c@example.org", tag+"-c2@example.org")
+	insert(uuid.NewString(), model.PlatformGitHub, pathsUserID(), tag+"-d@example.org", tag+"-d2@example.org")
+	// Counted by query 2 and not by query 1: the observed address is
+	// another live contributor's own.
+	holder := uuid.NewString()
+	if _, err := tx.Exec(ctx, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, cntrb_email, cntrb_deleted)
+		VALUES ($1::uuid, $2, $3, 0)`, holder, pathsTag("measure-holder"), tag+"-e2@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	heldUID := pathsUserID()
+	insert(detID(int16(model.PlatformGitHub), heldUID), model.PlatformGitHub, heldUID, tag+"-e@example.org", tag+"-e2@example.org")
+
+	gain1, left1 := gain(), left()
+	if d := [5]int64{gain1[0] - gain0[0], gain1[1] - gain0[1], gain1[2] - gain0[2], gain1[3] - gain0[3], gain1[4] - gain0[4]}; d != [5]int64{2, 2, 1, 1, 1} {
+		t.Errorf("query 1 moved by %v (contributors, identity rows, with no stored address, github, gitlab), want [2 2 1 1 1]", d)
+	}
+	if d := [3]int64{left1[0] - left0[0], left1[1] - left0[1], left1[2] - left0[2]}; d != [3]int64{1, 0, 0} {
+		t.Errorf("query 2 moved by %v (observations left, aliases that are another's address, shared own addresses), want [1 0 0]", d)
 	}
 }
 

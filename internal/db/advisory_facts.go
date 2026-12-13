@@ -403,39 +403,45 @@ func (l *AdvisoryFactLoad) add(o AdvisoryFactLoad) {
 }
 
 // factLoadBatches runs apply over the identifiers in sorted batches, each
-// in one transaction that takes the batch's identifier locks first.
-func (s *PostgresStore) factLoadBatches(ctx context.Context, ids []string, hold string,
+// in one transaction of the source's load (sourceLoadTx: the fence of held
+// first) that takes the batch's identifier locks next. The derivation's
+// stamps wait on the source's first-load hold.
+func (s *PostgresStore) factLoadBatches(ctx context.Context, held SourceLock, source string, ids []string,
 	apply func(ctx context.Context, tx pgx.Tx, batch []string) (AdvisoryFactLoad, error)) (AdvisoryFactLoad, error) {
 	ids = sortedDistinct(ids)
 	var total AdvisoryFactLoad
-	for start := 0; start < len(ids); start += advisoryFactBatch {
+	for start, n := 0, 0; start < len(ids); start, n = start+advisoryFactBatch, n+1 {
 		batch := ids[start:min(start+advisoryFactBatch, len(ids))]
 		var res AdvisoryFactLoad
-		err := s.withRetry(ctx, func(ctx context.Context) error {
+		err := s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
 			res = AdvisoryFactLoad{}
-			tx, err := s.pool.Begin(ctx)
-			if err != nil {
-				return err
-			}
-			defer func() { _ = tx.Rollback(ctx) }()
 			if _, err := tx.Exec(ctx, advisorySourceIDLockSQL, batch); err != nil {
 				return err
 			}
+			var err error
 			if res, err = apply(ctx, tx, batch); err != nil {
 				return err
 			}
-			if res.Advisories, err = recomputeFactsOfSourceIDs(ctx, tx, batch, hold); err != nil {
+			if res.Advisories, err = recomputeFactsOfSourceIDs(ctx, tx, batch, advisorySourceHold(source)); err != nil {
 				return err
 			}
-			return tx.Commit(ctx)
+			return nil
 		})
 		if err != nil {
 			return total, err
 		}
 		total.add(res)
+		if factBatchCommittedHook != nil {
+			factBatchCommittedHook(source, n)
+		}
 	}
 	return total, nil
 }
+
+// factBatchCommittedHook is a test seam: nil in production; a test sets it
+// to stand between two batches of a load (after batch n of source
+// committed), so a second load can be interleaved on purpose.
+var factBatchCommittedHook func(source string, n int)
 
 func sortedDistinct(ids []string) []string {
 	seen := make(map[string]bool, len(ids))
@@ -465,7 +471,12 @@ func (s *PostgresStore) queryStrings(ctx context.Context, sql string, args ...an
 // derived again. An assertion that stands keeps the time it began; the time
 // the source was read moves for all. The caller has checked the copy: a
 // failed or truncated read must never reach here (it would clear).
-func (s *PostgresStore) ApplyExploitedSnapshot(ctx context.Context, source string, ids []string, guard ClearGuard) (AdvisoryFactLoad, error) {
+//
+// held is the source's lock the load holds (HoldAdvisorySourceLock): every
+// write runs fenced by it (sourceLoadTx), and stops with
+// ErrSourceLoadSuperseded once another load has claimed the source. nil is
+// a write outside any load, which no loader makes (tests only).
+func (s *PostgresStore) ApplyExploitedSnapshot(ctx context.Context, held SourceLock, source string, ids []string, guard ClearGuard) (AdvisoryFactLoad, error) {
 	if source == "" {
 		return AdvisoryFactLoad{}, fmt.Errorf("an exploited-catalogue load names no source")
 	}
@@ -511,7 +522,7 @@ func (s *PostgresStore) ApplyExploitedSnapshot(ctx context.Context, source strin
 	if guard.MeasureOnly {
 		return AdvisoryFactLoad{}, nil
 	}
-	total, err := s.factLoadBatches(ctx, work, advisorySourceHold(source),
+	total, err := s.factLoadBatches(ctx, held, source, work,
 		func(ctx context.Context, tx pgx.Tx, batch []string) (AdvisoryFactLoad, error) {
 			var add, clear []string
 			for _, id := range batch {
@@ -546,9 +557,11 @@ func (s *PostgresStore) ApplyExploitedSnapshot(ctx context.Context, source strin
 	if err != nil {
 		return total, fmt.Errorf("applying the %s catalogue: %w", source, err)
 	}
-	// The read time is no fact: one statement, outside the locks.
-	err = s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `
+	// The read time is no fact: one statement, outside the identifier
+	// locks, and still the load's (fenced): a superseded load writes
+	// nothing.
+	err = s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
 			UPDATE aveloxis_data.advisory_assertions SET read_at = NOW()
 			WHERE source = $1 AND source_id = ANY($2::text[])`, source, ids)
 		return err
@@ -557,7 +570,7 @@ func (s *PostgresStore) ApplyExploitedSnapshot(ctx context.Context, source strin
 		return total, fmt.Errorf("stamping the read time of the %s catalogue: %w", source, err)
 	}
 	total.HeldClears = heldClears
-	if err := s.recordHeldClears(ctx, source, heldClears); err != nil {
+	if err := s.recordHeldClears(ctx, held, source, heldClears); err != nil {
 		return total, err
 	}
 	return total, nil
@@ -628,10 +641,12 @@ func (s *PostgresStore) GetAdvisorySourceState(ctx context.Context, source strin
 }
 
 // RecordAdvisorySourceLoad records a load that was applied: what the file
-// called itself and how many rows it held.
-func (s *PostgresStore) RecordAdvisorySourceLoad(ctx context.Context, source, stamp string, fileRows int) error {
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `
+// called itself and how many rows it held. Fenced by held, the load's
+// source lock (sourceLoadTx): a load another has superseded records
+// nothing (ErrSourceLoadSuperseded). nil: outside any load (tests only).
+func (s *PostgresStore) RecordAdvisorySourceLoad(ctx context.Context, held SourceLock, source, stamp string, fileRows int) error {
+	return s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
 			INSERT INTO aveloxis_ops.advisory_source_state (source, stamp, file_rows, loaded_at, attempted_at)
 			VALUES ($1, $2, $3, NOW(), NOW())
 			ON CONFLICT (source) DO UPDATE
@@ -704,10 +719,11 @@ func (s *PostgresStore) EndAdvisorySourceHoldAfter(ctx context.Context, source s
 }
 
 // recordHeldClears records how many facts a load of the source left set
-// under the guard; 0 says none are held any more.
-func (s *PostgresStore) recordHeldClears(ctx context.Context, source string, n int) error {
-	err := s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `
+// under the guard; 0 says none are held any more. Fenced by held, as every
+// write of the load.
+func (s *PostgresStore) recordHeldClears(ctx context.Context, held SourceLock, source string, n int) error {
+	err := s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
 			INSERT INTO aveloxis_ops.advisory_source_state (source, held_clears, held_at)
 			VALUES ($1, $2, CASE WHEN $2 > 0 THEN NOW() END)
 			ON CONFLICT (source) DO UPDATE
@@ -758,18 +774,123 @@ const advisorySourceLockBase int64 = 0x41564C5853524300
 // file already applied. So the load confirms the lock (Confirm) before it
 // applies and again before it records the file as applied, and Release
 // says at WARN when the lock was no longer held.
+//
+// Those confirmations cannot fence the apply itself, whose batches commit
+// on other connections: a lock lost during it let a second load take the
+// lock and apply while the first went on (Copilot's review of PR #264).
+// So taking the lock also claims the source (claimSourceLoadSQL, on the
+// lock's own session): the source's load_generation moves on, and the lock
+// carries the value it moved to. Every write of the load checks that value
+// in its own transaction (sourceLoadTx), so the writes of a load another
+// has claimed since stop.
 func (s *PostgresStore) HoldAdvisorySourceLock(ctx context.Context, source string) (lock SourceLock, held bool, err error) {
 	for i, name := range AdvisorySources {
 		if name != source {
 			continue
 		}
-		l, ok, err := s.tryHoldAdvisoryLock(ctx, advisorySourceLockBase+int64(i))
+		l, ok, err := s.tryTakeAdvisoryLock(ctx, advisorySourceLockBase+int64(i))
 		if err != nil || !ok {
 			return nil, false, err
 		}
-		return &advisorySourceLock{store: s, lock: l, source: source, loadErr: ctx.Err}, true, nil
+		held := &advisorySourceLock{store: s, lock: l, source: source, loadErr: ctx.Err}
+		// The claim runs first on the lock's session, before the SET of
+		// keepLockSessionAlive: a shutdown that cuts off that SET leaves a
+		// lock with a claim, which its release says at DEBUG as before.
+		if err := l.conn.QueryRow(ctx, claimSourceLoadSQL, source).Scan(&held.generation); err != nil {
+			l.sessionFailed(ctx, err)
+			// Released through the source lock's own rule: a cancel that
+			// cut off the claim is said at DEBUG, a lost session at WARN.
+			held.Release()
+			return nil, false, fmt.Errorf("claiming source %s for this load: %w", source, err)
+		}
+		s.keepLockSessionAlive(ctx, l)
+		return held, true, nil
 	}
 	return nil, false, fmt.Errorf("%q is not an enrichment source (%v)", source, AdvisorySources)
+}
+
+// claimSourceLoadSQL claims source $1 for a new load: its load_generation
+// moves on by one, and the statement returns the value it moved to. The
+// update takes the state row's lock, so it waits for a write of an earlier
+// load that is in flight (sourceLoadFenceSQL holds the row until that
+// write commits); every write of the earlier load after it finds the
+// generation moved. The row a source never loaded or tried gets here has
+// no stamp and no loaded_at, which every reader of the table takes for
+// "never loaded" (AdvisorySourceDue, the digest's first-load check). A
+// claim the caller's cancel cut off while it waited may still complete on
+// the server: the generation then moves past a value no load holds, which
+// can supersede (fail) a load, never let two apply.
+const claimSourceLoadSQL = `
+	INSERT INTO aveloxis_ops.advisory_source_state (source, load_generation) VALUES ($1, 1)
+	ON CONFLICT (source) DO UPDATE SET load_generation = advisory_source_state.load_generation + 1
+	RETURNING load_generation`
+
+// sourceLoadFenceSQL is the fence of a load's write: the source's
+// load_generation, read with the state row locked until the write's
+// transaction ends. A claim (claimSourceLoadSQL) waits for that lock, so a
+// write that read its load's own generation commits before any later
+// claim, and one that reads another's writes nothing.
+const sourceLoadFenceSQL = `
+	SELECT load_generation FROM aveloxis_ops.advisory_source_state
+	WHERE source = $1
+	FOR NO KEY UPDATE`
+
+// ErrSourceLoadSuperseded says a write of an enrichment source's load was
+// refused because another load has claimed the source since this one did
+// (its lock was lost, and a second loader took it). The write's
+// transaction wrote nothing; what the load's earlier writes committed came
+// before the newer load's claim, and the newer load applies its file over
+// it.
+var ErrSourceLoadSuperseded = errors.New("another load has claimed the source since this load did, so this load writes nothing more")
+
+// sourceLoadTx runs write in one transaction of a source's load: it first
+// reads the fence (sourceLoadFenceSQL) and refuses, with
+// ErrSourceLoadSuperseded, when the generation is not the one held's claim
+// returned. Every write a load makes goes through it (the fact batches,
+// the read time, the held removals, the record, the first-load hold): the
+// one spelling of the fence. held must be the store's own lock of source,
+// not yet released; nil is a write outside any load (tests only: the
+// loaders always pass the lock they hold), which runs unfenced.
+func (s *PostgresStore) sourceLoadTx(ctx context.Context, held SourceLock, source string, write func(ctx context.Context, tx pgx.Tx) error) error {
+	var claim *advisorySourceLock
+	if held != nil {
+		l, ok := held.(*advisorySourceLock)
+		switch {
+		case !ok || l == nil || l.store != s:
+			return fmt.Errorf("source %s: a load's write needs the source lock this store gave it", source)
+		case l.source != source:
+			return fmt.Errorf("source %s: a write was given the lock of source %s", source, l.source)
+		case l.released.Load():
+			return fmt.Errorf("source %s: its lock was already released, so the load writes nothing more", source)
+		}
+		claim = l
+	}
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if claim != nil {
+			var generation int64
+			err := tx.QueryRow(ctx, sourceLoadFenceSQL, source).Scan(&generation)
+			if errors.Is(err, pgx.ErrNoRows) {
+				// The claim wrote the row; nothing deletes one. A row that
+				// is gone is not this load's claim.
+				return fmt.Errorf("source %s: %w (its state row is gone)", source, ErrSourceLoadSuperseded)
+			}
+			if err != nil {
+				return fmt.Errorf("source %s: reading its load's fence: %w", source, err)
+			}
+			if generation != claim.generation {
+				return fmt.Errorf("source %s: %w (this load claimed generation %d, the source is at %d)", source, ErrSourceLoadSuperseded, claim.generation, generation)
+			}
+		}
+		if err := write(ctx, tx); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	})
 }
 
 // SourceLock is a held enrichment source lock (HoldAdvisorySourceLock).
@@ -786,6 +907,10 @@ type advisorySourceLock struct {
 	store  *PostgresStore
 	lock   *heldAdvisoryLock
 	source string
+	// generation is the source's load_generation this load's claim moved
+	// it to (claimSourceLoadSQL): the value every write of the load must
+	// still find (sourceLoadTx).
+	generation int64
 	// loadErr is the load's context's Err (the context the lock was taken
 	// under): non-nil once the load was cancelled. Read by Release only
 	// through heldAdvisoryLock.closedByCancel.
@@ -830,12 +955,13 @@ func (l *advisorySourceLock) Release() {
 
 // AddExploitedAssertions adds a source's assertions for identifiers and
 // clears none: for a source read incrementally, or a walk that did not
-// complete, where absence is not removal.
-func (s *PostgresStore) AddExploitedAssertions(ctx context.Context, source string, ids []string) (AdvisoryFactLoad, error) {
+// complete, where absence is not removal. held fences every batch, as for
+// ApplyExploitedSnapshot.
+func (s *PostgresStore) AddExploitedAssertions(ctx context.Context, held SourceLock, source string, ids []string) (AdvisoryFactLoad, error) {
 	if source == "" {
 		return AdvisoryFactLoad{}, fmt.Errorf("an exploited-catalogue load names no source")
 	}
-	total, err := s.factLoadBatches(ctx, ids, advisorySourceHold(source),
+	total, err := s.factLoadBatches(ctx, held, source, ids,
 		func(ctx context.Context, tx pgx.Tx, batch []string) (AdvisoryFactLoad, error) {
 			tag, err := tx.Exec(ctx, `
 				INSERT INTO aveloxis_data.advisory_assertions (source, source_id)
@@ -879,8 +1005,9 @@ const scoreSourceName = "epss"
 // carries, a stored score the file no longer gives is removed, and the
 // likely fact of the advisories carrying a changed identifier is derived
 // again under the band. As for the catalogue, the caller has checked the
-// file.
-func (s *PostgresStore) ApplyExploitScores(ctx context.Context, scores []model.ExploitScore, scoreDate time.Time, guard ClearGuard) (AdvisoryFactLoad, error) {
+// file. held, the epss source's lock, fences every write, as for
+// ApplyExploitedSnapshot.
+func (s *PostgresStore) ApplyExploitScores(ctx context.Context, held SourceLock, scores []model.ExploitScore, scoreDate time.Time, guard ClearGuard) (AdvisoryFactLoad, error) {
 	byID := make(map[string]model.ExploitScore, len(scores))
 	for _, sc := range scores {
 		if sc.SourceID != "" {
@@ -944,7 +1071,7 @@ func (s *PostgresStore) ApplyExploitScores(ctx context.Context, scores []model.E
 			work = append(work, id)
 		}
 	}
-	total, err := s.factLoadBatches(ctx, work, advisorySourceHold(scoreSourceName),
+	total, err := s.factLoadBatches(ctx, held, scoreSourceName, work,
 		func(ctx context.Context, tx pgx.Tx, batch []string) (AdvisoryFactLoad, error) {
 			var res AdvisoryFactLoad
 			var gone []string
@@ -1005,7 +1132,7 @@ func (s *PostgresStore) ApplyExploitScores(ctx context.Context, scores []model.E
 		return total, fmt.Errorf("applying the exploit-probability scores: %w", err)
 	}
 	total.HeldClears = heldClears
-	if err := s.recordHeldClears(ctx, scoreSourceName, heldClears); err != nil {
+	if err := s.recordHeldClears(ctx, held, scoreSourceName, heldClears); err != nil {
 		return total, err
 	}
 	return total, nil
@@ -1016,8 +1143,9 @@ const cveRecordSourceName = "cve"
 
 // ApplyCVERecords stores the state of each CVE record some stored advisory
 // carries (others are not kept), and derives cve_rejected for the
-// advisories carrying one whose state is new or moved.
-func (s *PostgresStore) ApplyCVERecords(ctx context.Context, recs []model.CVERecordState) (AdvisoryFactLoad, error) {
+// advisories carrying one whose state is new or moved. held, the cve
+// source's lock, fences every batch, as for ApplyExploitedSnapshot.
+func (s *PostgresStore) ApplyCVERecords(ctx context.Context, held SourceLock, recs []model.CVERecordState) (AdvisoryFactLoad, error) {
 	byID := make(map[string]string, len(recs))
 	ids := make([]string, 0, len(recs))
 	for _, r := range recs {
@@ -1027,7 +1155,7 @@ func (s *PostgresStore) ApplyCVERecords(ctx context.Context, recs []model.CVERec
 		byID[r.CVEID] = r.State
 		ids = append(ids, r.CVEID)
 	}
-	total, err := s.factLoadBatches(ctx, ids, advisorySourceHold(cveRecordSourceName),
+	total, err := s.factLoadBatches(ctx, held, cveRecordSourceName, ids,
 		func(ctx context.Context, tx pgx.Tx, batch []string) (AdvisoryFactLoad, error) {
 			var res AdvisoryFactLoad
 			states := make([]string, len(batch))
@@ -1071,10 +1199,11 @@ func (s *PostgresStore) ApplyCVERecords(ctx context.Context, recs []model.CVERec
 
 // StartAdvisorySourceHold starts a source's first-load hold if it has never
 // been started: the loader calls it before its first load, whose owed
-// stamps then wait for EndAdvisorySourceHold. A hold happens once.
-func (s *PostgresStore) StartAdvisorySourceHold(ctx context.Context, source string) error {
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `INSERT INTO aveloxis_ops.program_markers (marker) VALUES ($1)
+// stamps then wait for EndAdvisorySourceHold. A hold happens once. Fenced
+// by held, the load's source lock (sourceLoadTx); nil: outside any load.
+func (s *PostgresStore) StartAdvisorySourceHold(ctx context.Context, held SourceLock, source string) error {
+	return s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO aveloxis_ops.program_markers (marker) VALUES ($1)
 			ON CONFLICT (marker) DO NOTHING`, advisorySourceHold(source))
 		return err
 	})
@@ -1082,9 +1211,11 @@ func (s *PostgresStore) StartAdvisorySourceHold(ctx context.Context, source stri
 
 // EndAdvisorySourceHold ends a source's first-load hold: its first load is
 // complete (or its bound has passed), and the settler may take its rows.
-func (s *PostgresStore) EndAdvisorySourceHold(ctx context.Context, source string) error {
-	return s.withRetry(ctx, func(ctx context.Context) error {
-		_, err := s.pool.Exec(ctx, `UPDATE aveloxis_ops.program_markers SET completed_at = NOW()
+// Fenced by held, the load's source lock (sourceLoadTx); nil: outside any
+// load.
+func (s *PostgresStore) EndAdvisorySourceHold(ctx context.Context, held SourceLock, source string) error {
+	return s.sourceLoadTx(ctx, held, source, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE aveloxis_ops.program_markers SET completed_at = NOW()
 			WHERE marker = $1 AND completed_at IS NULL`, advisorySourceHold(source))
 		return err
 	})

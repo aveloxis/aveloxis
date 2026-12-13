@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.328 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.330 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=873f3b4a"></script>
+      <script src="../_static/documentation_options.js?v=c063d801"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -4043,9 +4043,15 @@ binary, oldest first, without reading the database. It is exclusive: that releas
 ran. When no deploy was ever acknowledged, pass the schema stamp (<code class="docutils literal notranslate"><span class="pre">SELECT</span> <span class="pre">schema_version</span> <span class="pre">FROM</span> <span class="pre">aveloxis_ops.schema_meta</span></code>, read before the migrate
 moves it) with <code class="docutils literal notranslate"><span class="pre">--inclusive</span></code>, which prints the stamp release’s own block as
 well: its steps were never acknowledged either.
-<code class="docutils literal notranslate"><span class="pre">--inclusive</span></code> without <code class="docutils literal notranslate"><span class="pre">--since</span></code> is an error. Consecutive releases with identical steps print as one block
-labelled with the range it covers. When more than one release has steps, a
-header comes first: run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">all</span></code>, the migrate and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span> <span class="pre">all</span></code> <strong>once</strong>, not once per block — the migrate is the strongest any block
+<code class="docutils literal notranslate"><span class="pre">--inclusive</span></code> without <code class="docutils literal notranslate"><span class="pre">--since</span></code> is an error. Consecutive releases print as one block,
+labelled with the range it covers, when they have the same steps or each later release
+says everything the one before it does: since 0.29.207 a release that only prepends notes
+to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
+plain one, or replaces a step it supersedes. A block lists the checks to run before
+the stop step first, and a plain migrate an earlier release needs is carried onto the
+later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+header comes first: run the checks each block lists before its stop step (they read
+the running release’s database), then <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">all</span></code>, the migrate and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span> <span class="pre">all</span></code> <strong>once</strong>, not once per block — the migrate is the strongest any block
 asks for (a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> if any block needs one and no later
 release in the range lifts it, as 0.29.61 lifts 0.29.60’s; otherwise
 <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>) — then every block’s checks, heals and

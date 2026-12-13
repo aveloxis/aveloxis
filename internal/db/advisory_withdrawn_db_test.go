@@ -189,7 +189,7 @@ func TestFindingsCarryEachSourcesStatement(t *testing.T) {
 	}
 	factSnapshot(t, store, factSrcB, "CVE-2098-4002")
 	factSnapshot(t, store, factSrcA, "CVE-2098-4001", "CVE-2098-9999")
-	if _, err := store.ApplyCVERecords(ctx, []model.CVERecordState{
+	if _, err := store.ApplyCVERecords(ctx, nil, []model.CVERecordState{
 		{CVEID: "CVE-2098-4002", State: model.CVEStateRejected}, {CVEID: "CVE-2098-4003", State: model.CVEStatePublished}}); err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestAdvisoryUncachedReads(t *testing.T) {
 	}
 
 	// Settings: the band as stored, and every source with its state.
-	if err := store.RecordAdvisorySourceLoad(ctx, SourceEPSS, "x", 1); err != nil {
+	if err := store.RecordAdvisorySourceLoad(ctx, nil, SourceEPSS, "x", 1); err != nil {
 		t.Fatal(err)
 	}
 	settings, err := store.GetAdvisorySettings(ctx)

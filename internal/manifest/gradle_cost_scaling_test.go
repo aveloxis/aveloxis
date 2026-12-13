@@ -5,6 +5,7 @@ package manifest
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -108,8 +109,14 @@ func costJudge(t *testing.T, f costFamily, timed bool) {
 	if small.bytes == 0 || big.bytes == 0 {
 		return // a read past costReadTimeout: failed there
 	}
-	if !costCompare(t, f, small, big) || !timed || f.untimed != "" {
-		return // time says nothing under the race detector (nor for an untimed family)
+	if !costCompare(t, f, small, big) || !timed {
+		return // time says nothing under the race detector
+	}
+	if f.reps != 0 && !costWalkUnitHeld(t, f, n, small, big) {
+		return
+	}
+	if f.untimed != "" {
+		return // an untimed family's ratio of times says nothing
 	}
 	if costSlow(small, big) {
 		if big.time < costDecisive {
@@ -152,8 +159,8 @@ func costJudge(t *testing.T, f costFamily, timed bool) {
 // not change it for any), and the work. It says whether both held.
 func costCompare(t *testing.T, f costFamily, small, big costRun) bool {
 	t.Helper()
-	t.Logf("%8d -> %8d bytes  work %10d -> %11d (x%.1f)  time %9s -> %9s  failed %v -> %v",
-		small.bytes, big.bytes, small.work, big.work, float64(big.work)/float64(small.work+1),
+	t.Logf("%8d -> %8d bytes  work %10d -> %11d (x%.1f)  walked %9d -> %10d  time %9s -> %9s  failed %v -> %v",
+		small.bytes, big.bytes, small.work, big.work, float64(big.work)/float64(small.work+1), small.walked, big.walked,
 		small.time.Round(time.Microsecond), big.time.Round(time.Microsecond), small.failed, big.failed)
 	ok := true
 	if f.mustRead {
@@ -167,6 +174,11 @@ func costCompare(t *testing.T, f costFamily, small, big costRun) bool {
 	if small.failed != big.failed {
 		t.Errorf("%s: at %d bytes failed %v (%s), at %d bytes failed %v (%s): four times the input changed whether the build reads",
 			f.name, small.bytes, small.failed, small.why, big.bytes, big.failed, big.why)
+		ok = false
+	}
+	if f.walkGrows && big.walked <= small.walked {
+		t.Errorf("%s: four times the input spent %d of the walk's budget, the smaller %d: the walk's spend did not grow (the family's input, or the price of a link's target, stopped growing)",
+			f.name, big.walked, small.walked)
 		ok = false
 	}
 	if ratio := float64(big.work) / float64(small.work+1); ratio > scalingLimit {
@@ -196,11 +208,52 @@ const (
 	costReadTimeout = 60 * time.Second
 )
 
+// costWalkUnit is what one unit of the walk's budget is priced to cost:
+// gradleWalkMax is about 4 s (its comment; gradleEvalWorkMax is 26
+// tokens a microsecond on the machine it was measured on).
+const costWalkUnit = time.Microsecond / 26
+
+// costWalkUnitHeld judges a walk family's time against what the walk was
+// charged for it (the whole-branch review of 0.29.315 to 0.29.328, round
+// 11, B11-1: a ratio of times cannot see a cost the walk under-charges by
+// a constant factor, and a directory link was charged by its own path
+// while os.Root resolved its target name by name on every open below it,
+// about 500 times the charge). What four times the family added in time,
+// over what it added to the walk's spend, may be at most scalingLimit
+// times costWalkUnit: past it the whole walk budget would take more than
+// scalingLimit times its stated 4 s. Judged when the time added is past
+// costTimeFloor (below it a difference is noise), measured a second time
+// before it fails.
+func costWalkUnitHeld(t *testing.T, f costFamily, n int, small, big costRun) bool {
+	t.Helper()
+	over := func(s, b costRun) (bool, float64) {
+		dt, dw := b.time-s.time, b.walked-s.walked
+		if dt <= costTimeFloor {
+			return false, 0
+		}
+		per := float64(dt) / float64(max(dw, 1))
+		return per > scalingLimit*float64(costWalkUnit), per
+	}
+	bad, _ := over(small, big)
+	if bad {
+		small, big = costMeasure(t, f, n, 3), costMeasure(t, f, 4*n, 3)
+		if bad, per := over(small, big); bad {
+			t.Errorf("%s: four times the input added %s and %d to the walk's spend (%d -> %d): %.1f ns a unit, past %d times the %s a unit is priced at",
+				f.name, big.time-small.time, big.walked-small.walked, small.walked, big.walked, per, int(scalingLimit), costWalkUnit)
+			return false
+		}
+	}
+	return true
+}
+
 // costFamily is a hostile build of n repetitions; read is the file read.
 type costFamily struct {
 	name  string
 	read  string
 	files func(n int) map[string]string
+	// links, when set, are symbolic links added to the tree, path to
+	// target, both relative to it.
+	links func(n int) map[string]string
 	// reps, when set, is the smaller read's repetitions (a walk family is
 	// sized by its count of directories and files, not by bytes); the
 	// family is then not read at the third size.
@@ -213,10 +266,15 @@ type costFamily struct {
 	mustRead bool
 	// untimed, when set, says why the family's time is not judged.
 	untimed string
+	// walkGrows: the walk's spend must grow with the family's count (a
+	// link's target, deeper, is priced deeper: costCompare), so a family
+	// that stopped growing its input cannot pass unseen.
+	walkGrows bool
 }
 
 type costRun struct {
 	bytes, work, rows int
+	walked            int // the walks' spend of the reading (gradleWalkSpend)
 	time              time.Duration
 	failed            bool
 	why               string
@@ -253,6 +311,17 @@ func costMeasure(t *testing.T, f costFamily, n, runs int) costRun {
 	t.Helper()
 	files := f.files(n)
 	root := writeTree(t, files)
+	if f.links != nil {
+		for p, target := range f.links(n) {
+			at := filepath.Join(root, filepath.FromSlash(p))
+			if err := os.MkdirAll(filepath.Dir(at), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(target, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	if f.limit > 0 {
 		was := gradleEvalWorkLimit
 		gradleEvalWorkLimit = f.limit
@@ -263,6 +332,7 @@ func costMeasure(t *testing.T, f costFamily, n, runs int) costRun {
 	for r := 0; r < runs; r++ {
 		type result struct {
 			work, rows int
+			walked     int
 			failed     bool
 			why        string
 			took       time.Duration
@@ -279,6 +349,7 @@ func costMeasure(t *testing.T, f costFamily, n, runs int) costRun {
 				for _, e := range w.gradle.evals {
 					res.work = max(res.work, e.work)
 				}
+				res.walked = w.gradle.fs.walked
 			}
 			if d.Failure != nil {
 				res.failed, res.why = true, d.Failure.Error()
@@ -288,7 +359,7 @@ func costMeasure(t *testing.T, f costFamily, n, runs int) costRun {
 		select {
 		case res := <-done:
 			if r == 0 {
-				out = costRun{bytes: costBytes(files), work: res.work, rows: res.rows, failed: res.failed, why: res.why}
+				out = costRun{bytes: costBytes(files), work: res.work, rows: res.rows, walked: res.walked, failed: res.failed, why: res.why}
 			}
 			times = append(times, res.took)
 			if res.took > costDecisive {
@@ -341,6 +412,11 @@ func gradleCostFamilies() []costFamily {
 		return costFamily{name: name, read: "a/a.gradle", files: func(n int) map[string]string {
 			return costWith(aOnly, "settings.gradle", settings(n))
 		}}
+	}
+	// must: a family whose build must read at every size.
+	must := func(f costFamily) costFamily {
+		f.mustRead = true
+		return f
 	}
 	// build families with empty settings (round 5).
 	b5 := func(name, file string, body func(n int) string) costFamily {
@@ -603,6 +679,14 @@ func gradleCostFamilies() []costFamily {
 		tmpl("r8-tailmany", func(n int) string {
 			return "plugins {\n" + rep("id(\"y\") version ("+rep("v + ", 200)+"v)\n", n) + "}\n"
 		}),
+		// --- round 10, C (C10-2): many words inside ONE template, and
+		// many templates in one string (each word's scan, gradleTemplateRef,
+		// must not walk back over the words before it: WB/r10-C/m328, a
+		// walk back to the previous ":", cost x16 for x4 and passed every
+		// family above) ---
+		tmpl("r10-tmplwords", func(n int) string { return "plugins { id(\"y\") version \"${" + rep("a ", n) + "a}\" }\n" }),
+		tmpl("r10-tmplrefs", func(n int) string { return "plugins { id(\"y\") version \"" + rep("${v}", n) + "\" }\n" }),
+		tmpl("r10-tmplcalls", func(n int) string { return "plugins { id(\"y\") version \"${" + rep("f(a) ", n) + "a}\" }\n" }),
 		tmpl("r8-lambdabig", func(n int) string {
 			return "plugins {\nid(\"y\") version \"1.0\".also {\n" + rep("println(it)\n", n) + "}\n}\n"
 		}),
@@ -626,6 +710,52 @@ func gradleCostFamilies() []costFamily {
 		b5("r8f-deps_unclosed", "build.gradle.kts", func(n int) string {
 			return "dependencies {\n" + rep("    implementation("+rep("(", 200)+"\"g:a:1\").also { }\n", n) + "}\n"
 		}),
+		// --- round 10, C (C10-1, WB/r10-C/p328): plugins {} entries each
+		// beginning inside the brackets of the one before it, every line
+		// begun again by a "{}"; each line's statement ran to its far
+		// partner, and from 80 KB the build was refused where 0.29.316
+		// read 8 MiB. Closed by depth, so unclosed does not see them.
+		// r10-farother is the linear control (no entry heads) ---
+		must(b5("r10-farhead", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    id(" + rep("{} id(\n", n) + "\"x\"" + rep(")", n+1) + " (\n}\n" + depK
+		})),
+		must(b5("r10-farhead_groovy", "build.gradle", func(n int) string {
+			return "plugins {\n    id(" + rep("{} id(\n", n) + "'x'" + rep(")", n+1) + " (\n}\n" + dep
+		})),
+		must(b5("r10-farother", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    foo(" + rep("{} foo(\n", n) + "\"x\"" + rep(")", n+1) + " (\n}\n" + depK
+		})),
+		must(b5("r10-faralias", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    alias(" + rep("{} alias(\n", n) + "x" + rep(")", n+1) + " (\n}\n" + depK
+		})),
+		must(b5("r10-farclosed", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    id(" + rep("{} id(\n", n) + "\"x\"" + rep(")", n+1) + "\n}\n" + depK
+		})),
+		must(b5("r10-farclosed_groovy", "build.gradle", func(n int) string {
+			return "plugins {\n    id(" + rep("{} id(\n", n) + "'x'" + rep(")", n+1) + "\n}\n" + dep
+		})),
+		// (fixer: entries inside the brackets of a statement that is no
+		// entry, pluginOther's, and inside an unclosed entry whose own
+		// lines close)
+		must(b5("r10-farmixed", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    foo(" + rep("{} id(\n", n) + "\"x\"" + rep(")", n+1) + "\n}\n" + depK
+		})),
+		must(b5("r10-farmixed_unclosed", "build.gradle.kts", func(n int) string {
+			return "plugins {\n    foo((" + rep("{} id(\n", n) + "\"x\"" + rep(")", n+1) + "\n}\n" + depK
+		})),
+		// --- round 10, fixer 24 (u24): Kotlin's block comments nest
+		// (gradleCommentEnd: one pass, a counter, in the lexer and in the
+		// writes scan); deep, many and reopened comments before the
+		// declarations, which must read at every size ---
+		must(b5("r10-nestdeep", "build.gradle.kts", func(n int) string {
+			return rep("/* ", n) + rep("*/ ", n) + "\n" + depK
+		})),
+		must(b5("r10-nestmany", "build.gradle.kts", func(n int) string {
+			return rep("/* a /* b */ c */\n", n) + depK
+		})),
+		must(b5("r10-nestempty", "build.gradle.kts", func(n int) string {
+			return "/*" + rep("/**/", n) + "*/\n" + depK
+		})),
 		// --- round 8, B (WB/r8-B/hostile/h1_N) ---
 		{name: "r8b-h1", read: "build.gradle.kts", files: func(n int) map[string]string {
 			return map[string]string{"settings.gradle.kts": "rootProject.name = \"h\"\n", "build.gradle.kts": "plugins { java }\n" + rep("@A(\n", n)}

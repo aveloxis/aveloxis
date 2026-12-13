@@ -292,7 +292,16 @@ func TestNewLadderNotesKeepCommandsInBackticks(t *testing.T) {
 func textAdded(s deployStep, olderVersions []string) string {
 	text := s.desc
 	for _, v := range olderVersions {
+		var older []deployStep
 		for _, p := range deployChecklists[v] {
+			// A step 0.29.236 restated (restated: the statement timeout
+			// added, the migrate named) inherits the older step's text.
+			older = append(older, p)
+			if r := restated(p); r != p {
+				older = append(older, r)
+			}
+		}
+		for _, p := range older {
 			// A plain migrate step made from an older ladder's skip-views
 			// step (withPlainMigrate, 0.29.291) inherits that step's text:
 			// the two commands are one step in two modes.

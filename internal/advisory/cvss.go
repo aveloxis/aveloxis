@@ -26,9 +26,9 @@ import (
 
 // BaseScore computes the base score for a CVSS vector string.
 // Returns (score, true) for a parseable v3.0/v3.1/v2 vector and
-// (0, false) for anything else — v4, malformed, or empty. Callers
-// treat ok=false as "no score" (stored as 0, the column's no-score
-// sentinel), never as a guessed value.
+// (0, false) for anything else — v4, malformed (a metric named twice with
+// different values included), or empty. Callers treat ok=false as "no score" (stored as 0,
+// the column's no-score sentinel), never as a guessed value.
 func BaseScore(vector string) (float64, bool) {
 	switch {
 	case strings.HasPrefix(vector, "CVSS:3.0/"), strings.HasPrefix(vector, "CVSS:3.1/"):
@@ -46,11 +46,35 @@ func BaseScore(vector string) (float64, bool) {
 	}
 }
 
-// parseVectorMetrics splits "AV:N/AC:L/..." into a metric→value map.
+// parseVectorMetrics splits "AV:N/AC:L/..." into a metric→value map. It is
+// nil when a metric is named twice with DIFFERENT values: the vector then
+// says two things, every lookup misses, and both scorers, which require each
+// base metric, give no score from it (Copilot's review of PR #264; before,
+// the last occurrence won, so "A:H/A:N" scored as A:N and a leading "AV:P"
+// repeated as "AV:N" scored as AV:N: picking either value invents a score).
+// The specifications:
+//   - CVSS v3.0 and v3.1, section 6 (Vector String): "A vector string must
+//     not include the same metric more than once."
+//   - CVSS v2, guide section 2.4: "The vector lists these metrics in a
+//     predetermined order", one entry per metric.
+//
+// A metric repeated with the SAME value ("A:H/.../A:H") is accepted and
+// scored (operator, 2026-12-12): invalid by the letter of the specification,
+// but what the vector means is not in doubt, and no score would hide a
+// severity the record states plainly.
+//
+// A metric name the scorer does not know is NOT refused: v3's temporal and
+// environmental metrics are legitimate and ignored by the base score, and no
+// evidence says the vectors records carry use other names (an unknown name
+// was ignored before, and still is). The prefix ("CVSS:3.1") is a part like
+// any other.
 func parseVectorMetrics(vector string) map[string]string {
 	m := make(map[string]string, 11)
 	for part := range strings.SplitSeq(vector, "/") {
 		if kv := strings.SplitN(part, ":", 2); len(kv) == 2 {
+			if was, seen := m[kv[0]]; seen && was != kv[1] {
+				return nil
+			}
 			m[kv[0]] = kv[1]
 		}
 	}
@@ -60,8 +84,9 @@ func parseVectorMetrics(vector string) map[string]string {
 // cvssV3BaseScore implements the CVSS v3.1 specification §7.1 base-score
 // equations (v3.0 uses the same equations; the §7.5 Roundup definition
 // below is v3.1's, which exists precisely to pin down v3.0's floating-
-// point ambiguity). All eight base metrics must be present and valid or
-// the vector is rejected.
+// point ambiguity). All eight base metrics must be present and valid, and
+// no metric may be named twice with different values, or the vector is
+// rejected.
 func cvssV3BaseScore(vector string) (float64, bool) {
 	m := parseVectorMetrics(vector)
 

@@ -59,7 +59,8 @@ func Stub(id string) model.AdvisoryRecord { return model.AdvisoryRecord{VulnID: 
 
 // canonicalEntry is one affected entry as the holder lookup and the matcher
 // read it, in a form that does not depend on the order a source lists
-// things in.
+// entries, ranges or versions in (a range's events keep their order:
+// AffectedDigest).
 type canonicalEntry struct {
 	Key      string           `json:"k"`
 	Name     string           `json:"n"`
@@ -75,18 +76,33 @@ type canonicalRange struct {
 
 // AffectedDigest is the digest of a record's affected entries in canonical
 // form: only the entries a repository can hold by key, each with its
-// package, ranges, events and enumerated versions, everything sorted. Two
-// records with one digest match the same repositories at the same versions,
-// so a re-import that only reorders, or that changes a summary, a severity
-// or a distribution's entry, yields the same digest. A record with no keyed
-// entry has the digest "".
+// package, ranges, events and enumerated versions. Entries, the ranges of an
+// entry and the enumerated versions are sorted; the events of a range keep
+// the record's order. Two records with one digest match the same
+// repositories at the same versions, so a re-import that only reorders
+// entries, ranges or versions, or that changes a summary, a severity or a
+// distribution's entry, yields the same digest. A record with no keyed entry
+// has the digest "".
 //
-// A range's events are sorted, so a record that only reorders them keeps its
-// digest and owes no re-link. That is what an OSV client does: the schema's
-// evaluation reads sorted(range.events), and keeping the array sorted is a
-// recommendation, not a rule; a GIT range is decided by the commit graph,
-// not the array. The re-link asks OSV.dev in any case (Copilot's review of
-// 0.29.330 on PR #264, declined for this reason, 0.29.332).
+// Event order is kept because Aveloxis's own readers depend on it
+// (0.29.332, whole-branch review round 16; this replaces a comment that
+// declined Copilot's review of 0.29.330 on PR #264 on the premise that every
+// reader sorts the events, which is false):
+//
+//   - actionRefAffected (internal/collector/analysis_actions.go), which
+//     matches a GitHub Actions ref on this side, reads a range's events in
+//     array order and keeps the LAST introduced and the LAST fixed. A range
+//     [introduced 0, fixed 2.0.0, introduced 3.0.0, fixed 3.1.0] does not
+//     match v1.0.0; the same events with the two pairs swapped do.
+//   - VersionRange (severity.go), the fixed and introduced versions a
+//     finding carries, takes the first of each in the record's order.
+//
+// A spurious re-link costs a few requests to OSV.dev; a skipped one leaves
+// wrong findings until the repository's next scan. The order of entries and
+// of ranges changes no match: actionRefAffected answers true when ANY range
+// of any entry matches. (VersionRange's first-listed answer does read the
+// order of ranges and entries too; it is a finding's display field, not a
+// match, and the next scan rewrites it.) Versions are an enumerated set.
 func AffectedDigest(affected []Affected) string {
 	var entries []canonicalEntry
 	for _, a := range affected {
@@ -112,7 +128,7 @@ func AffectedDigest(affected []Affected) string {
 					cr.Events = append(cr.Events, "m"+ev.Limit)
 				}
 			}
-			sort.Strings(cr.Events)
+			// The events keep the record's order (see above): no sort.
 			e.Ranges = append(e.Ranges, cr)
 		}
 		sort.Slice(e.Ranges, func(i, j int) bool { return rangeLess(e.Ranges[i], e.Ranges[j]) })

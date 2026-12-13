@@ -168,7 +168,12 @@ func TestWB6X1IncludeBuildAccessorsAreLinearAndCharged(t *testing.T) {
 		ts := gradleTokens(src, gradleGroovy)[1:]
 		start := time.Now()
 		got, ok, steps := gradleIncludedBuildDirSteps(ts)
-		if d := time.Since(start); d > 5*time.Second {
+		// Wall time only without the race detector, whose slowdown is not
+		// uniform (race_on_test.go); the steps below are counted under it
+		// too. CI's non-race manifest step and the weekly manifest-speed job
+		// judge the time (perPushTests, fullFormTests; 0.29.332, the
+		// whole-branch review's round 16).
+		if d := time.Since(start); !raceEnabled && d > 5*time.Second {
 			t.Errorf("%s: 200,000 parentFile accessors took %v", name, d)
 		}
 		if !ok || got != "a/a/a" {

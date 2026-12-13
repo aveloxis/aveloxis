@@ -6560,7 +6560,7 @@ repository’s bad hour does not change a dependency’s version.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">affected_digest</span></code></p></td>
 <td><p>TEXT</p></td>
 <td><p>Computed</p></td>
-<td><p>SHA-256 of the affected entries in a canonical form: only entries with a <code class="docutils literal notranslate"><span class="pre">package_key</span></code>, each with its ranges, events and enumerated versions, everything sorted. Two records with one digest match the same repositories at the same versions. Empty when no entry has a key.</p></td>
+<td><p>SHA-256 of the affected entries in a canonical form: only entries with a <code class="docutils literal notranslate"><span class="pre">package_key</span></code>, each with its ranges, events and enumerated versions; entries, ranges and versions sorted, each range’s events in the record’s order (the GitHub Actions matcher and the fixed and introduced versions a finding records read events in order). Two records with one digest match the same repositories at the same versions. Empty when no entry has a key.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">fetched_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>

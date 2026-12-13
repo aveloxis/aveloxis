@@ -259,7 +259,14 @@ func TestTheOpaqueReachIsBoundedInWork(t *testing.T) {
 		var before runtime.MemStats
 		runtime.ReadMemStats(&before)
 		start := time.Now()
-		got := readWithin(t, root, "pom.xml", 20*time.Second)
+		// A hang deadline only without the race detector: under it this read
+		// takes about 3 s locally, several times that on a shared CI runner,
+		// and go test's own -timeout is the backstop (0.29.332).
+		deadline := 20 * time.Second
+		if raceEnabled {
+			deadline = 0
+		}
+		got := readWithin(t, root, "pom.xml", deadline)
 		took := time.Since(start)
 		var after runtime.MemStats
 		runtime.ReadMemStats(&after)

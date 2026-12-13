@@ -253,7 +253,10 @@ func TestWB6VScansAreLinear(t *testing.T) {
 			root := gradleWriteFiles(t, map[string]string{"settings.gradle": shape(n), "build.gradle": "", "a/a.gradle": "dependencies { implementation 'g:a:1.0' }\n"})
 			start := time.Now()
 			d, _, w := gradleWork(t, root, "a/a.gradle")
-			if el := time.Since(start); el > 10*time.Second {
+			// Wall time only without the race detector (see
+			// TestWB6X1IncludeBuildAccessorsAreLinearAndCharged); the work
+			// comparison below is judged under it too.
+			if el := time.Since(start); !raceEnabled && el > 10*time.Second {
 				t.Errorf("%s x %d: %v", name, n, el)
 			}
 			if errors.Is(d.Failure, errGradleBuildTooCostly) {

@@ -14,6 +14,28 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// perPushTests are the full-form tests test.yml's non-race step must run on
+// every push and pull request: the Gradle reader's scaling guard, the two
+// cheap full-form cost tests of the Gemfile reader, and the tests whose
+// absolute wall-clock limits are judged only without the race detector
+// (0.29.332). Named by the functions themselves, as fullFormTests are, so a
+// rename breaks this build. The step may run more full-form tests, never
+// fewer (the whole-branch review of 0.29.315 to 0.29.332, round 16: only the
+// first name was required, and the step with 0.29.332's three names removed
+// passed both guard tests).
+var perPushTests = []func(*testing.T){
+	TestGradleHostileFamiliesScaleLinearly,
+	TestAGemfileLineOfManyStatementsIsReadInLinearTime,
+	TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt,
+	TestCustomBuildFileRoundSeven,
+	TestCustomBuildFileRoundThirteen,
+	TestCustomBuildFileRoundTwentyThree,
+	TestWB6X1IncludeBuildAccessorsAreLinearAndCharged,
+	TestWB6VScansAreLinear,
+	TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits,
+	TestTheOpaqueReachIsBoundedInWork,
+}
+
 // TestTheFullFormGuardRunsOnEveryPush pins test.yml's step that runs
 // TestGradleHostileFamiliesScaleLinearly without the race detector (the
 // whole-branch review of 0.29.315 to 0.29.327, round 9, C9-2: the guard
@@ -22,7 +44,7 @@ import (
 // there; only the weekly manifest-speed job judged their time). The rules
 // are fullFormGuardFindings's.
 func TestTheFullFormGuardRunsOnEveryPush(t *testing.T) {
-	findings, fatal := fullFormGuardFindings(srctest.Read(t, ".github/workflows/test.yml"), fullFormTestNames())
+	findings, fatal := fullFormGuardFindings(srctest.Read(t, ".github/workflows/test.yml"), fullFormTestNames(), testNames(perPushTests))
 	for _, f := range findings {
 		t.Error(f)
 	}
@@ -36,7 +58,7 @@ func TestTheFullFormGuardRunsOnEveryPush(t *testing.T) {
 // on pull requests has exactly one go test step for this package that
 // selects tests by name: its whole command is go test -count=1 over an
 // anchored list of full-form tests (full, so a renamed test fails here),
-// the guard among them, with no -race; no if, continue-on-error, env,
+// every test of required (perPushTests) among them, with no -race; no if, continue-on-error, env,
 // shell or working-directory on it; no env on the job or the workflow,
 // and no step of the job that can switch the detector on for a later one
 // (GOFLAGS, go env -w, a line appended to $GITHUB_ENV). Nothing else may
@@ -48,7 +70,7 @@ func TestTheFullFormGuardRunsOnEveryPush(t *testing.T) {
 // nothing else (no paths, paths-ignore, branches-ignore, tags or types);
 // no container, services or defaults on the job, and no defaults on the
 // workflow. fatal: the step could not be judged at all.
-func fullFormGuardFindings(src string, full []string) (findings []string, fatal bool) {
+func fullFormGuardFindings(src string, full, required []string) (findings []string, fatal bool) {
 	type step struct {
 		Name             string `yaml:"name"`
 		Run              string `yaml:"run"`
@@ -114,7 +136,7 @@ func fullFormGuardFindings(src string, full []string) (findings []string, fatal 
 			wf.Defaults, job.Defaults, job.Container, job.Services)
 	}
 	switchesRace := regexp.MustCompile(`GOFLAGS|go env -w|GITHUB_ENV`)
-	want := regexp.MustCompile(`^go test -count=1 -run '\^\(([A-Za-z|]+)\)\$' \./internal/manifest/$`)
+	want := regexp.MustCompile(`^go test -count=1 -run '\^\(([A-Za-z0-9|]+)\)\$' \./internal/manifest/$`)
 	var steps []step
 	for _, st := range job.Steps {
 		if switchesRace.MatchString(st.Run) {
@@ -138,8 +160,13 @@ func fullFormGuardFindings(src string, full []string) (findings []string, fatal 
 		return findings, true
 	}
 	names := strings.Split(m[1], "|")
-	if !slices.Contains(names, "TestGradleHostileFamiliesScaleLinearly") {
-		add("step %q must run TestGradleHostileFamiliesScaleLinearly, runs %v", st.Name, names)
+	if len(required) == 0 {
+		add("no test is required of step %q: perPushTests is empty", st.Name)
+	}
+	for _, r := range required {
+		if !slices.Contains(names, r) {
+			add("step %q must run %s (perPushTests), runs %v", st.Name, r, names)
+		}
 	}
 	for _, n := range names {
 		if !slices.Contains(full, n) {
@@ -156,7 +183,8 @@ func fullFormGuardFindings(src string, full []string) (findings []string, fatal 
 func TestTheFullFormGuardRefusesEveryPlantedEvasion(t *testing.T) {
 	src := srctest.Read(t, ".github/workflows/test.yml")
 	full := fullFormTestNames()
-	if f, fatal := fullFormGuardFindings(src, full); len(f) != 0 || fatal {
+	required := testNames(perPushTests)
+	if f, fatal := fullFormGuardFindings(src, full, required); len(f) != 0 || fatal {
 		t.Fatalf("test.yml as it is: %v (fatal %v); want none", f, fatal)
 	}
 	const push = "  push:\n    branches: ['**']\n"
@@ -187,8 +215,32 @@ func TestTheFullFormGuardRefusesEveryPlantedEvasion(t *testing.T) {
 			continue
 		}
 		mutated := strings.Replace(src, c.old, c.new, 1)
-		if f, fatal := fullFormGuardFindings(mutated, full); len(f) == 0 && !fatal {
+		if f, fatal := fullFormGuardFindings(mutated, full, required); len(f) == 0 && !fatal {
 			t.Errorf("%s: no finding", c.name)
+		}
+	}
+	// The step with any one of the required tests left out of its -run list
+	// (round 16: 0.29.332's three names removed passed). The list is cut out
+	// of the step's command itself, so every name is planted, wherever it
+	// stands in the list.
+	list := regexp.MustCompile(`go test -count=1 -run '\^\(([A-Za-z0-9|]+)\)\$' \./internal/manifest/`)
+	m := list.FindAllStringSubmatchIndex(src, -1)
+	if len(m) != 1 {
+		t.Fatalf("test.yml has %d manifest -run lists of the step's form; want one", len(m))
+	}
+	names := strings.Split(src[m[0][2]:m[0][3]], "|")
+	if len(required) < 8 {
+		t.Fatalf("perPushTests names %d tests; want at least 8 (the denominator)", len(required))
+	}
+	for _, drop := range required {
+		kept := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == drop })
+		if len(kept) != len(names)-1 {
+			t.Errorf("%s: in the step %d times; want once", drop, len(names)-len(kept))
+			continue
+		}
+		mutated := src[:m[0][2]] + strings.Join(kept, "|") + src[m[0][3]:]
+		if f, fatal := fullFormGuardFindings(mutated, full, required); len(f) == 0 && !fatal {
+			t.Errorf("the step without %s: no finding", drop)
 		}
 	}
 }

@@ -79,9 +79,12 @@ func TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits(t *testing.T) {
 	if size > 1<<20 {
 		t.Errorf("%d bytes; a probe is under 1 MiB", size)
 	}
-	// The time is judged under the race detector too: refused, the probe
-	// takes under half a second (about 7 s before the charge).
-	if took > gradleProbeTimeLimit || heap > gradleProbeHeapLimit {
+	// Wall time only without the race detector (gradleJudgeProbe's rule;
+	// race_on_test.go): refused, the probe takes under half a second without
+	// it and about 7 s with it locally, several times that on a shared CI
+	// runner. The heap bound and the refusal are judged under it too
+	// (0.29.332).
+	if (!raceEnabled && took > gradleProbeTimeLimit) || heap > gradleProbeHeapLimit {
 		t.Errorf("%s and %d MiB; the bound is %s and %d MiB", took, heap>>20, gradleProbeTimeLimit, gradleProbeHeapLimit>>20)
 	}
 	if failure == nil || !errors.Is(failure, errGradleBuildTooCostly) {

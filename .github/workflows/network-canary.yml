@@ -153,8 +153,12 @@ jobs:
   # units, the build-file readers); one has a tighter time bound without it
   # (the statement that does not end); four compare more generated cases
   # (Gemfile lines: 400,000 against 60,000; the pom tree and the two Gradle
-  # tree comparisons). Here they run once a week WITHOUT it: about a minute
-  # and a half on two processors. Weekly and in a job of its own, not on
+  # tree comparisons). Later releases added the Gradle evaluator's limits
+  # (0.29.294), its hostile families (0.29.327) and five tests whose
+  # absolute wall-clock limits are judged only without it (0.29.332);
+  # fullFormTests in internal/manifest is the list, and
+  # TestTheWeeklyJobRunsEveryFullFormTest pins this step to it. Here they
+  # run once a week WITHOUT it: about a minute and a half on two processors. Weekly and in a job of its own, not on
   # every push, because a judgement of time on a shared runner can be
   # noisy: a failure here means "look at the readers", and is not a
   # registry or forge problem, whatever this workflow's name says. No
@@ -168,7 +172,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run the manifest readers' full-form tests (no race detector)
-        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits|TestGradleHostileFamiliesScaleLinearly|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree)$' -count=1 -v -timeout 20m
+        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits|TestGradleHostileFamiliesScaleLinearly|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork)$' -count=1 -v -timeout 20m
 
   # v0.27.30 — REAL-BINARY tool canaries (audit G1: scancode is the
   # likeliest next silent-dark incident — unpinned monthly auto-upgrade

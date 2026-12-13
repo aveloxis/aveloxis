@@ -5,6 +5,7 @@ package advisory
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -102,13 +103,15 @@ func digestOf(t *testing.T, affected string) string {
 }
 
 // The re-link trigger (summary/70, 5.5): equal digests owe nothing. A
-// re-import with the same entries in another order is equal; so is a change
-// to an entry no repository can hold by key.
+// re-import with the same entries, ranges and versions in another order is
+// equal; so is a change to an entry no repository can hold by key. Each
+// range's events keep their order here: reordering them is a change
+// (TestAffectedDigestKeepsTheOrderOfARangesEvents).
 func TestAffectedDigestIgnoresOrderAndUnkeyedEntries(t *testing.T) {
 	base := `[{"package":{"ecosystem":"npm","name":"a"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.2.0"}]},{"type":"SEMVER","events":[{"introduced":"2.0.0"},{"fixed":"2.1.0"}]}],"versions":["1.0.0","1.1.0"]},
 	          {"package":{"ecosystem":"npm","name":"b"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]}]`
 	reordered := `[{"package":{"ecosystem":"npm","name":"b"},"ranges":[{"type":"SEMVER","events":[{"introduced":"0"}]}]},
-	          {"package":{"ecosystem":"npm","name":"a","purl":"pkg:npm/a"},"versions":["1.1.0","1.0.0"],"ranges":[{"type":"SEMVER","events":[{"fixed":"2.1.0"},{"introduced":"2.0.0"}]},{"type":"SEMVER","events":[{"fixed":"1.2.0"},{"introduced":"0"}]}]},
+	          {"package":{"ecosystem":"npm","name":"a","purl":"pkg:npm/a"},"versions":["1.1.0","1.0.0"],"ranges":[{"type":"SEMVER","events":[{"introduced":"2.0.0"},{"fixed":"2.1.0"}]},{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"1.2.0"}]}]},
 	          {"package":{"ecosystem":"Debian:12","name":"a"},"ranges":[{"type":"ECOSYSTEM","events":[{"introduced":"0"}]}]}]`
 	want := digestOf(t, base)
 	if want == "" {
@@ -116,6 +119,43 @@ func TestAffectedDigestIgnoresOrderAndUnkeyedEntries(t *testing.T) {
 	}
 	if got := digestOf(t, reordered); got != want {
 		t.Errorf("the same entries in another order, with a distribution's entry added, changed the digest")
+	}
+}
+
+// A re-import that only reorders a range's events changes the digest, so it
+// owes a re-link (0.29.332, whole-branch review round 16). The order is read:
+// actionRefAffected (internal/collector) keeps a range's LAST introduced and
+// LAST fixed, so the first range below does not match a GitHub Action pinned
+// at v1.0.0 and the second does; VersionRange keeps the FIRST of each, which
+// is what a finding records. The probe is the reviewer's.
+func TestAffectedDigestKeepsTheOrderOfARangesEvents(t *testing.T) {
+	const pairs = `[{"package":{"ecosystem":"GitHub Actions","name":"o/a"},"ranges":[{"type":"ECOSYSTEM","events":[%s]}]}]`
+	inOrder := fmt.Sprintf(pairs, `{"introduced":"0"},{"fixed":"2.0.0"},{"introduced":"3.0.0"},{"fixed":"3.1.0"}`)
+	swapped := fmt.Sprintf(pairs, `{"introduced":"3.0.0"},{"fixed":"3.1.0"},{"introduced":"0"},{"fixed":"2.0.0"}`)
+	// The premise: a reader of this package answers differently.
+	fa, ia := VersionRange(decode(t, `{"id":"X","affected":`+inOrder+`}`).Affected, "o/a")
+	fb, ib := VersionRange(decode(t, `{"id":"X","affected":`+swapped+`}`).Affected, "o/a")
+	if fa == fb && ia == ib {
+		t.Fatalf("premise: VersionRange answers %q/%q for both orders", fa, ia)
+	}
+	a, b := digestOf(t, inOrder), digestOf(t, swapped)
+	if a == "" || b == "" {
+		t.Fatal("a GitHub Actions entry is keyed and has a digest")
+	}
+	if a == b {
+		t.Error("reordering a range's events kept the digest: the re-import would owe no re-link")
+	}
+	// A two-event range reordered is a change too: the digest does not judge
+	// which reorders a reader would notice.
+	if digestOf(t, fmt.Sprintf(pairs, `{"introduced":"0"},{"fixed":"2.0.0"}`)) == digestOf(t, fmt.Sprintf(pairs, `{"fixed":"2.0.0"},{"introduced":"0"}`)) {
+		t.Error("reordering a two-event range kept the digest")
+	}
+	// The same events in the same order, the range moved behind another,
+	// keeps it: range order is not read by any match.
+	two := `[{"package":{"ecosystem":"GitHub Actions","name":"o/a"},"ranges":[{"type":"ECOSYSTEM","events":[%s]},{"type":"ECOSYSTEM","events":[%s]}]}]`
+	r1, r2 := `{"introduced":"0"},{"fixed":"2.0.0"}`, `{"introduced":"3.0.0"},{"fixed":"3.1.0"}`
+	if digestOf(t, fmt.Sprintf(two, r1, r2)) != digestOf(t, fmt.Sprintf(two, r2, r1)) {
+		t.Error("reordering whole ranges changed the digest")
 	}
 }
 

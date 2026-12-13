@@ -174,10 +174,11 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
-**0.29.332: tests, CI and one comment. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+**0.29.332: an advisory whose range events are reordered owes a re-link. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
-- CI: three Gradle reader tests judge their time limits only without the race detector, and the non-race steps run them, so a slow shared runner no longer fails the race-detector job.
-- No behaviour change.
+- **Advisory re-links.** A fetched advisory stored again with a range's events in another order now owes a re-link of the repositories that hold its package. Before, the digest that decides this sorted each range's events, so such a rewrite owed nothing. But Aveloxis matches GitHub Actions advisories itself and reads a range's events in order, so a reorder can change whether a pinned action is affected; the fixed and introduced versions a finding records are also read in order. Reordering whole entries, ranges or enumerated versions still owes nothing.
+- A database upgraded from 0.29.235 or earlier holds no advisory digests, so nothing changes at deploy. A database that ran a build from 0.29.236 to 0.29.331 holds digests computed the old way: the next stored rewrite of each fetched advisory with a range of two or more events owes one re-link, once.
+- CI: seven Gradle and Maven reader tests judge their time limits (one a hang deadline) only without the race detector, and the non-race steps run them, so a slow shared runner no longer fails the race-detector job.
 
 **0.29.331: the commit resolver fills the GitHub profile on a database hit. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 

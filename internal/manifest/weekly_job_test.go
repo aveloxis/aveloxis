@@ -37,6 +37,11 @@ var fullFormTests = []func(*testing.T){
 	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
 	// Its wall-time judgement of the reviewers' hostile families (0.29.327).
 	TestGradleHostileFamiliesScaleLinearly,
+	// Their wall-time limits on hostile custom-name settings (0.29.332: PR
+	// #264's race-detector job failed them on shared runners).
+	TestCustomBuildFileRoundSeven,
+	TestCustomBuildFileRoundThirteen,
+	TestCustomBuildFileRoundTwentyThree,
 }
 
 // TestTheWeeklyJobRunsEveryFullFormTest pins the manifest-speed job of

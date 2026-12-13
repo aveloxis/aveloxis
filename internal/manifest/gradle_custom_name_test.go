@@ -475,7 +475,10 @@ func TestCustomBuildFileRoundSeven(t *testing.T) {
 	b.WriteString("include 'a'\n" + loop + loop)
 	start := time.Now()
 	customRead(t, map[string]string{"settings.gradle": b.String(), "a/a.gradle": gradleDep("a")}, "a/a.gradle")
-	if d := time.Since(start); d > 10*time.Second {
+	// Wall time is judged only without the race detector, whose slowdown is
+	// not uniform (race_on_test.go); CI's non-race manifest step and the
+	// weekly manifest-speed job judge it (fullFormTests, 0.29.332).
+	if d := time.Since(start); !raceEnabled && d > 10*time.Second {
 		t.Errorf("a settings file of 128K includeBuild lines and two loops took %v", d)
 	}
 }
@@ -701,7 +704,8 @@ func TestCustomBuildFileRoundThirteen(t *testing.T) {
 	for n := 0; n < 20000; n++ {
 		sv.consume(2*n, 2*n+1)
 	}
-	if d := time.Since(start); d > 2*time.Second {
+	// Wall time only without the race detector (see TestCustomBuildFileRoundSeven).
+	if d := time.Since(start); !raceEnabled && d > 2*time.Second {
 		t.Errorf("20K consume calls over 200K mentions took %v", d)
 	}
 	if e.work-before < 20000 {
@@ -1003,7 +1007,8 @@ func TestCustomBuildFileRoundTwentyThree(t *testing.T) {
 	tr := newGradleTree(root, nil)
 	tr.evalFor(filepath.Join(root, "build.gradle"))
 	tr.Close()
-	if d := time.Since(start); d > 5*time.Second {
+	// Wall time only without the race detector (see TestCustomBuildFileRoundSeven).
+	if d := time.Since(start); !raceEnabled && d > 5*time.Second {
 		t.Errorf("100,000 runs of a 4 MB root name took %v", d)
 	}
 	// R23-2: 5,000 status questions against 100,000 unknown directories.
@@ -1021,7 +1026,7 @@ func TestCustomBuildFileRoundTwentyThree(t *testing.T) {
 	for i := 0; i < 5000; i++ {
 		e.status(filepath.Join(root, fmt.Sprintf("d%d", i), "x.gradle"))
 	}
-	if d := time.Since(start); d > 3*time.Second {
+	if d := time.Since(start); !raceEnabled && d > 3*time.Second {
 		t.Errorf("5,000 status questions against 100,000 unknown directories took %v", d)
 	}
 	// X1: the buildscript body is scanned once per body (round 24, R24-3,

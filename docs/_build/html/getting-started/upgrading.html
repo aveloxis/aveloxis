@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.331 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.332 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=641b5c18"></script>
+      <script src="../_static/documentation_options.js?v=53e3d672"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2084,6 +2084,11 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.332: tests, CI and one comment. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
+<ul class="simple">
+<li><p>CI: three Gradle reader tests judge their time limits only without the race detector, and the non-race steps run them, so a slow shared runner no longer fails the race-detector job.</p></li>
+<li><p>No behaviour change.</p></li>
+</ul>
 <p><strong>0.29.331: the commit resolver fills the GitHub profile on a database hit. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
 <ul class="simple">
 <li><p>When the commit resolver finds a commit’s author in the database by e-mail, it now copies the GitHub avatar, profile URLs, node id and type from the identity row of the same GitHub account into the row’s empty columns, once per row per run, when the row’s avatar or node id is empty. Before, only an author whose row the resolver wrote got them, and since 0.29.236 more authors are found in the database (a <code class="docutils literal notranslate"><span class="pre">data-test</span></code> collection of sunpy lost two avatars of 266).</p></li>

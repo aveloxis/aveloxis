@@ -80,6 +80,13 @@ type canonicalRange struct {
 // so a re-import that only reorders, or that changes a summary, a severity
 // or a distribution's entry, yields the same digest. A record with no keyed
 // entry has the digest "".
+//
+// A range's events are sorted, so a record that only reorders them keeps its
+// digest and owes no re-link. That is what an OSV client does: the schema's
+// evaluation reads sorted(range.events), and keeping the array sorted is a
+// recommendation, not a rule; a GIT range is decided by the commit graph,
+// not the array. The re-link asks OSV.dev in any case (Copilot's review of
+// 0.29.330 on PR #264, declined for this reason, 0.29.332).
 func AffectedDigest(affected []Affected) string {
 	var entries []canonicalEntry
 	for _, a := range affected {

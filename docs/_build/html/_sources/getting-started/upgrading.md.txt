@@ -174,6 +174,11 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.332: tests, CI and one comment. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- CI: three Gradle reader tests judge their time limits only without the race detector, and the non-race steps run them, so a slow shared runner no longer fails the race-detector job.
+- No behaviour change.
+
 **0.29.331: the commit resolver fills the GitHub profile on a database hit. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - When the commit resolver finds a commit's author in the database by e-mail, it now copies the GitHub avatar, profile URLs, node id and type from the identity row of the same GitHub account into the row's empty columns, once per row per run, when the row's avatar or node id is empty. Before, only an author whose row the resolver wrote got them, and since 0.29.236 more authors are found in the database (a `data-test` collection of sunpy lost two avatars of 266).

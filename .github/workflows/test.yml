@@ -80,11 +80,14 @@ jobs:
       # -race; only the weekly manifest-speed job judged their time). Here
       # it runs without the detector on every push and pull request, with
       # the two cheap full-form cost tests of the Gemfile reader (each a
-      # few seconds). About 25 s locally; the package default timeout (10
+      # few seconds) and the three custom-name tests whose wall-clock limits
+      # are judged only here and weekly (0.29.332: under -race on shared
+      # runners they took 13-20 s against limits of 10 and 5 s; here each is
+      # under a second). About 25 s locally; the package default timeout (10
       # minutes) is far above that. TestTheFullFormGuardRunsOnEveryPush
       # (internal/manifest) pins this step.
       - name: Run the manifest readers' scaling guards (no race detector)
-        run: go test -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly|TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt)$' ./internal/manifest/
+        run: go test -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly|TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree)$' ./internal/manifest/
 
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

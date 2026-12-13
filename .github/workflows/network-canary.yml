@@ -154,13 +154,14 @@ jobs:
   # (the statement that does not end); four compare more generated cases
   # (Gemfile lines: 400,000 against 60,000; the pom tree and the two Gradle
   # tree comparisons). Later releases added the Gradle evaluator's limits
-  # (0.29.294), its hostile families (0.29.327) and five tests whose
-  # absolute wall-clock limits are judged only without it (0.29.332);
-  # fullFormTests in internal/manifest is the list, and
-  # TestTheWeeklyJobRunsEveryFullFormTest pins this step to it. Here they
-  # run once a week WITHOUT it: about a minute and a half on two processors. Weekly and in a job of its own, not on
-  # every push, because a judgement of time on a shared runner can be
-  # noisy: a failure here means "look at the readers", and is not a
+  # (0.29.294), its hostile families (0.29.327) and seven tests whose
+  # absolute wall-clock limits (one a hang deadline) are judged only
+  # without it (0.29.332); fullFormTests in internal/manifest is the list,
+  # and TestTheWeeklyJobRunsEveryFullFormTest pins this step to it. Here
+  # they run once a week WITHOUT it: about a minute and a half on two
+  # processors. The tests of perPushTests also run without it on every push
+  # (test.yml); the rest run only here, weekly and in a job of their own,
+  # because a judgement of time on a shared runner can be noisy: a failure here means "look at the readers", and is not a
   # registry or forge problem, whatever this workflow's name says. No
   # network is needed.
   manifest-speed:

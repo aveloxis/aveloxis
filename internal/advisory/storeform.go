@@ -97,7 +97,8 @@ type canonicalRange struct {
 //   - VersionRange (severity.go), the fixed and introduced versions a
 //     finding carries, takes the first of each in the record's order.
 //
-// A spurious re-link costs a few requests to OSV.dev; a skipped one leaves
+// A spurious re-link costs a handful of OSV.dev requests for each repository
+// that holds the package (thousands for a widely held action); a skipped one leaves
 // wrong findings until the repository's next scan. The order of entries and
 // of ranges changes no match: actionRefAffected answers true when ANY range
 // of any entry matches. (VersionRange's first-listed answer does read the

@@ -5,7 +5,9 @@ package manifest
 
 import (
 	"fmt"
+	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -176,6 +178,52 @@ func fullFormGuardFindings(src string, full, required []string) (findings []stri
 	return findings, false
 }
 
+// weeklyOnlyTests are the full-form tests that run once a week only, by
+// review: each is long, or compares generated cases. One has an absolute
+// limit judged only without the race detector, so only weekly:
+// TestTheGradleEvaluatorStaysInsideTheChildsLimits (gradleProbeTimeLimit,
+// since 0.29.294), kept weekly for its run time. Every other test
+// of fullFormTests must be in perPushTests (0.29.332, round 17: a test
+// dropped from both perPushTests and the step passed every guard, and its
+// time was then judged only weekly).
+var weeklyOnlyTests = []func(*testing.T){
+	TestNoRepeatedUnitIsReadInSuperLinearTime,
+	TestBuildFileReadersScaleLinearly,
+	TestGemLogicalLinesAnswersAsThePatternsDo,
+	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
+	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
+}
+
+// TestEveryFullFormTestRunsOnEveryPushOrIsReviewedWeeklyOnly pins that
+// fullFormTests is exactly perPushTests plus weeklyOnlyTests, with no name
+// in both: leaving a test out of perPushTests needs a reviewed entry here.
+func TestEveryFullFormTestRunsOnEveryPushOrIsReviewedWeeklyOnly(t *testing.T) {
+	names := func(fs []func(*testing.T)) map[string]bool {
+		m := map[string]bool{}
+		for _, f := range fs {
+			fn := runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name()
+			m[fn[strings.LastIndex(fn, ".")+1:]] = true
+		}
+		return m
+	}
+	full, push, weekly := names(fullFormTests), names(perPushTests), names(weeklyOnlyTests)
+	for n := range full {
+		if push[n] == weekly[n] {
+			t.Errorf("%s: in perPushTests %t, in weeklyOnlyTests %t; want exactly one", n, push[n], weekly[n])
+		}
+	}
+	for n := range push {
+		if !full[n] {
+			t.Errorf("%s: in perPushTests but not fullFormTests", n)
+		}
+	}
+	for n := range weekly {
+		if !full[n] {
+			t.Errorf("%s: in weeklyOnlyTests but not fullFormTests", n)
+		}
+	}
+}
+
 // Each way round 10's reviewer (C10-3) and round 9's rules found to keep
 // the guard from running, or to run it under the detector, planted in a
 // copy of test.yml, is a finding; the file as it is has none (the
@@ -229,8 +277,8 @@ func TestTheFullFormGuardRefusesEveryPlantedEvasion(t *testing.T) {
 		t.Fatalf("test.yml has %d manifest -run lists of the step's form; want one", len(m))
 	}
 	names := strings.Split(src[m[0][2]:m[0][3]], "|")
-	if len(required) < 8 {
-		t.Fatalf("perPushTests names %d tests; want at least 8 (the denominator)", len(required))
+	if len(required) == 0 {
+		t.Fatal("perPushTests names no test (the denominator)")
 	}
 	for _, drop := range required {
 		kept := slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == drop })

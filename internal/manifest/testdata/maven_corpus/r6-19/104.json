@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 104,
+ "name": "g15 extensions.xml with a byte-order mark",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/extensions.xml": "\ufeff<?xml version=\"1.0\" encoding=\"UTF-8\"?><extensions/>\n",
+  ".mvn/maven.config": "-Dv=15.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "15.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

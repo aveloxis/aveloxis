@@ -1,0 +1,22 @@
+{
+ "source": "r8-21",
+ "index": 20,
+ "name": "zc16 child plain x with scope runtime; parent imports x then y",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pp</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><modules><module>app</module></modules><dependencyManagement><dependencies><dependency><groupId>rzc16</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>rzc16</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>pp</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>rzc16</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>runtime</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc16/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc16</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>46.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc16/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc16</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>46.2</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "46.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

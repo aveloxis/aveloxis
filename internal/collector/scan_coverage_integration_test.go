@@ -598,8 +598,14 @@ func TestAnOvertakenCachedAnswerIsAskedAgain(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Another process closed it on an answer asked an hour ago.
-		if n, err := f.store.MarkStaleVulnerabilitiesResolved(ctx, f.repoID, nil, nil, false, nil,
-			model.DecisionGuard{TargetsReadAt: recently, AnswerAskedAt: map[string]time.Time{purl: recently}}); err != nil || n != 1 {
+		lock, err := f.store.HoldRepositoryLinkLock(ctx, f.repoID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := f.store.MarkStaleVulnerabilitiesResolved(ctx, lock, f.repoID, nil, nil, false, nil,
+			model.DecisionGuard{TargetsReadAt: recently, AnswerAskedAt: map[string]time.Time{purl: recently}})
+		lock.Release()
+		if err != nil || n != 1 {
 			t.Fatalf("closed %d, err %v", n, err)
 		}
 		// This process's cache still says the advisory applies, asked twenty

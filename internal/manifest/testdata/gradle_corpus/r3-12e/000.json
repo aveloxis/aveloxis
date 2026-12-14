@@ -1,0 +1,21 @@
+{
+ "source": "r3-12e",
+ "index": 0,
+ "name": "GE01 subprojects { apply plugin; ext; dependencies }",
+ "files": {
+  "app/build.gradle": "// app\n",
+  "build.gradle": "subprojects {\n    apply plugin: 'java'\n    ext.libVersion = '2.0'\n    dependencies {\n        implementation \"g:shared:$libVersion\"\n    }\n}\n",
+  "lib/build.gradle": "// lib\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\ninclude 'lib'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":app",
+   "dep": "g:shared",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

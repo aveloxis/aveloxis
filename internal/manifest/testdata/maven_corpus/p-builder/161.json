@@ -1,0 +1,21 @@
+{
+ "source": "p-builder",
+ "index": 161,
+ "name": "X2b -pl app -am",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><properties><lib.version>1</lib.version></properties></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "other/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>other</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>4</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dlib.version=2\n-pl\napp\n-am\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

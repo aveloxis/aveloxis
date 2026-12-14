@@ -1,0 +1,27 @@
+{
+ "source": "r4-46",
+ "index": 107,
+ "name": "Z39 both build.gradle and build.gradle.kts",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation 'g:m:1.0'\n}\n",
+  "a/build.gradle.kts": "plugins { java }\n\ndependencies {\n    implementation(\"g:m:2.0\")\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "a/build.gradle.kts",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

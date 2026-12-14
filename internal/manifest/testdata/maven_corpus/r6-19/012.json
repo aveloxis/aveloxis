@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 12,
+ "name": "h13 ${artifactId}: settings profile property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${artifactId}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-s\n.mvn/s.xml\n",
+  ".mvn/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><properties><artifactId>s13</artifactId></properties></profile></profiles><activeProfiles><activeProfile>s</activeProfile></activeProfiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-s13"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

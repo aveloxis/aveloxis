@@ -1,0 +1,23 @@
+{
+ "source": "r8-50",
+ "index": 10,
+ "name": "R R11 project directory is a link",
+ "files": {
+  "build.gradle": "ext.v = '2.0'\n",
+  "modules/app-real/build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "modules/app-real/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app": "modules/app-real"
+ }
+}

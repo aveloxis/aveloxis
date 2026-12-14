@@ -1,0 +1,19 @@
+{
+ "source": "s1-builder",
+ "index": 5,
+ "name": "a BOM's entries take the BOM's own properties, not the importer's",
+ "files": {
+  "app/pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cparent\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003c/parent\u003e\u003cartifactId\u003eapp\u003c/artifactId\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003eb\u003c/artifactId\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/project\u003e\n",
+  "bom/pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003ebom\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003cproperties\u003e\u003cb.version\u003e7.0\u003c/b.version\u003e\u003c/properties\u003e\u003cdependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003eb\u003c/artifactId\u003e\u003cversion\u003e${b.version}\u003c/version\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/dependencyManagement\u003e\u003c/project\u003e\n",
+  "pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003cmodules\u003e\u003cmodule\u003eapp\u003c/module\u003e\u003cmodule\u003ebom\u003c/module\u003e\u003c/modules\u003e\u003cproperties\u003e\u003cb.version\u003e8.0\u003c/b.version\u003e\u003c/properties\u003e\u003cdependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003ebom\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003ctype\u003epom\u003c/type\u003e\u003cscope\u003eimport\u003c/scope\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/dependencyManagement\u003e\u003c/project\u003e\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:b",
+   "tool": "7.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)"
+}

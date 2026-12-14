@@ -481,27 +481,21 @@ func parseDotnetPackagesLock(data []byte) (parsedLockfileData, error) {
 // ============================================================
 
 // parseGradleLockfile handles gradle.lockfile: one
-// "group:artifact:version=configurations" line per resolved module.
-// Names are "group:artifact" — the same shape the pom.xml and
-// build.gradle manifest parsers produce, so matching lines up. The
-// "empty=..." bookkeeping line and # comments are skipped. Direct deps
-// are not distinguished.
+// "group:artifact:version=configurations" line per resolved module, read by
+// the ONE reading of the format, manifest.ParseGradleLockfile (Gradle's
+// LockFileReaderWriter rules; the Gradle reader's lock stage uses it too,
+// 0.29.294). Names are "group:artifact", the shape the pom.xml and
+// build.gradle readers produce. The "empty=..." line and # comments are no
+// packages; a line Gradle refuses is not an entry (the inventory keeps the
+// lines Gradle reads). A module with an empty part names no package and is
+// not an entry. Direct deps are not distinguished.
 func parseGradleLockfile(data []byte) (parsedLockfileData, error) {
 	var entries []LockfileEntry
-	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
+	for _, e := range manifest.ParseGradleLockfile(data).Entries {
+		if e.Group == "" || e.Name == "" || e.Version == "" {
 			continue
 		}
-		coord, _, found := strings.Cut(line, "=")
-		if !found {
-			continue
-		}
-		parts := strings.Split(coord, ":")
-		if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
-			continue // "empty=..." and malformed lines
-		}
-		entries = append(entries, LockfileEntry{Name: parts[0] + ":" + parts[1], Version: parts[2]})
+		entries = append(entries, LockfileEntry{Name: e.Group + ":" + e.Name, Version: e.Version})
 	}
 	return parsedLockfileData{Entries: entries}, nil
 }

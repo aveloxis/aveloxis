@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 149,
+ "name": "Q Q12 kotlin project.version set",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nversion = \"2.0\"\ndependencies {\n    implementation(\"g:m:$version\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

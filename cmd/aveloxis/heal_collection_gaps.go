@@ -34,6 +34,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
+	"github.com/aveloxis/aveloxis/internal/platform"
 	"github.com/aveloxis/aveloxis/internal/platform/github"
 	"github.com/aveloxis/aveloxis/internal/platform/gitlab"
 	"github.com/spf13/cobra"
@@ -80,6 +81,7 @@ recommended for routine use; prefer --repo-id for a specific suspect.`,
 				return fmt.Errorf("connecting to database: %w", err)
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 			ghKeys, glKeys, err := loadKeys(ctx, cfg, store, false, logger)
 			if err != nil {
@@ -110,7 +112,7 @@ recommended for routine use; prefer --repo-id for a specific suspect.`,
 			// the healer's staging mid-heal. The run releases every row it
 			// still parks on exit, an interrupt included (v0.29.65).
 			_, err = runGapHeal(ctx, cancel, flags, store, logger, os.Stdout, workerID, gapHealPageSize,
-				gapHealClients{github: ghClient, gitlab: glClient},
+				gapHealClients{github: ghClient, gitlab: glClient, gitlabWebBases: platform.GitLabHints(cfg.GitLab.BaseURL)},
 				collectorGapFiller(store, logger, cfg.Collection.PRChildMode))
 			return err
 		},

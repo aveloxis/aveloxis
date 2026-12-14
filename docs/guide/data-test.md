@@ -72,7 +72,11 @@ FLAGGED table.
   so a run of the whole set can take most of a day.
   The harness always passes `--full` to `aveloxis collect` so both
   scratch DBs receive complete data with all parent records present.
-  This is essential — see "Why full collection" below.
+  This is essential — see "Why full collection" below. It also passes
+  `--analysis` to every side whose binary has that flag (see "What the
+  collection mode covers" below).
+- Outbound network access to the forge, and, for the analysis phases, to
+  the package registries and OSV.dev, from the host the harness runs on.
 - Free disk space for two scratch databases (each the size the
   repositories' collected data takes in your primary database), two
   bare clones of every repository under the work dir (each side
@@ -101,8 +105,34 @@ Optional flags:
   - `https://github.com/backstage/backstage` — large and busy: review
     comment volume, the page-size step-down, long histories;
   - `https://github.com/MISP/MISP` and `https://github.com/sunpy/sunpy` —
-    active mid-size projects whose dependency trees exercise the analysis
-    phases.
+    active mid-size projects with real dependency trees.
+
+  **What the collection mode covers.** It runs
+  `aveloxis collect --full --analysis` for each repository: the forge
+  collection (issues, pull requests, messages, events, releases,
+  contributors), the facade (the bare clone and the git history walk),
+  commit resolution, and the analysis-side phases a scheduler job runs,
+  in its order — dependency analysis, SBOM generation and the
+  vulnerability scan — with the settings `serve` would use, so the
+  dependency inventory, libyear, lockfile packages, SBOMs and findings
+  are compared too. OpenSSF Scorecard is not run (`collect` never runs
+  it), and neither are `serve`'s periodic tasks, so the tables those fill
+  are empty on both sides and compare as equal; test a change to them
+  with the snapshot mode below, over a database a running `serve` has
+  filled.
+
+  **A release without `collect --analysis`.** The two sides are two
+  binaries. The harness asks each one (`collect --help`) whether its
+  `collect` has `--analysis` and passes the flag only to one that lists
+  it; a binary that cannot answer fails the run before anything is
+  provisioned. A release from before the flag therefore collects without
+  the analysis phases while the working tree collects with them. The run
+  logs a warning, records each side's state in `analysis-sides.txt` in
+  the work dir, and the report's header says which side ran them. When
+  the sides differ, the report states that the analysis phases' tables
+  are **not compared like for like**: a difference in them says which
+  side ran the phases, not that the schema lost data. Compare against a
+  release that has the flag to test those phases.
 
 - `--keep-dbs` — retain `aveloxis_released` and `aveloxis_new` after
   the run. Default is to drop them. Pass this when you want to inspect
@@ -415,7 +445,10 @@ place. `--diff-only` skips the builds, provisioning, and collection
 phases entirely and re-runs ONLY the row-count + column-fill diff and
 the report against those databases. It names the repositories the
 collecting run recorded in its work directory (`repos.txt`); pass
-`--repo` only if that file is missing:
+`--repo` only if that file is missing. It reads which side ran the
+analysis phases from `analysis-sides.txt` in the same directory; a work
+directory without that file is reported as "not recorded", with the
+not-like-for-like statement:
 
 ```bash
 aveloxis data-test --diff-only \

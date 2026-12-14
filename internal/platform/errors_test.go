@@ -214,3 +214,34 @@ func TestIsOptionalEndpointSkipAliasesClassifyError(t *testing.T) {
 		}
 	}
 }
+
+// ErrOptionalListingFailed marks a listing, not a class (0.29.311, review
+// round 3, I3-F3): wrapped around a failure, the class is the cause's, so
+// the staged collector's record reports the cause's kind; alone it is no
+// known sentinel (ClassFatal), and it is never the forge's answer about an
+// item.
+func TestTheOptionalListingSentinelKeepsTheCausesClass(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		want  ErrorClass
+	}{
+		{ErrTransient, ClassTransient},
+		{context.DeadlineExceeded, ClassTransient},
+		{ErrAllKeysInvalidated, ClassAuth},
+		{errors.New("decode: unexpected EOF"), ClassFatal},
+	} {
+		err := fmt.Errorf("git contributors: %w: %w", ErrOptionalListingFailed, tc.cause)
+		if !errors.Is(err, ErrOptionalListingFailed) || !errors.Is(err, tc.cause) {
+			t.Errorf("%v: the wrap loses the sentinel or the cause", err)
+		}
+		if got := ClassifyError(err); got != tc.want {
+			t.Errorf("%v classifies as %v, want the cause's %v", err, got, tc.want)
+		}
+		if IsDefinitiveAnswer(err) {
+			t.Errorf("%v reads as the forge's answer about the item", err)
+		}
+	}
+	if got := ClassifyError(ErrOptionalListingFailed); got != ClassFatal {
+		t.Errorf("the sentinel alone classifies as %v, want ClassFatal (it is in no class)", got)
+	}
+}

@@ -1,0 +1,22 @@
+{
+ "source": "r4-15a",
+ "index": 182,
+ "name": "b75 nested aggregator whose module has a .mvn; root .mvn",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>sub</module></modules><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "sub/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>sub</artifactId><packaging>pom</packaging><modules><module>app</module></modules></project>\n",
+  "sub/.mvn/maven.config": "-Dlib.version=5\n",
+  "sub/app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>sub</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dlib.version=8\n"
+ },
+ "subjects": [
+  {
+   "manifest": "sub/app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "8"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

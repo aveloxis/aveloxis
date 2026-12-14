@@ -1,0 +1,21 @@
+{
+ "source": "r8-21",
+ "index": 22,
+ "name": "zc18 env-unknown profile makes x plain; y also manages m; x first",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rzc18</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>rzc18</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><property><name>env.HOME</name></property></activation><dependencyManagement><dependencies><dependency><groupId>rzc18</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc18/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc18</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>48.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc18/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc18</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>48.1</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "48.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

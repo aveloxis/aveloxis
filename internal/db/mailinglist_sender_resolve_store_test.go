@@ -326,9 +326,23 @@ func TestLinkMailingListSenderNeverWritesZeroAsTheForgeID(t *testing.T) {
 	if got := stored(rowID); got != strconv.FormatInt(ghID, 10) {
 		t.Fatalf("after a link with the forge id, gh_user_id = %s, want %d", got, ghID)
 	}
-	// And is not replaced, by 0 or by another.
+	// And is not replaced, by 0 or by another. Another number comes with
+	// its own derived id, as both callers send it (0.29.309, IS-3: the
+	// store refuses any other id with a number); that account gets its own
+	// row, and the login's row keeps its number.
+	anotherID := GithubUUID(ghID + 1).String()
+	t.Cleanup(func() {
+		store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributor_identities WHERE cntrb_id = $1::uuid`, anotherID)
+		store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributor_login_history WHERE cntrb_id = $1::uuid`, anotherID)
+		store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors_aliases WHERE cntrb_id = $1::uuid`, anotherID)
+		store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, anotherID)
+	})
 	for _, later := range []int64{0, ghID + 1} {
-		if _, _, err := store.UpsertContributorFull(ctx, rowID, login, later, email); err != nil {
+		id := rowID
+		if later > 0 {
+			id = anotherID
+		}
+		if _, _, err := store.UpsertContributorFull(ctx, id, login, later, email); err != nil {
 			t.Fatal(err)
 		}
 		if got := stored(rowID); got != strconv.FormatInt(ghID, 10) {

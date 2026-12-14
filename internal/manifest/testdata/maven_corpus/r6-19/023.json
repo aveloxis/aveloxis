@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 23,
+ "name": "h24 ${pom.version}: maven.config -Dversion",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>24.0</version><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pom.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dversion=24.9\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "24.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

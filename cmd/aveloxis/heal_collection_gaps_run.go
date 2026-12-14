@@ -69,9 +69,12 @@ func (f gapHealFlags) threshold() float64 {
 	return 0
 }
 
-// gapHealClients are the forge clients a heal lists from.
+// gapHealClients are the forge clients a heal lists from, and the
+// deployment's GitLab instance (platform.GitLabHints of gitlab.base_url;
+// nil: none configured, so no GitLab repository is healed).
 type gapHealClients struct {
 	github, gitlab platform.Client
+	gitlabWebBases []string
 }
 
 // forPlatform is the ONE rule for which client heals a platform: GitHub
@@ -88,6 +91,19 @@ func (c gapHealClients) forPlatform(p model.Platform) platform.Client {
 		return c.gitlab
 	}
 	return nil
+}
+
+// hostRefusal is the host guard's refusal for a candidate, or nil (summary/77):
+// a GitLab repository off the configured instance is another server's
+// project, and the configured server's listing for its owner/name is
+// another's issues and users. Such a row is not healable (canHeal is false):
+// it stays a candidate for good, so counted as failed it failed every fleet
+// run, and the run's convergence (SR-19) never came (review round 1 of
+// 0.29.296, B4). The run skips it, with one ERROR line per run naming
+// the reason, and counts it apart (skipped_off_instance); fill refuses it
+// too, so a wrong caller still gets an error (SR-18).
+func (c gapHealClients) hostRefusal(r db.GapHealCandidate) error {
+	return platform.GitLabRepoHostCheck(r.Platform, r.GitURL, c.gitlabWebBases)
 }
 
 // gapFiller heals one repo with the client chosen for its platform, at a
@@ -159,13 +175,19 @@ func newGapHealRun(f gapHealFlags, store gapHealStore, logger *slog.Logger, out 
 		store: store, logger: logger, out: out, workerID: workerID,
 		workers: workers, limit: f.limit, pageSize: pageSize,
 		sweepAll: f.sweepAll, dryRun: f.dryRun,
-		canHeal: func(c db.GapHealCandidate) bool { return clients.forPlatform(c.Platform) != nil },
+		canHeal: func(c db.GapHealCandidate) bool {
+			return clients.forPlatform(c.Platform) != nil && clients.hostRefusal(c) == nil
+		},
+		hostRefusal: clients.hostRefusal,
 		fill: func(ctx context.Context, c db.GapHealCandidate) (int, error) {
 			client := clients.forPlatform(c.Platform)
 			if client == nil {
 				// canHeal screens these out; enforced here too, so a wrong
 				// caller gets an error, never a nil-client panic (SR-18).
 				return 0, fmt.Errorf("repo %d: no forge client for platform %d", c.RepoID, c.Platform)
+			}
+			if err := clients.hostRefusal(c); err != nil {
+				return 0, fmt.Errorf("repo %d: %w", c.RepoID, err)
 			}
 			return filler(ctx, client, c, threshold)
 		},
@@ -188,11 +210,18 @@ type gapHealRun struct {
 	// it filled.
 	canHeal func(db.GapHealCandidate) bool
 	fill    func(ctx context.Context, c db.GapHealCandidate) (int, error)
+	// hostRefusal is the host guard's refusal of a candidate (a GitLab
+	// repository off the configured instance), or nil. Optional: nil
+	// refuses nothing.
+	hostRefusal func(db.GapHealCandidate) error
+	// refusedOnce: the ERROR naming the refusal is logged once per run.
+	refusedOnce sync.Once
 	// restoreSignals ends the interrupt capture; run calls it on the first
 	// interrupt, so a second Ctrl-C ends the process. Optional.
 	restoreSignals func()
 
 	filled, failed, skipped, visited int64
+	skippedOffInstance               int64
 }
 
 // run heals one repo (repoID > 0) or the candidate fleet from
@@ -228,11 +257,36 @@ func (r *gapHealRun) releaseAll() {
 	}
 }
 
+// refused is the host guard's refusal of c, or nil.
+func (r *gapHealRun) refused(c db.GapHealCandidate) error {
+	if r.hostRefusal == nil {
+		return nil
+	}
+	return r.hostRefusal(c)
+}
+
+// skipOffInstance counts a candidate the host guard refuses as skipped, and
+// logs the reason at ERROR once per run (B4): what this command does with
+// it, beside the refusal's host, configured instance and fix.
+func (r *gapHealRun) skipOffInstance(c db.GapHealCandidate, refusal error) {
+	atomic.AddInt64(&r.skippedOffInstance, 1)
+	r.refusedOnce.Do(func() {
+		r.logger.Error("heal-collection-gaps: skipping GitLab repositories that are not on the configured GitLab instance — not healed and not counted as failed; their collection runs the git-only phases (one line per run; the run's summary counts them as skipped_off_instance)",
+			"first_repo_id", c.RepoID, "error", refusal)
+	})
+}
+
 // healOne heals one candidate. After an interrupt nothing is counted as
 // failed and nothing is logged above INFO.
 func (r *gapHealRun) healOne(ctx context.Context, c db.GapHealCandidate) {
-	if ctx.Err() != nil || !r.canHeal(c) {
-		return // interrupted, or generic git (nothing to list)
+	if ctx.Err() != nil {
+		return // interrupted
+	}
+	if !r.canHeal(c) {
+		if refusal := r.refused(c); refusal != nil {
+			r.skipOffInstance(c, refusal)
+		}
+		return // generic git (nothing to list), or another GitLab server's
 	}
 	// Drain-lock: only 'queued' rows lock; a repo mid-collection is
 	// skipped (a rerun catches it).
@@ -308,8 +362,18 @@ func (r *gapHealRun) runOne(ctx context.Context, repoID int64) error {
 		return fmt.Errorf("meta counts for repo %d: %w", repoID, err)
 	}
 	c := db.GapHealCandidate{RepoID: repoID, Owner: repo.Owner, Name: repo.Name,
-		Platform: repo.Platform, MetaIssues: metaIssues, MetaPRs: metaPRs}
+		Platform: repo.Platform, GitURL: repo.GitURL, MetaIssues: metaIssues, MetaPRs: metaPRs}
 	if !r.canHeal(c) {
+		if refusal := r.refused(c); refusal != nil {
+			// Skipped, not failed (B4): a script looping until exit 0
+			// converges; the ERROR says why, and the dry-run says it too.
+			r.skipOffInstance(c, refusal)
+			if r.dryRun {
+				fmt.Fprintf(r.out, "repo %d  %s/%s  (meta issues=%d prs=%d)\n\nOn a GitLab host that is not the configured GitLab instance: a real run would skip it — nothing to heal.\n",
+					c.RepoID, c.Owner, c.Name, c.MetaIssues, c.MetaPRs)
+			}
+			return nil
+		}
 		r.logger.Info("repo has no forge API to list (generic git) — nothing to heal", "repo_id", repoID)
 		return nil
 	}
@@ -417,8 +481,13 @@ func (r *gapHealRun) runFleet(ctx context.Context, after int64) error {
 		}
 		if r.dryRun {
 			for _, c := range candidates {
-				fmt.Fprintf(r.out, "repo %d  %s/%s  count_gap=%d  (meta issues=%d prs=%d)\n",
-					c.RepoID, c.Owner, c.Name, c.Gap, c.MetaIssues, c.MetaPRs)
+				refusal := ""
+				if err := r.refused(c); err != nil {
+					r.skipOffInstance(c, err)
+					refusal = "  (on a GitLab host that is not the configured GitLab instance: a real run would skip it)"
+				}
+				fmt.Fprintf(r.out, "repo %d  %s/%s  count_gap=%d  (meta issues=%d prs=%d)%s\n",
+					c.RepoID, c.Owner, c.Name, c.Gap, c.MetaIssues, c.MetaPRs, refusal)
 			}
 		} else {
 			ch := make(chan db.GapHealCandidate)
@@ -445,13 +514,20 @@ func (r *gapHealRun) runFleet(ctx context.Context, after int64) error {
 		after = candidates[len(candidates)-1].RepoID
 	}
 	if r.dryRun {
+		// The candidates a real run skips are named apart (review round 2 of
+		// 0.29.296, R2B-6): "N candidate repo(s)" read as N to heal.
+		if off := atomic.LoadInt64(&r.skippedOffInstance); off > 0 {
+			fmt.Fprintf(r.out, "\n%d candidate repo(s), %d of them off the configured GitLab instance and skipped (a real run would heal %d). Re-run without --dry-run to heal.\n",
+				processed, off, int64(processed)-off)
+			return nil
+		}
 		fmt.Fprintf(r.out, "\n%d candidate repo(s). Re-run without --dry-run to heal.\n", processed)
 		return nil
 	}
 	r.logger.Info("gap heal complete",
 		"candidates", processed, "visited", r.visited,
 		"items_filled", r.filled, "skipped_not_queued", r.skipped,
-		"failed", r.failed)
+		"skipped_off_instance", r.skippedOffInstance, "failed", r.failed)
 	if r.failed > 0 {
 		return fmt.Errorf("gap heal finished with %d failure(s) — rerun retries them (the candidate query is the resume state)", r.failed)
 	}

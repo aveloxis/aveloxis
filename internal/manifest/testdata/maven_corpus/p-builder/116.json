@@ -1,0 +1,19 @@
+{
+ "source": "p-builder",
+ "index": 116,
+ "name": "P8i in-tree BOM that is NOT a module of the build (found by nothing): import",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bom</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "MAVEN REFUSED: [ERROR] [ERROR] Some problems were encountered while processing the POMs: | [ERROR] Non-resolvable import POM: The following artifacts could not be resolved: t:bom:pom:1 (absent): prefixes: Path t/bom/1/bom-1.pom NOT allowed from central @ line 1, column 187 | [ERROR] 'dependencies.de"
+}

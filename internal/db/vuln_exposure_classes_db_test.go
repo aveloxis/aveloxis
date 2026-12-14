@@ -14,8 +14,10 @@ package db
 // (SR-17): exposurePredicateSQL.
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +90,7 @@ func TestUnpinnedFindingsAreNotExposure(t *testing.T) {
 		t.Errorf("batch stats = %+v; want 3/1/2", b)
 	}
 	// The operator digest never mails an unknown-version advisory.
-	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), "LOW", true, true)
+	items, err := store.GetNewVulnerabilityFindings(ctx, time.Now().Add(-time.Hour), time.Now().Add(time.Hour), "LOW", true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,10 +142,11 @@ func TestEveryExposureReadUsesThePredicate(t *testing.T) {
 			allowed = 3 // the two predicate spellings and unknownVersionSQL (their builder, exposureExprSQL, is in entered_exposure_db_test.go since 0.29.220)
 		}
 		if strings.HasSuffix(upsertFile, name) || strings.HasSuffix(name, upsertFile) {
-			// 0.29.166: the finding upsert's old and new class, as text held
-			// equal to exposureExprSQL by
-			// TestTheUpsertSpellsTheExposureClassesAsTheBuilderDoes.
-			allowed = 3
+			// 0.29.166: the finding upsert's old and new class, and the
+			// refused-answer update's (R7W-7), as text held equal to
+			// exposureExprSQL by
+			// TestTheFindingWritesSpellTheEntryIntoExposureAsOneRule.
+			allowed = 5
 		}
 		if strings.HasSuffix(name, "migrate.go") {
 			allowed = 1 // the v0.27.51 scope backfill
@@ -161,20 +164,119 @@ func TestEveryExposureReadUsesThePredicate(t *testing.T) {
 // batch-vs-single check compared total and critical only; the
 // unknown-version count must agree too.
 func TestStatsAgreeComparesEveryClass(t *testing.T) {
-	c := VulnClassCounts{Exposure: 3, Critical: 1, UnknownVersion: 104}
-	if !statsAgree(&RepoStats{Vulnerabilities: 3, CriticalVulns: 1, VulnsVersionUnknown: 104}, c) {
+	c := VulnClassCounts{Exposure: 3, Critical: 1, UnknownVersion: 104, MaliciousAnywhere: 2, ExploitedAnywhere: 1,
+		Self: 4, MaliciousSelf: 1, ExploitedSelf: 2,
+		Tiers: map[string]int{"malware": 1, "exploited": 1, "likely": 0, "fix_published": 1, "no_fix_published": 0}}
+	same := func() *RepoStats {
+		v := c.View()
+		return &RepoStats{Vulnerabilities: 3, CriticalVulns: 1, VulnsVersionUnknown: 104, VulnerabilityCounts: &v}
+	}
+	if !statsAgree(same(), c) {
 		t.Error("identical counts must agree")
 	}
-	for _, b := range []*RepoStats{
-		{Vulnerabilities: 2, CriticalVulns: 1, VulnsVersionUnknown: 104},
-		{Vulnerabilities: 3, CriticalVulns: 0, VulnsVersionUnknown: 104},
-		{Vulnerabilities: 3, CriticalVulns: 1, VulnsVersionUnknown: 103},
-	} {
+	// Each field, moved alone, must disagree (0.29.257: every field of the
+	// nested object too, by reflection, so a field added to the view is
+	// compared or this fails).
+	flat := []func(*RepoStats){
+		func(b *RepoStats) { b.Vulnerabilities-- },
+		func(b *RepoStats) { b.CriticalVulns-- },
+		func(b *RepoStats) { b.VulnsVersionUnknown-- },
+		func(b *RepoStats) { b.VulnerabilityCounts = nil },
+	}
+	for i, move := range flat {
+		b := same()
+		move(b)
 		if statsAgree(b, c) {
-			t.Errorf("%+v must disagree with %+v", b, c)
+			t.Errorf("flat change %d must disagree: %+v", i, b)
+		}
+	}
+	fields := reflect.TypeOf(VulnerabilityCountsView{}).NumField()
+	if fields != 11 {
+		t.Errorf("the view has %d fields; the plan names eleven (current, two sums, three own-package counts, five tiers)", fields)
+	}
+	for f := 0; f < fields; f++ {
+		b := same()
+		fv := reflect.ValueOf(b.VulnerabilityCounts).Elem().Field(f)
+		fv.SetInt(fv.Int() + 1)
+		if statsAgree(b, c) {
+			t.Errorf("a change to %s alone must disagree", reflect.TypeOf(VulnerabilityCountsView{}).Field(f).Name)
 		}
 	}
 	if statsAgree(nil, c) {
 		t.Error("a missing batch row must disagree")
+	}
+	// The identities of the view: the tiers sum to current.
+	v := c.View()
+	if v.TierMalware+v.TierExploited+v.TierLikely+v.TierFixPublished+v.TierNoFixPublished != v.Current {
+		t.Errorf("the fixture's tiers do not sum to its current: %+v", v)
+	}
+}
+
+// The batch statistics and the single-repository read over one fixture
+// with every kind of finding the nested object counts (0.29.257): they
+// share one select list, and the answer is checked against what the
+// fixture holds, not only against each other.
+func TestStatisticsCarryTheFlaggedOwnPackageAndTierCounts(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	clean := func() {
+		c := context.Background()
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE vuln_id LIKE 'PVC-%'`)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.advisories WHERE vuln_id LIKE 'PVC-%'`)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_ops.advisory_owed WHERE vuln_id LIKE 'PVC-%'`)
+	}
+	clean()
+	t.Cleanup(clean)
+	repoID := relinkRepo(t, store, "pvc-one", true)
+	empty := relinkRepo(t, store, "pvc-none", true)
+	row := func(id, kind, resolution, fixed string) *model.VulnerabilityRow {
+		purl := "pkg:npm/" + strings.ToLower(id) + "@1.0.0"
+		if resolution == "unpinned" || kind == "self" {
+			purl = "pkg:npm/" + strings.ToLower(id)
+		}
+		return &model.VulnerabilityRow{VulnID: id, PackageName: strings.ToLower(id), PackagePurl: purl, Ecosystem: "npm", Severity: "HIGH",
+			DependencyKind: kind, VersionResolution: resolution, FixedVersion: fixed}
+	}
+	if err := store.InsertVulnerabilityBatch(ctx, repoID, []*model.VulnerabilityRow{
+		row("PVC-MAL", "direct", "locked", ""),          // exposure, tier malware
+		row("PVC-EX", "direct", "locked", "2.0.0"),      // exposure, tier exploited
+		row("PVC-FIX", "transitive", "locked", "2.0.0"), // exposure, fix published
+		row("PVC-NOFIX", "direct", "locked", ""),        // exposure, no fix published
+		row("PVC-MAL-LOOSE", "direct", "unpinned", ""),  // version not determined, malicious
+		row("PVC-SELF-EX", "self", "", ""),              // own package, exploited
+		row("PVC-SELF", "self", "", ""),                 // own package
+		row("PVC-WITHDRAWN", "direct", "locked", ""),    // withdrawn: in no count
+		row("PVC-CLOSED", "direct", "locked", ""),       // closed: in no count
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET malicious = TRUE WHERE vuln_id IN ('PVC-MAL', 'PVC-MAL-LOOSE', 'PVC-WITHDRAWN', 'PVC-CLOSED')`)
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET exploited = TRUE, exploited_sources = '{kev}' WHERE vuln_id IN ('PVC-EX', 'PVC-SELF-EX')`)
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.advisories SET withdrawn_at = NOW() - interval '1 hour' WHERE vuln_id = 'PVC-WITHDRAWN'`)
+	mustExecRetry(ctx, t, store, `UPDATE aveloxis_data.repo_deps_vulnerabilities SET resolved_at = NOW() WHERE vuln_id = 'PVC-CLOSED'`)
+
+	want := VulnerabilityCountsView{Current: 4, MaliciousAnywhere: 2, ExploitedAnywhere: 1, Self: 2, MaliciousSelf: 0, ExploitedSelf: 1,
+		TierMalware: 1, TierExploited: 1, TierLikely: 0, TierFixPublished: 1, TierNoFixPublished: 1}
+	single, err := store.CountRepoVulnerabilityClasses(ctx, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if single.View() != want || single.UnknownVersion != 1 {
+		t.Errorf("the single read: %+v, version not determined %d; want %+v and 1", single.View(), single.UnknownVersion, want)
+	}
+	batch, err := store.GetRepoStatsBatch(ctx, []int64{repoID, empty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := batch[repoID]
+	if b == nil || b.VulnerabilityCounts == nil || *b.VulnerabilityCounts != want || b.Vulnerabilities != want.Current {
+		t.Errorf("the batch read: %+v; want %+v with the flat count equal to its current", b, want)
+	}
+	if !statsAgree(b, single) {
+		t.Error("the two reads disagree")
+	}
+	// A repository with no finding: the object is there, all zero.
+	if e := batch[empty]; e == nil || e.VulnerabilityCounts == nil || *e.VulnerabilityCounts != (VulnerabilityCountsView{}) {
+		t.Errorf("a repository with no finding: %+v; want the object with every count 0", e)
 	}
 }

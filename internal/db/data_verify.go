@@ -465,6 +465,7 @@ func (s *PostgresStore) postSchemaProbes(ctx context.Context, opts VerifyOptions
 	// Batch vs single stats equality (the v0.27.36/1e contract): the
 	// two vulnerability-count paths must agree row for row.
 	out = append(out, s.verifyBatchSingleAgreement(ctx, opts.Sample))
+	out = append(out, s.verifyFindingCopiesResult(ctx))
 
 	// ── Fill rates (report-only unless floors configured) ────────
 
@@ -482,8 +483,8 @@ func (s *PostgresStore) postSchemaProbes(ctx context.Context, opts VerifyOptions
 	}
 	var unknownSev, totalVulns int64
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COUNT(*) FILTER (WHERE severity = 'UNKNOWN' OR severity = ''), COUNT(*)
-		FROM aveloxis_data.repo_deps_vulnerabilities WHERE resolved_at IS NULL`).Scan(&unknownSev, &totalVulns); err != nil {
+		SELECT COUNT(*) FILTER (WHERE a.severity = 'UNKNOWN' OR a.severity = ''), COUNT(*)
+		FROM `+findingsWithAdvisorySQL+` WHERE `+liveFindingSQL).Scan(&unknownSev, &totalVulns); err != nil {
 		probeErr("severity fill (vulnerabilities)", err)
 	} else if totalVulns > 0 {
 		known := 100 * float64(totalVulns-unknownSev) / float64(totalVulns)
@@ -503,9 +504,16 @@ func (s *PostgresStore) postSchemaProbes(ctx context.Context, opts VerifyOptions
 // repos that HAVE findings — the surface where the two paths disagreed
 // before v0.27.36 (batch counted resolved + self rows).
 func (s *PostgresStore) verifyBatchSingleAgreement(ctx context.Context, sample int) VerifyResult {
+	// Two samples (0.29.257): the lowest repository ids with findings, and
+	// the lowest that hold a flagged or withdrawn finding. The first
+	// alone would compare zeros for every count that looks at a flag.
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT repo_id FROM aveloxis_data.repo_deps_vulnerabilities
-		ORDER BY repo_id LIMIT LEAST($1, 10)`, sample)
+		(SELECT DISTINCT repo_id FROM aveloxis_data.repo_deps_vulnerabilities
+		 ORDER BY repo_id LIMIT LEAST($1, 10))
+		UNION
+		(SELECT DISTINCT v.repo_id FROM `+findingsWithAdvisorySQL+`
+		 WHERE a.malicious OR a.exploited OR a.withdrawn_at IS NOT NULL
+		 ORDER BY v.repo_id LIMIT LEAST($1, 10))`, sample)
 	if err != nil {
 		return VerifyResult{Check: "batch vs single stats", Severity: "FAIL", Detail: fmt.Sprintf("probe failed: %v", err)}
 	}
@@ -538,10 +546,13 @@ func (s *PostgresStore) verifyBatchSingleAgreement(ctx context.Context, sample i
 			got := "missing"
 			if b != nil {
 				got = fmt.Sprintf("%d/%d/%d", b.Vulnerabilities, b.CriticalVulns, b.VulnsVersionUnknown)
+				if b.VulnerabilityCounts != nil {
+					got += fmt.Sprintf(" %+v", *b.VulnerabilityCounts)
+				}
 			}
 			return VerifyResult{Check: "batch vs single stats", Severity: "FAIL",
-				Detail: fmt.Sprintf("repo %d: batch says %s, single says %d/%d/%d (exposure/critical/version not determined) — the two dashboard paths disagree (the pre-v0.27.36 bug shape)",
-					id, got, single.Exposure, single.Critical, single.UnknownVersion)}
+				Detail: fmt.Sprintf("repo %d: batch says %s, single says %d/%d/%d %+v (exposure/critical/version not determined, then the flagged, own-package and tier counts) — the two dashboard paths disagree (the pre-v0.27.36 bug shape)",
+					id, got, single.Exposure, single.Critical, single.UnknownVersion, single.View())}
 		}
 	}
 	return VerifyResult{Check: "batch vs single stats", Severity: "OK", Detail: fmt.Sprintf("%d repos with findings agree on both paths", len(ids))}
@@ -551,7 +562,9 @@ func (s *PostgresStore) verifyBatchSingleAgreement(ctx context.Context, sample i
 // counts — every class, the unknown-version count included (v0.29.70 review
 // round 7). A missing row disagrees.
 func statsAgree(b *RepoStats, c VulnClassCounts) bool {
-	return b != nil && b.Vulnerabilities == c.Exposure && b.CriticalVulns == c.Critical && b.VulnsVersionUnknown == c.UnknownVersion
+	return b != nil && b.Vulnerabilities == c.Exposure && b.CriticalVulns == c.Critical && b.VulnsVersionUnknown == c.UnknownVersion &&
+		// 0.29.257: and every field of the nested object.
+		b.VulnerabilityCounts != nil && *b.VulnerabilityCounts == c.View()
 }
 
 // SortVerifyResults orders FAIL → WARN → OK (stable within severity).
@@ -622,4 +635,56 @@ func forgeAccountPageRegex() string {
 		quoted = append(quoted, regexp.QuoteMeta(seg))
 	}
 	return `^https?://[^/]+/(` + strings.Join(quoted, "|") + `)/[^/]`
+}
+
+// findingCopiesCheck names the proof for dropping the copies in the
+// battery's output.
+const findingCopiesCheck = "finding copies hold nothing the advisory store lacks"
+
+// verifyFindingCopiesResult runs the proof for dropping the copied
+// advisory columns (finding_copies_verify.go) as one finding of the
+// battery. A copy that holds a value neither the advisory nor its history
+// holds is the check's "fail" outcome and is reported as a WARN, not as a
+// FAIL of the battery: the copies are still written, a scan can write one
+// from a cached detail the store has moved past, and the release that
+// drops the columns captures such values into the history first. A FAIL
+// here would turn every release gate red for a state that release is built
+// to handle. It reads every finding, in windows.
+func (s *PostgresStore) verifyFindingCopiesResult(ctx context.Context) VerifyResult {
+	rep, err := s.VerifyFindingCopies(ctx)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && (pgErr.Code == "42P01" || pgErr.Code == "42703") {
+			return VerifyResult{Check: findingCopiesCheck, Severity: "WARN",
+				Detail: fmt.Sprintf("the advisory store is missing (%s): run `aveloxis migrate`", pgErr.Message)}
+		}
+		return VerifyResult{Check: findingCopiesCheck, Severity: "FAIL", Detail: fmt.Sprintf("probe failed: %v", err)}
+	}
+	res := findingCopiesResult(rep)
+	// Until the fill's first pass over the store has completed, seeded
+	// advisories still hold the seed's choice among the copies; the counts
+	// are then of the seed, not of the store the drop will rely on.
+	var initialDone bool
+	if err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM aveloxis_ops.program_markers
+		WHERE marker = $1 AND completed_at IS NOT NULL)`, advisoryDrainInitialMarker).Scan(&initialDone); err != nil {
+		res.Detail += fmt.Sprintf(" (whether the advisory fill's first pass has completed could not be read: %v)", err)
+	} else if !initialDone && rep.Findings > 0 {
+		res.Detail += " (the advisory fill's first pass has not completed: these counts are provisional and are not the proof for the drop)"
+	}
+	return res
+}
+
+func findingCopiesResult(rep FindingCopyReport) VerifyResult {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%d findings", rep.Findings)
+	for _, col := range FindingCopyColumns {
+		o := rep.Outcomes[col]
+		fmt.Fprintf(&b, "; %s: %d empty, %d equal, %d explained, %d fail", col, o[CopyEmpty], o[CopyEqual], o[CopyExplained], o[CopyFail])
+	}
+	if rep.Fails() == 0 {
+		return VerifyResult{Check: findingCopiesCheck, Severity: "OK", Detail: b.String()}
+	}
+	fmt.Fprintf(&b, ". %d findings have no advisory. First failures (repo_id/advisory column): %s",
+		rep.NoAdvisory, strings.Join(rep.FailSamples, ", "))
+	return VerifyResult{Check: findingCopiesCheck, Severity: "WARN", Detail: b.String()}
 }

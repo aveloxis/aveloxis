@@ -1,0 +1,26 @@
+{
+ "source": "r8-21",
+ "index": 31,
+ "name": "ze02 dep on g:x:pom; plain x managed 1; jdk profile turns it into an import of x:1",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rze02</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>2.0</version></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><jdk>[11,)</jdk></activation><dependencyManagement><dependencies><dependency><groupId>rze02</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>rze02</groupId><artifactId>bx</artifactId><type>pom</type></dependency></dependencies></project>\n",
+  "repo/rze02/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rze02</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3.0</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "rze02:bx",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

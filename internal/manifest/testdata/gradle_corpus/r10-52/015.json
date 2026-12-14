@@ -1,0 +1,32 @@
+{
+ "source": "r10-52",
+ "index": 15,
+ "name": "N N15 app/gradle.properties -> x0, 8 more links in app (9 in one call)",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app/p.properties": "v=2.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('app')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app/gradle.properties": "x0",
+  "app/x0": "x1",
+  "app/x1": "x2",
+  "app/x2": "x3",
+  "app/x3": "x4",
+  "app/x4": "x5",
+  "app/x5": "x6",
+  "app/x6": "x7",
+  "app/x7": "p.properties"
+ }
+}

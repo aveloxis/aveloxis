@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 112,
+ "name": "g23 -P id with a no-break space in maven.config",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><pv>23.0</pv></properties><profiles><profile><id>q</id><properties><pv>23.1</pv></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pv}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-P\nq\u00a0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "23.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

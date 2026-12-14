@@ -1,0 +1,21 @@
+{
+ "source": "r6-48",
+ "index": 60,
+ "name": "G G02 kotlin core plugins",
+ "files": {
+  "api/build.gradle.kts": "plugins {\n    `java-library`\n    `maven-publish`\n    jacoco\n    idea\n    `java-test-fixtures`\n}\ndependencies {\n    api(\"$group:core:$version\")\n}\n",
+  "build.gradle.kts": "allprojects { group = \"com.g2\"; version = \"2.0.0\" }\n",
+  "core/build.gradle.kts": "plugins { `java-library` }\n",
+  "settings.gradle.kts": "rootProject.name = \"g2\"\ninclude(\"core\", \"api\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "api/build.gradle.kts",
+   "module": ":api",
+   "dep": "com.g2:core",
+   "mode": "declared",
+   "tool": "2.0.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

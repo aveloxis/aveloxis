@@ -1,0 +1,21 @@
+{
+ "source": "r8-21",
+ "index": 5,
+ "name": "zc01 plain g:x:pom first, import y; default profile makes x an import",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rzc01</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type></dependency><dependency><groupId>rzc01</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>rzc01</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc01/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc01</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>31.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc01/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc01</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>31.2</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "31.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

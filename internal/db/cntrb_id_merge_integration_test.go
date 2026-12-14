@@ -157,7 +157,7 @@ func TestMergeCntrbIDCollisionsBatchEndToEnd(t *testing.T) {
 	}
 
 	// Merge.
-	merged, err := MergeCntrbIDCollisionsBatch(ctx, store, 100)
+	merged, _, err := MergeCntrbIDCollisionsBatch(ctx, store, 100)
 	if err != nil {
 		t.Fatalf("MergeCntrbIDCollisionsBatch: %v", err)
 	}

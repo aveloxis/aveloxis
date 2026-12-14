@@ -1,0 +1,36 @@
+{
+ "source": "r10-52",
+ "index": 20,
+ "name": "N N20 apply from a 7-link chain in a dir reached by a 7-link chain (15)",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply from: 'd0/s0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "dd/c.gradle": "ext.v = '2.0'\n",
+  "settings.gradle": "rootProject.name = 'r52'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "d0": "d1",
+  "d1": "d2",
+  "d2": "d3",
+  "d3": "d4",
+  "d4": "d5",
+  "d5": "d6",
+  "d6": "dd",
+  "dd/s0": "s1",
+  "dd/s1": "s2",
+  "dd/s2": "s3",
+  "dd/s3": "s4",
+  "dd/s4": "s5",
+  "dd/s5": "s6",
+  "dd/s6": "c.gradle"
+ }
+}

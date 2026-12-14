@@ -1,0 +1,28 @@
+{
+ "source": "r4-46",
+ "index": 2,
+ "name": "S3 move then include child",
+ "files": {
+  "a/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\nproject(':a').projectDir = file('x')\ninclude 'a:b'\n",
+  "x/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n",
+  "x/build.gradle": "apply plugin: 'java'\next.w = '3.0'\ndependencies {\n    implementation \"g:m:${findProperty('w') ?: '0.1'}\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  },
+  {
+   "manifest": "x/b/build.gradle",
+   "module": ":a:b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

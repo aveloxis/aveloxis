@@ -1,0 +1,21 @@
+{
+ "source": "r5-16",
+ "index": 162,
+ "name": "s02 -s through a link dir inside the clone",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-s\nlink/s.xml\n",
+  "a/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><properties><lib.version>4</lib.version></properties></profile></profiles><activeProfiles><activeProfile>s</activeProfile></activeProfiles></settings>\n",
+  "link@->": "a"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

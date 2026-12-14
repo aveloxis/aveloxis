@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 81,
+ "name": "O1 case-insensitive order",
+ "files": {
+  "B/build.gradle": "rootProject.ext.v = '2.0'\n",
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "c/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'B', 'a', 'c'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "c/build.gradle",
+   "module": ":c",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

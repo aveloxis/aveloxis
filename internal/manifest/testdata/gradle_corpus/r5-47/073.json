@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 73,
+ "name": "K K5 dollar through a char template",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval v = \"2.0\"\ndependencies {\n    implementation(\"g:m:${'$'}v\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "$v"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

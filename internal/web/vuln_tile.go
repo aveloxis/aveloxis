@@ -32,6 +32,17 @@ type vulnTile struct {
 	// the repository's lockfiles went unread at the last analysis; "" when
 	// there is nothing to caution about.
 	LockfileCaution string
+	// 0.29.257 (summary/70, 8.4): Alert is the worded alert for findings on
+	// a malicious package or a known-exploited advisory, shown before the
+	// critical count; Tiers the exposure findings by tier; SelfFlagged the
+	// line about flagged advisories against the repository's own published
+	// package. Each is "" when there is nothing to say. Alerted marks the
+	// value: it is set by the alert or by a critical finding, and the
+	// words beside it always say which.
+	Alert       string
+	Tiers       string
+	SelfFlagged string
+	Alerted     bool
 }
 
 // statUnavailable is what a tile shows when its number could not be read. A
@@ -58,6 +69,14 @@ func vulnTileOf(stats *db.RepoStats) vulnTile {
 	if (stats.Coverage == nil && stats.Vulnerabilities == 0) || (stats.Coverage != nil && stats.Coverage.CountBlank) {
 		t.Value = statBlank
 	}
+	if c := stats.VulnerabilityCounts; c != nil {
+		t.Alert = vulnclass.FlaggedAlert(c.MaliciousAnywhere, c.ExploitedAnywhere)
+		t.Tiers = vulnclass.TierCountsLine(map[vulnclass.Tier]int{
+			vulnclass.TierMalware: c.TierMalware, vulnclass.TierExploited: c.TierExploited, vulnclass.TierLikely: c.TierLikely,
+			vulnclass.TierFixPublished: c.TierFixPublished, vulnclass.TierNoFixPublished: c.TierNoFixPublished})
+		t.SelfFlagged = vulnclass.SelfFlaggedLine(c.MaliciousSelf, c.ExploitedSelf)
+	}
+	t.Alerted = t.Alert != "" || t.Critical > 0
 	return t
 }
 

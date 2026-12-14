@@ -1,0 +1,21 @@
+{
+ "source": "r5-16",
+ "index": 64,
+ "name": "c07 -Dsha1 and -Dchangelist, BOM ${revision}${sha1}${changelist}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rc07</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dsha1=.s\n-Dchangelist=-c\n",
+  "repo/rc07/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rc07</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><revision>7</revision><sha1></sha1><changelist></changelist></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}${sha1}${changelist}</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "7.s-c"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 100,
+ "name": "V V13 local map mutated",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndef versions = [m: '1.0']\nversions.m = '2.0'\ndependencies {\n    implementation \"g:m:${versions.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

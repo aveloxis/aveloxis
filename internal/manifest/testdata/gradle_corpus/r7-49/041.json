@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 41,
+ "name": "P P13 versions.m.replace leaves map",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.versions = [m: '1.0']\ndef b = versions.m.replace('1', '9')\ndependencies {\n    implementation \"g:m:${versions.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

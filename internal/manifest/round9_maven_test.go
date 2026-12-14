@@ -45,10 +45,19 @@ func TestAPomOutsideTheBuildIsNoCandidate(t *testing.T) {
 			t.Errorf("%s: the repositories were not asked", name)
 		}
 	}
-	// The neighbour: the same pom as a module of the build IS the one.
+	// The neighbour: the same pom as a module of the build. Its child names
+	// it with an empty relativePath, so Maven asks its repositories (probe
+	// PR2 of testdata/maven_corpus/p-builder) and the published pom is the
+	// parent still. (Until the stages the module was taken.)
 	got := r6Versions(t, oneBuild(map[string]string{"pom.xml": app, "local/pom.xml": fixture}), "pom.xml", src())
+	if x, y := got["g:x"], got["g:y"]; x.Version != "2.2" || y.Version != "5" {
+		t.Errorf("the parent is a module of the build and is published: g:x at %q, g:y at %q; want the published pom's 2.2 and 5", x.Version, y.Version)
+	}
+	// On no repository, the module is taken, as before the stages (Maven
+	// refuses that build).
+	got = r6Versions(t, oneBuild(map[string]string{"pom.xml": app, "local/pom.xml": fixture}), "pom.xml", &fakePoms{poms: map[string]*RemotePom{}})
 	if x, y := got["g:x"], got["g:y"]; x.Version != "1.4" || y.Version != "" {
-		t.Errorf("the parent is a module of the build: g:x at %q, g:y at %q; want the module's 1.4 and no version", x.Version, y.Version)
+		t.Errorf("the parent is a module of the build and on no repository: g:x at %q, g:y at %q; want the module's 1.4 and no version", x.Version, y.Version)
 	}
 }
 
@@ -161,11 +170,16 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 	}{
 		// Its entries over the pom's own and its imports; its import AFTER
 		// the pom's (g:z stays the first BOM's, g:w is the profile's BOM's).
-		"active by default":       {byDefault, map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
-		"no activation":           {"", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activeByDefault false":   {"<activation><activeByDefault>false</activeByDefault></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activated by a JDK":      {"<activation><jdk>[11,)</jdk></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
-		"activated by a property": {"<activation><property><name>!skip</name></property></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		"active by default":     {byDefault, map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
+		"no activation":         {"", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
+		// 0.29.277. A property that is not set activates "!skip" in the
+		// default build, as the build-tool harness saw Maven do: the profile
+		// is applied as a default one is. (Until then: 2.0, 5.0, 1.1, 3.0
+		// and none.)
+		"activated by a property": {"<activation><property><name>!skip</name></property></activation>", map[string]string{"g:x": "9", "g:own": "6.0", "g:prop": "1.2", "g:z": "3.0", "g:w": "8.0"}},
+		// A property the build is not given does not activate "skip".
+		"not activated by a property": {"<activation><property><name>skip</name></property></activation>", map[string]string{"g:x": "2.0", "g:own": "5.0", "g:prop": "1.1", "g:z": "3.0", "g:w": ""}},
 	} {
 		got := r6Versions(t, pom(profile(c.activation, inner)), "pom.xml", &r8Counting{})
 		for dep, want := range c.want {
@@ -173,6 +187,20 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 				t.Errorf("a profile %s: %s at %q (%s), want %q", name, dep, d.Version, d.VersionReason, want)
 			}
 		}
+	}
+	// 0.29.277. Which JDK builds is the machine's: what the profile would
+	// change is not determined, and no version is stored for it. What it
+	// cannot change is: g:z is the pom's own first import's, which the
+	// profile's import comes after. (Until then the profile was taken to be
+	// off: 2.0, 5.0, 1.1, 3.0 and none.)
+	got := r6Versions(t, pom(profile("<activation><jdk>[11,)</jdk></activation>", inner)), "pom.xml", &r8Counting{})
+	for _, dep := range []string{"g:x", "g:own", "g:prop", "g:w"} {
+		if d := got[dep]; d.Version != "" || d.VersionReason != model.VersionReasonProfileNotDetermined {
+			t.Errorf("a profile activated by a JDK: %s at %q (%s), want no version and %s", dep, d.Version, d.VersionReason, model.VersionReasonProfileNotDetermined)
+		}
+	}
+	if d := got["g:z"]; d.Version != "3.0" || d.VersionReason != "" {
+		t.Errorf("a profile activated by a JDK: g:z at %q (%s), want the first import's 3.0", d.Version, d.VersionReason)
 	}
 	// A module below takes the parent's model with the profile in it, and
 	// its own entry still outranks it.
@@ -182,7 +210,7 @@ func TestTheDefaultBuildsProfilesAreApplied(t *testing.T) {
 		"m/pom.xml": "<project><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>m</artifactId><dependencyManagement><dependencies>" +
 			r4dep("g", "x", "4.0") + "</dependencies></dependencyManagement><dependencies>" + r4dep("g", "x", "") + r4dep("g", "y", "") + "</dependencies></project>",
 	}
-	got := r6Versions(t, oneBuild(files), "m/pom.xml", &r8Counting{})
+	got = r6Versions(t, oneBuild(files), "m/pom.xml", &r8Counting{})
 	if x, y := got["g:x"], got["g:y"]; x.Version != "4.0" || y.Version != "9" {
 		t.Errorf("below a parent whose default profile manages g:x and g:y at 9: g:x at %q, g:y at %q; want the module's own 4.0 and the profile's 9", x.Version, y.Version)
 	}
@@ -267,10 +295,10 @@ func TestAPomsOwnPropertiesAreThoseOfTheDefaultBuild(t *testing.T) {
 		x, y, inside, other, bare string
 	}{
 		"active by default": {"<activation><activeByDefault>true</activeByDefault></activation>", "1.2", "3.3", "1.2-3.3", "1.2", "1.2"},
-		// "${only}" as written: the file's reader leaves a reference it
-		// cannot resolve for the tree, which has no value for it either.
-		"not active":            {"", "1.1", "${only}", "1.2-3.3", "1.1", "1.1"},
-		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", "1.1", "${only}", "1.2-3.3", "1.1", "1.1"},
+		// "${only}" is set by nothing the build reads: never stored as a
+		// version (mvnNeverStoreAReference; it was, as written).
+		"not active":            {"", "1.1", "", "1.2-3.3", "1.1", "1.1"},
+		"activeByDefault false": {"<activation><activeByDefault>false</activeByDefault></activation>", "1.1", "", "1.2-3.3", "1.1", "1.1"},
 	} {
 		got := map[string]string{}
 		for _, d := range ParsePomXMLVersions(pom(c.activation)) {

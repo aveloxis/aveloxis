@@ -1,0 +1,19 @@
+{
+ "source": "s1-builder",
+ "index": 41,
+ "name": "a variable of the same file",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndef libVersion = '2.0'\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

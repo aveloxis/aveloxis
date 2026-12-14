@@ -1,0 +1,27 @@
+{
+ "source": "r8-21",
+ "index": 24,
+ "name": "zt02 reactor root -t tc.xml present at root; module app sorts first",
+ "files": {
+  ".mvn/maven.config": "-t\ntc.xml\n-Dv=52.1\n",
+  "tc.xml": "<toolchains/>\n",
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>aaa</module></modules><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "aaa/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>aaa</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "aaa/pom.xml",
+   "module": "aaa",
+   "dep": "g:m",
+   "tool": "52.1"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "52.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

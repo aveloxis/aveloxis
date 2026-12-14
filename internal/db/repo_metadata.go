@@ -182,7 +182,7 @@ func (s *PostgresStore) ReposNeedingMetadataBackfill(ctx context.Context, afterR
 		limit = 500
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT repo_id, repo_owner, repo_name, platform_id
+		SELECT repo_id, repo_owner, repo_name, platform_id, repo_git
 		FROM aveloxis_data.repos
 		WHERE repo_id > $1
 		  -- Only the API-backed platforms, as GetReposForMetadataRefresh
@@ -207,7 +207,7 @@ func (s *PostgresStore) ReposNeedingMetadataBackfill(ctx context.Context, afterR
 	var out []RepoMetadataBackfillTarget
 	for rows.Next() {
 		var t RepoMetadataBackfillTarget
-		if err := rows.Scan(&t.RepoID, &t.Owner, &t.Name, &t.PlatformID); err != nil {
+		if err := rows.Scan(&t.RepoID, &t.Owner, &t.Name, &t.PlatformID, &t.GitURL); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
@@ -239,6 +239,9 @@ type RepoMetadataBackfillTarget struct {
 	Owner      string
 	Name       string
 	PlatformID int16
+	// GitURL is repo_git: the host guard (platform.GitLabRepoHostCheck,
+	// summary/77) asks a GitLab repository's host before its forge is.
+	GitURL string
 }
 
 // GetReposForMetadataRefresh pages the WHOLE forge-backed fleet
@@ -257,7 +260,7 @@ func (s *PostgresStore) GetReposForMetadataRefresh(ctx context.Context, afterRep
 		limit = 500
 	}
 	rows, err := s.pool.Query(ctx, `
-		SELECT repo_id, repo_owner, repo_name, platform_id
+		SELECT repo_id, repo_owner, repo_name, platform_id, repo_git
 		FROM aveloxis_data.repos
 		WHERE repo_id > $1
 		  AND platform_id IN (1, 2)
@@ -272,7 +275,7 @@ func (s *PostgresStore) GetReposForMetadataRefresh(ctx context.Context, afterRep
 	var out []RepoMetadataBackfillTarget
 	for rows.Next() {
 		var t RepoMetadataBackfillTarget
-		if err := rows.Scan(&t.RepoID, &t.Owner, &t.Name, &t.PlatformID); err != nil {
+		if err := rows.Scan(&t.RepoID, &t.Owner, &t.Name, &t.PlatformID, &t.GitURL); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

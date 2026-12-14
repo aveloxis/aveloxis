@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 78,
+ "name": "W O21 groovy systemProperty and test.include",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ngroup = 'org.sp'\nversion = '0.3.0'\ntest {\n    systemProperty 'project.version', version\n    systemProperties.put('app.group', group)\n    include '**/*Test.class'\n}\ndependencies {\n    testImplementation \"org.sp:sp-testkit:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'sp'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.sp:sp-testkit",
+   "mode": "declared",
+   "tool": "0.3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

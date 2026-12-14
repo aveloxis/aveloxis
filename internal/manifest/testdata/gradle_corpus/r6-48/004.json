@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 4,
+ "name": "W O05 groovy initializr-style ext set + platform + named test",
+ "files": {
+  "build.gradle": "plugins {\n    id 'java'\n}\ngroup = 'com.example'\nversion = '0.0.1-SNAPSHOT'\njava {\n    sourceCompatibility = '17'\n}\nconfigurations {\n    compileOnly {\n        extendsFrom annotationProcessor\n    }\n}\next {\n    set('springCloudVersion', \"2023.0.0\")\n}\ndependencies {\n    implementation platform(\"org.springframework.cloud:spring-cloud-dependencies:${springCloudVersion}\")\n    implementation \"com.example:shared:${version}\"\n}\ntasks.named('test') {\n    useJUnitPlatform()\n}\n",
+  "settings.gradle": "rootProject.name = 'demo'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.springframework.cloud:spring-cloud-dependencies",
+   "mode": "declared",
+   "tool": "2023.0.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "com.example:shared",
+   "mode": "declared",
+   "tool": "0.0.1-SNAPSHOT"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

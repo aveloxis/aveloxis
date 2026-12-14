@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -34,9 +35,72 @@ type fakeStore struct {
 	insertErr    error
 	closeErr     error
 	markErr      error
+	confirmed    []string
+	// The link lock (B5): held now, how often taken and released, the
+	// store calls made without it, and an error to refuse it with.
+	held     bool
+	locks    int
+	releases int
+	unlocked []string
+	lockErr  error
+	// B5R-1: what the lock's confirmation answers, and how often it was
+	// asked.
+	lostErr  error
+	confirms int
+}
+
+func (f *fakeStore) HoldRepositoryLinkLock(context.Context, int64) (model.LinkLock, error) {
+	if f.lockErr != nil {
+		return nil, f.lockErr
+	}
+	if f.held {
+		f.unlocked = append(f.unlocked, "lock taken twice")
+	}
+	f.held = true
+	f.locks++
+	return &fakeLock{f: f}, nil
+}
+
+// fakeLock is the fake store's link lock.
+type fakeLock struct {
+	f        *fakeStore
+	released bool
+}
+
+func (l *fakeLock) Confirm(context.Context) error {
+	l.f.confirms++
+	if !l.f.held {
+		return errors.New("confirmed after its release")
+	}
+	return l.f.lostErr
+}
+
+func (l *fakeLock) Release() {
+	if l.released {
+		return
+	}
+	l.released = true
+	l.f.held = false
+	l.f.releases++
+}
+
+// under records a store call made without the link lock.
+func (f *fakeStore) under(call string) {
+	if !f.held {
+		f.unlocked = append(f.unlocked, call)
+	}
+}
+
+func (f *fakeStore) ConfirmFindings(_ context.Context, _ int64, keys []string, _ map[string]time.Time) error {
+	f.under("confirm")
+	f.calls = append(f.calls, "confirm")
+	f.confirmed = append([]string{}, keys...)
+	sort.Strings(f.confirmed)
+	return nil
 }
 
 func (f *fakeStore) InsertVulnerabilityBatch(_ context.Context, _ int64, rows []*model.VulnerabilityRow) error {
+	f.under("insert")
 	f.calls = append(f.calls, "insert")
 	if f.insertErr != nil {
 		return f.insertErr
@@ -46,19 +110,28 @@ func (f *fakeStore) InsertVulnerabilityBatch(_ context.Context, _ int64, rows []
 }
 
 func (f *fakeStore) GetOpenVulnerabilityFindings(context.Context, int64) ([]model.OpenFinding, error) {
+	f.under("read open")
 	return f.open, f.openErr
 }
 
 func (f *fakeStore) GetRepoInventoryNotes(context.Context, int64) ([]model.InventoryNote, error) {
+	f.under("read notes")
 	return f.notes, f.notesErr
 }
 
 func (f *fakeStore) GetFindingsDecidedAfter(_ context.Context, _ int64, askedAt map[string]time.Time) ([]string, error) {
+	f.under("read decided")
 	f.askedFor = askedAt
 	return f.decidedAfter, f.decidedErr
 }
 
-func (f *fakeStore) MarkStaleVulnerabilitiesResolved(_ context.Context, _ int64, seen, preserve []string, selfOnly bool, reasons map[string]string, guard model.DecisionGuard) (int64, error) {
+func (f *fakeStore) MarkStaleVulnerabilitiesResolved(_ context.Context, lock model.LinkLock, _ int64, seen, preserve []string, selfOnly bool, reasons map[string]string, guard model.DecisionGuard) (int64, error) {
+	f.under("close")
+	// The close is handed the lock the link holds (R2L-3), which runs it
+	// on its own session.
+	if l, ok := lock.(*fakeLock); !ok || l.f != f || l.released {
+		f.unlocked = append(f.unlocked, "close without its lock")
+	}
 	f.calls = append(f.calls, "close")
 	f.seen, f.preserve, f.selfOnly, f.reasons, f.guard = seen, preserve, selfOnly, reasons, guard
 	if f.closeErr != nil {
@@ -68,6 +141,7 @@ func (f *fakeStore) MarkStaleVulnerabilitiesResolved(_ context.Context, _ int64,
 }
 
 func (f *fakeStore) SetVulnScanLastRun(context.Context, int64) error {
+	f.under("mark")
 	f.calls = append(f.calls, "mark")
 	return f.markErr
 }
@@ -596,4 +670,135 @@ func TestOnlyRejectedNamesIsNotScannedClean(t *testing.T) {
 	if out, _ := WithoutAnswers(context.Background(), s, 7, Universe{}); out.Marked || out.CloseErr == nil {
 		t.Errorf("notes unreadable: outcome %+v; want no mark and the error recorded", out)
 	}
+}
+
+// B5: every exit that reads or writes the store does it under the
+// repository's link lock, taken once and released before it returns; an
+// exit that touches nothing takes none; and a lock that cannot be taken
+// leaves the store untouched.
+func TestEveryLinkReadsAndWritesUnderTheRepositoryLock(t *testing.T) {
+	rows := []*model.VulnerabilityRow{finding("GHSA-1", "pkg:npm/a@1")}
+	open := []model.OpenFinding{{VulnID: "GHSA-0", Purl: "pkg:npm/a@0"}}
+	cases := []struct {
+		name  string
+		run   func(*fakeStore)
+		locks int
+	}{
+		{"nothing to scan", func(s *fakeStore) { WithoutAnswers(context.Background(), s, 7, Universe{}) }, 1},
+		{"all malformed", func(s *fakeStore) {
+			WithoutAnswers(context.Background(), s, 7, Universe{Candidates: 2, Sendable: 0})
+		}, 1},
+		{"inventory unknown", func(s *fakeStore) {
+			WithoutAnswers(context.Background(), s, 7, Universe{DependenciesUnknown: true})
+		}, 0},
+		{"nothing sendable", func(s *fakeStore) {
+			WithoutAnswers(context.Background(), s, 7, Universe{UnsendableNames: []string{"mkl"}})
+		}, 0},
+		{"asked", func(s *fakeStore) { WithoutAnswers(context.Background(), s, 7, Universe{Candidates: 1, Sendable: 1}) }, 0},
+		{"scan", func(s *fakeStore) {
+			if _, err := WithAnswers(context.Background(), s, 7, Universe{Candidates: 1, Sendable: 1}, rows); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+		{"re-link", func(s *fakeStore) {
+			s.open = []model.OpenFinding{{VulnID: "GHSA-1", Purl: "pkg:npm/a@1"}, {VulnID: "GHSA-2", Purl: "pkg:npm/a@1"}}
+			if _, err := WithAnswers(context.Background(), s, 7, Universe{Candidates: 1, Sendable: 1, Scope: map[string]bool{"npm|a": true}}, rows); err != nil {
+				t.Fatal(err)
+			}
+		}, 1},
+	}
+	for _, c := range cases {
+		s := &fakeStore{open: open}
+		c.run(s)
+		if s.locks != c.locks || s.releases != c.locks || s.held {
+			t.Errorf("%s: lock taken %d times and released %d (held at return: %v); want %d of each", c.name, s.locks, s.releases, s.held, c.locks)
+		}
+		if len(s.unlocked) > 0 {
+			t.Errorf("%s: store calls made without the link lock: %v", c.name, s.unlocked)
+		}
+	}
+
+	refused := errors.New("pool closed")
+	for _, c := range cases[:2] {
+		s := &fakeStore{open: open, lockErr: refused}
+		c.run(s)
+		if len(s.calls) > 0 || len(s.unlocked) > 0 {
+			t.Errorf("%s with the lock refused: the store was used (%v, %v)", c.name, s.calls, s.unlocked)
+		}
+	}
+	s := &fakeStore{open: open, lockErr: refused}
+	out, asked := WithoutAnswers(context.Background(), s, 7, Universe{})
+	if asked || !errors.Is(out.CloseErr, refused) || out.Marked || out.MarkErr != nil {
+		t.Errorf("nothing to scan with the lock refused: %+v asked %v; want the error as the closing failure and no mark", out, asked)
+	}
+	s = &fakeStore{open: open, lockErr: refused}
+	if _, err := WithAnswers(context.Background(), s, 7, Universe{Candidates: 1, Sendable: 1}, rows); !errors.Is(err, refused) || len(s.calls) > 0 {
+		t.Errorf("a scan with the lock refused: err %v, calls %v; want the error and nothing written", err, s.calls)
+	}
+}
+
+// B5R-1 (review round 1 of 0.29.301): every exit that closes confirms the
+// repository's lock first, and a lock that cannot be confirmed (lost with
+// its session, or unreadable) refuses the close and marks nothing; a scan
+// with answers fails with ErrLinkLockNotConfirmed, so its caller retries.
+func TestALinkClosesOnlyUnderAConfirmedLock(t *testing.T) {
+	rows := []*model.VulnerabilityRow{finding("GHSA-1", "pkg:npm/a@1")}
+	open := []model.OpenFinding{{VulnID: "GHSA-0", Purl: "pkg:npm/a@0"}}
+	lost := errors.New("connection reset by peer")
+	exits := []struct {
+		name string
+		run  func(*fakeStore) (Outcome, error)
+	}{
+		{"nothing to scan", func(s *fakeStore) (Outcome, error) {
+			out, _ := WithoutAnswers(context.Background(), s, 7, Universe{})
+			return out, nil
+		}},
+		{"all malformed", func(s *fakeStore) (Outcome, error) {
+			out, _ := WithoutAnswers(context.Background(), s, 7, Universe{Candidates: 2, Sendable: 0})
+			return out, nil
+		}},
+		{"scan", func(s *fakeStore) (Outcome, error) {
+			return WithAnswers(context.Background(), s, 7, Universe{Candidates: 1, Sendable: 1}, rows)
+		}},
+	}
+	for _, c := range exits {
+		s := &fakeStore{open: open}
+		if _, err := c.run(s); err != nil {
+			t.Fatalf("%s with the lock held: %v", c.name, err)
+		}
+		if s.confirms != 1 || !contains(s.calls, "close") {
+			t.Errorf("%s with the lock held: %d confirmations, calls %v; want one confirmation and the close", c.name, s.confirms, s.calls)
+		}
+
+		s = &fakeStore{open: open, lostErr: lost}
+		out, err := c.run(s)
+		if contains(s.calls, "close") || contains(s.calls, "mark") || out.Marked {
+			t.Errorf("%s with the lock lost: calls %v, marked %v; want neither a close nor a mark", c.name, s.calls, out.Marked)
+		}
+		if !errors.Is(out.CloseErr, ErrLinkLockNotConfirmed) || !errors.Is(out.CloseErr, lost) {
+			t.Errorf("%s with the lock lost: closing error %v; want ErrLinkLockNotConfirmed wrapping the confirmation's", c.name, out.CloseErr)
+		}
+		if c.name == "scan" && !errors.Is(err, ErrLinkLockNotConfirmed) {
+			t.Errorf("a scan with the lock lost returned %v; want ErrLinkLockNotConfirmed so the scan fails", err)
+		}
+		if s.held {
+			t.Errorf("%s with the lock lost: the lock was not released", c.name)
+		}
+	}
+	// A close with no lock at all is refused (no caller may close without one).
+	var o Outcome
+	s := &fakeStore{open: open}
+	o.closeWith(context.Background(), s, nil, 7, nil, nil, false, nil)
+	if !errors.Is(o.CloseErr, ErrLinkLockNotConfirmed) || contains(s.calls, "close") {
+		t.Errorf("a close with no lock: %v, calls %v; want it refused", o.CloseErr, s.calls)
+	}
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

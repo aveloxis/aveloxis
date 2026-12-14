@@ -1,0 +1,18 @@
+{
+ "source": "r7-20",
+ "index": 58,
+ "name": "o05 property organization.url vs field",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><organization><url>5.0</url></organization><properties><organization.url>5.9</organization.url></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${organization.url}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "5.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

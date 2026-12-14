@@ -67,7 +67,7 @@ func TestClientForRepo_NilGitHubClient(t *testing.T) {
 }
 
 func TestClientForRepo_NilGitLabClient(t *testing.T) {
-	client, owner, repo, err := ClientForRepo("https://gitlab.com/group/project", nil, nil, nil)
+	client, owner, repo, err := ClientForRepo("https://gitlab.com/group/project", defaultGitLab, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

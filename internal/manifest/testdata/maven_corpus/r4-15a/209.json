@@ -1,0 +1,28 @@
+{
+ "source": "r4-15a",
+ "index": 209,
+ "name": "c08 CI BOM module, revision+changelist, -Dchangelist= in maven.config",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}${changelist}</version><packaging>pom</packaging><modules><module>bom</module><module>lib</module><module>app</module></modules><properties><revision>1.0</revision><changelist>-SNAPSHOT</changelist></properties></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}${changelist}</version></parent><artifactId>bom</artifactId><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}${changelist}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "lib/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}${changelist}</version></parent><artifactId>lib</artifactId></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}${changelist}</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>${project.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dchangelist=\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib",
+   "tool": "1.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -97,6 +97,10 @@ func TestSBOMsPassTheOfficialValidators(t *testing.T) {
 	// The documents with vulnerability findings in them (summary/70, 4.1.4):
 	// one finding of each class an annotator decides about.
 	vRepo, vDeps, vScan, vulns := sbomVulnSeed()
+	// 0.29.251 (5.8): and the enrichment fixtures: each fill state, a
+	// malicious package, an exploited advisory, a withdrawn one, a rating
+	// with no score, a version 4 vector.
+	vulns = append(vulns, sbomEnrichmentVulns()...)
 	vCDX, err := generateCycloneDX(vRepo, vDeps, vScan, sbomSeedGraph())
 	if err != nil {
 		t.Fatal(err)

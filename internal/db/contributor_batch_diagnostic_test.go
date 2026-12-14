@@ -4,9 +4,15 @@
 package db
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // v0.20.11 (Fix G): 70 "failed to upsert contributor batch
@@ -33,18 +39,44 @@ func TestUpsertContributorBatch_CapturesPgErrorCode(t *testing.T) {
 	}
 	src := string(data)
 
-	// Locate the UpsertContributorBatch function body.
-	idx := strings.Index(src, "func (s *PostgresStore) UpsertContributorBatch(")
-	if idx < 0 {
-		t.Fatal("cannot find UpsertContributorBatch")
+	// The public wrapper must still run the implementation these pins
+	// read: its own body, comments stripped (PR #264, Copilot: a whole-file
+	// match passed with the call left in a comment and the wrapper
+	// returning nil).
+	//
+	// The whole-branch review of 0.29.315 to 0.29.320, round 2, I-5: a
+	// substring match also passed a wrapper that discarded the call's error
+	// (`_, _ = s.upsertContributorBatch(ctx, contribs, false); return nil`)
+	// and one that held the call in `if false {}`. The body, parsed, must
+	// be exactly the call's assignment and `return err`.
+	wrapper := srctest.StripGoComments(srctest.FuncBody(t, src, "func (s *PostgresStore) UpsertContributorBatch("))
+	file, perr := parser.ParseFile(token.NewFileSet(), "wrapper.go", "package db\n"+wrapper, 0)
+	if perr != nil || len(file.Decls) != 1 {
+		t.Fatalf("UpsertContributorBatch's body does not parse on its own: %v", perr)
 	}
-	// Find end via the next func declaration.
-	tail := src[idx:]
-	endRel := strings.Index(tail[1:], "\nfunc ")
-	if endRel < 0 {
-		t.Fatal("cannot find end of UpsertContributorBatch")
+	fn, isFunc := file.Decls[0].(*ast.FuncDecl)
+	if !isFunc || fn.Body == nil {
+		t.Fatal("UpsertContributorBatch is not a function with a body")
 	}
-	body := tail[:1+endRel]
+	runsImpl := false
+	if stmts := fn.Body.List; len(stmts) == 2 {
+		assign, isAssign := stmts[0].(*ast.AssignStmt)
+		ret, isReturn := stmts[1].(*ast.ReturnStmt)
+		if isAssign && isReturn && assign.Tok == token.DEFINE && len(assign.Lhs) == 2 && len(assign.Rhs) == 1 && len(ret.Results) == 1 {
+			blank, _ := assign.Lhs[0].(*ast.Ident)
+			errVar, _ := assign.Lhs[1].(*ast.Ident)
+			returned, _ := ret.Results[0].(*ast.Ident)
+			runsImpl = blank != nil && blank.Name == "_" && errVar != nil && errVar.Name != "_" &&
+				returned != nil && returned.Name == errVar.Name &&
+				types.ExprString(assign.Rhs[0]) == "s.upsertContributorBatch(ctx, contribs, false)"
+		}
+	}
+	if !runsImpl {
+		t.Fatal("UpsertContributorBatch must be exactly `_, err := s.upsertContributorBatch(ctx, contribs, false)` and `return err`: the call's error returned, so these pins read the body that runs")
+	}
+	// The implementation's body, comments stripped, so prose cannot
+	// satisfy a pin below.
+	body := srctest.StripGoComments(srctest.FuncBody(t, src, "func (s *PostgresStore) upsertContributorBatch("))
 
 	// Three diagnostic-logging signals must appear inside the
 	// function body. They can be expressed in different ways

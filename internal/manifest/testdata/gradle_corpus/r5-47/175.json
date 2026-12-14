@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 175,
+ "name": "H H6 kotlin extra plus-assign via local",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"1.0\"\nextra[\"v\"] = extra[\"v\"].toString() + \".1\"\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

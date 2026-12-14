@@ -43,7 +43,10 @@ type fakeBreadthStore struct {
 	markBatchCalls int
 	queried        bool
 	renames        []string // "cntrbID→newLogin"
-	ops            []string // "insert:<cntrbID>" / "mark:<cntrbID>" in call order
+	// renameErrFor makes RenameContributorGhLogin answer this error for a
+	// cntrb_id (the store's answers that write nothing).
+	renameErrFor map[string]error
+	ops          []string // "insert:<cntrbID>" / "mark:<cntrbID>" in call order
 
 	// getNewestErr, when set, is returned by GetNewestContributorRepoEvent —
 	// a fast way to synthesize per-contributor fetch failures (a real
@@ -91,7 +94,7 @@ func (f *fakeBreadthStore) RenameContributorGhLogin(ctx context.Context, cntrbID
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.renames = append(f.renames, cntrbID+"→"+newLogin)
-	return nil
+	return f.renameErrFor[cntrbID]
 }
 
 func (f *fakeBreadthStore) GetNewestContributorRepoEvent(ctx context.Context, cntrbID string) (time.Time, error) {

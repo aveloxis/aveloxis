@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 68,
+ "name": "p16 profile entry with a classifier the pom has without",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>16.0</version></dependency></dependencies></dependencyManagement><profiles><profile><id>a</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>16.1</version><classifier>x</classifier></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><classifier>x</classifier></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "16.0 + 16.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

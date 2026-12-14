@@ -1,0 +1,19 @@
+{
+ "source": "p-builder",
+ "index": 33,
+ "name": "P5c a child with no version of its own: ${project.version}, ${project.groupId}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>gg</groupId><artifactId>root</artifactId><version>4</version><packaging>pom</packaging><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>gg</groupId><artifactId>root</artifactId><version>4</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>a</artifactId><version>${project.version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "gg:a",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

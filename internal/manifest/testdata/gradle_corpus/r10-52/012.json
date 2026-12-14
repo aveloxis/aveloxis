@@ -1,0 +1,24 @@
+{
+ "source": "r10-52",
+ "index": 12,
+ "name": "N N12 projectDir self/self/self/app, self -> .",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app/gradle.properties": "v=2.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('self/self/self/app')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "self": "."
+ }
+}

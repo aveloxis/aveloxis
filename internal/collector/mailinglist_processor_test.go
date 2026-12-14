@@ -22,6 +22,14 @@ import (
 // fakeProcStore records the resolve+write decisions the MailingListProcessor
 // makes when draining staged messages.
 type fakeProcStore struct {
+	// epoch and deadIDs answer MergeEpoch and DeadContributorIDs; onResolve
+	// runs on each sender lookup (a test moves the epoch from it).
+	epoch   int64
+	deadIDs map[string]bool
+	// bodySenders records the contributor id each message body was written
+	// with ("" for none); afterResolve runs after each sender lookup.
+	bodySenders    []string
+	afterResolve   func()
 	stagedLists    []int64 // keyset source for ListsWithStaging (default [7])
 	drainedLists   []int64 // every rgls_id GetMailingListStagingBatch was asked for
 	refreshedRepos []int64
@@ -146,11 +154,29 @@ func (f *fakeProcStore) MarkMailingListStagingProcessed(_ context.Context, ids [
 func (f *fakeProcStore) GetPrimaryRepoForGroup(context.Context, int64) (int64, bool, error) {
 	return f.primaryRepoID, f.primaryRepoOK, nil
 }
+
+// MergeEpoch and DeadContributorIDs: the fake's merges never move the
+// epoch unless a test sets one.
+func (f *fakeProcStore) MergeEpoch(context.Context) (int64, error) { return f.epoch, nil }
+
+func (f *fakeProcStore) DeadContributorIDs(_ context.Context, ids []string) (map[string]bool, error) {
+	dead := map[string]bool{}
+	for _, id := range ids {
+		if f.deadIDs[id] {
+			dead[id] = true
+		}
+	}
+	return dead, nil
+}
+
 func (f *fakeProcStore) ResolveContributorIDByEmail(_ context.Context, email string) (string, bool, error) {
 	if f.resolveCalls == nil {
 		f.resolveCalls = map[string]int{}
 	}
 	f.resolveCalls[email]++
+	if f.afterResolve != nil {
+		defer f.afterResolve()
+	}
 	if f.resolveErr != nil {
 		return "", false, f.resolveErr
 	}
@@ -188,7 +214,12 @@ func (f *fakeProcStore) UpsertEmailMessage(ctx context.Context, em *model.EmailM
 	f.emails = append(f.emails, em)
 	return int64(len(f.emails)), nil
 }
-func (f *fakeProcStore) UpsertMailingListMessageBody(_ context.Context, _ int64, _, _, _, _ string, _ time.Time, _ *string, cleanBody, cleanRule string) (int64, error) {
+func (f *fakeProcStore) UpsertMailingListMessageBody(_ context.Context, _ int64, _, _, _, _ string, _ time.Time, cntrbID *string, cleanBody, cleanRule string) (int64, error) {
+	sender := ""
+	if cntrbID != nil {
+		sender = *cntrbID
+	}
+	f.bodySenders = append(f.bodySenders, sender)
 	f.bodies++
 	f.nextBodyID++
 	f.cleanBodies = append(f.cleanBodies, cleanBody)

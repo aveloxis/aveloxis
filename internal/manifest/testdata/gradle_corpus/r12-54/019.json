@@ -1,0 +1,31 @@
+{
+ "source": "r12-54",
+ "index": 19,
+ "name": "N N20 apply from l0: 8 links, each restarting (a/../)",
+ "files": {
+  "a/k": "",
+  "build.gradle": "apply plugin: 'java'\napply from: 'l0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r54'\n",
+  "v.gradle": "ext.v = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "l0": "a/../l1",
+  "l1": "a/../l2",
+  "l2": "a/../l3",
+  "l3": "a/../l4",
+  "l4": "a/../l5",
+  "l5": "a/../l6",
+  "l6": "a/../l7",
+  "l7": "a/../v.gradle"
+ }
+}

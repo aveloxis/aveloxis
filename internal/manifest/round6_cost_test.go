@@ -84,7 +84,7 @@ func TestALongPropertyUnderADeepChainWalksTheChainOncePerName(t *testing.T) {
 		}
 	}
 	m := w.pom.model(filepath.Join(root, filepath.FromSlash(rel(depth))))
-	if c := w.pom.context(m); len(c.chain) != depth+1 {
+	if c := effectiveForTest(w.pom, m); len(c.chain) != depth+1 {
 		t.Fatalf("the leaf's chain is %d poms, want %d (the premise)", len(c.chain), depth+1)
 	}
 }

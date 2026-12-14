@@ -133,6 +133,7 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 	// Cargo.toml of a workspace inherits from the same root, read once and
 	// never above the clone (v0.29.71).
 	walk := manifest.NewWalk(workDir, logger)
+	defer walk.Close()
 	if src != nil {
 		// v0.29.182: a Maven parent or BOM that is not in the clone is
 		// obtained from the configured Maven repositories, and stored.
@@ -153,6 +154,12 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 			return nil // one unreadable entry: skipped, the rest is walked
 		}
 		// Reject symlinks to prevent traversal attacks (see readManifestNames).
+		// filepath.Walk lstats every entry and does not descend into a
+		// link, and a link is skipped here: every path this walk hands the
+		// readers is workDir joined with real names, no link on the way
+		// (review 49, X6: so no manifest path the Gradle reader is asked
+		// for goes through a link out of the clone; its own resolver,
+		// gradle_fs.go, guards the paths a build names).
 		if info.Mode()&os.ModeSymlink != 0 {
 			return nil
 		}
@@ -172,9 +179,12 @@ func readManifestDeclarations(workDir string, opts manifest.Options, src manifes
 			// whole between two looks at the limit, and the limit was
 			// passed by the size of the file). If it is a manifest it is
 			// one that could not be read, and the rest are read.
-			// Whether it is one is asked of the roster by the file's path
-			// alone (manifest.DeclaredKind): nothing is opened.
-			kind, claimed := manifest.DeclaredKind(path, opts)
+			// Whether it is one is asked of the walk by the file's path
+			// (Walk.DeclaredKind): the file is not opened. The walk, not
+			// the roster alone, because a Gradle build file named by its
+			// settings (buildFileName, 0.29.317) is a manifest only the
+			// build's evaluation can tell.
+			kind, claimed := walk.DeclaredKind(path, opts)
 			if !claimed {
 				return nil
 			}
@@ -411,6 +421,14 @@ func readCostUnmeasured(base string) int64 {
 // the margin, rounded up to a whole number.
 func readCostFactor(path string) int64 {
 	base := filepath.Base(path)
+	if strings.HasSuffix(base, ".gradle") {
+		// Any Groovy Gradle file (a build file a settings file names,
+		// Spring's <module>.gradle; a script applied from one) is read by
+		// the build.gradle reader, and is priced as one (review of
+		// 0.29.317, F4). A Kotlin one keeps the unmeasured price, as
+		// build.gradle.kts does: no Kotlin file was measured.
+		base = "build.gradle"
+	}
 	measured, ok := readCostMeasured[base]
 	if !ok {
 		measured = readCostUnmeasured(base)
@@ -450,16 +468,43 @@ func readCost(path string, size int64) int64 {
 // about a gigabyte a second for the densest). Resident memory is the heap
 // and what the Go runtime keeps beyond it.
 func cloneFileTooLarge(path string, size int64) bool {
-	limit := cloneReadHeapLimit.Load()
-	if limit <= 0 {
-		return false
+	_, refused := cloneFileRefusal(path, size)
+	return refused
+}
+
+// cloneFileRefusal is cloneFileTooLarge's decision with the number it was
+// made by (0.29.306): for a file refused, the largest file of its format
+// the room it was refused in is enough for (readableLength of that room),
+// so that the refusal can be recorded with the file's size and that limit.
+// The limit is of the room after the collection, the one the decision was
+// taken on; it is less than the file's size, since the file's cost is more
+// than the room (0 and 0 for an empty file refused with no room left).
+func cloneFileRefusal(path string, size int64) (limit int64, refused bool) {
+	heapLimit := cloneReadHeapLimit.Load()
+	if heapLimit <= 0 {
+		return 0, false
 	}
 	cost := readCost(path, size)
-	if cost <= limit-processHeapBytes() {
-		return false
+	if cost <= heapLimit-processHeapBytes() {
+		return 0, false
 	}
 	runtime.GC()
-	return cost > limit-processHeapBytes()
+	room := heapLimit - processHeapBytes()
+	if cost <= room {
+		return 0, false
+	}
+	return readableLength(path, room), true
+}
+
+// readableLength is the largest length of the file at path whose readCost
+// fits room: readCost's inverse, rounded down, and 0 when no room is left.
+// The one rule for "how large a file of this format may be read now", used
+// by the refusal's record and by the read bound (cloneReadRoom).
+func readableLength(path string, room int64) int64 {
+	if room <= 0 {
+		return 0
+	}
+	return room / readCostFactor(path)
 }
 
 // cloneReadRoom is how many bytes of the file at path one read may take in
@@ -488,7 +533,7 @@ func cloneReadRoom(path string, size int64) int64 {
 		return room
 	}
 	// The length whose cost is the room: readCost's inverse.
-	return room / readCostFactor(path)
+	return readableLength(path, room)
 }
 
 // manifestItemLimit is the most text one item of a result may hold: a

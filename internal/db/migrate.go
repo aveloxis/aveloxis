@@ -161,9 +161,9 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 			// Two-process note (review round 1 finding 5): this runs
 			// BEFORE the migrate advisory lock below, like the 8Knot
 			// IfMissing block above it. A `migrate` (Rebuild) committing
-			// the pair while a fast-pathing serve probes it absent makes
-			// serve's CREATE fail "already exists" after the commit — one
-			// false ERROR, the view exists. Declined: the deploy ladder
+			// the supply-chain set while a fast-pathing serve probes it
+			// absent makes serve's CREATE fail "already exists" after the
+			// commit — one false ERROR, the view exists. Declined: the deploy ladder
 			// starts with `stop all`, and taking the lock here would
 			// serialize every serve start behind any running migrate.
 			_ = applySupplyChainViewMode(ctx, pg, logger) // IfMissing on the fast path: WARN only, never an error
@@ -373,11 +373,11 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 		logger.Info("8Knot materialized views not built by this migration (collection.materialized_views is off, or --skip-views was passed); `aveloxis migrate` with them enabled creates them, `aveloxis refresh-views` refreshes the data of existing ones")
 	}
 
-	// The Aveloxis-owned supply-chain pair has its own mode and never
+	// The Aveloxis-owned supply-chain set has its own mode and never
 	// rides the 8Knot switch (v0.29.61, worklist 48): --skip-views and
 	// materialized_views:false leave it alone, because it costs seconds.
 	// On the Rebuild path (`aveloxis migrate`) a failed re-create is a
-	// FAILED migrate (round 3 on v0.29.61): the pair's contract is "every
+	// FAILED migrate (round 3 on v0.29.61): the set's contract is "every
 	// migrate applies the current definition", so the exit tells the truth
 	// and the schema is not stamped over an unapplied one — unlike the
 	// 8Knot block, whose warn-only reason (hours-long batch, derived data
@@ -2972,6 +2972,93 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// release", and the first lockfile phase after the deploy writes them.
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_read_at", "TIMESTAMPTZ")
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_dependency_coverage", "lockfiles_unread_reason", "TEXT")
+	// 0.29.237 (summary/70, 5.1): the advisory store's index, seed and
+	// foreign key.
+	migrateAdvisoryStore(ctx, pg, logger, errs)
+	// Worklist §9.2: expression statistics on the contributors table, so
+	// the planner stops guessing 0.5% for COALESCE(cntrb_deleted, 0) = 0
+	// and lower(gh_login). The end of stage 10: it depends on no other step.
+	migrateContributorExpressionStatistics(ctx, pg, logger, errs)
+	// Copilot's review of PR #264: the fence of an enrichment source's load
+	// (sourceLoadTx). The table exists on every database that ran 0.29.242,
+	// so the column needs its guard (SR-8); 0 on every existing row, and
+	// the next load's claim moves it on. No index: four rows. The end of
+	// stage 10: it depends on no other step.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_source_state", "load_generation", "BIGINT NOT NULL DEFAULT 0")
+}
+
+// migrateAdvisoryStore runs the advisory store's migrate steps
+// (advisory_seed.go has each of them and the reasons for their order): the
+// findings index; the seed from the finding copies, ledgered (the ledger
+// records completion only: an interrupted seed starts again at the first
+// window, which is safe because every statement has a real arbiter and
+// none overwrites a row); the foreign key with its orphan passes.
+func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	// 0.29.238: a text cursor for a walk over a text key (the advisory
+	// drain). The table exists on every fleet since 0.29.173, so the
+	// column needs its own guard.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.program_markers", "cursor_text", "TEXT NOT NULL DEFAULT ''")
+	// 0.29.240: the stored facts. The table exists on a database that ran
+	// 0.29.237, so each column needs its own guard.
+	// relink_on joined advisory_settings at 0.29.244, four versions after
+	// the table: a database that ran a build in between has the table
+	// without it (review round 5; SR-8).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_settings", "relink_on", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// The band became nullable at the same release (a row can exist for
+	// the re-link switch before any band is stored); the same databases
+	// have it NOT NULL, and SetAdvisoryRelink's insert of a row with no band
+	// failed on every start there (C-F1, round 1 of the chunk-2 review).
+	// Idempotent: a nullable column stays so. One row, no rewrite.
+	execMigrationStep(ctx, pg, logger, errs, "v0.29.244 advisory_settings band DROP NOT NULL",
+		`ALTER TABLE aveloxis_ops.advisory_settings ALTER COLUMN likely_upper DROP NOT NULL, ALTER COLUMN likely_lower DROP NOT NULL`)
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.238's two columns (review round 1, D3): they had no guard, so a
+	// database that ran exactly 0.29.237, which creates the table without
+	// them, would have failed every drain batch on an undefined column.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_failures", "INTEGER NOT NULL DEFAULT 0")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "fetch_retry_at", "TIMESTAMPTZ")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "exploited_sources", "TEXT[] NOT NULL DEFAULT '{}'")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "likely", "BOOLEAN NOT NULL DEFAULT FALSE")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "cve_rejected", "BOOLEAN NOT NULL DEFAULT FALSE")
+	// 0.29.244: the findings' package key and its index. The column is
+	// added before the index that names it (SR-8); the index is built
+	// here, concurrently, never by the base DDL (SR-2).
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "package_key", "TEXT")
+	// 0.29.256: the scanned version, beside the key it is read with.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repo_deps_vulnerabilities", "scanned_version", "TEXT")
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_repo_deps_vulns_package_key",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_repo_deps_vulns_package_key
+		 ON aveloxis_data.repo_deps_vulnerabilities (package_key)
+		 WHERE package_key IS NOT NULL`)
+	ensureAdvisoryFindingsIndex(ctx, pg, logger, errs)
+	runOnce(ctx, pg, logger, errs, "v0.29.237 seed the advisory store from the finding copies", func(errs *[]error) {
+		seedAdvisoryStoreStep(ctx, pg, logger, errs)
+	})
+	ensureAdvisoryForeignKey(ctx, pg, logger, errs)
+	// 0.29.239: the first-fill hold starts with the deploy that seeds the
+	// store (advisory_owed.go). Started once; a later migrate finds it.
+	if err := pg.StartAdvisoryFirstFillHold(ctx); err != nil {
+		logger.Error("schema migration error", "step", "start the advisory first-fill hold", "error", err)
+		*errs = append(*errs, fmt.Errorf("start the advisory first-fill hold: %w", err))
+	}
+	// R4-4 (2026-12-02): the digest of each advisory's source statements,
+	// and its baseline for the rows that have none. The table exists on
+	// every database that ran 0.29.237, so the column needs its guard
+	// (SR-8). The fill is not ledgered: it runs at every migrate and
+	// touches only rows with no digest, which a release before this one
+	// may have created meanwhile.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.advisories", "assertions_digest", "TEXT")
+	if n, err := pg.fillAdvisoryAssertionsDigests(ctx); err != nil {
+		logger.Error("schema migration error", "step", "fill the advisories' assertion digests", "error", err)
+		*errs = append(*errs, fmt.Errorf("fill the advisories' assertion digests: %w", err))
+	} else if n > 0 {
+		logger.Info("filled the assertion digest of advisories that had none; no stamp is owed for it", "advisories", n)
+	}
+	// R7W-1 (review round 1 of 0.29.301): the clock of the digest's last
+	// run, apart from its window's end. The table exists on every database
+	// that ran 0.29.248, so the column needs its guard (SR-8). NULL until a
+	// run evaluates its window; DigestWindow reads last_sent_at then.
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.vuln_digest_state", "last_run_at", "TIMESTAMPTZ")
 }
 
 // MigrateAdvisoryLockID is the postgres advisory-lock id used by
@@ -3144,6 +3231,133 @@ func expressionIndexTableWithoutStatistics(ctx context.Context, pg *PostgresStor
 // quote_ident, and the statement took that text as it came.
 func analyzeTableSQL(schema, table string) string {
 	return `ANALYZE ` + pgx.Identifier{schema, table}.Sanitize()
+}
+
+// contributorExpressionStatistics names the extended statistics
+// migrateContributorExpressionStatistics owns on aveloxis_data.contributors,
+// in the order its steps create them.
+var contributorExpressionStatistics = []string{"contributors_deleted_expr", "contributors_gh_login_lower_expr"}
+
+// migrateContributorExpressionStatistics gives the planner statistics for two
+// expressions the contributor SQL filters and joins on (worklist §9.2).
+// Without them PostgreSQL prices `COALESCE(cntrb_deleted, 0) = 0` (in about a
+// hundred statements: contributor, resolver, mailing-list and view SQL) and
+// `lower(gh_login) = …` at its 0.5% default, however current the table's
+// statistics are: an expression has none of its own, and the planner ignores
+// the statistics of a PARTIAL index, so idx_contributors_gh_login_lower
+// (WHERE gh_login != "") gives it nothing. On a production database the
+// deleted filter was estimated at 16,730 rows where 3,351,285 pass, and the
+// contributor-retention series planned a nested loop over the whole table
+// (killed after ten minutes; 195 ms with the statistic).
+//
+// contributors_deleted_expr is the name an operator gave the same object made
+// by hand on that database: CREATE … IF NOT EXISTS keeps it as it is (the
+// object is adopted). The lower(gh_login) statistic is on the expression the
+// SQL writes, which parses the same whatever its case or table alias
+// (LOWER(c.gh_login), lower(gh_login)), and is what the planner matches.
+//
+// The table is analyzed when any of the statistics has no data yet: a new
+// object, one made by hand and never analyzed, or an ANALYZE that failed at an
+// earlier migrate — decided on the missing data, as execCreateIndexConcurrently
+// decides for an expression index, so a migrate that finds them analyzed never
+// analyzes again. The data probe reads pg_stats_ext_exprs, which shows a row's
+// statistics only to the table's owner (the migrate's role); another role reads
+// "none" and analyzes, the safe direction. An empty table never gets the data,
+// so on an empty table the ANALYZE runs at each migrate, which costs nothing.
+//
+// Locks: CREATE STATISTICS and ANALYZE take SHARE UPDATE EXCLUSIVE on the
+// table, which blocks neither reads nor writes, so collection keeps running;
+// they wait only behind autovacuum (cancelled for them unless it is a
+// wraparound vacuum), another ANALYZE or an index built CONCURRENTLY. ANALYZE
+// samples a fixed number of rows whatever the table's size.
+//
+// A failed probe, CREATE or ANALYZE is the step's error (logged, collected in
+// errs): the migrate then leaves no schema stamp and the next one walks the
+// step again.
+func migrateContributorExpressionStatistics(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	const schema, table = "aveloxis_data", "contributors"
+	var present, created []string
+	for _, name := range contributorExpressionStatistics {
+		exists, _, err := extendedStatisticsState(ctx, pg, schema, name)
+		if err != nil {
+			// SR-5: an error is not "absent". The step stops here; IF NOT
+			// EXISTS would be safe, but the log could not say what it did.
+			logger.Error("schema migration error", "step", "statistics "+name, "error", err)
+			*errs = append(*errs, fmt.Errorf("statistics %s: %w", name, err))
+			return
+		}
+		if exists {
+			present = append(present, name)
+		} else {
+			created = append(created, name)
+		}
+	}
+	before := len(*errs)
+	execMigrationStep(ctx, pg, logger, errs, "statistics contributors_deleted_expr",
+		`CREATE STATISTICS IF NOT EXISTS aveloxis_data.contributors_deleted_expr
+		 ON (COALESCE(cntrb_deleted, 0)) FROM aveloxis_data.contributors`)
+	execMigrationStep(ctx, pg, logger, errs, "statistics contributors_gh_login_lower_expr",
+		`CREATE STATISTICS IF NOT EXISTS aveloxis_data.contributors_gh_login_lower_expr
+		 ON (lower(gh_login)) FROM aveloxis_data.contributors`)
+	if len(*errs) > before {
+		return // logged by execMigrationStep; the next migrate creates and analyzes
+	}
+
+	analyzeLabel := "analyze " + schema + "." + table + " for its expression statistics"
+	analyzed := false
+	var took time.Duration
+	err := retryOnDeadlock(ctx, logger, analyzeLabel, func() error {
+		missing := false
+		for _, name := range contributorExpressionStatistics {
+			_, hasData, err := extendedStatisticsState(ctx, pg, schema, name)
+			if err != nil {
+				return err
+			}
+			missing = missing || !hasData
+		}
+		if !missing {
+			return nil
+		}
+		start := time.Now()
+		if _, err := pg.pool.Exec(ctx, analyzeTableSQL(schema, table)); err != nil {
+			return fmt.Errorf("analyze %s.%s: %w", schema, table, err)
+		}
+		analyzed, took = true, time.Since(start).Round(time.Millisecond)
+		return nil
+	})
+	if err != nil {
+		logger.Error("schema migration error", "step", analyzeLabel, "error", err)
+		*errs = append(*errs, fmt.Errorf("%s: %w", analyzeLabel, err))
+	}
+	// The effective action, once per migrate: INFO when it created or
+	// analyzed something, DEBUG when everything was already in place.
+	level := slog.LevelDebug
+	if len(created) > 0 || analyzed {
+		level = slog.LevelInfo
+	}
+	logger.Log(ctx, level, "contributor expression statistics",
+		"table", schema+"."+table, "created", created, "already_present", present,
+		"analyzed", analyzed, "analyze_duration", took)
+}
+
+// extendedStatisticsState reports whether the extended statistics object
+// schema.name exists, and whether ANALYZE has stored its expression
+// statistics. A statistics object with no data still has rows in
+// pg_stats_ext_exprs, with every statistic NULL, so the data is null_frac
+// being set. Any query failure is the caller's error (SR-5).
+func extendedStatisticsState(ctx context.Context, pg *PostgresStore, schema, name string) (exists, hasData bool, err error) {
+	err = pg.pool.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_statistic_ext s
+		               JOIN pg_namespace n ON n.oid = s.stxnamespace
+		               WHERE n.nspname = $1 AND s.stxname = $2),
+		       EXISTS (SELECT 1 FROM pg_stats_ext_exprs e
+		               WHERE e.statistics_schemaname = $1 AND e.statistics_name = $2
+		                 AND e.null_frac IS NOT NULL)`,
+		schema, name).Scan(&exists, &hasData)
+	if err != nil {
+		return false, false, fmt.Errorf("probe statistics %s.%s: %w", schema, name, err)
+	}
+	return exists, hasData, nil
 }
 
 // watchBlockers periodically polls pg_stat_activity for aveloxis
@@ -5122,9 +5336,9 @@ func consolidateRepoGroups(ctx context.Context, pg *PostgresStore, logger *slog.
 		 ON aveloxis_data.repo_groups (rg_name)`)
 }
 
-// applySupplyChainViewMode runs the supply-chain pair's block of a migrate
-// (both the full walk and serve's fast path): Rebuild re-creates both,
-// IfMissing completes the pair, the zero value builds none. IfMissing
+// applySupplyChainViewMode runs the supply-chain set's block of a migrate
+// (both the full walk and serve's fast path): Rebuild re-creates every view,
+// IfMissing completes the set, the zero value builds none. IfMissing
 // (serve) is warn-only, so derived data never blocks a start; Rebuild
 // (`aveloxis migrate`) returns the failure, so the migrate exits non-zero
 // rather than stamp over a definition it did not apply. The API aggregates

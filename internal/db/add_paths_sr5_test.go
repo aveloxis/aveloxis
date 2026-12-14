@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/platform"
 )
 
 func openSR5Store(t *testing.T) (*PostgresStore, context.Context) {
@@ -359,6 +360,9 @@ func TestAddReposToGroupClassifiesTheConfiguredInstance(t *testing.T) {
 		return platform, owner, name
 	}
 	const inst = "https://code.example.invalid"
+	// The deployment's GitLab instance is that one, for the store too: its
+	// host guard (UpsertRepo, summary/77) keeps GitLab only on it.
+	store.SetGitLabBaseURL(inst + platform.GitLabAPISuffix)
 	hinted := "https://code.example.invalid/_avrepoinst-g/p"
 	if out, err := store.AddReposToGroup(ctx, uid, gid, []string{hinted}, 0, inst); err != nil || out.Enqueued != 1 {
 		t.Fatalf("add on the configured instance = %+v, %v; want one enqueued", out, err)

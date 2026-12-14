@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 59,
+ "name": "L34 evaluationDependsOn",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\nevaluationDependsOn(':b')\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "b/build.gradle": "rootProject.ext.v = '2.0'\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 37,
+ "name": "W W16 settings gradle.beforeProject sets ext",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "v=1.0\n",
+  "settings.gradle": "rootProject.name = 'rw'\ngradle.beforeProject { p -> p.ext.v = '2.0' }\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

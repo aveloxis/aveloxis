@@ -1,0 +1,23 @@
+{
+ "source": "r10-52",
+ "index": 13,
+ "name": "N N13 gradle.properties a link to a directory",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "d/k": "",
+  "settings.gradle": "rootProject.name = 'r52'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle.properties": "d"
+ }
+}

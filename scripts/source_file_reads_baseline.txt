@@ -218,8 +218,6 @@ internal/collector/collect_uses_staged_test.go internal/collector/collector.go
 internal/collector/collection_order_test.go internal/collector/staged.go
 internal/collector/commit_daily_fold_test.go internal/collector/facade.go
 internal/collector/contributors_progress_test.go internal/collector/staged.go
-internal/collector/cvss_test.go internal/collector/cvss.go
-internal/collector/cvss_test.go internal/collector/vulnerability.go
 internal/collector/distribution/scan_complete_test.go internal/collector/distribution/scanner.go
 internal/collector/distribution/scan_complete_test.go internal/collector/distribution/worker.go
 internal/collector/distribution/scanner_short_circuit_test.go internal/collector/distribution/scanner.go
@@ -275,7 +273,6 @@ internal/collector/identity_capture_test.go internal/platform/github/graphql_pr_
 internal/collector/identity_capture_test.go internal/platform/gitlab/client.go
 internal/collector/identity_capture_test.go internal/platform/gitlab/mr_map.go
 internal/collector/libyear_registry_client_test.go internal/collector/analysis.go
-internal/collector/libyear_registry_client_test.go internal/scheduler/scheduler.go
 internal/collector/libyear_registry_test.go internal/collector/analysis.go
 internal/collector/libyear_unknown_test.go internal/collector/analysis.go
 internal/collector/license_synonyms_groundtruth_test.go internal/db/license_normalize.go
@@ -641,7 +638,6 @@ internal/db/org_url_normalize_test.go internal/db/web_store.go
 internal/db/package_exposure_store_test.go internal/db/package_exposure_store.go
 internal/db/page_cache_writers_test.go internal/collector/analysis.go
 internal/db/page_cache_writers_test.go internal/collector/lockfile_scan.go
-internal/db/page_cache_writers_test.go internal/scheduler/scheduler.go
 internal/db/perf_indexes_test.go internal/db/migrate.go
 internal/db/perf_indexes_test.go internal/db/perf_indexes.go
 internal/db/phase2_reconciliation_test.go internal/collector/prelim.go

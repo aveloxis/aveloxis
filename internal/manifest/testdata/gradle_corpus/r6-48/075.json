@@ -1,0 +1,21 @@
+{
+ "source": "r6-48",
+ "index": 75,
+ "name": "W O18 kotlin multi-line exclude named arguments",
+ "files": {
+  "build.gradle.kts": "allprojects {\n    group = \"io.ex\"\n    version = \"1.3.0\"\n}\n",
+  "core/build.gradle.kts": "plugins { `java-library` }\n",
+  "settings.gradle.kts": "rootProject.name = \"ex\"\ninclude(\"core\", \"web\")\n",
+  "web/build.gradle.kts": "plugins { `java-library` }\nconfigurations.all {\n    exclude(\n        group = \"commons-logging\",\n        module = \"commons-logging\"\n    )\n}\ndependencies {\n    implementation(\"$group:core:$version\")\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "web/build.gradle.kts",
+   "module": ":web",
+   "dep": "io.ex:core",
+   "mode": "declared",
+   "tool": "1.3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,34 @@
+{
+ "source": "r5-16",
+ "index": 173,
+ "name": "k04 file profile with an empty dependencyManagement, default manages",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>d0</module><module>d1</module><module>d2</module></modules><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1</version></dependency></dependencies></dependencyManagement><profiles><profile><id>a</id><activation><file><exists>${basedir}/k</exists></file></activation><dependencyManagement><dependencies/></dependencyManagement></profile><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>5</version></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "d0/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d0</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "d1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "d2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>d2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "d0/k": ""
+ },
+ "subjects": [
+  {
+   "manifest": "d0/pom.xml",
+   "module": "d0",
+   "dep": "g:m",
+   "tool": "1"
+  },
+  {
+   "manifest": "d1/pom.xml",
+   "module": "d1",
+   "dep": "g:m",
+   "tool": "5"
+  },
+  {
+   "manifest": "d2/pom.xml",
+   "module": "d2",
+   "dep": "g:m",
+   "tool": "5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

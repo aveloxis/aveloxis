@@ -44,7 +44,15 @@ func (s *PostgresStore) GetRepoDepsForVulnScan(ctx context.Context, repoID int64
 			COALESCE(version_source, '')
 		FROM aveloxis_data.repo_deps_libyear
 		WHERE repo_id = $1
-		ORDER BY name`, repoID)
+		-- 0.29.259: a total order. The scan gives a finding the
+		-- declared_requirement of the FIRST declaration it reads for a
+		-- package; ordered by name alone, a package declared with several
+		-- ranges got whichever the plan returned first, and two scans of
+		-- one inventory could disagree (the data test of 2026-11-26: 8
+		-- findings). The manifest's path, then the requirement and the
+		-- version, then the row's id, which decides what is left.
+		ORDER BY name, package_manager, COALESCE(manifest_path, ''), COALESCE(requirement, ''),
+		         COALESCE(current_version, ''), repo_deps_libyear_id`, repoID)
 	if err != nil {
 		return nil, err
 	}

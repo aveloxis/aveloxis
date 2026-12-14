@@ -158,10 +158,16 @@ Commits are upserted with `ON CONFLICT (repo_id, cmt_commit_hash, cmt_filename) 
 Parent-child relationships are extracted from the `%P` placeholder (space-separated parent hashes) and inserted into the `commit_parents` table.
 
 ```sql
-INSERT INTO aveloxis_data.commit_parents (cmt_id, parent_id)
-VALUES ($1, $2)
-ON CONFLICT DO NOTHING;
+INSERT INTO aveloxis_data.commit_parents (cmt_id, parent_id, tool_source, data_source)
+SELECT c.cmt_id, p.cmt_id, 'aveloxis-facade', 'git'
+FROM aveloxis_data.commits c, aveloxis_data.commits p
+WHERE c.repo_id = $1 AND c.cmt_commit_hash = $2
+  AND p.repo_id = $1 AND p.cmt_commit_hash = $3
+LIMIT 1
+ON CONFLICT (cmt_id, parent_id) DO NOTHING;
 ```
+
+The statement finds both commits by hash, so it writes a link only when both are stored. `git log` lists a child before its parent, and the walk writes 500 commits at a time. A link whose parent is in the child's own batch is written right after that batch. Any other link is kept in memory and written after the last batch, when every commit of the walk is stored (0.29.236; before it such a link was skipped without an error, and a repository's first collection stored about 98% of its links).
 
 This enables:
 

@@ -1,0 +1,24 @@
+{
+ "source": "p-builder",
+ "index": 264,
+ "name": "U3 jdk profile (off here) alone manages g:n; the pom manages g:m",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>4</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>1</version></dependency></dependencies><profiles><profile><id>j</id><activation><jdk>[1.0,1.1)</jdk></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>n</artifactId><version>5</version></dependency></dependencies></dependencyManagement></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "4"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:n",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

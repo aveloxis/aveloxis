@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 41,
+ "name": "W W20 group.replace into v",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ngroup = 'org.x'\next.v = '2.0'\ndef g2 = group.replace('org', 'com')\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

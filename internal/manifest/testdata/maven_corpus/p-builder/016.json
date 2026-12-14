@@ -1,0 +1,19 @@
+{
+ "source": "p-builder",
+ "index": 16,
+ "name": "A12b parent's active profile manages 6; child manages 3 itself",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>4</version></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>6</version></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "6"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -92,18 +93,19 @@ func TestOneStatementWritersChangeTheirRowAndNoOther(t *testing.T) {
 		return text(`SELECT string_agg(cntrb_login || ':' || (cntrb_last_enriched_at IS NOT NULL) || ':' || (cntrb_last_search_attempted_at IS NOT NULL), ',' ORDER BY cntrb_login)
 			FROM aveloxis_data.contributors WHERE cntrb_id = ANY($1::uuid[])`, []string{mine, other})
 	}
-	// A login that differs from the named one only by case is another
-	// contributor's (cntrb_login is unique as written): the mark is by the
-	// login as given (round 8: a case-folding match passed).
+	// A login that differs from the named row's only by case is another
+	// contributor's (cntrb_login is unique as written): the mark is of the
+	// row named by its id, and of no other (round 8: a case-folding match
+	// by login passed; it is by the row's id since the login rules).
 	variant := seedR6Contributor(t, store, strings.ToUpper(tag), "", nil)
 	enriched := func(id string) string {
 		return text(`SELECT (cntrb_last_enriched_at IS NOT NULL)::text FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id)
 	}
-	if err := store.MarkContributorEnriched(ctx, tag); err != nil {
+	if err := store.MarkContributorEnriched(ctx, mine); err != nil {
 		t.Fatal(err)
 	}
 	if got := stamps(); got != tag+":true:false,"+tag+"-other:false:false" {
-		t.Errorf("after the enrichment mark: %q; want it on the named login alone", got)
+		t.Errorf("after the enrichment mark: %q; want it on the named row alone", got)
 	}
 	if got := enriched(variant); got != "false" {
 		t.Errorf("the contributor whose login differs only by case was marked enriched (%s)", got)
@@ -148,7 +150,7 @@ func TestOneStatementWritersChangeTheirRowAndNoOther(t *testing.T) {
 	// commits): that row is the other repository's.
 	fork, _, _ := pathsRepo(t, store, "r9-commit-neighbour", "aveloxis_data.commits")
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.commits (repo_id, cmt_commit_hash, cmt_filename, cmt_author_platform_username) VALUES ($1, 'h1', 'a.go', '')`, fork)
-	if err := store.SetCommitAuthorLogin(ctx, repoID, "h1", "octo"); err != nil {
+	if err := store.SetCommitAuthorLogin(ctx, repoID, "h1", "octo", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := text(`SELECT COALESCE(cmt_author_platform_username, '') FROM aveloxis_data.commits WHERE repo_id = $1`, fork); got != "" {
@@ -283,7 +285,10 @@ func TestUpsertContributorFullUpdatesTheRowThatHasTheLogin(t *testing.T) {
 	seedR6Contributor(t, store, login+"-earlier", "", nil)
 	have := seedR6Contributor(t, store, login, "", nil)
 	bystanders := r9Bystanders(t, store, login)
-	created, id, err := store.UpsertContributorFull(ctx, "0100000a-0000-0000-0000-000000000006", login, uid, login+"@example.org")
+	// The id is the account's derived id, as both callers send it (0.29.309,
+	// IS-3: the store refuses any other id with a number). No row is at it.
+	ownRow := GithubUUID(uid).String()
+	created, id, err := store.UpsertContributorFull(ctx, ownRow, login, uid, login+"@example.org")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,8 +309,23 @@ func TestUpsertContributorFullUpdatesTheRowThatHasTheLogin(t *testing.T) {
 	// another address: gh_user_id and cntrb_canonical are filled when
 	// empty and never replaced (SR-6: an identity is not rewritten by a
 	// later, possibly mistaken, resolution).
-	if _, id, err := store.UpsertContributorFull(ctx, "0100000a-0000-0000-0000-000000000007", login, uid+1, "another@example.org"); err != nil || id != have {
-		t.Fatalf("the second meeting: id %s, %v", id, err)
+	//
+	// Since the login rules the row is not written at all for ANOTHER GitHub
+	// user id: a login is not an identity, and the account with that other
+	// id gets the row at the id the caller derived for it, with no
+	// cntrb_login (the login is the first row's).
+	otherAccountsRow := GithubUUID(uid + 1).String()
+	t.Cleanup(func() {
+		for _, table := range []string{"contributor_identities", "contributor_login_history", "contributors_aliases", "contributors"} {
+			cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.`+table+` WHERE cntrb_id = $1::uuid`, otherAccountsRow)
+		}
+	})
+	if created, id, err := store.UpsertContributorFull(ctx, otherAccountsRow, login, uid+1, "another@example.org"); err != nil || id != otherAccountsRow || !created {
+		t.Fatalf("the second meeting, with another GitHub user id: created %v, id %s, %v; want that account's own row, %s", created, id, err, otherAccountsRow)
+	}
+	var otherLogin string
+	if err := store.pool.QueryRow(ctx, `SELECT cntrb_login FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, otherAccountsRow).Scan(&otherLogin); err != nil || otherLogin != "" {
+		t.Errorf("the other account's row has cntrb_login %q (%v), want it empty", otherLogin, err)
 	}
 	if err := store.pool.QueryRow(ctx, `SELECT COALESCE(gh_user_id, 0), COALESCE(cntrb_canonical, '') FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, have).Scan(&gh, &canonical); err != nil {
 		t.Fatal(err)
@@ -313,10 +333,16 @@ func TestUpsertContributorFullUpdatesTheRowThatHasTheLogin(t *testing.T) {
 	if gh != uid || canonical != login+"@example.org" {
 		t.Errorf("after a second meeting with other values: gh_user_id %d (want the established %d), canonical %q (want the established one)", gh, uid, canonical)
 	}
-	// And met under its OWN id (the row found by id): that row's update is
-	// by id too.
-	if _, id, err := store.UpsertContributorFull(ctx, have, login, uid, login+"@example.org"); err != nil || id != have {
-		t.Fatalf("met under its own id: id %s, %v", id, err)
+	// And met again under the account's id, which the caller derives
+	// (0.29.309, IS-3: the store refuses any other id with a number; the
+	// row's own random id was sent here before): the row is found by the
+	// account's identity row, which the first meeting put on it, and that
+	// row's update is by id too.
+	if _, id, err := store.UpsertContributorFull(ctx, ownRow, login, uid, login+"@example.org"); err != nil || id != have {
+		t.Fatalf("met again under the account's id: id %s, %v; want the row the account lives on, %s", id, err, have)
+	}
+	if _, _, err := store.UpsertContributorFull(ctx, have, login, uid, login+"@example.org"); !errors.Is(err, ErrContributorIDNotTheAccounts) {
+		t.Errorf("the row's own random id with the account's number: %v, want ErrContributorIDNotTheAccounts", err)
 	}
 	bystanders()
 }
@@ -333,10 +359,17 @@ func TestUpsertContributorFullConflictArmKeepsTheStoredGitHubID(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	n := time.Now().UnixNano()
-	id := fmt.Sprintf("01000000-0000-4000-8000-%012x", n&0xffffffffffff)
+	// The incoming account's number and its derived id, as both callers
+	// send them (0.29.309, IS-3: the store refuses any other id with a
+	// number). The first session's row is at that id with another stored
+	// number (111).
+	incoming := n%1_000_000_000 + 7_000_000_000
+	id := GithubUUID(incoming).String()
 	login := fmt.Sprintf("r9-ucf-%d", n)
 	t.Cleanup(func() {
-		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id)
+		for _, table := range []string{"contributor_identities", "contributor_login_history", "contributors_aliases", "contributors"} {
+			cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.`+table+` WHERE cntrb_id = $1::uuid`, id)
+		}
 	})
 	first, err := store.pool.Begin(ctx)
 	if err != nil {
@@ -348,7 +381,7 @@ func TestUpsertContributorFullConflictArmKeepsTheStoredGitHubID(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, _, err := store.UpsertContributorFull(ctx, id, login, 222, "r9@example.com")
+		_, _, err := store.UpsertContributorFull(ctx, id, login, incoming, "r9@example.com")
 		done <- err
 	}()
 	// Until the function's INSERT waits on the first session's row.

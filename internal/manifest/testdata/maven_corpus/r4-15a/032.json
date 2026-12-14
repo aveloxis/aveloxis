@@ -1,0 +1,27 @@
+{
+ "source": "r4-15a",
+ "index": 32,
+ "name": "a33 realistic maven.config, CRLF",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>lib</module><module>app</module></modules><properties><revision>0-SNAPSHOT</revision></properties></project>\n",
+  "lib/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>lib</artifactId></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-B\r\n-ntp\r\n-T1C\r\n-DskipTests\r\n-Drevision=1.2.3\r\n--fail-at-end\r\n-e\r\n-Dstyle.color=always\r\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1.2.3"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib",
+   "tool": "1.2.3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -55,8 +55,8 @@ func (l *recLog) has(s string) bool         { return strings.Contains(strings.Jo
 func TestPackageKeyFillLoopWalksBothTablesToDone(t *testing.T) {
 	f := &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 2, db.PackageKeyFillLockfile: 0}}
 	log := &recLog{}
-	runPackageKeyFill(context.Background(), f, log, 250, time.Millisecond)
-	want := []string{"repo_deps_libyear/250", "repo_deps_libyear/250", "repo_deps_libyear/250", "repo_lockfile_packages/250"}
+	runPackageKeyFill(context.Background(), f, log, 250, time.Millisecond, nil)
+	want := []string{"repo_deps_libyear/250", "repo_deps_libyear/250", "repo_deps_libyear/250", "repo_lockfile_packages/250", "repo_deps_vulnerabilities/250"}
 	if strings.Join(f.calls, ",") != strings.Join(want, ",") {
 		t.Errorf("steps = %v, want %v", f.calls, want)
 	}
@@ -65,11 +65,37 @@ func TestPackageKeyFillLoopWalksBothTablesToDone(t *testing.T) {
 	}
 }
 
+// The completion callback (0.29.253) is called once when the run reaches
+// the end of every table, also when an earlier run did the work, and not
+// after a failed step, a shutdown or with the fill off.
+func TestPackageKeyFillLoopReportsCompletion(t *testing.T) {
+	called := 0
+	done := func() { called++ }
+	f := &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 2}}
+	runPackageKeyFill(context.Background(), f, &recLog{}, 250, time.Millisecond, done)
+	if called != 1 {
+		t.Errorf("a run that filled a table: called %d times, want 1", called)
+	}
+	called = 0
+	runPackageKeyFill(context.Background(), &fakeKeyFill{left: map[db.PackageKeyFillTable]int{}}, &recLog{}, 250, time.Millisecond, done)
+	if called != 1 {
+		t.Errorf("a run that found every fill complete: called %d times, want 1 (the views may still be older than the fills)", called)
+	}
+	called = 0
+	runPackageKeyFill(context.Background(), &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 5}, failAt: 2}, &recLog{}, 10, time.Millisecond, done)
+	runPackageKeyFill(context.Background(), &fakeKeyFill{left: map[db.PackageKeyFillTable]int{}}, &recLog{}, 0, time.Millisecond, done)
+	ctx, cancel := context.WithCancel(context.Background())
+	runPackageKeyFill(ctx, &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 5}, cancel: cancel}, &recLog{}, 10, time.Millisecond, done)
+	if called != 0 {
+		t.Errorf("after a failed step, with the fill off, and on shutdown: called %d times, want 0", called)
+	}
+}
+
 // 0 turns it off: no step is taken.
 func TestPackageKeyFillLoopOff(t *testing.T) {
 	f := &fakeKeyFill{left: map[db.PackageKeyFillTable]int{}}
 	log := &recLog{}
-	runPackageKeyFill(context.Background(), f, log, 0, time.Millisecond)
+	runPackageKeyFill(context.Background(), f, log, 0, time.Millisecond, nil)
 	if len(f.calls) != 0 || !log.has("is off") {
 		t.Errorf("calls %v, log %v; want no step and the 'off' line", f.calls, log.lines)
 	}
@@ -79,7 +105,7 @@ func TestPackageKeyFillLoopOff(t *testing.T) {
 func TestPackageKeyFillLoopStopsOnFailureAndShutdown(t *testing.T) {
 	f := &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 5}, failAt: 2}
 	log := &recLog{}
-	runPackageKeyFill(context.Background(), f, log, 10, time.Millisecond)
+	runPackageKeyFill(context.Background(), f, log, 10, time.Millisecond, nil)
 	if len(f.calls) != 2 || !log.has("WARN package-key fill: a step failed") {
 		t.Errorf("after a failed step: calls %v, log %v; want the run to end there with one WARN", f.calls, log.lines)
 	}
@@ -87,7 +113,7 @@ func TestPackageKeyFillLoopStopsOnFailureAndShutdown(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	f = &fakeKeyFill{left: map[db.PackageKeyFillTable]int{db.PackageKeyFillInventory: 5}, cancel: cancel}
 	log = &recLog{}
-	runPackageKeyFill(ctx, f, log, 10, time.Millisecond)
+	runPackageKeyFill(ctx, f, log, 10, time.Millisecond, nil)
 	if len(f.calls) != 2 || len(log.lines) != 0 {
 		t.Errorf("on shutdown: calls %v, log %v; want the run to end with no line (shutdown is not a failure)", f.calls, log.lines)
 	}
@@ -107,13 +133,13 @@ func TestPackageKeyFillRowsFromTheConfigFile(t *testing.T) {
 			t.Fatal(err)
 		}
 		f, log := &fakeKeyFill{left: map[db.PackageKeyFillTable]int{}}, &recLog{}
-		runPackageKeyFill(context.Background(), f, log, cfg.Collection.PackageKeyFillRowsOrDefault(), time.Millisecond)
+		runPackageKeyFill(context.Background(), f, log, cfg.Collection.PackageKeyFillRowsOrDefault(), time.Millisecond, nil)
 		return f, log
 	}
-	if f, _ := run(`"package_key_fill_rows": 37`); len(f.calls) != 2 || f.calls[0] != "repo_deps_libyear/37" {
+	if f, _ := run(`"package_key_fill_rows": 37`); len(f.calls) != len(db.PackageKeyFillTables) || f.calls[0] != "repo_deps_libyear/37" {
 		t.Errorf("37 rows: steps %v", f.calls)
 	}
-	if f, _ := run(``); len(f.calls) != 2 || f.calls[0] != fmt.Sprintf("repo_deps_libyear/%d", config.DefaultPackageKeyFillRows) {
+	if f, _ := run(``); len(f.calls) != len(db.PackageKeyFillTables) || f.calls[0] != fmt.Sprintf("repo_deps_libyear/%d", config.DefaultPackageKeyFillRows) {
 		t.Errorf("the default: steps %v", f.calls)
 	}
 	if f, log := run(`"package_key_fill_rows": 0`); len(f.calls) != 0 || !log.has("is off") {

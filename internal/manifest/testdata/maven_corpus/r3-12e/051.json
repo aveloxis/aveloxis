@@ -1,0 +1,19 @@
+{
+ "source": "r3-12e",
+ "index": 51,
+ "name": "MR-new junit-bom imported from the repository; maven.config -DskipTests",
+ "files": {
+  ".mvn/maven.config": "-DskipTests\n",
+  "pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003cdependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eorg.junit\u003c/groupId\u003e\u003cartifactId\u003ejunit-bom\u003c/artifactId\u003e\u003cversion\u003e5.10.2\u003c/version\u003e\u003ctype\u003epom\u003c/type\u003e\u003cscope\u003eimport\u003c/scope\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/dependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eorg.junit.jupiter\u003c/groupId\u003e\u003cartifactId\u003ejunit-jupiter-api\u003c/artifactId\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/project\u003e\n"
+ },
+ "remote": "new",
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "org.junit.jupiter:junit-jupiter-api",
+   "tool": "5.10.2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)"
+}

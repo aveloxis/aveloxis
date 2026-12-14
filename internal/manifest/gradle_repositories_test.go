@@ -16,6 +16,7 @@ import (
 func TestGradleRepositoriesAreRecordedAndClassified(t *testing.T) {
 	root := gradleClone(t, map[string]string{
 		"settings.gradle": `
+include 'app'
 pluginManagement {
     repositories {
         gradlePluginPortal()

@@ -187,9 +187,7 @@ func TestABioconductorPackageIsScannedEndToEnd(t *testing.T) {
 // advisory yet (2026-11-19), so the same question form is asked of CRAN,
 // where it has: OSV matches the version sent with a name and an ecosystem.
 func TestLiveOSVMatchesAVersionSentWithAName(t *testing.T) {
-	if os.Getenv("AVELOXIS_TEST_NETWORK") != "1" {
-		t.Skip("AVELOXIS_TEST_NETWORK not set")
-	}
+	skipUnlessNetwork(t) // also installs the real address rule: OSV is under it since 0.29.243
 	named := func(version string) model.VulnScanTarget {
 		return model.VulnScanTarget{OSVQueryName: "commonmark", OSVQueryEcosystem: "CRAN", OSVQueryVersion: version}
 	}

@@ -211,9 +211,9 @@ func (s *PostgresStore) ContributorActivity(ctx context.Context, cntrbID string,
 		Repos:   []ActivityRepo{},
 	}
 	if err := s.pool.QueryRow(ctx, `
-		SELECT COALESCE(NULLIF(cntrb_login, ''), gh_login, gl_username, ''), gh_history_backfilled_at
-		FROM aveloxis_data.contributors
-		WHERE cntrb_id = $1::uuid AND COALESCE(cntrb_deleted, 0) = 0`,
+		SELECT `+contributorDisplayLoginSQL+`, c.gh_history_backfilled_at
+		FROM aveloxis_data.contributors c
+		WHERE c.cntrb_id = $1::uuid AND COALESCE(c.cntrb_deleted, 0) = 0`,
 		cntrbID).Scan(&view.Login, &view.BackfilledAt); err != nil {
 		return nil, fmt.Errorf("ContributorActivity contributor lookup: %w", err)
 	}

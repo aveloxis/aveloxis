@@ -1,0 +1,28 @@
+{
+ "source": "r7-20",
+ "index": 71,
+ "name": "i25 two base imports; profile replaces the SECOND; first still wins (fixed)",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>ba</module><module>bb</module><module>bb2</module><module>app</module></modules></project>\n",
+  "ba/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>25.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bb/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>25.2</version></dependency></dependencies></dependencyManagement></project>\n",
+  "bb2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>bb</artifactId><version>2</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>25.3</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>25.4</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>ba</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>t</groupId><artifactId>bb</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bb</artifactId><version>2</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "25.1"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:n",
+   "tool": "25.4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

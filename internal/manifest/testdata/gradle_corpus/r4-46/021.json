@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 21,
+ "name": "P6 unicode escape and escaped key",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "v=1\\u002e4\nw\\ x=9.9\n",
+  "settings.gradle": "rootProject.name = 'rv'\n\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.4"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

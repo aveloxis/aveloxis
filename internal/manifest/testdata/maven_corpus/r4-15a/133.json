@@ -1,0 +1,19 @@
+{
+ "source": "r4-15a",
+ "index": 133,
+ "name": "b25 -D with a value holding '='",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies><properties><lib.version>1</lib.version></properties></project>\n",
+  ".mvn/maven.config": "-Dlib.version=1=2\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1=2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

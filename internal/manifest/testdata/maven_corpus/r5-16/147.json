@@ -1,0 +1,20 @@
+{
+ "source": "r5-16",
+ "index": 147,
+ "name": "e33 settings activeProfile id written with &eacute;",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-s\n.mvn/s.xml\n",
+  ".mvn/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s&eacute;</id><properties><lib.version>3</lib.version></properties></profile></profiles><activeProfiles><activeProfile>s&#233;</activeProfile></activeProfiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

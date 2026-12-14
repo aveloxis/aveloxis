@@ -1,0 +1,26 @@
+{
+ "source": "r7-20",
+ "index": 79,
+ "name": "o10 mid org name only cuts the url",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><organization><url>10.0</url></organization><modules><module>mid</module></modules></project>\n",
+  "mid/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version><relativePath>../pom.xml</relativePath></parent><artifactId>mid</artifactId><packaging>pom</packaging><organization><name>n</name></organization><modules><module>../app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>mid</artifactId><version>1</version><relativePath>../mid/pom.xml</relativePath></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${project.organization.url}</version></dependency></dependencies><dependencies><dependency><groupId>g</groupId><artifactId>n</artifactId><version>10.5</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:n",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

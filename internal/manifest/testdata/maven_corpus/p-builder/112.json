@@ -1,0 +1,21 @@
+{
+ "source": "p-builder",
+ "index": 112,
+ "name": "F2n fetched BOM, profile -P!d against its default profile",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file:///private/tmp/claude-501/-Users-sean-github-aveloxis-aveloxis/3e2c35f7-a961-47e3-9880-251c09df2b5e/scratchpad/par/mvn1-probes/trees/F2n_fetched_BOM__profile_-P_d_against_its_default_profile/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>r</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-P!d\n",
+  "repo/r/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>r</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><lib.version>5</lib.version></properties></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

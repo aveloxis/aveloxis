@@ -1,0 +1,32 @@
+{
+ "source": "r10-40",
+ "index": 56,
+ "name": "k01 shared x DEF 2.0, y 3.0; t1 -Py, t2 none (same text, states differ)",
+ "files": {
+  "c/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>c</artifactId><version>1</version><packaging>pom</packaging><properties><v>1.0</v></properties></project>\n",
+  "t1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r1</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m1</module><module>../z</module></modules></project>\n",
+  "t2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r2</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m2</module><module>../z</module></modules></project>\n",
+  "m1/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d1</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "m2/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>m2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d2</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "z/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../c/pom.xml</relativePath></parent><artifactId>z</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>dz</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "t1/.mvn/maven.config": "-s\n../shared/s.xml\n-Py\n",
+  "t2/.mvn/maven.config": "-s\n../shared/s.xml\n",
+  "shared/s.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>x</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>2.0</v></properties></profile><profile><id>y</id><properties><v>3.0</v></properties></profile></profiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "m1/pom.xml",
+   "module": "m1",
+   "dep": "g:d1",
+   "tool": "3.0"
+  },
+  {
+   "manifest": "m2/pom.xml",
+   "module": "m2",
+   "dep": "g:d2",
+   "tool": "2.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

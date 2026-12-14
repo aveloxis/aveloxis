@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 113,
+ "name": "g24 activation property value with a trailing tab",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><pv>24.0</pv></properties><profiles><profile><id>q</id><activation><property><name>k</name><value>x\t</value></property></activation><properties><pv>24.1</pv></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pv}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dk=x\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "24.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

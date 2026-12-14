@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 96,
+ "name": "V V9 map put",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.versions = [m: '1.0']\nversions.put('m', '2.0')\ndependencies {\n    implementation \"g:m:${versions.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

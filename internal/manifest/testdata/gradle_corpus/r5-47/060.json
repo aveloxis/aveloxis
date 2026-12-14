@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 60,
+ "name": "B B9 integer zero",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.flag = 0\next.v = flag ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

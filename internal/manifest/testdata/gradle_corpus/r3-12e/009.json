@@ -1,0 +1,25 @@
+{
+ "source": "r3-12e",
+ "index": 9,
+ "name": "GE14 samples/app own build (root includes ':app'); both apply $rootDir/versions.gradle",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "apply from: \"$rootDir/versions.gradle\"\n",
+  "samples/app/build.gradle": "plugins { id 'java' }\napply from: \"$rootDir/versions.gradle\"\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "samples/app/settings.gradle": "rootProject.name = 'sample'\n",
+  "samples/app/versions.gradle": "ext.libVersion = '3.0'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "in": "samples/app",
+ "subjects": [
+  {
+   "manifest": "samples/app/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

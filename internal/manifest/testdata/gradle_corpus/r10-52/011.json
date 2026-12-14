@@ -1,0 +1,28 @@
+{
+ "source": "r10-52",
+ "index": 11,
+ "name": "N N11 projectDir q -> r/../app, r -> x/y (dotdot after a link in a target)",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "app/gradle.properties": "v=3.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('q')\n",
+  "x/app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x/app/gradle.properties": "v=2.0\n",
+  "x/y/k": ""
+ },
+ "subjects": [
+  {
+   "manifest": "x/app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "q": "r/../app",
+  "r": "x/y"
+ }
+}

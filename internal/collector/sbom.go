@@ -292,7 +292,13 @@ func coverageMarker(v *vulnclass.CoverageView) []cdxProperty {
 	if u := v.LockfilesUnread; u != nil {
 		out = append(out, cdxProperty{Name: "lockfiles_unread_reason", Value: u.Reason})
 		// Some lockfiles too large, the others read at this analysis: no
-		// one date is true of the rows, so none is given (0.29.216).
+		// one date is true of the rows, so none is given (0.29.216). A
+		// snapshot refused for its rows (model.LockfileUnreadRowsOverLimit,
+		// 0.29.306; lockfiles_too_large until then, and so dateless) stored
+		// nothing, and is dated as for any other reason: by the last reading
+		// that completed (or, when none is recorded, by when the stored rows
+		// were written); after a lockfiles_too_large reading some stored rows
+		// are newer than that date.
 		if u.LastReadAt != nil && u.Reason != model.LockfileUnreadTooLarge {
 			out = append(out, cdxProperty{Name: "lockfiles_last_read_at", Value: u.LastReadAt.UTC().Format(time.RFC3339)})
 		}

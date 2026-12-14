@@ -1,0 +1,20 @@
+{
+ "source": "r7-20",
+ "index": 30,
+ "name": "j01 jvm.config backslash word then -version",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Dz=a\\\\b -version\n",
+  ".mvn/maven.config": "-Dv=1.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

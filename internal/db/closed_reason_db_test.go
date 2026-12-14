@@ -64,7 +64,7 @@ func TestClosingStampsTheReason(t *testing.T) {
 		// A reason offered for a finding that does NOT close is not applied.
 		"GHSA-d|pkg:npm/kept@1.0.0": model.ClosedUnsendable,
 	}
-	n, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, []string{"GHSA-d|pkg:npm/kept@1.0.0"}, nil, false, reasons, model.DecisionGuard{})
+	n, err := closeStaleUnderLock(ctx, t, store, repoID, []string{"GHSA-d|pkg:npm/kept@1.0.0"}, nil, false, reasons, model.DecisionGuard{})
 	if err != nil || n != 3 {
 		t.Fatalf("closed %d, err %v; want 3", n, err)
 	}
@@ -99,7 +99,7 @@ func TestClosingStampsTheReason(t *testing.T) {
 	}
 
 	// A reason that is not one of the six is refused, and nothing closes.
-	if _, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, nil, nil, false, map[string]string{"GHSA-d|pkg:npm/kept@1.0.0": "fixed"}, model.DecisionGuard{}); err == nil {
+	if _, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, map[string]string{"GHSA-d|pkg:npm/kept@1.0.0": "fixed"}, model.DecisionGuard{}); err == nil {
 		t.Error("an unknown reason must be refused")
 	}
 	if closedReasons(t, store, ctx, repoID)["GHSA-d|pkg:npm/kept@1.0.0"] != "OPEN" {
@@ -119,7 +119,7 @@ func TestGetOpenVulnerabilityFindings(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.MarkStaleVulnerabilitiesResolved(ctx, repoID, []string{"GHSA-a|pkg:npm/a@1.0.0", "GHSA-b|pkg:pypi/b"}, nil, false, nil, model.DecisionGuard{}); err != nil {
+	if _, err := closeStaleUnderLock(ctx, t, store, repoID, []string{"GHSA-a|pkg:npm/a@1.0.0", "GHSA-b|pkg:pypi/b"}, nil, false, nil, model.DecisionGuard{}); err != nil {
 		t.Fatal(err)
 	}
 	open, err := store.GetOpenVulnerabilityFindings(ctx, repoID)

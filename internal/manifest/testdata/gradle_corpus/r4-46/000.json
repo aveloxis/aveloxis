@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 0,
+ "name": "S1 rootProject.projectDir moved",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "core/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "core/gradle.properties": "v=2.0\n",
+  "gradle.properties": "v=1.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\nrootProject.projectDir = file('core')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  },
+  {
+   "manifest": "core/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

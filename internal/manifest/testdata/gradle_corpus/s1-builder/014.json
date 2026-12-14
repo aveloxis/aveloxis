@@ -1,0 +1,21 @@
+{
+ "source": "s1-builder",
+ "index": 14,
+ "name": "a script applied inside subprojects assigns the name under a condition that does not hold",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    ext.libVersion = '4.0'\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "if (project.hasProperty('zzNo')) {\n    ext.libVersion = '2.0'\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

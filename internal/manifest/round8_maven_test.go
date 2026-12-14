@@ -37,11 +37,17 @@ func r8Module(parentGAV [3]string, relativePath, management, deps string) string
 		"<artifactId>m</artifactId><dependencyManagement><dependencies>" + management + "</dependencies></dependencyManagement><dependencies>" + deps + "</dependencies></project>"
 }
 
-// A parent that is in the build is the parent, wherever it stands: Maven
-// finds a module's parent among the poms of the build by its coordinates
-// when relativePath does not lead to it (R8-2). It was looked for at
-// relativePath alone and otherwise asked of a repository, which answered
-// "not found" (a release) or was never asked (a snapshot).
+// A parent that is NOT at the place its child names. Maven 3.10.0 asks its
+// repositories for it and never the build (probes PR1 to PR3 of
+// testdata/maven_corpus/p-builder: the parent a module of the build, at
+// the default relativePath, an empty one and one that leads nowhere; each
+// "Non-resolvable parent POM"), and reads it where relativePath does lead
+// to it (PR4). So a repository is asked first, and its pom is the parent
+// when it has one. When none has (a release no repository holds, a
+// snapshot that is never asked for) Maven refuses the build: the tool has
+// no answer, and the rows are the ones stored before the stages, with the
+// one pom of the build that has the coordinates taken for the parent
+// (mvnParentNotOnARepositoryIsTakenFromTheBuild).
 func TestAParentInTheBuildIsFoundByItsCoordinates(t *testing.T) {
 	for _, version := range []string{"1", "1-SNAPSHOT"} {
 		for _, rel := range []string{"-", ""} {
@@ -60,16 +66,34 @@ func TestAParentInTheBuildIsFoundByItsCoordinates(t *testing.T) {
 			if y := got["g:y"]; y.Version != "2.0" || y.VersionReason != "" {
 				t.Errorf("%s: g:y at %q (%s); the parent is in hand and says nothing of it, so the BOM's 2.0 stands", name, y.Version, y.VersionReason)
 			}
-			if len(src.asked) != 0 {
-				t.Errorf("%s: a repository was asked for %v; the parent is a pom of the clone", name, src.asked)
+			// A release is asked for, once; a snapshot is no pom a request
+			// can be made for.
+			if want := map[string]string{"1": "[t:root:1]", "1-SNAPSHOT": "[]"}[version]; fmt.Sprint(src.asked) != want {
+				t.Errorf("%s: the repositories were asked for %v; want %s", name, src.asked, want)
 			}
 		}
 	}
+	// A repository HAS the parent: it is the parent, as it is Maven's, and
+	// the pom of the build with its coordinates is not.
+	files := map[string]string{
+		"pom.xml": "<project><groupId>t</groupId><artifactId>root</artifactId><version>1</version><modules><module>svc/m</module></modules>" +
+			"<dependencyManagement><dependencies>" + r4dep("g", "x", "1.0") + "</dependencies></dependencyManagement></project>",
+		"svc/m/pom.xml": r8Module([3]string{"t", "root", "1"}, "", "", r4dep("g", "x", "")),
+	}
+	published := &fakePoms{poms: map[string]*RemotePom{"t:root:1": {Group: "t", Artifact: "root", Version: "1",
+		Managed: []RemoteManaged{{Group: "g", Artifact: "x", Version: "7.0"}}}}}
+	if x := r6Versions(t, oneBuild(files), "svc/m/pom.xml", published)["g:x"]; x.Version != "7.0" {
+		t.Errorf("a repository has the parent: g:x at %q (%s); want its 7.0", x.Version, x.VersionReason)
+	}
+	// It could not be said whether one has: the parent is not obtained.
+	failing := outcomeSource{RemoteFailed, nil}
+	if x := r6Versions(t, oneBuild(files), "svc/m/pom.xml", failing)["g:x"]; x.Version != "" || x.VersionReason != model.VersionReasonInheritedLookupFailed {
+		t.Errorf("the lookup failed: g:x at %q (%s); want no version and inherited_lookup_failed", x.Version, x.VersionReason)
+	}
 }
 
-// Two poms of the clone under the parent's coordinates: neither is chosen,
-// no repository is asked (its pom would be a third candidate), and what the
-// parent says is not known.
+// Two poms of the clone under the parent's coordinates, and no repository
+// has it: neither is chosen, and what the parent says is not known.
 func TestAParentTwoPomsOfTheCloneCouldBeIsNotKnown(t *testing.T) {
 	root := "<project><groupId>t</groupId><artifactId>root</artifactId><version>1</version><dependencyManagement><dependencies>" + r4dep("g", "x", "1.0") + "</dependencies></dependencyManagement></project>"
 	files := map[string]string{
@@ -83,8 +107,8 @@ func TestAParentTwoPomsOfTheCloneCouldBeIsNotKnown(t *testing.T) {
 	if y.Version != "" || y.VersionReason != model.VersionReasonInheritedNotFound {
 		t.Errorf("g:y at %q (%s); want no version and inherited_not_found: the parent is one of two poms and neither was read as it", y.Version, y.VersionReason)
 	}
-	if len(src.asked) != 0 {
-		t.Errorf("a repository was asked for %v", src.asked)
+	if fmt.Sprint(src.asked) != "[t:root:1 t:second:1]" && fmt.Sprint(src.asked) != "[t:root:1]" {
+		t.Errorf("the repositories were asked for %v; want the parent, once", src.asked)
 	}
 }
 

@@ -1,0 +1,28 @@
+{
+ "source": "r4-46",
+ "index": 8,
+ "name": "S9 buildFileName",
+ "files": {
+  "a/a.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/build.gradle": "apply plugin: 'java'\next.v = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\nproject(':a').buildFileName = 'a.gradle'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/a.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

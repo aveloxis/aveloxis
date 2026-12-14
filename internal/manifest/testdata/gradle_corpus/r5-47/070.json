@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 70,
+ "name": "K K2 var plus-assign",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nvar v = \"1.0\"\nv += \".1\"\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

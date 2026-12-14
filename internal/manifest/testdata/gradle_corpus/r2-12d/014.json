@@ -1,0 +1,21 @@
+{
+ "source": "r2-12d",
+ "index": 14,
+ "name": "G05 script sets with project.ext.set, after assignment",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    ext.libVersion = '4.0'\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "project.ext.set('libVersion', '2.0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

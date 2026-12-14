@@ -24,6 +24,12 @@ type Class string
 
 // The classes, in the order the rule tries them: the first that applies wins.
 const (
+	// Withdrawn (0.29.241): the advisory's source withdrew it, and the
+	// finding is current or was closed at or after the withdrawal: the
+	// advisory was not valid while the finding was open, whatever closed
+	// it. Not live, and in no other count. A finding closed first and
+	// withdrawn later is Closed.
+	Withdrawn Class = "withdrawn"
 	// Closed: no longer reported. Not live.
 	Closed Class = "closed"
 	// Self: an advisory against a package the repository itself publishes.
@@ -55,6 +61,8 @@ const (
 // against that ref, so they are exposure.
 func Of(v *model.VulnerabilityRow) Class {
 	switch {
+	case isWithdrawn(v):
+		return Withdrawn
 	case v.ResolvedAt != nil:
 		return Closed
 	case v.DependencyKind == model.DependencyKindSelf:
@@ -64,6 +72,12 @@ func Of(v *model.VulnerabilityRow) Class {
 	default:
 		return Exposure
 	}
+}
+
+// isWithdrawn: the advisory is withdrawn, and not after the finding closed.
+// A withdrawal at the instant of the close counts as withdrawn.
+func isWithdrawn(v *model.VulnerabilityRow) bool {
+	return v.WithdrawnAt != nil && (v.ResolvedAt == nil || !v.WithdrawnAt.After(*v.ResolvedAt))
 }
 
 // hasNoDeterminedVersion is the version half of the rule, for a finding

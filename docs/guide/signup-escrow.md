@@ -178,4 +178,5 @@ evidence, not as proof on its own.
   arrive, whatever is stored. Escrow protects what is stored and backed up.
 - Whether to keep addresses at all, and whether to disclose one, are decisions
   for you and your institution's data-protection and legal advisers. The
-  one-year retention is the operator's choice for this deployment.
+  one-year retention is fixed in the code (`SignupRecordRetention`); there is
+  no setting for it.

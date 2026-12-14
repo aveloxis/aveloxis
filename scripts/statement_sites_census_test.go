@@ -53,7 +53,7 @@ func TestTheClosingSuiteChecksStatementSites(t *testing.T) {
 	// write its record, into the folder the check then reads.
 	script := srctest.Read(t, "scripts/skip-census.sh")
 	for _, want := range []string{
-		`AVELOXIS_STATEMENT_SITES_DIR="$SITES" go test ${SKIP_CENSUS_GOFLAGS:--race -shuffle=on} -timeout "${SKIP_CENSUS_TIMEOUT:-20m}" ./... -count=1 -json`,
+		`AVELOXIS_STATEMENT_SITES_DIR="$SITES" go test ${SKIP_CENSUS_GOFLAGS:--race -shuffle=on} -timeout "${SKIP_CENSUS_TIMEOUT:-120m}" ./... -count=1 -json`,
 		`AVELOXIS_STATEMENT_SITES_CHECK="$SITES"`,
 		`go test ./internal/db/ -run '^TestTheSuiteReachesEveryStatementSite$' -count=1`,
 		`library calls that take SQL in internal/db; [0-9]* not reached by any DB-tier package`,

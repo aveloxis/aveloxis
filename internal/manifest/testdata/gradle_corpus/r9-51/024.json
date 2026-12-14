@@ -1,0 +1,55 @@
+{
+ "source": "r9-51",
+ "index": 24,
+ "name": "G G04 gradle.properties through 10 dir + 22 file links (+1) = 33",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "cfg/p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r51'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "cfg/f0": "f1",
+  "cfg/f1": "f2",
+  "cfg/f10": "f11",
+  "cfg/f11": "f12",
+  "cfg/f12": "f13",
+  "cfg/f13": "f14",
+  "cfg/f14": "f15",
+  "cfg/f15": "f16",
+  "cfg/f16": "f17",
+  "cfg/f17": "f18",
+  "cfg/f18": "f19",
+  "cfg/f19": "f20",
+  "cfg/f2": "f3",
+  "cfg/f20": "f21",
+  "cfg/f21": "p.properties",
+  "cfg/f3": "f4",
+  "cfg/f4": "f5",
+  "cfg/f5": "f6",
+  "cfg/f6": "f7",
+  "cfg/f7": "f8",
+  "cfg/f8": "f9",
+  "cfg/f9": "f10",
+  "d0": "d1",
+  "d1": "d2",
+  "d2": "d3",
+  "d3": "d4",
+  "d4": "d5",
+  "d5": "d6",
+  "d6": "d7",
+  "d7": "d8",
+  "d8": "d9",
+  "d9": "cfg",
+  "gradle.properties": "d0/f0"
+ }
+}

@@ -1,0 +1,25 @@
+{
+ "source": "r5-47",
+ "index": 166,
+ "name": "Y Y1 apply from a link to a script in another project",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\napply from: 'v.gradle'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "b/build.gradle": "",
+  "b/v.gradle": "ext.v = '2.0'\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "a/v.gradle": "../b/v.gradle"
+ }
+}

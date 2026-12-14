@@ -35,7 +35,7 @@ func TestVulnTile(t *testing.T) {
 		{"the statistics could not be read", nil, vulnTile{Value: "unavailable"}},
 		{"scanned, exposure, some version not determined",
 			&db.RepoStats{Vulnerabilities: 5, CriticalVulns: 1, VulnsVersionUnknown: 2, Coverage: view(func(in *vulnclass.CoverageInputs) { in.CurrentExposure, in.HasFindings = 5, true })},
-			vulnTile{Value: "5", Critical: 1, VersionNotDetermined: 2, State: "scanned 2026-11-01"}},
+			vulnTile{Value: "5", Critical: 1, VersionNotDetermined: 2, State: "scanned 2026-11-01", Alerted: true}},
 		{"scanned, nothing found: a real 0",
 			&db.RepoStats{Coverage: view(func(*vulnclass.CoverageInputs) {})},
 			vulnTile{Value: "0", State: "scanned 2026-11-01"}},
@@ -91,5 +91,46 @@ func TestTheTileDoesNotSayVersionUnknown(t *testing.T) {
 	}
 	if !strings.Contains(allTemplates, "version not determined") {
 		t.Error("the tile no longer names the findings whose version is not determined")
+	}
+}
+
+// 0.29.257 (summary/70, 8.4): the tile alerts in words when a finding is
+// on a malicious package or a known-exploited advisory, or when one is
+// critical; the two flagged counts are shown before the critical count;
+// the tiers and the flagged own-package line follow.
+func TestVulnTileAlertsAndTiers(t *testing.T) {
+	stats := func(c db.VulnerabilityCountsView, critical int) *db.RepoStats {
+		return &db.RepoStats{Vulnerabilities: c.Current, CriticalVulns: critical, VulnerabilityCounts: &c}
+	}
+	// A malware-only repository: no critical finding (a malicious-package
+	// record carries no severity), and the tile still alerts.
+	mal := vulnTileOf(stats(db.VulnerabilityCountsView{Current: 1, MaliciousAnywhere: 1, TierMalware: 1}, 0))
+	if mal.Alert != "Alert: 1 on a malicious package" || !mal.Alerted || mal.Critical != 0 || mal.Tiers != "Malicious package 1" {
+		t.Errorf("a malware-only repository: %+v", mal)
+	}
+	// Flagged only where no version is determined: nothing at a known
+	// version, and the alert is still there.
+	loose := vulnTileOf(stats(db.VulnerabilityCountsView{ExploitedAnywhere: 2}, 0))
+	if loose.Alert != "Alert: 2 on a known-exploited advisory" || !loose.Alerted || loose.Tiers != "" {
+		t.Errorf("flagged only on undetermined versions: %+v", loose)
+	}
+	// Critical alone marks the value; there is no flagged alert to word.
+	crit := vulnTileOf(stats(db.VulnerabilityCountsView{Current: 3, TierFixPublished: 2, TierNoFixPublished: 1}, 1))
+	if crit.Alert != "" || !crit.Alerted || crit.Tiers != "Fix published 2 · No fix published 1" {
+		t.Errorf("critical alone: %+v", crit)
+	}
+	// Nothing flagged, nothing critical.
+	calm := vulnTileOf(stats(db.VulnerabilityCountsView{Current: 2, TierFixPublished: 2}, 0))
+	if calm.Alert != "" || calm.Alerted || calm.SelfFlagged != "" {
+		t.Errorf("nothing flagged: %+v", calm)
+	}
+	self := vulnTileOf(stats(db.VulnerabilityCountsView{Self: 3, ExploitedSelf: 1}, 0))
+	if self.SelfFlagged != "Advisories against its own published package: 1 known exploited" || self.Alert != "" {
+		t.Errorf("a flagged own-package advisory: %+v", self)
+	}
+	// Statistics from a read with no nested object (the vulnerability read
+	// did not run): no alert is claimed and none is denied by a 0.
+	if got := vulnTileOf(&db.RepoStats{Vulnerabilities: 2}); got.Alert != "" || got.Tiers != "" {
+		t.Errorf("no nested object: %+v", got)
 	}
 }

@@ -1,0 +1,25 @@
+{
+ "source": "r12-54",
+ "index": 6,
+ "name": "N N07 projectDir lnk -> REAL, the directory is real (case, macOS)",
+ "files": {
+  "build.gradle": "",
+  "real/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('lnk')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "REAL"
+ },
+ "needs": "case-insensitive names"
+}

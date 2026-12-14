@@ -1,0 +1,31 @@
+{
+ "source": "r4-15a",
+ "index": 24,
+ "name": "a25 ${pom.version} ${version} ${project.artifactId}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>2.5</version><packaging>pom</packaging><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>2.5</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pom.version}</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>${version}</version></dependency><dependency><groupId>g</groupId><artifactId>${project.artifactId}-api</artifactId><version>1</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:app-api",
+   "tool": "1"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "2.5"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:n",
+   "tool": "2.5"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

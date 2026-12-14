@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 121,
+ "name": "Y16 hasProperty of a configuration-free core extension in a child",
+ "files": {
+  "a/build.gradle": "ext.v = hasProperty('sourceSets') ? '2.0' : '1.0'\ndependencies { implementation \"g:m:$v\" }\n",
+  "build.gradle": "subprojects { apply plugin: 'java' }\n",
+  "settings.gradle": "include 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

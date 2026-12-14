@@ -74,6 +74,7 @@ func runReconcileRepos(cfgPath string, limit int, dryRun bool) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 
 	// No migrate here: a run that writes refuses on a database behind this

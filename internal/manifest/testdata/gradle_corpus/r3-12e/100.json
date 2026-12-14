@@ -1,0 +1,24 @@
+{
+ "source": "r3-12e",
+ "index": 100,
+ "name": "GT22 android-style: the root includes ':android'; examples/android is a build of its own whose app reads rootProject.ext",
+ "files": {
+  "android/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "ext.libVersion = '2.0'\n",
+  "examples/android/app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:${rootProject.ext.libVersion}\"\n}\n",
+  "examples/android/build.gradle": "ext.libVersion = '3.0'\n",
+  "examples/android/settings.gradle": "include ':app'\n",
+  "settings.gradle": "rootProject.name = 'h'\ninclude ':android'\n"
+ },
+ "in": "examples/android",
+ "subjects": [
+  {
+   "manifest": "examples/android/app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

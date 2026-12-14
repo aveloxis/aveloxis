@@ -1,0 +1,21 @@
+{
+ "source": "r5-47",
+ "index": 35,
+ "name": "W W14 parent.ext from a child",
+ "files": {
+  "a/build.gradle": "parent.ext.v = '2.0'\n",
+  "b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "b/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

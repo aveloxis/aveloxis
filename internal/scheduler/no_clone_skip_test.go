@@ -22,7 +22,9 @@ func TestNoCloneSkipsAnalysisAndScorecard(t *testing.T) {
 	body := srctest.StripGoComments(srctest.FuncBody(t, srctest.Read(t, "internal/scheduler/scheduler.go"),
 		"func (s *Scheduler) runFacadeAndAnalysis("))
 	guard := strings.Index(body, "collector.HasBareClone(")
-	analyze := strings.Index(body, "ac.AnalyzeRepo(")
+	// The analysis call is the analysis phases' (collector.AnalysisPhases,
+	// the one owner `collect --analysis` shares): the needle moved with it.
+	analyze := strings.Index(body, "s.analysisPhases().Analyze(ctx, repoID)")
 	scorecard := strings.Index(body, "s.runScorecardPhase(")
 	if guard < 0 || analyze < 0 || scorecard < 0 {
 		t.Fatal("cannot find the clone guard, the analysis call or the scorecard phase")

@@ -1,0 +1,32 @@
+{
+ "source": "r12-54",
+ "index": 31,
+ "name": "M M18 projectDir 1 links, build.gradle 8 links inside it (9 in all), x in no project",
+ "files": {
+  "build.gradle": "",
+  "p/gradle.properties": "v=2.0\n",
+  "p/x/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('d0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "p/x/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "d0": "p",
+  "p/b0": "b1",
+  "p/b1": "b2",
+  "p/b2": "b3",
+  "p/b3": "b4",
+  "p/b4": "b5",
+  "p/b5": "b6",
+  "p/b6": "x/build.gradle",
+  "p/build.gradle": "b0"
+ }
+}

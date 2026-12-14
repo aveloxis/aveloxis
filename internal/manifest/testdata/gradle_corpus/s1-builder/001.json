@@ -1,0 +1,24 @@
+{
+ "source": "s1-builder",
+ "index": 1,
+ "name": "a build of its own inside the tree: its subprojects block reads its own ext, not the gradle.properties of the build around it",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "tool/build.gradle": "ext.libVersion = '5.0'\nsubprojects {\n    apply plugin: 'java'\n    dependencies {\n        implementation \"g:shared:$libVersion\"\n    }\n}\n",
+  "tool/settings.gradle": "rootProject.name = 'tool'\ninclude 'sub'\n",
+  "tool/sub/build.gradle": "// a project of the build in tool\n"
+ },
+ "in": "tool",
+ "subjects": [
+  {
+   "manifest": "tool/build.gradle",
+   "module": ":sub",
+   "dep": "g:shared",
+   "mode": "declared",
+   "tool": "5.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

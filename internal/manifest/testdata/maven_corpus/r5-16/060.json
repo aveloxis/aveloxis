@@ -1,0 +1,22 @@
+{
+ "source": "r5-16",
+ "index": 60,
+ "name": "c03 BOM imported from a fetched parent, -Drevision",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>rc03</groupId><artifactId>rpar</artifactId><version>1</version><relativePath/></parent><groupId>t</groupId><artifactId>app</artifactId><version>1</version><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Drevision=3.3\n",
+  "repo/rc03/rpar/1/rpar-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rc03</groupId><artifactId>rpar</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rc03</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rc03/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rc03</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><revision>0</revision></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3.3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

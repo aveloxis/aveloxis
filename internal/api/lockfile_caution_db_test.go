@@ -151,6 +151,62 @@ func TestTheCoverageObjectCarriesTheLockfileCaution(t *testing.T) {
 		}
 	}
 	clean("some too large", false)
+	// A record with no sizes (as every record before 0.29.306): the list
+	// is null, not empty.
+	for path, cov := range answers() {
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(cov["lockfiles_unread"], &keys); err != nil || string(keys["lockfiles"]) != "null" {
+			t.Errorf("%s: too large, no sizes on the record: lockfiles = %s; want the key, null", path, keys["lockfiles"])
+		}
+	}
+	// 0.29.306: the reading that left lockfiles unread for their size, as
+	// the analysis writes it (the snapshot, its failed lockfiles and the
+	// reading in one transaction): the list, on all three answers.
+	size := int64(300 << 20)
+	if err := store.ReplaceRepoLockfileSnapshotFrom(ctx, repoID, func(write func(db.LockfileRows) error) error {
+		return write(db.LockfileRows{Inventory: []*db.RepoLockfileInfo{
+			{Ecosystem: "npm", LockfilePath: "package-lock.json", LockfileKind: "package-lock.json", EntryCount: 1, DirectCount: 1}}})
+	}, []model.ManifestFailure{
+		{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: 146 << 20}},
+		{Path: "api/Cargo.lock", Kind: "Cargo.lock", Reason: model.ManifestFailedParse},
+	}, func() model.LockfileReading {
+		return model.LockfileReading{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	const list = `[{"path":"web/yarn.lock","size_bytes":314572800,"limit_bytes":153092096}]`
+	for path, cov := range answers() {
+		var keys map[string]json.RawMessage
+		if err := json.Unmarshal(cov["lockfiles_unread"], &keys); err != nil || string(keys["lockfiles"]) != list {
+			t.Errorf("%s: too large, with sizes: lockfiles = %s; want %s", path, keys["lockfiles"], list)
+		}
+	}
+	clean("some too large, listed", false)
+	// The next reading's snapshot is refused for its rows (the collector
+	// records the row limit's reason): the failed lockfiles on the record
+	// are the earlier reading's, and the list is null.
+	var failedBefore string
+	if err := store.Pool().QueryRow(ctx, `SELECT lockfiles_failed::text FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID).Scan(&failedBefore); err != nil {
+		t.Fatal(err)
+	}
+	record(model.LockfileReading{NotCompleted: model.LockfileUnreadRowsOverLimit, Lockfiles: true})
+	for path, cov := range answers() {
+		var u struct {
+			Reason    string          `json:"reason"`
+			Lockfiles json.RawMessage `json:"lockfiles"`
+		}
+		if err := json.Unmarshal(cov["lockfiles_unread"], &u); err != nil || u.Reason != model.LockfileUnreadRowsOverLimit || string(u.Lockfiles) != "null" {
+			t.Errorf("%s: the row limit: %s; want its reason and lockfiles null", path, cov["lockfiles_unread"])
+		}
+	}
+	clean("rows over the limit", false)
+	var failedAfter string
+	if err := store.Pool().QueryRow(ctx, `SELECT lockfiles_failed::text FROM aveloxis_data.repo_dependency_coverage WHERE repo_id = $1`, repoID).Scan(&failedAfter); err != nil {
+		t.Fatal(err)
+	}
+	if failedAfter != failedBefore {
+		t.Errorf("recording the row limit changed the failed lockfiles:\n got %s\nwant %s", failedAfter, failedBefore)
+	}
 	record(model.LockfileReading{NotCompleted: model.InventoryAttemptReadMemoryLimit, Lockfiles: true})
 	// The date is sent as a UTC instant.
 	for path, cov := range answers() {
@@ -185,6 +241,50 @@ func TestTheCoverageObjectCarriesTheLockfileCaution(t *testing.T) {
 		var keys map[string]json.RawMessage
 		if err := json.Unmarshal(cov["lockfiles_unread"], &keys); err != nil || string(keys["last_read_at"]) != "null" {
 			t.Errorf("%s: never read: last_read_at = %s (in %s); want the key, null", path, keys["last_read_at"], cov["lockfiles_unread"])
+		}
+	}
+}
+
+// The spec's list of lockfile reasons is the store's (model's one list):
+// a reason the store accepts and the spec does not name is one a client
+// built from the spec does not expect (0.29.306 added
+// lockfile_rows_over_limit), and the object's keys are the ones the server
+// sends.
+func TestTheSpecNamesEveryLockfileUnreadReasonAndKey(t *testing.T) {
+	doc := openAPIDocument(t)
+	components, _ := doc["components"].(map[string]any)
+	schemas, _ := components["schemas"].(map[string]any)
+	coverage, _ := schemas["Coverage"].(map[string]any)
+	props, _ := coverage["properties"].(map[string]any)
+	unread, _ := props["lockfiles_unread"].(map[string]any)
+	unreadProps, _ := unread["properties"].(map[string]any)
+	reason, _ := unreadProps["reason"].(map[string]any)
+	enum, _ := reason["enum"].([]any)
+	if len(enum) == 0 {
+		t.Fatal("docs/api/openapi.yaml: Coverage.lockfiles_unread.reason has no enum where this test reads it")
+	}
+	var listed []string
+	for _, v := range enum {
+		listed = append(listed, fmt.Sprint(v))
+	}
+	if want := model.LockfileUnreadReasons(); strings.Join(listed, ",") != strings.Join(want, ",") {
+		t.Errorf("the spec's reasons %v; the store's %v", listed, want)
+	}
+	body, err := json.Marshal(vulnclass.LockfilesUnread{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(body, &sent); err != nil {
+		t.Fatal(err)
+	}
+	required, _ := unread["required"].([]any)
+	if len(required) != len(sent) || len(unreadProps) != len(sent) {
+		t.Errorf("the spec requires %v and describes %d keys; the server sends %s", required, len(unreadProps), body)
+	}
+	for _, k := range required {
+		if _, ok := sent[fmt.Sprint(k)]; !ok {
+			t.Errorf("the spec requires %q, which the server does not send (%s)", k, body)
 		}
 	}
 }

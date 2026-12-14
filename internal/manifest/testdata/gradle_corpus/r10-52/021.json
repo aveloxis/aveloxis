@@ -1,0 +1,23 @@
+{
+ "source": "r10-52",
+ "index": 21,
+ "name": "N N21 app/gradle.properties -> /abs (absolute link, outside)",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'app'\nproject(':app').projectDir = file('app')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "app/gradle.properties": "/etc/hosts"
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "source": "r3-12e",
+ "index": 14,
+ "name": "GE22 samples/demo own build with NO catalogue of its own and no value: the outer's gradle.properties is not its",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "samples/demo/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:lit:4.0\"\n}\n",
+  "samples/demo/settings.gradle": "rootProject.name = 'sample'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "in": "samples/demo",
+ "subjects": [
+  {
+   "manifest": "samples/demo/build.gradle",
+   "module": ":",
+   "dep": "g:lit",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

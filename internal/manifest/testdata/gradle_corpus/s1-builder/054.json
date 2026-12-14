@@ -1,0 +1,41 @@
+{
+ "source": "s1-builder",
+ "index": 54,
+ "name": "ext written in its other spellings",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:set:$setVersion\"\n    implementation \"g:index:$indexVersion\"\n    implementation \"g:project:$projectVersion\"\n    implementation 'g:concat:' + projectVersion\n}\n",
+  "build.gradle": "ext.set('setVersion', '2.1')\next['indexVersion'] = '2.2'\nproject.ext.projectVersion = '2.3'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:set",
+   "mode": "declared",
+   "tool": "2.1"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:index",
+   "mode": "declared",
+   "tool": "2.2"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:project",
+   "mode": "declared",
+   "tool": "2.3"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:concat",
+   "mode": "declared",
+   "tool": "2.3"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

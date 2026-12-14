@@ -1,0 +1,27 @@
+{
+ "source": "r7-20",
+ "index": 1,
+ "name": "t03 reactor -t .mvn/tc.xml, module dir aa sorts first",
+ "files": {
+  ".mvn/maven.config": "-t\n.mvn/tc.xml\n-Dv=3.1\n",
+  ".mvn/tc.xml": "<toolchains/>\n",
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>aa</module></modules><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "aa/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>aa</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "aa/pom.xml",
+   "module": "aa",
+   "dep": "g:m",
+   "tool": "3.1"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "3.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,43 @@
+{
+ "source": "r3-12e",
+ "index": 77,
+ "name": "GQ12-sub script: reads the other name the block set",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n    implementation \"g:o:$other\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\nsubprojects {\n    ext.libVersion = '4.0'\n    ext.other = '4.1'\n    apply from: \"$rootDir/versions.gradle\"\n}\next.libVersion = '6.0'\ndependencies {\n    implementation \"g:m:$libVersion\"\n    implementation \"g:o:$other\"\n}\n",
+  "gradle.properties": "other=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = \"${other}.9\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.1.9"
+  },
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:o",
+   "mode": "declared",
+   "tool": "4.1"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "6.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:o",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

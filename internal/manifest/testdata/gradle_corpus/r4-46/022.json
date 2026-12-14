@@ -1,0 +1,27 @@
+{
+ "source": "r4-46",
+ "index": 22,
+ "name": "P7 separators",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\ndependencies { implementation \"g:n:$w\" }\n",
+  "gradle.properties": "v   :  3.1\nw\t3.2\n",
+  "settings.gradle": "rootProject.name = 'rv'\n\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.1"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:n",
+   "mode": "declared",
+   "tool": "3.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

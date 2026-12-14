@@ -119,6 +119,9 @@ var manifestUsesThatReadNothing = map[string]bool{
 	"CleanVersion": true, "NormalizeParsedVersion": true, "ParseSwiftPackageURL": true,
 	"SplitNPMSpec": true, "IsRBasePackage": true, "ParseRemotePom": true,
 	"Roster": true, "DeclaredKind": true,
+	// 0.29.294: the one reading of a gradle.lockfile's bytes, shared with
+	// the Gradle reader's lock stage; it is handed the bytes.
+	"ParseGradleLockfile": true,
 }
 
 // A workerBound registers one function the worker runs that takes such
@@ -158,6 +161,10 @@ var workerDataEntries = map[string]workerBound{
 	"defaultBranchIsEmpty":              {Bound: "bounded: cmd.Output of `git rev-parse --verify --quiet`, at most one object name", Reads: []string{"os/exec.Cmd.Output"}},
 	"resolveDefaultBranch":              {Bound: "bounded: cmd.Output of `git symbolic-ref HEAD`, one ref name", Reads: []string{"os/exec.Cmd.Output"}},
 	"FacadeCollector.ensureClone":       {Bound: "bounded: the bare clone's own `config` file, which git wrote on this host when it cloned (not a file of the repository's tree), and the output of `git remote set-url`, which prints nothing on success", Reads: []string{"os.ReadFile", "os/exec.Cmd.CombinedOutput"}},
+
+	// An enrichment source's bulk file (0.29.242), not a repository's.
+	"readModifiedChunk":   {Bound: "bounded: one ranged chunk of OSV's modified list, read through io.LimitReader one byte past the chunk size (256 KiB), under the request path's own body limit of the same size", Reads: []string{"io.ReadAll"}},
+	"fetchEnrichmentFile": {Bound: "bounded: streams one response body to a new temporary file through io.LimitReader, one byte past the caller's bound to tell a body at the bound from one beyond it, and removes the file when it is over; nothing of the body is held in memory", Reads: []string{"os.CreateTemp"}},
 
 	// This host's files and tools, not a repository's.
 	"goEnvValues":               {Bound: "bounded: cmd.Output of `go env` for a fixed list of variables, this host's toolchain settings", Reads: []string{"os/exec.Cmd.Output"}},

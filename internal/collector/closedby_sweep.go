@@ -29,6 +29,9 @@ type closedBySweepStore interface {
 
 type closerResolver interface {
 	Resolve(ctx context.Context, platformID int16, userID int64, login, name, email, avatarURL, profileURL, nodeID, userType string) (string, error)
+	// SyncMergeEpoch checks the cache against the contributor merge epoch
+	// (db.ContributorResolver.SyncMergeEpoch).
+	SyncMergeEpoch(ctx context.Context) (int, error)
 }
 
 // ClosedBySweep is Phase 3 of the identity backfill: for closed GitHub
@@ -85,6 +88,15 @@ func (s *ClosedBySweep) Run(ctx context.Context, limit int64, dryRun bool) (int6
 		}
 		chunk := issues[start:end]
 		start = end
+		// The resolver's cache against the contributor merge epoch, once
+		// per chunk (review 25, H2). A failed check keeps the cache.
+		if dropped, err := s.resolver.SyncMergeEpoch(ctx); err != nil {
+			if !errors.Is(err, context.Canceled) {
+				s.logger.Warn("closed_by sweep: the merge epoch could not be read; the contributor cache is kept as it is", "error", err)
+			}
+		} else if dropped > 0 {
+			s.logger.Info("closed_by sweep: dropped contributors a merge soft-deleted since they were cached", "dropped", dropped)
+		}
 
 		numbers := make([]int, len(chunk))
 		byNumber := make(map[int]db.SweepIssue, len(chunk))

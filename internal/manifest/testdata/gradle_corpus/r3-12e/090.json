@@ -1,0 +1,22 @@
+{
+ "source": "r3-12e",
+ "index": 90,
+ "name": "GS20 subprojects { apply; if (name == 'app') { assign } }",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    apply from: \"$rootDir/versions.gradle\"\n    if (name == 'app') {\n        ext.libVersion = '4.0'\n    }\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

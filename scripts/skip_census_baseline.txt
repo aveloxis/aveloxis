@@ -14,6 +14,10 @@
 # Live network canaries (AVELOXIS_TEST_NETWORK=1, or a forge token):
 internal/collector TestFacadeRealRepoEndToEnd
 internal/collector TestLiveCrandbForCommonmark
+# 0.29.242 (added to this section at 0.29.243's closing run, 2026-11-28; reviewed by the assistant,
+# NOT YET APPROVED by the operator): KEV, EPSS, EUVD and the CVE list's release entry through
+# the real request path; needs AVELOXIS_TEST_NETWORK=1, like the canaries around it.
+internal/collector TestLiveEnrichmentSources
 internal/collector TestLiveCratesIOForSerde
 internal/collector TestLiveGoProxyForCobra
 internal/collector TestLiveGoProxyForUppercaseModulePath
@@ -60,11 +64,26 @@ internal/collector TestHasBareCloneDoesNotReadAStatFailureAsNoClone
 internal/collector TestScanGoModGraphReportsWalkFailureAsIncomplete
 internal/pidfile TestRemoveIfOwnReportsARefusedUnlink
 internal/scheduler TestRunFacadeAndAnalysis_ReturnsTheFacadeError
+# 0.29.297 (approved by the operator, 2026-12-02): the no-clone guard behaviour test, beside its sibling.
+internal/scheduler TestTheNoCloneGuardSkipsAnalysisAndScorecardOnEveryPlatform
 # Process / network behaviour of the host:
 cmd/aveloxis TestStopComponentDoesNotSignalOnePIDTwice
 internal/collector TestExecErrMapsAKilledSubprocessToContextCanceled
 internal/collector TestIsTransientNetErrorOnARealRefusedDial
 # Platform (darwin-only code paths; symlink support):
+# Gradle corpus cases whose recorded answer holds on one kind of file system
+# (review 55; approved by the operator, 2026-12-02): each skips where a probe of the
+# temporary file system lacks its property. On darwin's default volumes the
+# three case-sensitive recordings skip; on Linux and a case-sensitive APFS
+# volume the three case-insensitive ones; E03 skips only where an empty link
+# target is refused (Linux; APFS allows it).
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r11-53_024
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_006
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_034
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_035
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_036
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_037
+internal/manifest TestTheGradleCorpusAnswersAsGradleDid/r12-54_038
 internal/collector TestLibmagicProbeReadsACancelAsCancel
 internal/collector TestCargoWorkspaceRootSymlinkIsNotRead
 internal/collector TestWhitespaceTypeChangeKeepsFilesAligned
@@ -107,6 +126,10 @@ internal/collector TestWhitespaceWalkErrorDoesNotDeadlock
 internal/collector TestWhitespaceWalkRevParseErrorCarriesGitStderr
 internal/mailinglist TestPublicInboxFetchMonthFromGitArchive
 scripts TestCheckKeysNamesKeysLikeTheLogs
+# summary/70 5.11 group D, 0.29.297 (approved by the operator, 2026-12-02): the zsh fence rule is checked against
+# zsh itself where zsh is installed (a developer Mac has it; the Linux runner
+# image does not).
+scripts TestZshRefusalRuleMatchesZsh
 # Checkout shape (a source tarball has no git work tree; a public checkout has no CLAUDE.md):
 internal/collector TestNoStaleCycloneDXVersion
 scripts TestClaudeMdStaysWithinContextBudget
@@ -120,3 +143,42 @@ internal/db TestNoninheritedStatsGrantStillReadsHidden
 internal/db TestSharedHostnameNeverPromotesARemoteBackend
 internal/db TestStaleRoleSweepSparesAConcurrentRunsRole
 internal/db TestStampSchemaVersionSurfacesMissingRow
+# 0.29.261 (approved by the operator, 2026-11-29):
+# needs the psql client beside the test database; skips where psql is absent.
+internal/db TestPerfTelemetryScriptRefusesBeforeItChangesAnything
+# 0.29.264 (approved by the operator, 2026-11-29): running as root
+# (permission bits do not deny).
+internal/enrich TestCVEStatesFromArchiveReportsAFileItCouldNotRemove
+# 0.29.280 (approved by the operator, 2026-11-29): the build-tool harness
+# needs AVELOXIS_TEST_BUILD_TOOLS=1 and Maven or Gradle (with a JDK) on PATH.
+internal/manifest TestBuildToolHarnessSeesAPlantedGradleDifference
+internal/manifest TestBuildToolHarnessSeesAPlantedMavenDifference
+internal/manifest TestTheGradleReaderAnswersAsGradleDoes
+internal/manifest TestTheMavenReaderAnswersAsMavenDoes
+# 0.29.293 (approved by the operator, 2026-12-01): the build-tool
+# gate (AVELOXIS_TEST_BUILD_TOOLS=1 and mvn on PATH: mvn --help is compared with the reader's
+# option table) and the Maven corpus's repository-backed cases (AVELOXIS_TEST_MAVEN_REPO: they
+# read the poms of a real Maven repository; the message names the variable).
+internal/manifest TestBuildToolMavenOptionsAreTheOnesTheReaderKnows
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_046
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_048
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_049
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_051
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_052
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_054
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_055
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_057
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_058
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_060
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_061
+internal/manifest TestTheMavenReaderAnswersTheCorpusAsMavenDid/r3-12e_063
+# 0.29.294 (reviewed by the assistant 2026-12-01; approved by the operator, 2026-12-02): the Gradle
+# corpus RECORDER runs Gradle over a directory of cases to write testdata/gradle_corpus; it is a
+# tool, run by hand (AVELOXIS_GRADLE_CORPUS_FROM and AVELOXIS_TEST_BUILD_TOOLS=1). The corpus is
+# judged in every run by TestTheGradleCorpusAnswersAsGradleDid, which does not skip.
+internal/manifest TestRecordTheGradleCorpus
+# 0.29.305 (approved by the operator, 2026-12-03): the docs-build script's happy path runs only where the
+# pinned Sphinx is installed (AVELOXIS_DOCS_VENV or ~/.cache/aveloxis/docsvenv; a developer Mac
+# has it, the Linux runner image does not), and its package check needs python3.
+scripts TestBuildDocsReplacesTheSiteOnlyAfterACleanBuild
+scripts TestBuildDocsRefusesAToolchainOffItsPins

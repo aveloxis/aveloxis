@@ -1,0 +1,24 @@
+{
+ "source": "r4-15a",
+ "index": 236,
+ "name": "c35 single pom with &nbsp; and its own property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><name>A&nbsp;B</name><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>2</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:n",
+   "tool": "2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -129,6 +129,12 @@ type RepoPageData struct {
 	// determined), and said on the page so a repository never reads as
 	// clean when it is merely not known.
 	VulnUnknownVersion int
+	// VulnAlert (0.29.257): the worded alert for current findings on a
+	// malicious package or a known-exploited advisory, "" for none. The
+	// one wording of the signed-in tile (vulnclass.FlaggedAlert). Shown
+	// before the critical count: a malicious package carries no severity,
+	// so a page that led with critical counts would read clean for it.
+	VulnAlert string
 	// VulnCountBlank: the tile shows a dash, because a 0 would claim a
 	// check that did not happen. VulnClean: "no open vulnerabilities" may
 	// be said. VulnState is the coverage line under the count,

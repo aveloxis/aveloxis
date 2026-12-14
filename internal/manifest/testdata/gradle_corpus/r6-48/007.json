@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 7,
+ "name": "W O08 groovy old kotlin-style buildscript ext + srcDirs += in sourceSets",
+ "files": {
+  "build.gradle": "buildscript {\n    ext.kotlin_version = '1.9.22'\n}\napply plugin: 'java'\nsourceSets {\n    main.java.srcDirs += 'src/main/kotlin'\n    test.java.srcDirs += 'src/test/kotlin'\n}\ntasks.withType(Test) {\n    maxHeapSize = '1g'\n    jvmArgs '-XX:+UseG1GC'\n}\ndependencies {\n    implementation \"org.jetbrains.kotlin:kotlin-stdlib:$kotlin_version\"\n    testImplementation \"org.jetbrains.kotlin:kotlin-test:$kotlin_version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'oldk'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.jetbrains.kotlin:kotlin-stdlib",
+   "mode": "declared",
+   "tool": "1.9.22"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.jetbrains.kotlin:kotlin-test",
+   "mode": "declared",
+   "tool": "1.9.22"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

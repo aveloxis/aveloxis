@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/aveloxis/aveloxis/internal/advisory"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/versionuse"
 )
@@ -56,7 +57,7 @@ import (
 //     pinned major).
 //   - non-numeric ref (branch names: main) → floats to latest:
 //     affected only when the advisory has NO fix at all.
-func actionRefAffected(ref string, affected []osvAffected, actionName string) bool {
+func actionRefAffected(ref string, affected []advisory.Affected, actionName string) bool {
 	if versionuse.IsHexSHA(ref) {
 		return false
 	}

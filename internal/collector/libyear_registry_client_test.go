@@ -526,9 +526,20 @@ func TestScanLibyearWiresKeyedGitHubClient(t *testing.T) {
 	if strings.Contains(srctest.StripGoComments(src), "api.github.com") {
 		t.Error("analysis.go must not build api.github.com URLs for anonymous fetches; GitHub lookups go through AnalysisCollector.GitHubAPI (the key pool)")
 	}
-	sched := srctest.Read(t, "internal/scheduler/scheduler.go")
-	if !strings.Contains(sched, "ac.GitHubAPI = ") {
-		t.Error("runFacadeAndAnalysis must set ac.GitHubAPI to the key-pooled GitHub client")
+	// The assignment moved, with every other analysis setting, into the
+	// analysis phases' one builder of the collector (AnalysisPhases.
+	// newCollector); the scheduler hands that owner its key-pooled client.
+	build := srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func (p *AnalysisPhases) newCollector("))
+	if !strings.Contains(build, "ac.GitHubAPI = p.GitHubAPI") {
+		t.Error("AnalysisPhases.newCollector must set ac.GitHubAPI to the phases' key-pooled GitHub client")
+	}
+	ctor := srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func NewAnalysisPhases("))
+	if !strings.Contains(ctor, "GitHubAPI:") || !strings.Contains(ctor, "githubAPI,") {
+		t.Error("NewAnalysisPhases must keep the GitHub client it is handed")
+	}
+	sched := srctest.StripGoComments(srctest.PackageFunc(t, "internal/scheduler", "func (s *Scheduler) analysisPhases("))
+	if !strings.Contains(sched, "collector.NewAnalysisPhases(s.store, s.logger, s.cfg.Collection, s.analysisGitHubAPI, s.osvCache)") {
+		t.Error("the scheduler must hand the analysis phases its key-pooled GitHub client (s.analysisGitHubAPI)")
 	}
 }
 

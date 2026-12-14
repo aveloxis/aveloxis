@@ -396,7 +396,7 @@ func (c *manifestChild) serveDeclarations(req *manifestRequest, done *manifestDo
 	}
 	for _, f := range got.Failed {
 		parts.add(func(p *manifestPart) {
-			p.Failed = append(p.Failed, manifestWireFailure{ManifestFailure: f, NoCarry: f.NoCarry, TooLarge: f.TooLarge})
+			p.Failed = append(p.Failed, wireFailure(f))
 		}, len(f.Path)+len(f.Kind)+len(f.Reason))
 	}
 	for _, h := range got.TreeHosts {
@@ -453,7 +453,7 @@ func (c *manifestChild) serveLockfiles(req *manifestRequest, done *manifestDone,
 	done.Lockfiles = sent
 	for _, f := range failed {
 		parts.add(func(p *manifestPart) {
-			p.Failed = append(p.Failed, manifestWireFailure{ManifestFailure: f, NoCarry: f.NoCarry, TooLarge: f.TooLarge})
+			p.Failed = append(p.Failed, wireFailure(f))
 		}, len(f.Path)+len(f.Kind)+len(f.Reason))
 	}
 }

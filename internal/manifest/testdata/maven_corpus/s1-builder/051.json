@@ -1,0 +1,18 @@
+{
+ "source": "s1-builder",
+ "index": 51,
+ "name": "a file activation with an empty path",
+ "files": {
+  "app/pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cparent\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003c/parent\u003e\u003cartifactId\u003eapp\u003c/artifactId\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003em\u003c/artifactId\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/project\u003e\n",
+  "pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003cmodules\u003e\u003cmodule\u003eapp\u003c/module\u003e\u003c/modules\u003e\u003cproperties\u003e\u003clib.version\u003e1.2.3\u003c/lib.version\u003e\u003c/properties\u003e\u003cdependencyManagement\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003em\u003c/artifactId\u003e\u003cversion\u003e${lib.version}\u003c/version\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/dependencyManagement\u003e\u003cprofiles\u003e\u003cprofile\u003e\u003cid\u003ef\u003c/id\u003e\u003cactivation\u003e\u003cfile\u003e\u003cexists\u003e\u003c/exists\u003e\u003c/file\u003e\u003c/activation\u003e\u003cproperties\u003e\u003clib.version\u003e9.9.9\u003c/lib.version\u003e\u003c/properties\u003e\u003c/profile\u003e\u003c/profiles\u003e\u003c/project\u003e\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1.2.3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)"
+}

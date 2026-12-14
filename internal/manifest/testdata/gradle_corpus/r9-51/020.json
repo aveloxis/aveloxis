@@ -1,0 +1,20 @@
+{
+ "source": "r9-51",
+ "index": 20,
+ "name": "W W07 subproject writes rootProject.ext.versions.m, root reads",
+ "files": {
+  "app/build.gradle": "rootProject.ext.versions.m = '2.0'\n",
+  "build.gradle": "ext.versions = [m: '1.0']\napply plugin: 'java'\ndependencies {\n    implementation \"g:m:${versions.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r51'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,27 @@
+{
+ "source": "r12-54",
+ "index": 37,
+ "name": "M MCASE two projects through links, la -> REAL (first), lz -> real; real/build.gradle; props by projectDir links? same dir (asked for :zb, whose build file it is where names compare with case) [recorded on a case-sensitive APFS volume, review 55]",
+ "files": {
+  "build.gradle": "",
+  "p/gradle.properties": "v=2.0\n",
+  "real/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=1.5\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app', 'zb'\nproject(':app').projectDir = file('p')\nproject(':zb').projectDir = file('lz')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":zb",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "needs": "case-sensitive names",
+ "links": {
+  "lz": "real",
+  "p/build.gradle": "../REAL/build.gradle"
+ }
+}

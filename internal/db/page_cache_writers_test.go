@@ -42,7 +42,21 @@ import (
 //     collection (operator, 2026-10-28, D6/D7 — a per-contributor stamp
 //     fans out across the fleet);
 //   - unread:    it writes only columns no cached answer reads (named in the
-//     reason).
+//     reason);
+//   - owed:      it writes an advisory, which is no repository's row: when a
+//     displayed value changed it writes an owed stamp in its own
+//     transaction (aveloxis_ops.advisory_owed; 0.29.239, operator decision
+//     D13) and the settler stamps every holder. What this test checks is
+//     PLACEMENT (the owed write is in the function); that a displayed
+//     change owes and that no change does not is each owed writer's own
+//     runtime pair, and that the settler converges is in the convergence
+//     registry.
+//   - load:      it is an enrichment source's load (0.29.247): it writes
+//     what the source says of an identifier through factLoadBatches, which
+//     in the same transaction derives the facts of the advisories carrying
+//     that identifier and owes a stamp for each that changed
+//     (recomputeFactsOfSourceIDs, recomputeAdvisoryFacts with
+//     factStampHere). The check is that chain, link by link.
 //
 // A new writer of these tables fails this test until it is classified here.
 
@@ -105,7 +119,22 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"RecordInventoryAttempt":           {"stamps", "an analysis that did not replace the inventory: the coverage object's second line (0.29.197)"},
 	"recordLockfileReadingOn":          {"stamps", "how an analysis's reading of the lockfiles ended: the coverage object's lockfiles_unread, which the pages' caution is drawn from (0.29.214). The one place the statement is sent, on the pool (RecordLockfileReading) or inside the snapshot replace's transaction (0.29.215); the statement stamps in itself"},
 	"MarkStaleVulnerabilitiesResolved": {"stamps", "a vulnerability scan; stamps only when rows were resolved"},
-	"UpdateCVSSScoreForVector":         {"stamps", "heal-vulnerabilities --rescore-only"},
+	"FillPackageKeysStep":              {"stamps", "through packageKeyFillSQL (a statement builder, followed since 0.29.212). The inventory's step stamps the repositories whose rows it keyed: repo_deps_libyear.package_key is read by the vulnerabilities route's libyear_status (GetRepoLibyearStatuses, 0.29.255; VS-2, round 1 of the chunk-2 review). The lockfile's package_key and the findings' package_key and scanned_version are read by no repository-page answer (the supply-chain pages, which are not on the page cache), so those steps write without a stamp"},
+	"UpdateCVSSScoreForVector":         {"owed", "heal-vulnerabilities --rescore-only: a command process; a running serve settles its stamps (TestTheRescoreOwesAStamp)"},
+	"AddExploitedAssertions":           {"load", "a source's load: the assertion and the derivation of the advisory facts commit together (factLoadBatches), and every advisory whose fact changed owes a stamp (TestAddExploitedAssertionsClearsNothing)"},
+	"ApplyCVERecords":                  {"load", "a source's load, as above (TestRejectedCVERecordSetsTheFactAndNeverWithdraws)"},
+	"ApplyExploitedSnapshot":           {"load", "a source's load, as above (TestExploitedFollowsEverySourceThatAssertsIt)"},
+	"ClearAdvisoryFetchFailures":       {"unread", "advisories.fetch_failures, fetch_retry_at: the feed's and the drain's backoff, which no cached answer reads"},
+	"ConfirmFindings":                  {"unread", "repo_deps_vulnerabilities.decided_asked_at alone, which no cached answer reads: a re-link's confirmation of an unchanged finding must not replace the holder's pages (0.29.245; TestReLinkRepositoryEndToEnd asserts the cache state does not move)"},
+	"SetLikelyBand":                    {"owed", "a change of the likely band resets the fact and owes a stamp for each advisory it moves (TestChangedBandResetsFromTheUpperValue)"},
+	"recomputeAdvisoryFacts":           {"owed", "the one derivation of an advisory's stored facts: for a source's load it owes a stamp for every row it changed; inside upsertOneAdvisory that write owes by its own comparison of the displayed form (TestExploitedFollowsEverySourceThatAssertsIt, TestLikelyFactHasABand, TestRemovedAliasTakesItsFactsWithIt)"},
+	"upsertOneAdvisory":                {"owed", "a fetched record stored by a scan or the drain (TestAnAdvisoryWriteOwesAStampWhenADisplayedValueChanged, TestFirstFillStampsAreHeld)"},
+	"clearAdvisoryNotFound":            {"unread", "not_found_at, fill_state, gone_from_state, updated_at: no cached answer reads them"},
+	"RecordAdvisoryFetchFailure":       {"unread", "fetch_failures, fetch_retry_at, updated_at: the drain's bookkeeping"},
+	"RecordAdvisoryNotFound":           {"unread", "not_found_at, fill_state, gone_from_state, fetch_retry_at, updated_at: no cached answer reads them"},
+	"seedAdvisoriesFromFindings":       {"migrate", "the seed of the advisory store"},
+	"seedOrphanAdvisories":             {"migrate", "the orphan pass around the foreign key"},
+	"fillAdvisoryAssertionsDigests":    {"migrate", "the baseline of assertions_digest (R4-4): a row with none takes the digest of what the sources say now and owes nothing by design (TestTheFirstAssertionDigestIsABaselineAndOwesNothing); a later change is owed by the derivation"},
 	"ReplaceScorecard":                 {"stamps", "the job's scorecard phase and run-scorecard"},
 	"ReplaceScancodeSnapshot":          {"stamps", "the decoupled scancode worker"},
 	"HealUnknownLibyear":               {"stamps", "heal-libyear --apply"},
@@ -149,7 +178,8 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"ensurePRMetaLinks":                 {"migrate", "migrate's PR meta link backfill"},
 	"addCommitDailyCompleteColumn":      {"migrate", "the column's one-time stamp, a migration step"},
 	"EnsureContributorAlias":            {"fleet", "a contributor alias (the commit resolver, mailing-list sender linking): it attributes an address's commits in every repository that has it — D7, identity waits for each repository's next collection"},
-	"ensureAliasTx":                     {"fleet", "CreateEmailOnlyContributor's alias for a mailing-list sender: identity, D7 as EnsureContributorAlias"},
+	"ensureAliasTx":                     {"fleet", "the alias of an email-only contributor that ensureEmailOnlyContributorTx makes or finds (a mailing-list sender, a git author): identity, D7 as EnsureContributorAlias"},
+	"keepObservedAddress":               {"fleet", "a contributor alias for an address a forge reported for a contributor it names by number: identity, D7 as EnsureContributorAlias"},
 	"DeriveIssueClosedByFromEvents":     {"processor", "staged issue closers"},
 	"DeleteStaleConversationRefs":       {"drain", "heal-messages, which stamps its batch's repositories"},
 	"ApplyTrackerAction":                {"drain", "the mailing-list drain; backfill-mailing-list-projection (BackfillKeyedIssueProjection stamps its batch)"},
@@ -168,10 +198,11 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"BackfillClosedByFromEvents":        {"fleet", "backfill-identities: issue closers across the fleet"},
 	"BackfillMailingListSenderIDs":      {"fleet", "the sender-resolution sweep across the fleet"},
 	"SetIssueClosedBy":                  {"fleet", "backfill-identities' closer sweep across the fleet"},
-	"CreateEmailOnlyContributor":        {"fleet", "contributor rows"},
+	"ensureEmailOnlyContributorTx":      {"fleet", "contributor rows: the one writer of an email-only contributor, run by CreateEmailOnlyContributor (a mailing-list sender) and by EnsureGitAuthorContributors (a forge's git authors); a row it makes is referenced by nothing yet"},
 	"LinkContributorToGitHubUser":       {"fleet", "contributor rows (the search-resolve sweep)"},
 	"MarkBreadthAttemptedBatch":         {"fleet", "contributor bookkeeping the coverage answer reads"},
 	"MarkContributorEnriched":           {"fleet", "contributor bookkeeping the coverage answer reads (the enrichment sweep)"},
+	"RecordGitLabProfile":               {"fleet", "a contributor's company, location and enrichment stamp (the enrichment sweep's GitLab half, 0.29.283)"},
 	"MarkContributorSearchAttempted":    {"fleet", "contributor bookkeeping the coverage answer reads"},
 	"MigrateCntrbIDsBatch":              {"fleet", "migrate-cntrb-ids"},
 	"MintJiraContributor":               {"fleet", "contributor rows (the Jira drain and its backfill)"},
@@ -182,11 +213,12 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"UpdateContributorActivityBatch":    {"fleet", "contributor activity class (the activity sweep)"},
 	"UpsertContributorFull":             {"fleet", "contributor rows"},
 	"backfillDenormalizedIdentity":      {"fleet", "contributor rows"},
+	"fillProvenMirror":                  {"fleet", "contributor rows (backfillDenormalizedIdentity's lean statements, for a row the batch's probe answered for)"},
 	"backfillGHColumns":                 {"fleet", "contributor rows"},
-	"mergeOnePair":                      {"fleet", "merge-cntrb-collisions"},
+	"mergeOnePairOnce":                  {"fleet", "merge-cntrb-collisions"},
+	"relabelRenamed":                    {"fleet", "contributor rows (the batch's relabel of a renamed contributor, which upsertOneContributor sent itself before the statement reported through RETURNING)"},
 	"upsertOneContributor":              {"fleet", "contributor rows"},
 	"BackfillIssueExternalKeys":         {"unread", "issues.external_key"},
-	"FillPackageKeysStep":               {"unread", "through packageKeyFillSQL (a statement builder, followed since 0.29.212): repo_deps_libyear.package_key, repo_lockfile_packages.package_key (0.29.173: no cached answer reads the key)"},
 	"MarkActivityCheckedBatch":          {"unread", "contributors.gh_activity_checked_at"},
 	"MarkHistoryBackfilled":             {"unread", "contributors.gh_history_backfilled_at, gh_history_failed_at"},
 	"MarkHistoryFetchFailed":            {"unread", "contributors.gh_history_failed_at"},
@@ -296,6 +328,13 @@ var builtBy = map[string]map[string]string{
 	},
 	"internal/collector.NewOpenItemRefresherWithMode": {
 		srctest.SiteKey("internal/scheduler", "runJob"): "job",
+	},
+	// The analysis-side phases' one owner (dependency analysis, SBOMs,
+	// vulnerability scan): it alone builds the analysis collector
+	// (TestPageCacheTableWritersAreCovered's constructor check).
+	"internal/collector.NewAnalysisPhases": {
+		srctest.SiteKey("internal/scheduler", "analysisPhases"): "job",
+		srctest.SiteKey("cmd/aveloxis", "runCollect"):           "stamps",
 	},
 }
 
@@ -472,6 +511,23 @@ func TestPageCacheTableWritersAreCovered(t *testing.T) {
 			if !strings.Contains(bodies[cov.reason], fn+"(") || !strings.Contains(bodies[cov.reason], "stampRepoCacheStateSQL") {
 				t.Errorf("%s is classified as a helper of %s, which must call it and stamp", fn, cov.reason)
 			}
+		case "load":
+			for _, link := range [][2]string{{fn, "s.factLoadBatches("}, {"factLoadBatches", "recomputeFactsOfSourceIDs("},
+				{"recomputeFactsOfSourceIDs", "recomputeAdvisoryFacts("}, {"recomputeFactsOfSourceIDs", "factStampHere"}} {
+				if !strings.Contains(bodies[link[0]], link[1]) {
+					t.Errorf("%s is classified as a source's load, which owes through factLoadBatches, but %s no longer contains %q", fn, link[0], link[1])
+				}
+			}
+			if cov.reason == "" {
+				t.Errorf("%s is classified load without a reason", fn)
+			}
+		case "owed":
+			if !strings.Contains(sqlOf(bodies[fn], values), "INSERT INTO aveloxis_ops.advisory_owed") {
+				t.Errorf("%s is classified as owing a stamp but no statement of it inserts into aveloxis_ops.advisory_owed", fn)
+			}
+			if cov.reason == "" {
+				t.Errorf("%s is classified owed without a reason", fn)
+			}
 		case "job", "processor", "drain", "migrate", "fleet", "unread":
 			if cov.reason == "" {
 				t.Errorf("%s is classified %s without a reason", fn, cov.how)
@@ -529,7 +585,7 @@ func TestPageCacheTableWritersAreCovered(t *testing.T) {
 	callRE := regexp.MustCompile(`\.(` + strings.Join(callWriters, "|") + `)\b`)
 	funcs := nonDBFuncParts(t)
 	ctorRE := regexp.MustCompile(`\bNewAnalysisCollector\(`)
-	examined := 0
+	examined, phaseOwners := 0, 0
 	for _, dir := range []string{"internal", "cmd", "scripts"} {
 		_ = filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
@@ -563,13 +619,24 @@ func TestPageCacheTableWritersAreCovered(t *testing.T) {
 					}
 				}
 			}
-			if ctorRE.MatchString(src) && rel != "internal/scheduler/scheduler.go" && rel != "internal/collector/analysis.go" {
-				t.Errorf("%s constructs the analysis collector outside the scheduler's job: its writes would not be covered by CompleteJob", rel)
+			// The analysis collector is built by the analysis phases' owner
+			// alone: the collector file that declares NewAnalysisPhases,
+			// where the scheduler's construction moved. Who may build THAT,
+			// and how each is covered, is builtBy's NewAnalysisPhases entry.
+			ownsPhases := srctest.SiteDir(rel) == "internal/collector" && strings.Contains(src, "\nfunc NewAnalysisPhases(")
+			if ownsPhases {
+				phaseOwners++
+			}
+			if ctorRE.MatchString(src) && !ownsPhases && rel != "internal/collector/analysis.go" {
+				t.Errorf("%s constructs the analysis collector outside the analysis phases' owner (collector.NewAnalysisPhases, covered by builtBy): its writes would not be covered by CompleteJob or a stamp", rel)
 			}
 			return nil
 		})
 	}
 	srctest.MinCount(t, "non-db Go files examined", examined, 50)
+	if phaseOwners != 1 {
+		t.Errorf("%d collector files declare NewAnalysisPhases, want 1: the analysis collector's one permitted builder was not found", phaseOwners)
+	}
 	for _, sig := range drainEntries {
 		if !strings.Contains(srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", sig)), "refreshRepoActivity(") {
 			t.Errorf("%s no longer refreshes through refreshRepoActivity (which stamps): its writers are covered by nothing", sig)

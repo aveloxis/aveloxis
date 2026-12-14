@@ -1,0 +1,22 @@
+{
+ "source": "r2-12d",
+ "index": 23,
+ "name": "G18 root subprojects assigns 4.0; libs subprojects applies script 2.0",
+ "files": {
+  "build.gradle": "subprojects {\n    ext.libVersion = '4.0'\n}\n",
+  "libs/build.gradle": "subprojects {\n    apply from: \"$rootDir/versions.gradle\"\n}\n",
+  "libs/core/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'libs'\ninclude 'libs:core'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "libs/core/build.gradle",
+   "module": ":libs:core",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

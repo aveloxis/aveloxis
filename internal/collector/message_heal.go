@@ -374,15 +374,14 @@ func healFetchParent(ctx context.Context, client platform.Client, sw *db.Staging
 			}
 			*staged++
 		}
-		for range client.ListPRReviews(ctx, owner, repo, int(k.number)) {
-			// Reviews are not a staged entity type; body refresh rides
-			// the next PR-batch cycle. Draining the iterator here would
-			// be wasted work — reviews are re-upserted by force-full
-			// collection, and the review-body collision class is the
-			// small remainder (conversation ∩ inline dominates). Break
-			// immediately; the stale-link cleanup is what matters.
-			break
-		}
+		// Review BODIES are not fetched here. Reviews are not a staged
+		// entity type: their refresh rides the next PR-batch cycle, a
+		// force-full collection re-upserts them, and the review-body
+		// collision class is the small remainder (conversation ∩ inline
+		// dominates); the stale-link cleanup is what matters. Until
+		// 0.29.278 a loop here started client.ListPRReviews and left at
+		// its first item: one request per healed pull request, its answer
+		// and its error both discarded.
 	}
 	return nil
 }

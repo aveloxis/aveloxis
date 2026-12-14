@@ -107,6 +107,7 @@ func runImportFoundations(cfgPath string, opts runOpts) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 	// Dashboard groups are written through the admin service as the
 	// operator acting for the dashboard user (stage 1 of summary/59).
 	svc := admin.New(store, admin.Options{GitHubAPIBase: cfg.GitHub.GitHubAPIBase(), GitLabAPIBase: cfg.GitLab.BaseURL}, nil, logger)

@@ -1,0 +1,22 @@
+{
+ "source": "r11-53",
+ "index": 25,
+ "name": "E E04 includeBuild logic whose src/main/groovy is a FILE",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "v=2.0\n",
+  "logic/settings.gradle": "rootProject.name = 'logic'\n",
+  "logic/src/main/groovy": "not a directory\n",
+  "settings.gradle": "rootProject.name = 'r53'\nincludeBuild 'logic'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

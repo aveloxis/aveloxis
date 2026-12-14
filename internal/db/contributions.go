@@ -153,7 +153,7 @@ func (s *PostgresStore) GetRepoContributors(ctx context.Context, repoID int64, s
 WITH ` + contributorsInWindowCTE + `
 SELECT
     c.cntrb_id::text,
-    COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '') AS login,
+    ` + contributorDisplayLoginSQL + ` AS login,
     COALESCE(NULLIF(c.cntrb_full_name, ''), '')                        AS full_name,
     COALESCE(NULLIF(c.cntrb_email, ''), '')                            AS email,
     COALESCE(NULLIF(c.cntrb_company, ''), '')                          AS profile_company,
@@ -398,7 +398,7 @@ totals AS (
 )
 SELECT
     t.cntrb_id::text,
-    COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '') AS login,
+    ` + contributorDisplayLoginSQL + ` AS login,
     COALESCE(NULLIF(c.cntrb_full_name, ''), '')                        AS full_name,
     COALESCE(c.gh_activity_class, '')                                  AS activity_class,
     t.commits::int, t.issues::int, t.prs::int, t.reviews::int, t.comments::int,
@@ -428,9 +428,9 @@ WHERE COALESCE(c.cntrb_deleted, 0) = 0`
 		sql += `
   AND NOT (
       COALESCE(c.gh_type, '') IN ('Bot', 'ProgrammaticAccessBot', 'Organization')
-      OR COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '') ILIKE '%[bot]%'
-      OR ` + displayBotLoginSQL(`COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '')`) + `
-      OR LOWER(COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '')) = ANY($5::text[])
+      OR ` + contributorDisplayLoginSQL + ` ILIKE '%[bot]%'
+      OR ` + displayBotLoginSQL(contributorDisplayLoginSQL) + `
+      OR LOWER(` + contributorDisplayLoginSQL + `) = ANY($5::text[])
   )`
 	}
 	sql += `

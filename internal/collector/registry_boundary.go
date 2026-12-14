@@ -56,9 +56,10 @@ var fixedRegistryHosts = []string{
 }
 
 // registryPolicyFrom is the process's outbound-address rule with the fixed
-// registries added to the names it trusts.
+// registries, and the enrichment sources' hosts (enrich_load.go), added to
+// the names it trusts.
 func registryPolicyFrom(base *platform.OutboundPolicy) *platform.OutboundPolicy {
-	return base.WithTrustedHosts(fixedRegistryHosts...)
+	return base.WithTrustedHosts(fixedRegistryHosts...).WithTrustedHosts(enrichmentHosts...)
 }
 
 // mavenRepositories is the operator's list (collection.maven_repositories),
@@ -157,8 +158,31 @@ func registryClientFor(ctx context.Context) *http.Client {
 	if registryDeclaredHost(ctx) {
 		return declaredHTTPClient
 	}
+	if registryBulkBody(ctx) {
+		return registryBulkHTTPClient
+	}
 	return registryHTTPClient
 }
+
+type registryBulkBodyKey struct{}
+
+// withRegistryBulkBody marks the requests made under ctx as bulk
+// downloads: the body is streamed for longer than one request's timeout,
+// so the bound on time is the caller's context deadline, which it must
+// set. Everything else about the request is the same.
+func withRegistryBulkBody(ctx context.Context) context.Context {
+	return context.WithValue(ctx, registryBulkBodyKey{}, true)
+}
+
+func registryBulkBody(ctx context.Context) bool {
+	on, _ := ctx.Value(registryBulkBodyKey{}).(bool)
+	return on
+}
+
+// registryBulkHTTPClient is registryHTTPClient without its whole-request
+// timeout (a client timeout covers the body too, and a release file takes
+// longer than that to stream): the same transport, dial and redirect rule.
+var registryBulkHTTPClient = &http.Client{Transport: registryTransport, CheckRedirect: registryCheckRedirect}
 
 // declaredDial is a declared host's connection: declaredHostPolicy, always.
 func declaredDial(ctx context.Context, network, address string) (net.Conn, error) {

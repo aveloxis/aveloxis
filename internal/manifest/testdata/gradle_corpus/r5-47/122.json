@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 122,
+ "name": "V V35 elvis with false fallback",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = (findProperty('flag') ?: false) ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "flag=false\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

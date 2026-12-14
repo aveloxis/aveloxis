@@ -1,0 +1,23 @@
+{
+ "source": "r8-21",
+ "index": 14,
+ "name": "zc10 parent imports x:1 then y; child imports x:2 (same key, newer)",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pp</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><modules><module>app</module></modules><dependencyManagement><dependencies><dependency><groupId>rzc10</groupId><artifactId>bx</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency><dependency><groupId>rzc10</groupId><artifactId>by</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>pp</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>rzc10</groupId><artifactId>bx</artifactId><version>2</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rzc10/bx/1/bx-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc10</groupId><artifactId>bx</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>40.1</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc10/bx/2/bx-2.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc10</groupId><artifactId>bx</artifactId><version>2</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>40.3</version></dependency></dependencies></dependencyManagement></project>\n",
+  "repo/rzc10/by/1/by-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rzc10</groupId><artifactId>by</artifactId><version>1</version><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>40.2</version></dependency></dependencies></dependencyManagement></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "40.3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

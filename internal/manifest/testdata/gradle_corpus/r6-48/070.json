@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 70,
+ "name": "U U26 kotlin project.run extra",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nextra[\"v\"] = \"1.0\"\nproject.run { extra[\"v\"] = \"2.0\" }\ndependencies {\n    implementation(\"g:m:${project.extra[\"v\"]}\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"u\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

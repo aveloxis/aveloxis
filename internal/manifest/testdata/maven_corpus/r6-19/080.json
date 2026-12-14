@@ -1,0 +1,21 @@
+{
+ "source": "r6-19",
+ "index": 80,
+ "name": "v11 two options files in jvm.config",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=.mvn/o1 -XX:VMOptionsFile=.mvn/o2\n",
+  ".mvn/o1": "-Dv=11.1\n",
+  ".mvn/o2": "-Dw=1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "(build refused)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

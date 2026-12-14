@@ -1,0 +1,29 @@
+{
+ "source": "r2-12d",
+ "index": 26,
+ "name": "G23 subprojects: declare, assign, apply, declare",
+ "files": {
+  "app/build.gradle": "// app\n",
+  "build.gradle": "subprojects {\n    apply plugin: 'java'\n    dependencies {\n        implementation \"g:shared:$libVersion\"\n    }\n    ext.libVersion = '4.0'\n    apply from: \"$rootDir/versions.gradle\"\n    dependencies {\n        implementation \"g:late:$libVersion\"\n    }\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":app",
+   "dep": "g:shared",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":app",
+   "dep": "g:late",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

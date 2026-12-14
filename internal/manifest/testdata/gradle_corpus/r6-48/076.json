@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 76,
+ "name": "W O19 groovy processResources expand + inputs.property",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ngroup = 'org.pr'\nversion = '1.0.2'\nprocessResources {\n    inputs.property 'version', version\n    filesMatching('**/app.properties') { expand(version: version) }\n}\ntask sourcesJar(type: Jar) {\n    archiveClassifier = 'sources'\n    from sourceSets.main.allSource\n}\ndependencies {\n    implementation \"org.pr:pr-api:$version\"\n}\n",
+  "settings.gradle": "rootProject.name = 'pr'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "org.pr:pr-api",
+   "mode": "declared",
+   "tool": "1.0.2"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

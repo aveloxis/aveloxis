@@ -299,9 +299,18 @@ func PlatformHost(p model.Platform) string {
 	}
 }
 
+// ClientForRepo is the one-shot collection's forge client for a URL, with
+// its owner and name. gitlabWebBases is the deployment's GitLab instance
+// (platform.GitLabHints of gitlab.base_url; nil when none is configured):
+// a GitLab URL off it is refused with platform.ErrGitLabHostNotConfigured
+// and never handed the GitLab client (the host guard, summary/77), and
+// generic git has no client.
 func ClientForRepo(repoURL string, gitlabWebBases []string, ghClient, glClient platform.Client) (platform.Client, string, string, error) {
 	parsed, err := platform.ParseRepoURLWithHints(repoURL, gitlabWebBases)
 	if err != nil {
+		return nil, "", "", err
+	}
+	if err := platform.GitLabRepoHostCheck(parsed.Platform, repoURL, gitlabWebBases); err != nil {
 		return nil, "", "", err
 	}
 	switch parsed.Platform {

@@ -65,7 +65,10 @@ func TestUpsertContributorBatchSuppliesDeterministicCntrbID(t *testing.T) {
 
 	// Signal 2: PlatformUUID is called somewhere in the function body
 	// to compute the desired cntrb_id from a contributor identity.
-	if !strings.Contains(body, "PlatformUUID(") {
+	// The ONE derivation is forgeUser.contributorID (forge_user.go), which
+	// is PlatformUUID for the one instance of a forge a database holds
+	// (TestTheForgeUserKeyDerivesPlatformUUIDForTheEmptyInstance).
+	if !strings.Contains(body, ".user().contributorID()") {
 		t.Error("UpsertContributorBatch must call PlatformUUID(...) to " +
 			"compute the deterministic cntrb_id from a contributor's " +
 			"identity. Without this, the deterministic-UUID code path " +
@@ -123,6 +126,14 @@ func TestUpsertContributorBatchPreservesExistingCntrbIDOnConflict(t *testing.T) 
 		t.Fatal("RETURNING marker not found after DO UPDATE SET")
 	}
 	doUpdateBlock := body[doUpdateStart : doUpdateStart+doUpdateEnd]
+	// The SET list alone: the conflict arm's WHERE compares cntrb_id with
+	// the home the probe found (a guard, not an assignment).
+	if where := strings.Index(doUpdateBlock, "\n\t\tWHERE "); where > 0 {
+		doUpdateBlock = doUpdateBlock[:where]
+	}
+	if !strings.Contains(doUpdateBlock, "tool_version = EXCLUDED.tool_version") {
+		t.Fatal("the block read is not the batch INSERT's SET list")
+	}
 
 	// The DO UPDATE block must NOT assign cntrb_id from EXCLUDED.
 	// Tolerate whitespace and equal-sign spacing.

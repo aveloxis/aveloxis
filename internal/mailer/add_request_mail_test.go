@@ -41,7 +41,7 @@ func TestOperatorEmailGetterSafeOnNil(t *testing.T) {
 }
 
 // Source pin: the submission email bounds its URL sample (the
-// digestBodyMaxItems lesson — presentation caps, totals always
+// DigestBodyMaxItems lesson — presentation caps, totals always
 // stated).
 func TestAddRequestSubmittedBoundsSample(t *testing.T) {
 	src, err := os.ReadFile("mailer.go")

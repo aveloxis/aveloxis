@@ -1,0 +1,25 @@
+{
+ "source": "r9-51",
+ "index": 30,
+ "name": "G G10 apply from: 'x/m2/../common.gradle', x/m2 -> deep/y",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply from: 'x/m2/../common.gradle'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r51'\n",
+  "x/common.gradle": "ext.v = '1.0'\n",
+  "x/deep/common.gradle": "ext.v = '2.0'\n",
+  "x/deep/y/keep": ""
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "x/m2": "deep/y"
+ }
+}

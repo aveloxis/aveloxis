@@ -1,0 +1,24 @@
+{
+ "source": "r8-50",
+ "index": 13,
+ "name": "R R14 depth-4 project's gradle.properties a link up four",
+ "files": {
+  "a/b/c/d/build.gradle": "apply plugin: 'java'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'a:b:c:d'\n",
+  "shared/gradle.properties": "v=2.0\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/c/d/build.gradle",
+   "module": ":a:b:c:d",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "a/b/c/d/gradle.properties": "../../../../shared/gradle.properties"
+ }
+}

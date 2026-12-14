@@ -96,8 +96,9 @@ func TestAReasonDoesNotDependOnWhatWasReadBefore(t *testing.T) {
 		}
 	}
 	// g:a1 is answered by the first import: the second, after it, is not
-	// part of its answer. g:a2's entry is p's own.
-	if alone["p/pom.xml g:a1"] != "1.0|" || alone["p/pom.xml g:a2"] != "|" {
+	// part of its answer. g:a2's entry is p's own, at a reference nothing
+	// sets: withheld with value_not_read (review 16, L3).
+	if alone["p/pom.xml g:a1"] != "1.0|" || alone["p/pom.xml g:a2"] != "|"+model.VersionReasonValueNotRead {
 		t.Errorf("p read alone: %v", alone)
 	}
 	// The child's question did pass the dead import, and says so.

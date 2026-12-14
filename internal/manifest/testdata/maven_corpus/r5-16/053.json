@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 53,
+ "name": "a22 ${pom.inceptionYear}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><inceptionYear>2022</inceptionYear><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pom.inceptionYear}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "2022"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

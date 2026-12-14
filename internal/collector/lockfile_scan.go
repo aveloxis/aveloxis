@@ -129,13 +129,17 @@ func walkLockfiles(workDir string, logger *slog.Logger, parsed func(parsedLockfi
 		}
 		// Through manifest.ReadManifest (PR #212 review): a UTF-8 BOM or UTF-16 lockfile
 		// is decoded like its manifest, not failed whole (SR-17).
-		if cloneFileTooLarge(path, info.Size()) {
+		if limit, refused := cloneFileRefusal(path, info.Size()); refused {
 			// Not read at all: the file alone is larger than the memory
 			// this process has left to it (0.29.214). It is one lockfile
-			// that failed, and the rest are read.
+			// that failed, and the rest are read. Recorded with its size
+			// and the largest lockfile of its format the memory then left
+			// allowed (0.29.306).
 			logger.Warn("lockfile is larger than the memory left to read it in (collection.manifest_read_memory_mb) — not read; its previous rows are kept",
-				"path", rel, "bytes", info.Size())
-			failed = append(failed, model.ManifestFailure{Path: rel, Kind: base, Reason: model.ManifestFailedRead, TooLarge: true})
+				"path", rel, "bytes", info.Size(), "limit_bytes", limit)
+			size := info.Size()
+			failed = append(failed, model.ManifestFailure{Path: rel, Kind: base, Reason: model.ManifestFailedRead,
+				TooLarge: &model.FileTooLarge{SizeBytes: &size, LimitBytes: limit}})
 			return nil
 		}
 		data, readErr := manifest.ReadManifest(path)
@@ -144,7 +148,11 @@ func walkLockfiles(workDir string, logger *slog.Logger, parsed func(parsedLockfi
 			// The read bound's refusal is the same failure as the check
 			// above (a file that grew, or that the check's rule let by).
 			var tooLarge *manifest.ManifestTooLargeError
-			failed = append(failed, model.ManifestFailure{Path: rel, Kind: base, Reason: model.ManifestFailedRead, TooLarge: errors.As(readErr, &tooLarge)})
+			var detail *model.FileTooLarge
+			if errors.As(readErr, &tooLarge) {
+				detail = readBoundRefusal(tooLarge)
+			}
+			failed = append(failed, model.ManifestFailure{Path: rel, Kind: base, Reason: model.ManifestFailedRead, TooLarge: detail})
 			return nil
 		}
 		res, parseErr := ParseLockfile(base, data)
@@ -173,6 +181,21 @@ func walkLockfiles(workDir string, logger *slog.Logger, parsed func(parsedLockfi
 		}
 	}
 	return failed, walkErr
+}
+
+// readBoundRefusal is the read bound's refusal of a lockfile as it is
+// recorded (0.29.306): the length the reader knew, none when it knew none
+// (the file grew while it was read, or is not a regular file: Size -1), and
+// the bound it was held to, which is cloneReadRoom's readableLength of the
+// room it then had (a bound of less than one byte is held at one, by
+// manifest.ReadManifest).
+func readBoundRefusal(e *manifest.ManifestTooLargeError) *model.FileTooLarge {
+	out := &model.FileTooLarge{LimitBytes: e.Max}
+	if e.Size >= 0 {
+		size := e.Size
+		out.SizeBytes = &size
+	}
+	return out
 }
 
 // lockfileSet is what one walk of a clone found: the lockfiles that parsed,
@@ -410,7 +433,7 @@ func (ac *AnalysisCollector) scanLockfiles(ctx context.Context, repoID int64, wo
 	}
 	var tooLarge []string
 	for _, f := range failed {
-		if f.TooLarge {
+		if f.TooLarge != nil {
 			tooLarge = append(tooLarge, f.Path)
 		}
 	}
@@ -761,16 +784,18 @@ func (c *lockfileFeedCounts) take(rows db.LockfileRows) {
 // the store keeps at most db.LockfileSnapshotRows rows for a repository and
 // refused this snapshot whole (0.29.216). The previous rows stand and are
 // older than this analysis, which is what the lockfile caution says, so the
-// reading is recorded as one whose lockfiles were too large to take
-// (model.LockfileUnreadTooLarge, the reason a lockfile refused for its size
-// has; no setting raises this limit, and the error the analysis logs names
-// it). The error itself is logged once, by the
-// analysis, like every other error of this phase.
+// reading is recorded as not completed, with the row limit's own reason
+// (model.LockfileUnreadRowsOverLimit, 0.29.306; until then the reason of a
+// lockfile refused for its size, lockfiles_too_large, which says memory and
+// "some lockfiles", where here no setting raises the limit, every lockfile
+// is behind, and the failed lockfiles on the record are the previous
+// reading's). The error itself is logged once, by the analysis, like every
+// other error of this phase.
 func (ac *AnalysisCollector) lockfileSnapshotNotReplaced(ctx context.Context, repoID int64, err error) {
 	if !errors.Is(err, db.ErrLockfileSnapshotTooLarge) {
 		return
 	}
-	ac.lockfileReadingEnded(ctx, repoID, LockfileReading{NotCompleted: model.LockfileUnreadTooLarge, Lockfiles: true})
+	ac.lockfileReadingEnded(ctx, repoID, LockfileReading{NotCompleted: model.LockfileUnreadRowsOverLimit, Lockfiles: true})
 }
 
 // LockfileRowDeleter removes the stored rows of lockfiles at the given

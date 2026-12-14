@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 27,
+ "name": "W W06 local map named version, replace",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndef version = [m: '1.0']\nversion.replace('m', '2.0')\ndependencies {\n    implementation \"g:m:${version.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

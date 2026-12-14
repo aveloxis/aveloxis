@@ -1,0 +1,24 @@
+{
+ "source": "r2-12d",
+ "index": 7,
+ "name": "B11 commented-out include: tool is its own build",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "subprojects {\n    ext.libVersion = '2.0'\n}\n",
+  "settings.gradle": "rootProject.name='h'\ninclude 'app'\n// include 'tool'\n/* include 'tool' */\n",
+  "tool/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "tool/gradle.properties": "libVersion=3.0\n",
+  "tool/settings.gradle": "rootProject.name = 'tool'\n"
+ },
+ "in": "tool",
+ "subjects": [
+  {
+   "manifest": "tool/build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

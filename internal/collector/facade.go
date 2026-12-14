@@ -62,6 +62,11 @@ type FacadeResult struct {
 	Commits        int
 	CommitMessages int
 	Errors         []error
+	// deferredParents holds the parent edges of this walk whose parent
+	// commit was not in the child's own write batch. parseGitLog writes
+	// them once the walk has stored every commit (see insertCommitBatch,
+	// phase 3).
+	deferredParents []commitParentEdge
 	// CloneOK is set when the clone or fetch succeeded — the forge answered
 	// whatever the later phases do (review round 1 F4: the scheduler clears
 	// a stored forge notice on it, not on the whole facade's error).
@@ -792,6 +797,11 @@ func (f *FacadeCollector) parseGitLog(ctx context.Context, repoID int64, clonePa
 			result.Errors = append(result.Errors, err)
 		}
 	}
+	// Every commit the walk read is stored now (or its write failed and
+	// was reported), so the edges that crossed a batch can find both ends.
+	// Before the scanner and exit checks on purpose: the commits of a walk
+	// that ended early are stored, and so are their edges.
+	f.insertDeferredParents(ctx, repoID, result)
 
 	if scanErr := scanner.Err(); scanErr != nil {
 		// Early scanner exit — kill git so Wait() below can return
@@ -810,6 +820,38 @@ func (f *FacadeCollector) parseGitLog(ctx context.Context, repoID int64, clonePa
 	}
 
 	return nil
+}
+
+// insertDeferredParents writes the parent edges insertCommitBatch set
+// aside because the parent was not in the child's batch, and empties the
+// list. An edge whose parent is not on the walked branch at all (a shallow
+// boundary) still writes nothing, as before. A shutdown stops it with one
+// line; the next walk writes what is left.
+func (f *FacadeCollector) insertDeferredParents(ctx context.Context, repoID int64, result *FacadeResult) {
+	edges := result.deferredParents
+	result.deferredParents = nil
+	failed := 0
+	var firstErr error
+	for i, e := range edges {
+		if ctx.Err() != nil {
+			f.logger.Info("commit parents interrupted by shutdown — skipping remaining edges",
+				"repo_id", repoID, "remaining", len(edges)-i, "cause", ctx.Err())
+			return
+		}
+		if err := f.store.InsertCommitParent(ctx, repoID, e.child, e.parent); err != nil {
+			if errors.Is(err, context.Canceled) {
+				continue // the guard above reports it once
+			}
+			failed++
+			if firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	if failed > 0 {
+		f.logger.Warn("failed to insert commit parents after the walk",
+			"repo_id", repoID, "failed", failed, "edges", len(edges), "first_error", firstErr)
+	}
 }
 
 // defaultBranchIsEmpty reports whether ref resolves to no commit in the
@@ -832,6 +874,9 @@ func defaultBranchIsEmpty(ctx context.Context, clonePath, ref string) (bool, err
 	}
 	return false, withStderr(execErr(ctx, err), exitStderr(err))
 }
+
+// commitParentEdge is one parent link of the walk, by hash.
+type commitParentEdge struct{ child, parent string }
 
 type parsedCommit struct {
 	Hash           string
@@ -1012,9 +1057,18 @@ func (f *FacadeCollector) insertCommitBatch(ctx context.Context, repoID int64, b
 
 	// Phase 3 — commit parents, per commit (deliberately outside F2's
 	// batch scope: different INSERT..SELECT shape, 11.6 h measured).
-	// Running AFTER the batch persist means same-batch parent rows exist
-	// for the hash join, which the old interleaved order did not
-	// guarantee.
+	// InsertCommitParent joins BOTH hashes to the commits table and writes
+	// nothing when either is absent. Running after the batch persist means
+	// a same-batch parent's rows exist. git log lists a child before its
+	// parent, so a parent outside this batch is usually in a LATER one and
+	// not stored yet: before 0.29.236 that edge was skipped without an
+	// error (about 2% of a history's edges on a first walk; the data test
+	// of 2026-11-26). Such an edge is kept on the result and written by
+	// parseGitLog after the last batch.
+	inBatch := make(map[string]struct{}, len(built))
+	for _, pc := range built {
+		inBatch[pc.Hash] = struct{}{}
+	}
 	for i, pc := range built {
 		// v0.27.98 (PR #181): this phase runs after the build loop's
 		// cancel guard, so it needs its own — a cancellation here would
@@ -1026,6 +1080,14 @@ func (f *FacadeCollector) insertCommitBatch(ctx context.Context, repoID int64, b
 			return nil
 		}
 		for _, parentHash := range pc.Parents {
+			if _, ok := inBatch[parentHash]; !ok {
+				result.deferredParents = append(result.deferredParents, commitParentEdge{
+					// Cloned: both are slices of the walk's header line, which a
+					// kept edge would otherwise hold in memory to the end.
+					child: strings.Clone(pc.Hash), parent: strings.Clone(parentHash),
+				})
+				continue
+			}
 			if err := f.store.InsertCommitParent(ctx, repoID, pc.Hash, parentHash); err != nil {
 				// Round-8 burn-down: a cancelled context is a `stop serve`, not a
 				// defect. Only the log is suppressed — surrounding behaviour is

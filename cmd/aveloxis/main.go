@@ -108,6 +108,7 @@ func newRootCmd() *cobra.Command {
 		testMailCmd(&cfgPath),
 		stagingStatsCmd(&cfgPath),
 		healVulnerabilitiesCmd(&cfgPath),
+		advisorySourcesCmd(&cfgPath),
 		healLibyearCmd(&cfgPath),
 		healCommitDailyCmd(&cfgPath),
 		healCollectionGapsCmd(&cfgPath),
@@ -214,6 +215,7 @@ func runServe(cfgPath, monitorAddr string, workers int, useAugurKeys, allowSecon
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// F13 (v0.27.131): serve startup trusts a current schema stamp and
 	// skips the migration re-walk (observed 1h42m of backfill-window
@@ -229,7 +231,7 @@ func runServe(cfgPath, monitorAddr string, workers int, useAugurKeys, allowSecon
 	if cfg.Collection.MaterializedViewsValue() {
 		store.SetMatviewMode(db.MatviewsIfMissing)
 	}
-	// The Aveloxis-owned supply-chain pair is built when missing on EVERY
+	// The Aveloxis-owned supply-chain set is built when missing on EVERY
 	// serve start, whatever materialized_views says (v0.29.61): the GUI's
 	// dependencies page reads it, and it costs seconds.
 	store.SetSupplyChainViewMode(db.MatviewsIfMissing)
@@ -426,6 +428,7 @@ func runAPI(cfgPath, addr string) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// api does not run migrations — check if schema is current, and refuse
 	// a schema behind this binary (worklist item 49: it served queries
@@ -497,28 +500,97 @@ func runAPI(cfgPath, addr string) error {
 
 // --- collect: one-shot collection ---
 
+// collectAnalysisFlag is the name of collect's --analysis flag: the one
+// spelling the command defines it under and data-test asks a binary's
+// `collect --help` for (collectSupportsAnalysis).
+const collectAnalysisFlag = "analysis"
+
 func collectCmd(cfgPath *string) *cobra.Command {
 	var (
 		full         bool
 		useAugurKeys bool
+		analysis     bool
 	)
 
 	cmd := &cobra.Command{
 		Use:   "collect [repo-urls...]",
 		Short: "One-shot collection for specific repos (does not use the queue)",
-		Args:  cobra.MinimumNArgs(1),
+		Long: `One-shot collection for specific repos, outside the queue: the API
+collection, the facade (git log) and commit resolution.
+
+With --analysis, each repository collected also gets the analysis-side
+phases the scheduler runs for every job, in its order:
+dependency analysis (dependencies, libyear, lockfiles, scc), SBOM generation
+and the vulnerability scan, with the same collection settings serve uses.
+Those phases contact the package registries and OSV.dev from the host collect
+runs on. OpenSSF Scorecard is NOT run by collect: it is a remote run with its
+own concurrency limits, which only serve applies.`,
+		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCollect(*cfgPath, args, full, useAugurKeys)
+			return runCollect(*cfgPath, args, full, useAugurKeys, analysis)
 		},
 	}
 
 	cmd.Flags().BoolVar(&full, "full", false, "full historical collection")
 	cmd.Flags().BoolVar(&useAugurKeys, "augur-keys", false, "load API keys from Augur's worker_oauth table")
+	cmd.Flags().BoolVar(&analysis, collectAnalysisFlag, false, "after each repository's collection also run dependency analysis, SBOMs and the vulnerability scan, as the scheduler does (contacts the package registries and OSV.dev from this host; OpenSSF Scorecard is not run)")
 
 	return cmd
 }
 
-func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys bool) error {
+// logCollectAnalysis logs what the phases of `collect --analysis` returned
+// for one repository. A failure is in the scheduler's words for it; a scan
+// that completed is always said here, where the job says it only when it
+// found something. A phase a stop ended is not a failure and is not logged
+// as one.
+func logCollectAnalysis(logger *slog.Logger, repoURL string, out collector.AnalysisPhasesResult) {
+	// What the phases returned is logged first, also when a stop cut the
+	// run short: a phase that had already FAILED was otherwise logged
+	// nowhere (review of 0.29.281). A phase the stop itself ended returns
+	// the context's error, which the arms below pass over.
+	defer func() {
+		if out.Interrupted {
+			logger.Info("analysis phases interrupted before all of them ran — rerun collect --analysis to finish them", "url", platform.RedactURLUserinfo(repoURL))
+		}
+	}()
+	// stopped: the phase ended because the RUN was stopped. A phase that
+	// returns a cancellation while the run is alive was cancelled by
+	// something of its own, which is a failure and is logged as one (review
+	// round 11: it was logged nowhere).
+	stopped := func(err error) bool { return out.Interrupted && errors.Is(err, context.Canceled) }
+	switch {
+	case out.SkippedNoClone:
+		// The scheduler's job says this at INFO because its facade WARN has
+		// already said why; a one-shot run's facade error is only counted in
+		// the "done" line, so here it is a WARN, whether or not a stop
+		// followed. That the SBOMs and the scan ran is said only when the
+		// scan returned (review rounds 10 and 11).
+		msg := "skipping analysis — the repository has no clone (the facade did not produce one)"
+		if out.Scan != nil || (out.ScanErr != nil && !stopped(out.ScanErr)) {
+			msg += "; SBOMs and the vulnerability scan ran on the stored dependencies"
+		}
+		logger.Warn(msg, "url", platform.RedactURLUserinfo(repoURL))
+	case stopped(out.AnalysisErr):
+	case out.AnalysisErr != nil:
+		logger.Warn("analysis failed", "url", platform.RedactURLUserinfo(repoURL), "error", out.AnalysisErr)
+	case out.Analysis != nil:
+		logger.Info("analysis complete", "url", platform.RedactURLUserinfo(repoURL),
+			"dependencies", out.Analysis.Dependencies,
+			"libyear_deps", out.Analysis.LibyearDeps,
+			"labor_files", out.Analysis.LaborFiles)
+	}
+	switch {
+	case stopped(out.ScanErr):
+	case out.ScanErr != nil:
+		logger.Warn("vulnerability scan failed", "url", platform.RedactURLUserinfo(repoURL), "error", out.ScanErr)
+	case out.Scan != nil:
+		logger.Info("vulnerability scan complete", "url", platform.RedactURLUserinfo(repoURL),
+			"deps_scanned", out.Scan.TotalDepsScanned,
+			"vulns_found", out.Scan.VulnsFound)
+	}
+}
+
+func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis bool) error {
 	bootLog := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	cfg := loadConfig(cfgPath, bootLog)
 	logger := newLogger(cfg)
@@ -531,6 +603,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys bool) erro
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// Schema migrations only run from `aveloxis serve` startup and
@@ -550,10 +623,30 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys bool) erro
 	ghClient := github.New(cfg.GitHub.GitHubAPIBase(), ghKeys, logger)
 	glClient := gitlab.New(cfg.GitLab.BaseURL, glKeys, logger)
 
+	// --analysis: the analysis-side phases the scheduler's job runs
+	// (dependency analysis, SBOMs, vulnerability scan), built by the
+	// scheduler's own constructor so the two cannot configure a phase
+	// differently. nil without the flag: nothing below runs then.
+	var phases *collector.AnalysisPhases
+	if analysis {
+		var analysisGitHubAPI *platform.HTTPClient
+		if ghKeys != nil {
+			analysisGitHubAPI = platform.NewHTTPClient(cfg.GitHub.GitHubAPIBase(), ghKeys, logger, platform.AuthGitHub)
+		}
+		phases = collector.NewAnalysisPhases(store, logger, &cfg.Collection, analysisGitHubAPI, collector.NewOSVCache())
+		// The EFFECTIVE settings, where they are used. The clone is not
+		// retained: scorecard, its one reader, is not run here.
+		logger.Info("collect --analysis: dependency analysis, SBOMs and the vulnerability scan follow each repository's collection (package registries and OSV.dev are contacted from this host; scorecard is not run)",
+			phases.SettingsAttrs()...)
+	}
+
 	for _, repoURL := range repoURLs {
 		client, owner, repo, err := collector.ClientForRepo(repoURL, platform.GitLabHints(cfg.GitLab.BaseURL), ghClient, glClient)
 		if err != nil {
-			logger.Error("skipping repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			// What this command does, said here (review round 1 of
+			// 0.29.296, B5): the host guard's refusal names the host and the
+			// fix only, and collect stores and collects nothing for it.
+			logger.Error("skipping repo: not stored, nothing collected", "url", platform.RedactURLUserinfo(repoURL), "error", err)
 			continue
 		}
 
@@ -591,6 +684,16 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys bool) erro
 			WithCollectionModes(cfg.Collection.PRChildMode, cfg.Collection.ListingMode,
 				cfg.Collection.ThreadingMode, cfg.Collection.ShardSize, cfg.Collection.IssueChildMode)
 		result, err := coll.CollectRepo(ctx, repoID, owner, repo, since)
+		// --analysis, after the collection and BEFORE the stamp below: these
+		// phases write too (dependencies, SBOMs, findings). After EVERY
+		// collection, as the scheduler's job does: CollectRepo counts its
+		// phases' failures in result.Errors and returns no error, so there
+		// is no "succeeded" to wait for (0.29.281's words and its
+		// `err == nil` said there was; review of 0.29.281). A repository
+		// whose clone could not be made is not analysed (RunAll).
+		if phases != nil {
+			logCollectAnalysis(logger, repoURL, phases.RunAll(ctx, repoID))
+		}
 		// Outside the queue no CompleteJob marks the end of this run: stamp
 		// the repository so the API replaces its cached answers (v0.29.73).
 		// Also after a failure — the run may have written part of its data;
@@ -691,6 +794,7 @@ func runAddRepo(cfgPath string, repoURLs []string, priority int) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// add-repo trusts that the operator has already run
@@ -788,6 +892,7 @@ func runImportFromAugur(cfgPath string, priority int) error {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here.
 	// import-from-augur trusts that the operator has already run
@@ -1059,6 +1164,7 @@ func runPrioritize(cfgPath, target string) error {
 		return err
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	// Parse as a repo URL, then look up the tracked row (never create one).
 	_, parseErr := platform.ParseRepoURLWithHints(target, platform.GitLabHints(cfg.GitLab.BaseURL))
@@ -1128,6 +1234,7 @@ func runRecollect(cfgPath string, targets []string) error {
 		return err
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 	var firstErr error
 	for _, target := range targets {
@@ -1172,7 +1279,7 @@ func migrateCmd(cfgPath *string) *cobra.Command {
 		Long: `Runs the schema migrations and (by default) drops and re-creates
 the materialized views used by 8Knot and analytics.
 
-Use --skip-views to skip the 8Knot materialized view block entirely (the two supply-chain views are always re-created; they cost seconds). This is
+Use --skip-views to skip the 8Knot materialized view block entirely (the three supply-chain views are always re-created; they cost seconds). This is
 useful when you're iterating on a schema-error fix on a large database
 where the matview rebuild adds significant time per attempt. Without it,
 every view is dropped and re-created from its definition — the only step
@@ -1204,9 +1311,9 @@ running migrations.`,
 				mode = db.MatviewsOff
 			}
 			store.SetMatviewMode(mode)
-			// The supply-chain pair is re-created by EVERY migrate — with
+			// The supply-chain set is re-created by EVERY migrate — with
 			// or without --skip-views, with materialized_views on or off
-			// (v0.29.61): two statements of a few seconds each, and the
+			// (v0.29.61): a few seconds per view, and the
 			// only path that applies a changed definition of theirs.
 			store.SetSupplyChainViewMode(db.MatviewsRebuild)
 			store.SetMigrateNoWait(noWait)
@@ -1218,7 +1325,7 @@ running migrations.`,
 		},
 	}
 	cmd.Flags().BoolVar(&skipViews, "skip-views", false,
-		"skip the 8Knot materialized view block (a later plain 'aveloxis migrate' re-creates those views; 'aveloxis refresh-views' only refreshes existing ones). The two supply-chain views are re-created regardless — seconds, not hours")
+		"skip the 8Knot materialized view block (a later plain 'aveloxis migrate' re-creates those views; 'aveloxis refresh-views' only refreshes existing ones). The three supply-chain views are re-created regardless — seconds, not hours")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false,
 		"fail fast if another aveloxis migration is in progress (don't block on the advisory lock)")
 	return cmd
@@ -1233,8 +1340,8 @@ func refreshViewsCmd(cfgPath *string) *cobra.Command {
 	var set string
 	cmd := &cobra.Command{
 		Use:   "refresh-views",
-		Short: "Refresh the materialized views (8Knot set, supply-chain pair, or both)",
-		Long: `Refreshes the data of the materialized views this database has. There are two sets: the 20 materialized views used by 8Knot and other analytics tools (optional — collection.materialized_views, default true; refreshed by serve weekly on collection.matview_rebuild_day) and the two Aveloxis-owned supply-chain views the GUI's dependencies page reads (explorer_package_exposure, explorer_package_advisory; refreshed by serve every collection.supply_chain_refresh_hours, seconds each). --set chooses: all (default), 8knot, or supply-chain. A set the database does not have is reported and skipped. A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain ` + "`aveloxis migrate`" + `; every migrate re-creates the supply-chain pair.
+		Short: "Refresh the materialized views (8Knot set, supply-chain set, or both)",
+		Long: `Refreshes the data of the materialized views this database has. There are two sets: the 20 materialized views used by 8Knot and other analytics tools (optional — collection.materialized_views, default true; refreshed by serve weekly on collection.matview_rebuild_day) and the three Aveloxis-owned supply-chain views the GUI's dependencies page reads (explorer_package_exposure, explorer_package_advisory, explorer_package_usage; refreshed by serve every collection.supply_chain_refresh_hours, seconds each). --set chooses: all (default), 8knot, or supply-chain. A set the database does not have is reported and skipped. A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain ` + "`aveloxis migrate`" + `; every migrate re-creates the supply-chain views.
 
 --aggregates additionally rebuilds the dm_repo_* / dm_repo_group_* aggregate tables after the views — the per-repo pass the weekly rebuild runs unless collection.matview_rebuild_skip_dm_aggregates is set. It is off by default because that pass runs for hours to days at fleet scale; with the skip knob on, this flag is the ONLY way the dm_ tables update (v0.28.18).`,
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -1278,7 +1385,7 @@ func refreshViewsCmd(cfgPath *string) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&aggregates, "aggregates", false, "also rebuild the dm_repo_* / dm_repo_group_* aggregate tables after the views (slow at fleet scale)")
-	cmd.Flags().StringVar(&set, "set", "all", "which views to refresh: all, 8knot (the 20 in matviews.sql) or supply-chain (explorer_package_exposure, explorer_package_advisory)")
+	cmd.Flags().StringVar(&set, "set", "all", "which views to refresh: all, 8knot (the 20 in matviews.sql) or supply-chain (explorer_package_exposure, explorer_package_advisory, explorer_package_usage)")
 	return cmd
 }
 
@@ -1413,6 +1520,7 @@ Create a GitLab OAuth app at: https://gitlab.com/-/profile/applications`,
 				return err
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 			// NOTE: web does NOT run migrations. Use `aveloxis migrate` or
 			// `aveloxis serve` for that. Running migrations from both serve
 			// and web simultaneously causes conflicts.
@@ -1691,8 +1799,11 @@ func startComponent(component, cfgPath string) error {
 	// scancode worker then refuses, its provisional pidfile is stale until
 	// the next start or stop cleans it (they never wrote it, so nothing
 	// removes it); serve removes its own.
-	exited := make(chan error, 1)
-	go func() { exited <- proc.Wait() }()
+	// Wait's error is the child's exit status. It is not read: a child
+	// that exits here refused or failed, whatever its status, and the
+	// message below sends the operator to its log.
+	exited := make(chan struct{}, 1)
+	go func() { _ = proc.Wait(); exited <- struct{}{} }()
 	switch awaitChildStartup(exited, awaitReadyLine(readyR), deployGateDialTimeout) {
 	case childUp:
 		fmt.Printf("Started %s (PID %d), logging to %s\n", component, pid, logPath)
@@ -1747,7 +1858,7 @@ func awaitReadyLine(r io.Reader) <-chan struct{} {
 // woke on the ready arm). An exit after that re-check is after "Started"
 // was decided; no check can close that window.
 // Split out so the decision is testable without spawning a process.
-func awaitChildStartup(exited <-chan error, ready <-chan struct{}, bound time.Duration) childStartOutcome {
+func awaitChildStartup(exited <-chan struct{}, ready <-chan struct{}, bound time.Duration) childStartOutcome {
 	select {
 	case <-exited:
 		return childExited
@@ -1815,6 +1926,10 @@ func (v *backendVerifier) verify(appName string) {
 			v.broken = true
 			return
 		}
+		// Kept in the verifier, so told the GitLab instance here (review
+		// round 2 of 0.29.296, R2A-2). Its logger is WARN, so the store's
+		// INFO line about the instance is not printed by `aveloxis stop`.
+		store.SetGitLabBaseURL(cfg.GitLab.BaseURL)
 		v.cfg, v.store = cfg, store
 	}
 	verifyBackendsDisconnected(v.out, v.store, v.cfg, appName)
@@ -2438,19 +2553,34 @@ func wireDigestMailer(sched digestMailerSetter, cfg *config.Config, logger *slog
 // free of aveloxis imports, so the db→mailer item copy happens here.
 type digestMailerAdapter struct{ m *mailer.Mailer }
 
-func (a digestMailerAdapter) SendVulnerabilityDigest(to string, since time.Time, items []db.VulnDigestItem) error {
+func (a digestMailerAdapter) ItemLimit() int { return mailer.DigestBodyMaxItems }
+
+func (a digestMailerAdapter) SendVulnerabilityDigest(to string, since time.Time, top, items []db.VulnDigestItem, topWaiting int) error {
+	return a.m.SendVulnerabilityDigest(to, since, digestMailItems(top), digestMailItems(items), topWaiting)
+}
+
+// digestMailItems copies the store's digest items into the mailer's: the
+// one place the two item types meet. A field left out here compiles and
+// passes both sides' own tests, so TestDigestAdapterCarriesEveryField
+// drives a digest through it.
+func digestMailItems(items []db.VulnDigestItem) []mailer.VulnDigestItem {
 	conv := make([]mailer.VulnDigestItem, len(items))
 	for i, it := range items {
 		conv[i] = mailer.VulnDigestItem{
-			RepoOwner:   it.RepoOwner,
-			RepoName:    it.RepoName,
-			VulnID:      it.VulnID,
-			Severity:    it.Severity,
-			PackagePurl: it.PackagePurl,
-			Summary:     it.Summary,
+			RepoOwner:        it.RepoOwner,
+			RepoName:         it.RepoName,
+			VulnID:           it.VulnID,
+			Severity:         it.Severity,
+			PackagePurl:      it.PackagePurl,
+			Summary:          it.Summary,
+			Class:            it.Class,
+			Tier:             it.Tier,
+			Malicious:        it.Malicious,
+			Exploited:        it.Exploited,
+			ExploitedSources: it.ExploitedSources,
 		}
 	}
-	return a.m.SendVulnerabilityDigest(to, since, conv)
+	return conv
 }
 
 // Deliverable forwards the mailer's up-front check so the scheduler can

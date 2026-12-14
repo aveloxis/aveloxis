@@ -96,7 +96,10 @@ func TestAliasUpsertIsTwoStatementsNotDoUpdateSubquery(t *testing.T) {
 func TestCreateEmailOnlyBeltResolvesRivalWinner(t *testing.T) {
 	body := srctest.StripGoComments(srctest.FuncBody(t,
 		srctest.Read(t, "internal/db/mailinglist_sender_resolve_store.go"),
-		"func (s *PostgresStore) CreateEmailOnlyContributor("))
+		// The one writer both CreateEmailOnlyContributor and the git author
+		// batch run: the body moved here unchanged when the batch form
+		// was added, and the properties pinned below moved with it.
+		"func ensureEmailOnlyContributorTx("))
 	if strings.Contains(body, "_ = tx.QueryRow") {
 		t.Error("the belt re-read is load-bearing — its error must not be discarded (finding 10)")
 	}

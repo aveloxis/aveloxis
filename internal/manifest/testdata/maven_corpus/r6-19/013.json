@@ -1,0 +1,18 @@
+{
+ "source": "r6-19",
+ "index": 13,
+ "name": "h14 ${groupId}: active profile property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><properties><groupId>g14</groupId></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${groupId}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-g14"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

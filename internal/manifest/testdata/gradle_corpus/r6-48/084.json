@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 84,
+ "name": "L L27 lockAll then deactivate under if",
+ "files": {
+  "app/build.gradle": "apply plugin: 'java'\ndependencyLocking { lockAllConfigurations() }\nif (System.getProperty('no.such.prop') == null) {\n    configurations.compileClasspath.resolutionStrategy.deactivateDependencyLocking()\n}\ndependencies {\n    implementation 'g:m:1.0'\n}\n",
+  "app/gradle.lockfile": "# This is a Gradle generated file for dependency locking.\n# Manual edits can break the build and are not advised.\n# This file is expected to be part of source control.\ng:m:2.0=compileClasspath,runtimeClasspath,testCompileClasspath,testRuntimeClasspath\nempty=annotationProcessor,testAnnotationProcessor\n",
+  "build.gradle": "allprojects { repositories { maven { url = rootProject.uri('repo') } } }\n",
+  "repo/g/m/1.0/m-1.0.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>m</artifactId><version>1.0</version><packaging>pom</packaging></project>\n",
+  "repo/g/m/1.5/m-1.5.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>m</artifactId><version>1.5</version><packaging>pom</packaging></project>\n",
+  "repo/g/m/2.0/m-2.0.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>m</artifactId><version>2.0</version><packaging>pom</packaging></project>\n",
+  "repo/g/m/3.0/m-3.0.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId><artifactId>m</artifactId><version>3.0</version><packaging>pom</packaging></project>\n",
+  "repo/g/m/maven-metadata.xml": "<metadata><groupId>g</groupId><artifactId>m</artifactId><versioning><versions><version>1.0</version><version>1.5</version><version>2.0</version><version>3.0</version></versions></versioning></metadata>\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'app'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "resolved",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

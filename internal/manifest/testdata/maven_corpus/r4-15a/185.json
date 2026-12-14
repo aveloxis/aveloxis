@@ -1,0 +1,22 @@
+{
+ "source": "r4-15a",
+ "index": 185,
+ "name": "b78 fetched BOM profile named by settings activeProfiles",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file://@TREE@/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>rb78</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  "repo/rb78/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>rb78</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n",
+  ".mvn/maven.config": "-s\n.mvn/settings.xml\n",
+  ".mvn/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><activeProfiles><activeProfile>p</activeProfile></activeProfiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

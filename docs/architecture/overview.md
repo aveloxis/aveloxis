@@ -43,8 +43,8 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
   │                                                     │
   │  ┌───────────────────┐  ┌────────────────────────┐ │
   │  │ aveloxis_data     │  │ aveloxis_ops           │ │
-  │  │ 113 tables        │  │ 56 tables              │ │
-  │  │ 22 matviews       │  │ - collection_queue     │ │
+  │  │ 120 tables        │  │ 62 tables              │ │
+  │  │ 23 matviews       │  │ - collection_queue     │ │
   │  │ - repos           │  │ - staging (JSONB)      │ │
   │  │ - issues          │  │ - collection_status    │ │
   │  │ - pull_requests   │  │ - worker_oauth         │ │
@@ -71,7 +71,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
 
 Aveloxis uses four PostgreSQL schemas to separate collected data, ScanCode results, operational state, and Augur compatibility.
 
-### `aveloxis_data` (113 tables + 22 materialized views)
+### `aveloxis_data` (120 tables + 23 materialized views)
 
 All collected open source community health data:
 
@@ -91,13 +91,13 @@ All collected open source community health data:
 | Analysis/ML | 8 | `message_analysis`, `message_analysis_summary`, `message_sentiment`, `message_sentiment_summary`, `discourse_insights`, `lstm_anomaly_models`, `lstm_anomaly_results`, `pull_request_analysis` |
 | CHAOSS | 4 | `chaoss_metric_status`, `chaoss_user`, `repo_group_insights`, `commit_comment_ref` |
 
-Plus 22 materialized views: 20 for 8Knot compatibility when `collection.materialized_views` is enabled (the default), and two Aveloxis-owned supply-chain views on every deployment (their own build and refresh cadence, `collection.supply_chain_refresh_hours`).
+Plus 23 materialized views: the 20 8Knot materialized views, built when `collection.materialized_views` is enabled (the default), and three Aveloxis-owned supply-chain views on every deployment (their own build and refresh cadence, `collection.supply_chain_refresh_hours`).
 
 ### `aveloxis_scan` (4 tables)
 
 ScanCode per-file license and copyright detections: `scancode_scans` + `scancode_file_results`, each with a `_history` twin. Written by the decoupled scancode worker pool (180-day cadence per repo).
 
-### `aveloxis_ops` (56 tables)
+### `aveloxis_ops` (62 tables)
 
 Operational and orchestration tables:
 
@@ -247,8 +247,8 @@ aveloxis/
       postgres.go         # All upsert methods
       staging.go          # JSONB staging writer and processor
       migrate.go          # Schema migration
-      schema.sql          # Full DDL (173 tables)
-      matviews.sql        # the 20 8Knot materialized views (the two supply-chain views are built from supply_chain_views.go)
+      schema.sql          # Full DDL (186 tables)
+      matviews.sql        # the 20 8Knot materialized views (the three supply-chain views are built from supply_chain_views.go)
       contributors.go     # Contributor resolver with cache
       affiliations.go     # Email domain -> org resolver
       aggregates.go       # Facade aggregate refresh
@@ -298,7 +298,7 @@ Each job runs six phases. After the sequential API collection and processing pha
 | User org refresh | Same as org refresh | Scans user-requested org additions |
 | Contributor breadth | 15 min | Discovers cross-repo activity via GitHub Events API (7-day per-contributor cooldown) |
 | Matview rebuild | Weekly (Saturday) | Drains all workers, rebuilds the 20 8Knot materialized views, resumes |
-| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the two supply-chain views; seconds, no drain |
+| Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the three supply-chain views; seconds, no drain |
 | Gone-repo recheck | Hourly tick; per-repo cadence `gone_repo_recheck_days` (28) | v0.29.7: re-probes dequeued 404/410/451 repositories (≤ 500 per tick, unauthenticated HEAD, no key budget); 2xx resurrects + re-enqueues via `ResurrectRepo`; `repos.repo_gone_checked_at` is the cadence marker |
 
 ### Graceful shutdown

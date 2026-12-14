@@ -20,12 +20,17 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // TestEnrichThinContributorsBatchesUpserts pins the batch-flush pattern.
-// The function should accumulate enriched contributors into a slice and
-// flush via UpsertContributorBatch instead of calling UpsertContributor
-// per login.
+// The function should accumulate the answers into a slice and hand them to
+// the store in ONE call (RecordEnrichmentAnswers, which flushes them
+// through the batch upsert) instead of calling UpsertContributor per login.
+// It writes contributors through no other door: an answer is for a LOGIN,
+// and only the store's function, which is given the row that was asked
+// about, decides what of it may be written.
 func TestEnrichThinContributorsBatchesUpserts(t *testing.T) {
 	src := mustReadEnrichSource(t)
 	body := extractEnrichFunc(src, "EnrichThinContributors")
@@ -33,10 +38,20 @@ func TestEnrichThinContributorsBatchesUpserts(t *testing.T) {
 		t.Fatal("could not locate EnrichThinContributors body")
 	}
 
-	if !strings.Contains(body, "UpsertContributorBatch") {
-		t.Error("EnrichThinContributors must call UpsertContributorBatch (not UpsertContributor per login). " +
-			"Per-login transactions waste DB write capacity at scale; the batch path already does in-memory " +
-			"dedup and a single transaction.")
+	if strings.Count(body, "store.RecordEnrichmentAnswers(ctx, enriched)") != 1 {
+		t.Error("EnrichThinContributors must hand its answers to store.RecordEnrichmentAnswers in one call " +
+			"(not UpsertContributor per login). Per-login transactions waste DB write capacity at scale; " +
+			"the store's function flushes them through the batch path, which does in-memory dedup and a single transaction.")
+	}
+	for _, door := range []string{"UpsertContributorBatch(", "UpsertContributor(", "UpsertContributorFull("} {
+		if strings.Contains(body, door) {
+			t.Errorf("EnrichThinContributors calls %s: an answer of the enrichment is written only through "+
+				"RecordEnrichmentAnswers, beside the id of the row it was asked for", door)
+		}
+	}
+	store := srctest.PackageFunc(t, "internal/db", "func (s *PostgresStore) RecordEnrichmentAnswers(")
+	if strings.Count(store, "s.upsertContributorBatch(ctx, batch, true)") != 1 {
+		t.Error("RecordEnrichmentAnswers must flush its answers through the batch upsert, once, as a batch that makes no rows")
 	}
 }
 
@@ -49,13 +64,16 @@ func TestEnrichThinContributorsAccumulatesBeforeFlush(t *testing.T) {
 	if body == "" {
 		t.Fatal("source structure changed (a skip would hide it): EnrichThinContributors not yet refactored")
 	}
-	// Expect a slice accumulator declared somewhere in the body. We accept
-	// either `[]model.Contributor` or `[]*model.Contributor`.
-	hasAccumulator := strings.Contains(body, "[]model.Contributor") ||
-		strings.Contains(body, "[]*model.Contributor")
-	if !hasAccumulator {
-		t.Error("EnrichThinContributors must declare a []model.Contributor (or pointer-slice) accumulator " +
-			"inside the function — that's the slice that gets flushed to UpsertContributorBatch.")
+	// Expect a slice accumulator declared somewhere in the body: the
+	// answers, each beside the id of the row it was asked for.
+	if !strings.Contains(body, "[]db.EnrichmentAnswer") {
+		t.Error("EnrichThinContributors must declare a []db.EnrichmentAnswer accumulator " +
+			"inside the function — that's the slice that gets handed to RecordEnrichmentAnswers.")
+	}
+	// And the hand-over comes after the loop that asks the forge.
+	loop, flush := strings.Index(body, "client.EnrichContributor(ctx, login)"), strings.Index(body, "store.RecordEnrichmentAnswers(")
+	if loop < 0 || flush < loop {
+		t.Error("EnrichThinContributors must hand the answers over after the lookup loop, not inside or before it")
 	}
 }
 

@@ -1,0 +1,21 @@
+{
+ "source": "p-builder",
+ "index": 97,
+ "name": "F2d fetched BOM, profile on a property; -Dx=1",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>app</artifactId><version>1</version><packaging>pom</packaging><repositories><repository><id>probe</id><url>file:///private/tmp/claude-501/-Users-sean-github-aveloxis-aveloxis/3e2c35f7-a961-47e3-9880-251c09df2b5e/scratchpad/par/mvn1-probes/trees/F2d_fetched_BOM__profile_on_a_property__-Dx_1/repo</url></repository></repositories><dependencyManagement><dependencies><dependency><groupId>r</groupId><artifactId>rbom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dx=1\n",
+  "repo/r/rbom/1/rbom-1.pom": "<project><modelVersion>4.0.0</modelVersion><groupId>r</groupId><artifactId>rbom</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement><profiles><profile><id>p</id><activation><property><name>x</name></property></activation><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": "",
+ "remote": "tree"
+}

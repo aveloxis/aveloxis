@@ -1,0 +1,28 @@
+{
+ "source": "r6-48",
+ "index": 74,
+ "name": "W O12b kotlin compiler args add and project.version",
+ "files": {
+  "build.gradle.kts": "subprojects {\n    group = \"dev.ca\"\n    version = \"2.0.0\"\n}\n",
+  "cli/build.gradle.kts": "plugins { application }\napplication { mainClass = \"dev.ca.Main\" }\ntasks.named<JavaExec>(\"run\") { jvmArgs = listOf(\"-Xmx256m\") }\ndependencies {\n    implementation(\"dev.ca:core:${project.version}\")\n    implementation(\"info.picocli:picocli:4.7.5\")\n}\n",
+  "core/build.gradle.kts": "plugins { `java-library` }\ntasks.withType<JavaCompile>().configureEach {\n    options.compilerArgs.add(\"-Xlint:unchecked\")\n}\ndependencies { api(\"org.apache.commons:commons-text:1.11.0\") }\n",
+  "settings.gradle.kts": "rootProject.name = \"ca\"\ninclude(\"core\", \"cli\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "cli/build.gradle.kts",
+   "module": ":cli",
+   "dep": "dev.ca:core",
+   "mode": "declared",
+   "tool": "2.0.0"
+  },
+  {
+   "manifest": "cli/build.gradle.kts",
+   "module": ":cli",
+   "dep": "info.picocli:picocli",
+   "mode": "declared",
+   "tool": "4.7.5"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

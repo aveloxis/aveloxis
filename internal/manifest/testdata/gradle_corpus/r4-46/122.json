@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 122,
+ "name": "Y17 settings closure assigned then not called",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "def noop = { }\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

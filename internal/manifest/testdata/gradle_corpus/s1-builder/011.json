@@ -1,0 +1,22 @@
+{
+ "source": "s1-builder",
+ "index": 11,
+ "name": "a project the build includes has a settings file of its own: the root's ext is inherited",
+ "files": {
+  "build.gradle": "ext.libVersion = '2.0'\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'tool'\n",
+  "tool/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "tool/settings.gradle": "rootProject.name = 'tool'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "tool/build.gradle",
+   "module": ":tool",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "tool_note": "run tool failed"
+}

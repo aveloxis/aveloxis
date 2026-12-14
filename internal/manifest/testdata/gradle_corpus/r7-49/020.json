@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 20,
+ "name": "D D04 unrelated def (a, b) leaves v",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ndef (a, b) = ['x', 'y']\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

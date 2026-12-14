@@ -1,0 +1,31 @@
+{
+ "source": "r10-52",
+ "index": 24,
+ "name": "H H02 a and b copies, same size, mtime and mode",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/gradle.properties": "v=1.5\n",
+  "b/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "b/gradle.properties": "v=2.0\n",
+  "build.gradle": "",
+  "settings.gradle": "rootProject.name = 'r52'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "b/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "same_mtime": true
+}

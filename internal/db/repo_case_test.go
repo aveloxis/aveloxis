@@ -103,17 +103,36 @@ func TestUpsertRepoTrimsGitURLSuffixes(t *testing.T) {
 }
 
 // The resolve helper itself: LOWER match gated to forge platforms, exact
-// match preferred, deterministic tiebreak.
+// match preferred, deterministic tiebreak. Since review round 3 of 0.29.296
+// (R3A-5) it is also the demoted rows' lookup, gated to platform 3; the
+// behaviour of both arms is driven by TestTwoCaseSpellingsOfANewOffInstance
+// GitLabURLAreOneRow and the v0.25.32 integration tests.
 func TestResolveCaseVariantURLHelperContract(t *testing.T) {
 	body := normWS(extractFunctionBody(t, "postgres.go", "resolveCaseVariantURL"))
-
-	for _, needle := range []string{
-		"LOWER(repo_git) = LOWER($1)",
-		"platform_id IN (1, 2)",
+	for _, use := range []string{"q.QueryRow(ctx, caseVariantForgeSQL, gitURL)", "q.QueryRow(ctx, caseVariantDemotedSQL, gitURL)"} {
+		if !strings.Contains(body, use) {
+			t.Errorf("resolveCaseVariantURL must run %s", use)
+		}
+	}
+	for name, c := range map[string]struct {
+		sql, gate, not string
+	}{
+		"caseVariantForgeSQL":   {caseVariantForgeSQL, "platform_id IN (1, 2)", "platform_id = 3"},
+		"caseVariantDemotedSQL": {caseVariantDemotedSQL, "platform_id = 3", "platform_id IN (1, 2)"},
 	} {
-		if !strings.Contains(body, needle) {
-			t.Errorf("resolveCaseVariantURL must contain %q — the platform gate keeps "+
-				"generic-git (platform 3) hosts byte-exact on purpose.", needle)
+		sql := normWS(c.sql)
+		for _, needle := range []string{
+			"LOWER(repo_git) = LOWER($1)",
+			c.gate,
+			"ORDER BY (repo_git = $1) DESC, repo_id LIMIT 1",
+		} {
+			if !strings.Contains(sql, needle) {
+				t.Errorf("%s must contain %q — the platform gate keeps "+
+					"generic-git (platform 3) hosts byte-exact on purpose.", name, needle)
+			}
+		}
+		if strings.Contains(sql, c.not) {
+			t.Errorf("%s must not contain %q", name, c.not)
 		}
 	}
 }

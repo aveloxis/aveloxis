@@ -1,0 +1,35 @@
+{
+ "source": "r6-48",
+ "index": 2,
+ "name": "W O03 groovy version.replace for a bundle version",
+ "files": {
+  "a/build.gradle": "dependencies {\n    implementation \"io.demo:b:$version\"\n    implementation 'org.slf4j:slf4j-api:2.0.9'\n}\n",
+  "b/build.gradle": "ext.slf4jVersion = '2.0.9'\ndependencies {\n    implementation \"org.slf4j:slf4j-api:$slf4jVersion\"\n}\n",
+  "build.gradle": "allprojects {\n    group = 'io.demo'\n    version = '2.3.0-SNAPSHOT'\n}\nsubprojects {\n    apply plugin: 'java'\n    apply plugin: 'maven-publish'\n    def baseVersion = version.replace('-SNAPSHOT', '')\n    jar { manifest { attributes 'Bundle-Version': baseVersion } }\n}\n",
+  "settings.gradle": "rootProject.name = 'demo'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "io.demo:b",
+   "mode": "declared",
+   "tool": "2.3.0-SNAPSHOT"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "org.slf4j:slf4j-api",
+   "mode": "declared",
+   "tool": "2.0.9"
+  },
+  {
+   "manifest": "b/build.gradle",
+   "module": ":b",
+   "dep": "org.slf4j:slf4j-api",
+   "mode": "declared",
+   "tool": "2.0.9"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

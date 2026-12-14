@@ -56,6 +56,9 @@ type fakeCloserResolver struct {
 	err       error
 }
 
+// SyncMergeEpoch: the fake keeps no cache.
+func (f *fakeCloserResolver) SyncMergeEpoch(context.Context) (int, error) { return 0, nil }
+
 func (f *fakeCloserResolver) Resolve(context.Context, int16, int64, string, string, string, string, string, string, string) (string, error) {
 	if f.onResolve != nil {
 		f.onResolve()

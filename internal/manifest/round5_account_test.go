@@ -216,8 +216,8 @@ func TestTheDeclaredRepositoriesOfAChainAreSharedAndUnchanged(t *testing.T) {
 		if m == nil {
 			t.Fatalf("%s was not read", rel)
 		}
-		c := tree.context(m)
-		got := c.declaredFor()
+		c := effectiveForTest(tree, m)
+		got := c.declared()
 		if want := fetchableDeclared(c.chain); strings.Join(got, " ") != strings.Join(want, " ") {
 			t.Errorf("%s: declared() is %v, the chain declares %v", rel, got, want)
 		}

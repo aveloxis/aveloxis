@@ -1,0 +1,27 @@
+{
+ "source": "r12-54",
+ "index": 8,
+ "name": "N N09 projectDir a/l1/l2, a/l1 -> ../b, b/l2 -> ../c",
+ "files": {
+  "a/k": "",
+  "b/k": "",
+  "build.gradle": "",
+  "c/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "c/gradle.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'app'\nproject(':app').projectDir = file('a/l1/l2')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "c/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "a/l1": "../b",
+  "b/l2": "../c"
+ }
+}

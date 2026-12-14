@@ -63,7 +63,7 @@ func TestTheLockfileCautionIsSaidInTwoCasesAndNoOther(t *testing.T) {
 // ("them"), and none is shown as its stored value. A reason this release
 // does not know is shown as written.
 func TestEveryLockfileUnreadReasonHasItsWording(t *testing.T) {
-	if len(model.LockfileUnreadReasons()) != 7 {
+	if len(model.LockfileUnreadReasons()) != 8 {
 		t.Fatalf("model lists %d reasons", len(model.LockfileUnreadReasons()))
 	}
 	seen := map[string]bool{}
@@ -125,7 +125,7 @@ func TestTheLockfileCautionDatesInUTC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(body), `{"reason":"manifest_read_timed_out","last_read_at":"2026-11-02T04:30:00Z"}`; got != want {
+	if got, want := string(body), `{"reason":"manifest_read_timed_out","last_read_at":"2026-11-02T04:30:00Z","lockfiles":null}`; got != want {
 		t.Errorf("the API object:\n got %s\nwant %s", got, want)
 	}
 }
@@ -138,7 +138,7 @@ func TestTheLockfilesUnreadObjectAlwaysCarriesItsDate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(body), `{"reason":"manifest_read_failed","last_read_at":null}`; got != want {
+	if got, want := string(body), `{"reason":"manifest_read_failed","last_read_at":null,"lockfiles":null}`; got != want {
 		t.Errorf("never read:\n got %s\nwant %s", got, want)
 	}
 	// And the view always carries the key, null when there is no caution.
@@ -148,5 +148,101 @@ func TestTheLockfilesUnreadObjectAlwaysCarriesItsDate(t *testing.T) {
 	}
 	if !strings.Contains(string(whole), `"lockfiles_unread":null`) {
 		t.Errorf("a view with no caution does not send lockfiles_unread: %s", whole)
+	}
+}
+
+// The lockfiles too large to read, with their sizes (0.29.306): listed for
+// the reason that says some were, from the record's failed lockfiles that
+// carry a size; null when none does (a record from before 0.29.306) and
+// under every other reason (the row limit's included: that reading stored
+// nothing, so the failed lockfiles on the record are an earlier reading's).
+func TestTheLockfilesTooLargeAreListedForTheirReasonOnly(t *testing.T) {
+	read := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	big, small := int64(300<<20), int64(0)
+	failed := []model.ManifestFailure{
+		{Path: "web/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, RowsCarried: 4,
+			TooLarge: &model.FileTooLarge{SizeBytes: &big, LimitBytes: 146 << 20}},
+		{Path: "bad/Cargo.lock", Kind: "Cargo.lock", Reason: model.ManifestFailedParse, RowsCarried: 2},
+		{Path: "unread/go.sum", Kind: "go.sum", Reason: model.ManifestFailedRead},
+		{Path: "grew/pnpm-lock.yaml", Kind: "pnpm-lock.yaml", Reason: model.ManifestFailedRead, TooLarge: &model.FileTooLarge{LimitBytes: 0}},
+		{Path: "empty/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: &model.FileTooLarge{SizeBytes: &small}},
+	}
+	view := func(reason string, failed []model.ManifestFailure) CoverageView {
+		in := covCase{outcome: model.ScanSent, stamp: true, analysed: true}.inputs()
+		in.Coverage.LockfilesUnreadReason, in.Coverage.LockfilesLastRead, in.Coverage.LockfilesFailed = reason, &read, failed
+		return Coverage(in)
+	}
+	v := view(model.LockfileUnreadTooLarge, failed)
+	body, err := json.Marshal(v.LockfilesUnread)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"reason":"lockfiles_too_large","last_read_at":"2026-11-02T00:00:00Z","lockfiles":[` +
+		`{"path":"web/yarn.lock","size_bytes":314572800,"limit_bytes":153092096},` +
+		`{"path":"grew/pnpm-lock.yaml","size_bytes":null,"limit_bytes":0},` +
+		`{"path":"empty/yarn.lock","size_bytes":0,"limit_bytes":0}]}`
+	if string(body) != want {
+		t.Errorf("too large:\n got %s\nwant %s", body, want)
+	}
+	// The sentence is the reason's, with no paths in it: the list is for
+	// a client to draw.
+	if got := CoverageLockfileCaution(&v); strings.Contains(got, "yarn.lock") || !strings.HasPrefix(got, "Some lockfiles could not be read (") {
+		t.Errorf("the caution: %q", got)
+	}
+	// The list is the view's own: the record's failures are not shared.
+	*v.LockfilesUnread.Lockfiles[0].SizeBytes = 1
+	if big != 300<<20 {
+		t.Error("the view's list writes through to the record")
+	}
+	for name, c := range map[string]struct {
+		reason string
+		failed []model.ManifestFailure
+	}{
+		"no size on the record":          {model.LockfileUnreadTooLarge, failed[1:3]},
+		"no failed lockfile":             {model.LockfileUnreadTooLarge, nil},
+		"the row limit":                  {model.LockfileUnreadRowsOverLimit, failed},
+		"the memory limit":               {model.InventoryAttemptReadMemoryLimit, failed},
+		"a reason this release lacks":    {"later_reason", failed},
+		"the reader stopped before them": {model.LockfileUnreadNotReached, failed},
+	} {
+		v := view(c.reason, c.failed)
+		body, _ := json.Marshal(v.LockfilesUnread)
+		if v.LockfilesUnread == nil || v.LockfilesUnread.Lockfiles != nil || !strings.Contains(string(body), `"lockfiles":null`) {
+			t.Errorf("%s: %s; want the caution with lockfiles null", name, body)
+		}
+	}
+	// No caution, no list: the record's failures alone say nothing.
+	if v := view("", failed); v.LockfilesUnread != nil {
+		t.Errorf("no reason: %+v", v.LockfilesUnread)
+	}
+}
+
+// The row limit's reason (0.29.306): its own words, and the sentences every
+// reason but lockfiles_too_large has. That reading stored nothing, so it is
+// dated as for any other reason (by the last reading that completed, or,
+// when none is recorded, by when the stored rows were written): the dated
+// sentence, where lockfiles_too_large can name no date.
+func TestTheRowLimitsReasonHasItsWordsAndTheDatedSentence(t *testing.T) {
+	read := time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC)
+	words := LockfileUnreadReasonWording(model.LockfileUnreadRowsOverLimit)
+	if words == model.LockfileUnreadRowsOverLimit || words == LockfileUnreadReasonWording(model.LockfileUnreadTooLarge) || strings.Contains(words, "memory") {
+		t.Fatalf("the row limit's words: %q", words)
+	}
+	for _, c := range []struct {
+		at   *time.Time
+		want string
+	}{
+		{&read, "Lockfiles last read 2026-11-02; the latest read did not finish (" + words + "). Versions and transitive dependencies may be out of date."},
+		{nil, "Lockfiles could not be read (" + words + "). Transitive dependencies are not checked."},
+	} {
+		in := covCase{outcome: model.ScanSent, stamp: true, analysed: true}.inputs()
+		in.Coverage.LockfilesUnreadReason, in.Coverage.LockfilesLastRead = model.LockfileUnreadRowsOverLimit, c.at
+		v := Coverage(in)
+		if got := CoverageLockfileCaution(&v); got != c.want {
+			t.Errorf("stored rows dated %v:\n got %q\nwant %q", c.at, got, c.want)
+		}
+		if v.CleanResult {
+			t.Error("clean with the lockfiles refused for their rows")
+		}
 	}
 }

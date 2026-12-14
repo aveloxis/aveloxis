@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 22,
+ "name": "h23 ${name}: maven.config -D vs pom property",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><name>23.0</name><properties><name>23.2</name></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${name}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dname=23.1\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "23.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,19 @@
+{
+ "source": "r7-49",
+ "index": 56,
+ "name": "C C03 pmd.toolVersion",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply plugin: 'pmd'\ndependencies {\n    implementation \"net.sourceforge.pmd:pmd-java:${pmd.toolVersion}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r49'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "net.sourceforge.pmd:pmd-java",
+   "mode": "declared",
+   "tool": "7.24.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

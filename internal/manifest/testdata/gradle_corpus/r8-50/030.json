@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 30,
+ "name": "W W09 ext string v.replace leaves v",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\ndef w = v.replace('1', '2')\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

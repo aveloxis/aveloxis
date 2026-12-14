@@ -152,10 +152,27 @@ func TestAGemfileLineOfManyStatementsIsReadInLinearTime(t *testing.T) {
 			read(64 << 10)
 			continue
 		}
+		slow := func(small, large time.Duration) bool {
+			return small > 50*time.Millisecond && large > 8*small
+		}
+		ratio := func(small, large time.Duration) float64 { return float64(large) / float64(small+1) }
 		small, large := read(256<<10), read(1<<20)
 		t.Logf("%-28q 256 KB %v, 1 MB %v", unit, small, large)
-		if small > 50*time.Millisecond && large > 8*small {
-			t.Errorf("%q: 1 MB took %v, more than 8 times the %v of 256 KB", unit, large, small)
+		// A ratio of two times is what a busy machine moves: one pair failed
+		// on a runner three times oversubscribed (round 12 of the chunk-2
+		// review, C12-4). Before failing, measure the pair again, up to
+		// twice, and judge the pair with the best ratio, as the build-file
+		// scaling test does with what a walk retains. A reader gone back to
+		// the square takes about sixteen times on every pair, far past eight.
+		for again := 0; again < 2 && slow(small, large); again++ {
+			s, l := read(256<<10), read(1<<20)
+			t.Logf("%-28q again: 256 KB %v, 1 MB %v", unit, s, l)
+			if !slow(s, l) || ratio(s, l) < ratio(small, large) {
+				small, large = s, l
+			}
+		}
+		if slow(small, large) {
+			t.Errorf("%q: 1 MB took %v, more than 8 times the %v of 256 KB, on the best of three pairs", unit, large, small)
 		}
 	}
 }

@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // TestInsertCommitBatchAbortsOnCanceledContext pins the 2026-08-18 log-flood
@@ -59,16 +61,31 @@ func TestInsertCommitBatchAbortsOnCanceledContext(t *testing.T) {
 	// flood class v0.27.91 fixed). The PARENTS region (between the first
 	// InsertCommitParent mention's enclosing loop and the message phase)
 	// must carry its own guard.
-	parentIdx := strings.Index(body, "InsertCommitParent(")
-	if parentIdx < 0 {
-		t.Fatal("InsertCommitParent call missing from insertCommitBatch")
+	// Since 0.29.236 the guard is looked for between the parents loop's
+	// header and the call, in code with comments stripped, not in a window
+	// of 600 characters (the deferred-edge branch grew the loop past it).
+	code := srctest.StripGoComments(body)
+	loopIdx := strings.Index(code, "for i, pc := range built {")
+	if loopIdx < 0 {
+		t.Fatal("the parents loop (for i, pc := range built) is missing from insertCommitBatch")
 	}
-	parentRegion := body[max(0, parentIdx-600):parentIdx]
-	if !strings.Contains(parentRegion, "ctx.Err() != nil") {
-		t.Error("the parents phase needs its own ctx-cancel guard (within " +
-			"the 600 chars before the InsertCommitParent call) — it runs " +
-			"after the build guard, so a cancellation there re-creates the " +
+	callIdx := strings.Index(code[loopIdx:], "InsertCommitParent(")
+	if callIdx < 0 {
+		t.Fatal("InsertCommitParent call missing from the parents loop of insertCommitBatch")
+	}
+	if !strings.Contains(code[loopIdx:loopIdx+callIdx], "ctx.Err() != nil") {
+		t.Error("the parents phase needs its own ctx-cancel guard, inside its loop and before the " +
+			"InsertCommitParent call: it runs after the build guard, so a cancellation there re-creates the " +
 			"per-row WARN flood (PR #181 finding)")
+	}
+	// The edges written after the walk (0.29.236) carry the same guard.
+	deferred := srctest.StripGoComments(facadeFunctionBody(t, "insertDeferredParents"))
+	dCall := strings.Index(deferred, "InsertCommitParent(")
+	if dCall < 0 {
+		t.Fatal("InsertCommitParent call missing from insertDeferredParents")
+	}
+	if !strings.Contains(deferred[:dCall], "ctx.Err() != nil") {
+		t.Error("insertDeferredParents needs a ctx-cancel guard before its InsertCommitParent call")
 	}
 }
 

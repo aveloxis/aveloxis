@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 179,
+ "name": "x02 ${packaging} with -Dpackaging in maven.config",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${packaging}</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-Dpackaging=zip\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "1-zip"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

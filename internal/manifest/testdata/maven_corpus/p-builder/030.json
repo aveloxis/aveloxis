@@ -1,0 +1,30 @@
+{
+ "source": "p-builder",
+ "index": 30,
+ "name": "P4 the spellings of the project's own version",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>4</version><packaging>pom</packaging><dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>b</artifactId><version>${pom.version}</version></dependency><dependency><groupId>g</groupId><artifactId>c</artifactId><version>${version}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:a",
+   "tool": "4"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:b",
+   "tool": "4"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:c",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r3-12e",
+ "index": 30,
+ "name": "ME31 a pom no pom names, no own .mvn; the root .mvn defines the version",
+ "files": {
+  ".mvn/maven.config": "-Dlib.version=9.9.9\n",
+  "pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003eroot\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cpackaging\u003epom\u003c/packaging\u003e\u003c/project\u003e\n",
+  "x/pom.xml": "\u003cproject\u003e\u003cmodelVersion\u003e4.0.0\u003c/modelVersion\u003e\u003cgroupId\u003et\u003c/groupId\u003e\u003cartifactId\u003ex\u003c/artifactId\u003e\u003cversion\u003e1\u003c/version\u003e\u003cproperties\u003e\u003clib.version\u003e1.2.3\u003c/lib.version\u003e\u003c/properties\u003e\u003cdependencies\u003e\u003cdependency\u003e\u003cgroupId\u003eg\u003c/groupId\u003e\u003cartifactId\u003em\u003c/artifactId\u003e\u003cversion\u003e${lib.version}\u003c/version\u003e\u003c/dependency\u003e\u003c/dependencies\u003e\u003c/project\u003e\n"
+ },
+ "in": "x",
+ "subjects": [
+  {
+   "manifest": "x/pom.xml",
+   "module": "x",
+   "dep": "g:m",
+   "tool": "9.9.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0 (c43a36b8d67be7e0805a411bc0898af1a51f5472)"
+}

@@ -1,0 +1,25 @@
+{
+ "source": "r8-50",
+ "index": 5,
+ "name": "R R06 buildSrc a link to tools/bs",
+ "files": {
+  "app/build.gradle": "plugins {\n    id 'java'\n    id 'my-conv'\n}\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\n",
+  "tools/bs/build.gradle": "plugins { id 'groovy-gradle-plugin' }\n",
+  "tools/bs/src/main/groovy/a/my-conv.gradle": "ext.v = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "buildSrc": "tools/bs"
+ }
+}

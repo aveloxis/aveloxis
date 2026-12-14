@@ -48,10 +48,10 @@ func TestEmailLookupsReturnAStoreError(t *testing.T) {
 		t.Error("ResolveContributorIDByEmail on a cancelled context = no error; want the store's failure, not \"no contributor\"")
 	}
 	// The third sibling (review round 4).
-	if id, err := store.FindContributorIDByLogin(ctx, "_avlookup_nobody"); err != nil || id != "" {
+	if id, err := store.FindContributorIDByLogin(ctx, "_avlookup_nobody", 0); err != nil || id != "" {
 		t.Errorf("an unknown login = (%q, %v); want (\"\", nil)", id, err)
 	}
-	if _, err := store.FindContributorIDByLogin(canceled, "_avlookup_nobody"); err == nil {
+	if _, err := store.FindContributorIDByLogin(canceled, "_avlookup_nobody", 0); err == nil {
 		t.Error("FindContributorIDByLogin on a cancelled context = nil error; want the store's failure, not \"no contributor\"")
 	}
 	// The lookup's OTHER caller (review round 5): the login-only branch of

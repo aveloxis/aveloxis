@@ -1,0 +1,19 @@
+{
+ "source": "r5-47",
+ "index": 143,
+ "name": "Q Q6 kotlin lazy task",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nvar v = \"1.0\"\ntasks.register(\"x\") { v = \"2.0\" }\ndependencies {\n    implementation(\"g:m:$v\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"rw\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

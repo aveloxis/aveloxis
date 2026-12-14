@@ -29,6 +29,18 @@ var frozenCollectionKeys = []string{
 	"osv_rejected_queries_per_batch",
 	"osv_pages_per_query",
 	"package_key_fill_rows",
+	"advisory_drain",                 // 0.29.238 (deliberate addition)
+	"advisory_settle_minutes",        // 0.29.239 (deliberate addition)
+	"advisory_first_fill_hold_hours", // 0.29.239 (deliberate addition)
+	"advisory_ticker",                // 0.29.245 (deliberate addition)
+	"exploited_catalogues",           // 0.29.242 (deliberate addition)
+	"epss_scores",                    // 0.29.242 (deliberate addition)
+	"cve_records_days",               // 0.29.242 (deliberate addition)
+	"advisory_source_hours",          // 0.29.242 (deliberate addition)
+	"likely_upper_percent",           // 0.29.242 (deliberate addition)
+	"likely_lower_percent",           // 0.29.242 (deliberate addition)
+	"source_clear_share_percent",     // 0.29.242 (deliberate addition)
+	"source_clear_min",               // 0.29.242 (deliberate addition)
 	"repository_host_check_hours",
 	"manifest_read_cpu_seconds",
 	"manifest_read_memory_mb",

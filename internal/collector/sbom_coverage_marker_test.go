@@ -131,6 +131,18 @@ func TestCycloneDXCarriesTheCoverageMarker(t *testing.T) {
 	if _, has := got["aveloxis:coverage:lockfiles_last_read_at"]; has || got["aveloxis:coverage:lockfiles_unread_reason"] != "lockfiles_too_large" {
 		t.Errorf("some lockfiles too large: %v", got)
 	}
+	// The snapshot refused for its rows (0.29.306, recorded as
+	// lockfiles_too_large until then): nothing of that reading was stored,
+	// and the date is given, as for any other reason.
+	behind.LockfilesUnread = &vulnclass.LockfilesUnread{Reason: model.LockfileUnreadRowsOverLimit, LastReadAt: &read}
+	raw, err = generateCycloneDX(repo, deps, scan, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = cdxCoverageProperties(t, raw)
+	if got["aveloxis:coverage:lockfiles_last_read_at"] != "2026-11-02T09:00:00Z" || got["aveloxis:coverage:lockfiles_unread_reason"] != "lockfile_rows_over_limit" {
+		t.Errorf("the snapshot refused for its rows: %v", got)
+	}
 	behind.LockfilesUnread = &vulnclass.LockfilesUnread{Reason: model.InventoryAttemptReadFailed}
 	raw, err = generateCycloneDX(repo, deps, scan, nil)
 	if err != nil {

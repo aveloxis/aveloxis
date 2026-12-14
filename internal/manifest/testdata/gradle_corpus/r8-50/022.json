@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 22,
+ "name": "W W01 project.ext.versions.inner.m nested write",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.versions = [inner: [m: '1.0']]\nproject.ext.versions.inner.m = '2.0'\ndependencies {\n    implementation \"g:m:${versions.inner.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

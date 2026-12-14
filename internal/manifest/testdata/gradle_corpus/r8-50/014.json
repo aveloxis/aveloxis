@@ -1,0 +1,26 @@
+{
+ "source": "r8-50",
+ "index": 14,
+ "name": "R R15 settings.gradle.kts through a chain of 3",
+ "files": {
+  "app/build.gradle.kts": "plugins { java }\ndependencies {\n    implementation(\"g:m:2.0\")\n}\n",
+  "build.gradle.kts": "",
+  "gradle/s.kts": "rootProject.name = \"r50\"\ninclude(\"app\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "s0": "s1",
+  "s1": "s2",
+  "s2": "gradle/s.kts",
+  "settings.gradle.kts": "s0"
+ }
+}

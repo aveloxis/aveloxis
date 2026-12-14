@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 4,
+ "name": "h05 ${version}: jvm.config -Dversion vs field",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>5.0</version><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${version}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Dversion=5.9\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "5.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

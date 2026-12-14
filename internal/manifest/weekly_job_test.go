@@ -32,9 +32,24 @@ var fullFormTests = []func(*testing.T){
 	TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt,
 	TestBuildFileReadersScaleLinearly,
 	TestGemLogicalLinesAnswersAsThePatternsDo,
-	TestThePomTreeAnswersAsTheNaiveReaderDoes,
-	TestTheGradleTreeAnswersAsTheNaiveReaderDoes,
-	TestTheGradleTreeAnswersAsTheIndependentReferenceDoes,
+	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
+	// Its wall-time judgement (0.29.294).
+	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
+	// Its wall-time judgement of the reviewers' hostile families (0.29.327).
+	TestGradleHostileFamiliesScaleLinearly,
+	// Their wall-time limits on hostile custom-name settings (0.29.332: PR
+	// #264's race-detector job failed them on shared runners).
+	TestCustomBuildFileRoundSeven,
+	TestCustomBuildFileRoundThirteen,
+	TestCustomBuildFileRoundTwentyThree,
+	// Their wall-time limits on the reviewers' linear-scan shapes (0.29.332,
+	// the whole-branch review's round 16: the same class as the three above).
+	TestWB6X1IncludeBuildAccessorsAreLinearAndCharged,
+	TestWB6VScansAreLinear,
+	// A wall-time limit and a hang deadline judged under the race detector
+	// before (0.29.332, the same class; fixer 32's grep).
+	TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits,
+	TestTheOpaqueReachIsBoundedInWork,
 }
 
 // TestTheWeeklyJobRunsEveryFullFormTest pins the manifest-speed job of
@@ -126,9 +141,12 @@ func TestTheWeeklyJobRunsEveryFullFormTest(t *testing.T) {
 }
 
 // fullFormTestNames gives fullFormTests by name, in the list's order.
-func fullFormTestNames() []string {
-	names := make([]string, 0, len(fullFormTests))
-	for _, f := range fullFormTests {
+func fullFormTestNames() []string { return testNames(fullFormTests) }
+
+// testNames gives a list of test functions by name, in the list's order.
+func testNames(tests []func(*testing.T)) []string {
+	names := make([]string, 0, len(tests))
+	for _, f := range tests {
 		fn := runtime.FuncForPC(reflect.ValueOf(f).Pointer()).Name()
 		names = append(names, fn[strings.LastIndex(fn, ".")+1:])
 	}

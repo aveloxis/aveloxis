@@ -115,9 +115,10 @@ func TestMigrateCntrbIDsBuildsCandidateQuery(t *testing.T) {
 
 	// The candidate query must:
 	//   - join contributors against contributor_identities
-	//   - exclude already-deterministic UUIDs (LIKE '01%' AND
-	//     LIKE '%000000000000' pattern, per v0.18.1 PlatformUUID
-	//     layout)
+	//   - exclude already-deterministic GitHub ids and build the target
+	//     id through the layout's one SQL twin (identityDerivedIDSQL,
+	//     contributorRowIDIsDerivedSQL; github_uuid.go, summary/77), which
+	//     TestTheSQLTwinOfTheLayoutIsTheGoLayout runs against PlatformUUID
 	//   - require platform_user_id > 0 (Resolve falls back to
 	//     uuid.New() for userID == 0; those are legitimately
 	//     random and shouldn't be migrated)
@@ -126,11 +127,12 @@ func TestMigrateCntrbIDsBuildsCandidateQuery(t *testing.T) {
 	for _, signal := range []string{
 		"contributor_identities",
 		"platform_user_id",
-		"0000000000000000000000", // 11 zero bytes = 22 hex chars trailing
+		"identityDerivedIDSQL",
+		"contributorRowIDIsDerivedSQL",
 	} {
 		if !strings.Contains(code, signal) {
 			t.Errorf("migrate-cntrb-ids candidate query must contain %q — "+
-				"the v0.22.2 PlatformUUID-in-SQL construction depends on it",
+				"the PlatformUUID-in-SQL construction is the layout's SQL twin",
 				signal)
 		}
 	}

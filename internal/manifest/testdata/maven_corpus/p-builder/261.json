@@ -1,0 +1,19 @@
+{
+ "source": "p-builder",
+ "index": 261,
+ "name": "U7 parent's jdk profile (on here) manages g:m; the child manages it too",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><profiles><profile><id>j</id><activation><jdk>[1.8,)</jdk></activation><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>6</version></dependency></dependencies></dependencyManagement></profile></profiles></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>3</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

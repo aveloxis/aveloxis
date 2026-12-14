@@ -1,0 +1,28 @@
+{
+ "source": "r4-46",
+ "index": 99,
+ "name": "Z3 projectDir the settings cannot evaluate",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation 'g:m:2.0'\n}\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "mods/a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ndef dirFor(n) { \"mods/$n\" }\ninclude 'a'\nproject(':a').projectDir = file(dirFor('a'))\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": "",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  },
+  {
+   "manifest": "mods/a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

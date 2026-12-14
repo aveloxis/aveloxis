@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -52,6 +53,26 @@ func first(vs []versionSteps) string {
 	return vs[0].version
 }
 
+// blockLabel reads a printed block's header: its version, and the earlier
+// versions a collapsed block also covers ("(also A–B, ..." or "(also A, ...").
+var blockLabel = regexp.MustCompile(`(?m)^=== Deployment steps for aveloxis (\S+)(?: \(also ([0-9.]+)(?:–([0-9.]+))?,[^\n]*)? ===$`)
+
+// blockCovers reports whether printed output shows version v's steps: a
+// block labelled v, or a collapsed block whose label covers v (a ladder
+// that adds a step contains its predecessor, so 0.29.67 prints inside
+// 0.29.68's block).
+func blockCovers(out, v string) bool {
+	for _, m := range blockLabel.FindAllStringSubmatch(out, -1) {
+		if m[1] == v || m[2] == v || m[3] == v {
+			return true
+		}
+		if m[3] != "" && db.SchemaVersionAtLeast(v, m[2]) && db.SchemaVersionAtLeast(m[3], v) {
+			return true
+		}
+	}
+	return false
+}
+
 func versions(vs []versionSteps) []string {
 	out := make([]string, 0, len(vs))
 	for _, v := range vs {
@@ -72,11 +93,11 @@ func TestStartPrintsEverySkippedVersionsSteps(t *testing.T) {
 		t.Fatalf("proceed=%v err=%v; want a refusal (non-interactive, un-acked)", proceed, err)
 	}
 	for _, v := range []string{"0.29.65", "0.29.66", "0.29.67", "0.29.68"} {
-		if !strings.Contains(out.String(), "Deployment steps for aveloxis "+v) {
+		if !blockCovers(out.String(), v) {
 			t.Errorf("the steps of %s (skipped since the last ack) are not printed:\n%s", v, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "Deployment steps for aveloxis 0.29.64") {
+	if blockCovers(out.String(), "0.29.64") {
 		t.Error("the acknowledged version's steps are printed again")
 	}
 	// No ack ever recorded: from the stamp, inclusive.
@@ -86,11 +107,11 @@ func TestStartPrintsEverySkippedVersionsSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, v := range []string{"0.29.67", "0.29.68"} {
-		if !strings.Contains(out.String(), "Deployment steps for aveloxis "+v) {
+		if !blockCovers(out.String(), v) {
 			t.Errorf("with no ack, the stamp's own version %s must be included:\n%s", v, out.String())
 		}
 	}
-	if strings.Contains(out.String(), "Deployment steps for aveloxis 0.29.66") {
+	if blockCovers(out.String(), "0.29.66") {
 		t.Error("0.29.66 precedes the stamp (no ack) and must not be printed")
 	}
 }
@@ -373,14 +394,14 @@ func TestDeployChecklistInclusive(t *testing.T) {
 	if err := runDeployChecklistRange(&out, "0.29.67", true, "0.29.69"); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Deployment steps for aveloxis 0.29.67 ===") {
+	if !blockCovers(out.String(), "0.29.67") {
 		t.Errorf("--inclusive must print the --since release's own block:\n%s", out.String()[:min(600, out.Len())])
 	}
 	out.Reset()
 	if err := runDeployChecklistRange(&out, "0.29.67", false, "0.29.69"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out.String(), "Deployment steps for aveloxis 0.29.67 ===") {
+	if blockCovers(out.String(), "0.29.67") {
 		t.Errorf("without --inclusive the --since release's block must not print:\n%s", out.String()[:min(600, out.Len())])
 	}
 }
@@ -435,7 +456,7 @@ func TestPendingChecklistIsTheGatesRange(t *testing.T) {
 			t.Errorf("stamp %q ack %q: --pending must name the gate's migrate %q:\n%s", g.stamp, g.latestAck, want, out.String())
 		}
 		for _, vs := range list {
-			if !strings.Contains(out.String(), "Deployment steps for aveloxis "+vs.version) {
+			if !blockCovers(out.String(), vs.version) {
 				t.Errorf("stamp %q ack %q: --pending omits %s from the gate's range", g.stamp, g.latestAck, vs.version)
 			}
 		}
@@ -762,7 +783,9 @@ func TestALadderThatSaysSomethingElseIsItsOwnBlock(t *testing.T) {
 	noted := withStartNote(base, "1.0.1: new. ")
 	for what, next := range map[string][]deployStep{
 		"a changed command":             {{cmd: "aveloxis stop serve", desc: "stop"}, {cmd: "aveloxis start all", desc: "1.0.1: new. old note"}},
-		"an added step":                 append(append([]deployStep{}, noted...), deployStep{cmd: "aveloxis data-verify", desc: "check"}),
+		"a dropped step":                {{cmd: "aveloxis start all", desc: "1.0.1: new. old note"}},
+		"two steps swapped":             {{cmd: "aveloxis start all", desc: "1.0.1: new. old note"}, {cmd: "aveloxis stop all", desc: "stop"}},
+		"an unregistered replacement":   {{cmd: "aveloxis stop serve", desc: "1.0.1: stop serve only. stop"}, {cmd: "aveloxis start all", desc: "1.0.1: new. old note"}},
 		"a note that drops the old one": {{cmd: "aveloxis stop all", desc: "stop"}, {cmd: "aveloxis start all", desc: "1.0.1: new."}},
 		"a note with the old one first": {{cmd: "aveloxis stop all", desc: "stop"}, {cmd: "aveloxis start all", desc: "old note 1.0.1: new."}},
 		"another step's note rewritten": {{cmd: "aveloxis stop all", desc: "halt"}, {cmd: "aveloxis start all", desc: "1.0.1: new. old note"}},
@@ -776,6 +799,19 @@ func TestALadderThatSaysSomethingElseIsItsOwnBlock(t *testing.T) {
 	got := collapseIdenticalChecklists([]versionSteps{{version: "1.0.0", steps: base}, {version: "1.0.1", steps: noted}, {version: "1.0.2", steps: noted}})
 	if len(got) != 1 || !sameSteps(got[0].steps, noted) || got[0].version != "1.0.2 (also 1.0.0–1.0.1, whose steps and notes this block contains)" {
 		t.Errorf("contained then identical: %+v", got)
+	}
+	// An added step (withStepsBefore, withStepsAfter) loses nothing of the
+	// earlier release: its steps are all in the later block, in order.
+	for what, next := range map[string][]deployStep{
+		"a step added at the end":    append(append([]deployStep{}, noted...), deployStep{cmd: "aveloxis data-verify", desc: "check"}),
+		"a step added before stop":   withStepsBefore(noted, "aveloxis stop all", deployStep{cmd: "psql -c 'SELECT 1'", desc: "read-only"}),
+		"a step added after stop":    withStepsAfter(noted, "aveloxis stop all", deployStep{cmd: "psql -c 'SELECT 2'", desc: "check"}),
+		"a note on another step too": withNoteOn(noted, "aveloxis stop all", "1.0.1: first. "),
+	} {
+		got := collapseIdenticalChecklists([]versionSteps{{version: "1.0.0", steps: base}, {version: "1.0.1", steps: next}})
+		if len(got) != 1 || !sameSteps(got[0].steps, next) || got[0].version != "1.0.1 (also 1.0.0, whose steps and notes this block contains)" {
+			t.Errorf("%s: %+v; want one block, the later release's", what, got)
+		}
 	}
 	same := collapseIdenticalChecklists([]versionSteps{{version: "1.0.0", steps: base}, {version: "1.0.1", steps: base}})
 	if len(same) != 1 || same[0].version != "1.0.1 (also 1.0.0, same steps)" {

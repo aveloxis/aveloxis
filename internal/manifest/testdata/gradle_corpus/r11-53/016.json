@@ -1,0 +1,35 @@
+{
+ "source": "r11-53",
+ "index": 16,
+ "name": "H H11 a=lnk->real, b=other (plain), other/build.gradle a hard link of real's",
+ "files": {
+  "build.gradle": "",
+  "other/gradle.properties": "v=2.0\n",
+  "real/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "real/gradle.properties": "v=1.5\n",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'a', 'b'\nproject(':a').projectDir = file('lnk')\nproject(':b').projectDir = file('other')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.5"
+  },
+  {
+   "manifest": "other/build.gradle",
+   "module": ":b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "real"
+ },
+ "hard": {
+  "other/build.gradle": "real/build.gradle"
+ }
+}

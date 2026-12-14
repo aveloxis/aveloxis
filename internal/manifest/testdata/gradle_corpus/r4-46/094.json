@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 94,
+ "name": "K14 kotlin mapOf",
+ "files": {
+  "build.gradle.kts": "plugins { java }\nval versions = mapOf(\"m\" to \"9.0\")\ndependencies {\n    implementation(\"g:m:${versions[\"m\"]}\")\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

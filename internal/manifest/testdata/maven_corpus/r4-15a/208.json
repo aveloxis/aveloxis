@@ -1,0 +1,28 @@
+{
+ "source": "r4-15a",
+ "index": 208,
+ "name": "c07 CI BOM module, -Drevision in jvm.config",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>bom</module><module>lib</module><module>app</module></modules><properties><revision>0-SNAPSHOT</revision></properties></project>\n",
+  "bom/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>bom</artifactId><packaging>pom</packaging><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>${project.version}</version></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "lib/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>lib</artifactId></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>${revision}</version></parent><artifactId>app</artifactId><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>bom</artifactId><version>${project.version}</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId></dependency><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-Drevision=1.2.3\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "0-SNAPSHOT"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib",
+   "tool": "0-SNAPSHOT"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

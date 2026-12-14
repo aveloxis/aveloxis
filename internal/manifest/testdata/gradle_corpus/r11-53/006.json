@@ -1,0 +1,39 @@
+{
+ "source": "r11-53",
+ "index": 6,
+ "name": "L L07 projectDir 7-link chain, build.gradle -> b0 + 8-link chain (16)",
+ "files": {
+  "build.gradle": "",
+  "real/gradle.properties": "v=2.0\n",
+  "real/real.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r53'\ninclude 'app'\nproject(':app').projectDir = file('d0')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/real.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "d0": "d1",
+  "d1": "d2",
+  "d2": "d3",
+  "d3": "d4",
+  "d4": "d5",
+  "d5": "d6",
+  "d6": "real",
+  "real/b0": "b1",
+  "real/b1": "b2",
+  "real/b2": "b3",
+  "real/b3": "b4",
+  "real/b4": "b5",
+  "real/b5": "b6",
+  "real/b6": "b7",
+  "real/b7": "real.gradle",
+  "real/build.gradle": "b0"
+ }
+}

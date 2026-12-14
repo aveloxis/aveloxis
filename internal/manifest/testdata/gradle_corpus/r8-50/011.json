@@ -1,0 +1,32 @@
+{
+ "source": "r8-50",
+ "index": 11,
+ "name": "R R12 projectDir = file('lnk/../real'), lnk -> x/y",
+ "files": {
+  "build.gradle": "",
+  "real/build.gradle": "apply plugin: 'java'\next.v = '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\ninclude 'app'\nproject(':app').projectDir = file('lnk/../real')\n",
+  "x/real/build.gradle": "apply plugin: 'java'\next.v = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "x/y/keep": ""
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "x/real/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "(not in the build)"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "x/y"
+ }
+}

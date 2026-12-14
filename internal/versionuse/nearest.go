@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/pkgid"
 )
 
@@ -15,11 +16,11 @@ import (
 const (
 	// SourceLocked: the nearest lockfile in the manifest's ancestry resolves
 	// the dependency to exactly one version, and the row reports it.
-	SourceLocked = "locked"
+	SourceLocked = model.VersionSourceLocked
 	// SourceLockedSeveral: the nearest lockfiles resolve it to more than one
 	// version, or two lockfiles sit equally near and both hold it. The row
 	// keeps its declared version; the scan still checks every locked one.
-	SourceLockedSeveral = "locked-several"
+	SourceLockedSeveral = model.VersionSourceLockedSeveral
 )
 
 // Lockfile is one lockfile of a repository as Nearest reads it: where it is,
@@ -49,6 +50,15 @@ type Lockfile struct {
 // scan takes a dependency's targets from the lockfile table whenever the
 // repository's lockfiles hold it, whatever version the row carries.
 func Nearest(manifestPath, manager, name string, lockfiles []Lockfile) (version, source string) {
+	if manager == "maven" {
+		// Maven never reads a lockfile, and a Gradle project's lock state
+		// is decided by the Gradle reader by Gradle's own rules (the
+		// project's own lock file, for its activated configurations;
+		// manifest/gradle_lock.go): a gradle.lockfile in a directory above
+		// answers for neither (0.29.294, plan decision D7; it answered for
+		// both by the nearest directory before).
+		return "", ""
+	}
 	if manager == githubActions || manager == "go" {
 		// An action is known by its ref and a Go module by go.mod: no
 		// lockfile supplies the version an inventory row reports for

@@ -1,0 +1,25 @@
+{
+ "source": "r4-15a",
+ "index": 161,
+ "name": "b54 -DgroupId and -DartifactId vs ${groupId} ${artifactId}",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>${groupId}</groupId><artifactId>m</artifactId><version>1</version></dependency><dependency><groupId>g</groupId><artifactId>${artifactId}-x</artifactId><version>1</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-DgroupId=zz\n-DartifactId=yy\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:yy-x",
+   "tool": "1"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "zz:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -37,6 +37,9 @@ type mlProcessorStore interface {
 
 	GetPrimaryRepoForGroup(ctx context.Context, repoGroupID int64) (int64, bool, error)
 	ResolveContributorIDByEmail(ctx context.Context, email string) (string, bool, error)
+	// The contributor merge epoch and the check of cached ids (review 28,
+	// F2: the sender cache lives across every batch of a list's drain).
+	db.EpochReader
 	ApplyTrackerAction(ctx context.Context, issueID int64, action string, sentAt time.Time, emailMessageID int64) error
 	ResolveMirrorLink(ctx context.Context, owner, repo, kind string, number int, messageRepoID int64, repoGroupID *int64) (*int64, *int64, error)
 	ResolveMirrorLinkByNodeID(ctx context.Context, nodeID string, repoID int64, repoGroupID *int64) (*int64, *int64, error)
@@ -190,6 +193,45 @@ func (p *MailingListProcessor) DrainOnce(ctx context.Context, listLimit int) (in
 	return total, nil
 }
 
+// checkSenderCache checks a list's sender cache against the contributor
+// merge epoch at the start of a batch (db.MergeEpochGuard): when a merge
+// soft-deleted contributors since, the senders cached with one of them are
+// dropped (the whole cache past db.MergeEpochRevalidateMax), so the batch
+// writes no message or reporter with a merged-away contributor. A failed
+// check keeps the cache and is logged.
+func (p *MailingListProcessor) checkSenderCache(ctx context.Context, rglsID int64, cache map[string]*string, guard *db.MergeEpochGuard) {
+	dead, dropAll, err := guard.Stale(ctx, p.store, func() []string {
+		seen := map[string]bool{}
+		var ids []string
+		for _, id := range cache {
+			if id != nil && !seen[*id] {
+				seen[*id] = true
+				ids = append(ids, *id)
+			}
+		}
+		return ids
+	})
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			p.logger.Warn("mailing-list processor: the merge epoch or the cached senders could not be read; the sender cache is kept as it is",
+				"rgls_id", rglsID, "error", err)
+		}
+		return
+	}
+	n := 0
+	for addr, id := range cache {
+		// A sender cached with no contributor names no row a merge can
+		// take: kept (review 31, R31-1).
+		if id != nil && (dropAll || dead[*id]) {
+			delete(cache, addr)
+			n++
+		}
+	}
+	if n > 0 {
+		p.logger.Info("mailing-list processor: dropped cached senders after a contributor merge", "rgls_id", rglsID, "dropped", n)
+	}
+}
+
 // DrainList drains one list's staged rows in batches. It resolves the list's
 // repo once (from the staged rows' repo_group_id) and keeps a per-list
 // write-through contributor cache so a sender that recurs across the list's
@@ -198,6 +240,9 @@ func (p *MailingListProcessor) DrainOnce(ctx context.Context, listLimit int) (in
 // once load-foundation-orgs / DOAP-enrichment populates the group.
 func (p *MailingListProcessor) DrainList(ctx context.Context, rglsID int64) (processed int, err error) {
 	cntrbCache := map[string]*string{}
+	// The sender cache's check against the contributor merge epoch, once per
+	// batch (checkSenderCache; review 28, F2).
+	var senderEpoch db.MergeEpochGuard
 	threadIssue := map[string]int64{} // thread root → projected issue_id (#1 inheritance)
 	var repoID int64
 	repoResolved := false
@@ -251,6 +296,7 @@ func (p *MailingListProcessor) DrainList(ctx context.Context, rglsID int64) (pro
 			repoID, repoResolved = rid, true
 		}
 
+		p.checkSenderCache(ctx, rglsID, cntrbCache, &senderEpoch)
 		done := make([]int64, 0, len(batch))
 		dropped := 0
 		deferred := 0

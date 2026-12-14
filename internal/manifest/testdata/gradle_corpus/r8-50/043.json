@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 43,
+ "name": "W W22 ext.versions.m written in a closure param",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.versions = [m: '1.0']\n[1].each { n -> ext.versions.m = '2.0' }\ndependencies {\n    implementation \"g:m:${versions.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

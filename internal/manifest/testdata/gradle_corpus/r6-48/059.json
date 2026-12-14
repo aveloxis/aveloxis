@@ -1,0 +1,21 @@
+{
+ "source": "r6-48",
+ "index": 59,
+ "name": "G G01 groovy core plugins, sibling by group and version",
+ "files": {
+  "api/build.gradle": "apply plugin: 'java-library'\napply plugin: 'maven-publish'\napply plugin: 'signing'\napply plugin: 'jacoco'\napply plugin: 'idea'\napply plugin: 'eclipse'\ndependencies {\n    api \"$group:core:$version\"\n}\n",
+  "build.gradle": "allprojects { group = 'com.g1'; version = '1.2.3' }\n",
+  "core/build.gradle": "apply plugin: 'java-library'\n",
+  "settings.gradle": "rootProject.name = 'g1'\ninclude 'core', 'api'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "api/build.gradle",
+   "module": ":api",
+   "dep": "com.g1:core",
+   "mode": "declared",
+   "tool": "1.2.3"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

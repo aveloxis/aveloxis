@@ -1,0 +1,18 @@
+{
+ "source": "r5-16",
+ "index": 59,
+ "name": "a28 ${name} with a profile property name (default profile)",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><name>28.0</name><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${name}</version></dependency></dependencies><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><name>28.9</name></properties></profile></profiles></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "28.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

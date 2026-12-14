@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -69,6 +70,16 @@ type mavenPomSource struct {
 	// unaskable counts the coordinates that were not asked for because
 	// they are not text a request can be built from.
 	unaskable int
+	// Extracts of an earlier shape (manifest.RemotePom.EarlierShape: stored
+	// before the pom was kept as written, 0.29.29x, with no Raw; or before
+	// 0.29.310 with an entry whose referenced scope was not kept):
+	// earlierRefetched were asked for again and
+	// stored anew; earlierServedUnfetched were served as they are because
+	// their repository is not fetched from; earlierServedAfterFailure
+	// because asking again failed. tooLarge counts the poms whose extract
+	// is larger than one may be, which are neither stored nor used.
+	earlierRefetched, earlierServedUnfetched, earlierServedAfterFailure int
+	tooLarge, tooLargeServed                                            int
 }
 
 // maxDeclaredRepositoriesAsked is how many of the repositories a build
@@ -319,11 +330,34 @@ func (s *mavenPomSource) ask(ctx context.Context, base, group, artifact, version
 			storedPom.ServedBy = hostOf(base)
 		}
 	}
-	if stored && (!res.Expired || !fetch) {
+	// An extract of an earlier shape has its profiles decided as they were
+	// when it was stored, for no build in particular, or has lost the
+	// scope of an entry that may be an import (EarlierShape): it is DUE,
+	// whatever its expiry says, and is asked for again. Until that succeeds it is
+	// what is known, and it is served as it is (below, and standOn): a
+	// repository's bad hour, or a repository that is not fetched from, does
+	// not take a version away.
+	if storedPom != nil && storedPom.TooLarge {
+		if !res.Expired || !fetch {
+			// Stored as too large to be handed to the reader: not asked
+			// again until it is due (the expiry it was stored with), and
+			// not known.
+			s.tooLargeServed++
+			return nil, answerUnknown
+		}
+		// Due (review 16, L1: the expiry it was stored with was never
+		// honoured): asked for again; if that fails, still not known.
+		storedPom, stored = nil, false
+	}
+	earlier := storedPom != nil && storedPom.EarlierShape()
+	if stored && (!(res.Expired || earlier) || !fetch) {
 		// It holds; or it is due and this repository is not being fetched
 		// from, in which case what it already served is still what is known.
 		if storedPom != nil {
 			s.served++
+			if earlier {
+				s.earlierServedUnfetched++
+			}
 			return storedPom, answerHit
 		}
 		return nil, answerMiss
@@ -364,10 +398,29 @@ func (s *mavenPomSource) ask(ctx context.Context, base, group, artifact, version
 				"coordinate", group+":"+artifact+":"+version, "error", perr)
 			return s.standOn(storedPom, stored)
 		}
+		extract, eerr := encodeStoredPom(pom)
+		if eerr != nil {
+			// A pom whose extract does not fit is not used. That is stored,
+			// as the repository's answer, and counted on the analysis's line.
+			s.tooLarge++
+			s.logger.Debug("a Maven repository served a pom whose extract does not fit the frame it is handed to the reader in; it is not used", "repository", hostOf(base),
+				"coordinate", group+":"+artifact+":"+version, "error", eerr)
+			perr := s.store.PutMavenPomResult(ctx, base, group, artifact, version, true, tooLargeExtract(group, artifact, version), hitTTL)
+			if errors.Is(perr, context.Canceled) {
+				return nil, answerUnknown // shutdown, not a failure
+			}
+			if perr != nil {
+				s.logger.Warn("a Maven repository's too-large answer could not be stored; it is asked again next time", "error", perr)
+			}
+			return nil, answerUnknown
+		}
 		s.fetched++
+		if earlier {
+			s.earlierRefetched++
+		}
 		s.noteAnswered(ctx, base)
 		pom.ServedBy = hostOf(base)
-		if extract, jerr := json.Marshal(pom); jerr == nil {
+		{
 			perr := s.store.PutMavenPomResult(ctx, base, group, artifact, version, true, extract, hitTTL)
 			if errors.Is(perr, context.Canceled) {
 				return nil, answerUnknown // shutdown, not a failure
@@ -440,6 +493,12 @@ func (s *mavenPomSource) noteAnswered(ctx context.Context, base string) {
 func (s *mavenPomSource) standOn(storedPom *manifest.RemotePom, stored bool) (*manifest.RemotePom, repositoryAnswer) {
 	switch {
 	case storedPom != nil:
+		if storedPom.EarlierShape() {
+			// An extract of an earlier shape that was to be asked for again,
+			// and the request gave no answer (review 15b, F5: counted when
+			// the outcome is known).
+			s.earlierServedAfterFailure++
+		}
 		return storedPom, answerHit
 	case stored:
 		return nil, answerMiss
@@ -458,6 +517,50 @@ func isRepositoryRefusal(err error) bool {
 	}
 	var se *registryStatusError
 	return errors.As(err, &se) && (se.status == http.StatusUnauthorized || se.status == http.StatusForbidden)
+}
+
+// errStoredPomTooLarge: the extract of a fetched pom does not fit the frame
+// it is handed to the reader in.
+var errStoredPomTooLarge = errors.New("the extract of the pom does not fit the frame it is handed to the manifest reader in")
+
+// mavenLongestServedBy is the longest host a pom is served by, as an answer
+// carries it (manifestPomAnswer.ServedBy): a DNS name of 253 bytes, a colon
+// and a port of 5 digits.
+const mavenLongestServedBy = 253 + 1 + 5
+
+// encodeStoredPom is the extract as it is stored. It is bounded by what it
+// must pass through: the frame the parent hands it to the manifest reader
+// in (manifestFrameLimit), measured as that frame is written, with the
+// longest host an answer can name (review 15b, F3: bounded by the body's
+// own limit, an extract that holds the properties twice, as written and
+// with the default profiles in, passed it for a pom under that limit and
+// was refetched at every analysis). A "<" of a property is stored as
+// itself.
+func encodeStoredPom(pom *manifest.RemotePom) ([]byte, error) {
+	frame, err := encodeManifestFrame(&manifestFrame{T: framePomAnswer, PomAnswer: &manifestPomAnswer{Outcome: int(manifest.RemoteFound), Pom: pom,
+		ServedBy: strings.Repeat("x", mavenLongestServedBy)}})
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(frame)) > manifestFrameLimit {
+		return nil, errStoredPomTooLarge
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(pom); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+// tooLargeExtract is the answer stored for a pom whose extract does not fit
+// (encodeStoredPom): a definitive one, so that the pom is not fetched again
+// at every analysis. It is served as "the lookup failed": what the pom says
+// is not known.
+func tooLargeExtract(group, artifact, version string) []byte {
+	raw, _ := json.Marshal(&manifest.RemotePom{Group: group, Artifact: artifact, Version: version, TooLarge: true})
+	return raw
 }
 
 func decodeStoredPom(extract []byte) *manifest.RemotePom {
@@ -487,13 +590,21 @@ func (s *mavenPomSource) logSummary(repoID int64) {
 		s.logger.Warn("maven: this analysis waited on the repositories its build files declare for as long as it may; the rest were not asked, and versions that depend on them are not known",
 			"repo_id", repoID, "waited", s.declaredSpent.Round(time.Second).String(), "budget", declaredFetchBudget.String(), "requests_not_made", s.budgetCut)
 	}
-	if s.fetched+s.served+s.missed+s.failed+s.staleServed+s.refused+s.unaskable == 0 {
+	if s.fetched+s.served+s.missed+s.failed+s.staleServed+s.refused+s.unaskable+s.tooLarge+s.tooLargeServed == 0 {
 		return
+	}
+	if n := s.earlierRefetched + s.earlierServedUnfetched + s.earlierServedAfterFailure; n > 0 {
+		// One line for the analysis, never one per coordinate.
+		s.logger.Info("maven: stored parent and BOM poms of the shape before 0.29.310 (their profiles decided when they were stored, before 0.29.29x; or a possible BOM import's scope written with a reference not kept)",
+			"repo_id", repoID, "asked_for_again_and_stored_as_written", s.earlierRefetched,
+			"served_as_stored_their_repository_is_not_fetched_from", s.earlierServedUnfetched,
+			"served_as_stored_asking_again_failed", s.earlierServedAfterFailure)
 	}
 	s.logger.Info("maven: parent and BOM poms outside the clone",
 		"repo_id", repoID, "fetched", s.fetched, "served_from_store", s.served,
 		"not_on_a_repository", s.missed, "lookups_failed", s.failed, "stored_answer_served_after_a_failed_refresh", s.staleServed,
-		"refused", s.refused, "coordinates_not_askable", s.unaskable, "declared_repositories_fetched", declaredRepositoryFetch.Load())
+		"refused", s.refused, "coordinates_not_askable", s.unaskable,
+		"too_large_for_the_reader", s.tooLarge+s.tooLargeServed, "declared_repositories_fetched", declaredRepositoryFetch.Load())
 }
 
 // errRepositoryDistrusted: every Maven repository that could be asked is on

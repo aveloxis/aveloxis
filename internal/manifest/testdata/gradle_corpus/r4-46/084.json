@@ -1,0 +1,20 @@
+{
+ "source": "r4-46",
+ "index": 84,
+ "name": "O7 root project block declares before child's ext",
+ "files": {
+  "a/build.gradle": "ext.v = '2.0'\n",
+  "build.gradle": "ext.v = '1.0'\nproject(':a') {\n    apply plugin: 'java'\n    dependencies { implementation \"g:m:$v\" }\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

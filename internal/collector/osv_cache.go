@@ -40,6 +40,8 @@ package collector
 import (
 	"sync"
 	"time"
+
+	"github.com/aveloxis/aveloxis/internal/advisory"
 )
 
 const (
@@ -67,8 +69,12 @@ type osvQueryEntry struct {
 }
 
 type osvDetailEntry struct {
-	vuln     *osvVuln
+	vuln     *advisory.Record
 	storedAt time.Time
+	// askedAt: when the scan that fetched it read its asked time, a
+	// database time (zero: unknown, PutDetail). What a re-link pass judges
+	// it by (detailAskedSince).
+	askedAt time.Time
 }
 
 // OSVCache is the process-wide OSV answer cache. Safe for concurrent
@@ -124,8 +130,9 @@ func (c *OSVCache) lookupQuery(purl string) (ids []string, rejected bool, askedA
 
 // putRejectedQuery records that OSV refused a purl, for the cache's
 // lifetime: other repositories sending the same purl that day do not pay an
-// isolation for it.
-func (c *OSVCache) putRejectedQuery(purl string) {
+// isolation for it. askedAt is the asking scan's asked time, so a re-link
+// pass uses a refusal it asked for itself (queryAskedSince).
+func (c *OSVCache) putRejectedQuery(purl string, askedAt time.Time) {
 	if c == nil {
 		return
 	}
@@ -134,11 +141,12 @@ func (c *OSVCache) putRejectedQuery(purl string) {
 	if len(c.queries) >= osvQueryCacheCap {
 		c.evictQueriesLocked()
 	}
-	c.queries[purl] = osvQueryEntry{rejected: true, storedAt: c.now()}
+	c.queries[purl] = osvQueryEntry{rejected: true, storedAt: c.now(), askedAt: askedAt}
 }
 
 // PutQuery stores a purl's vuln-ID answer (empty = negative result,
-// deliberately cached).
+// deliberately cached), with no asked time: a re-link pass never counts it
+// as its own.
 func (c *OSVCache) PutQuery(purl string, ids []string) {
 	c.putAnswer(purl, ids, time.Time{})
 }
@@ -160,7 +168,7 @@ func (c *OSVCache) putAnswer(purl string, ids []string, askedAt time.Time) {
 // The returned pointer is SHARED with the cache and every concurrent
 // scan — READ-ONLY by contract (v0.27.40): an in-place normalization
 // here becomes a data race plus cross-scan cache poisoning.
-func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
+func (c *OSVCache) GetDetail(id string) (*advisory.Record, bool) {
 	if c == nil {
 		return nil, false
 	}
@@ -177,10 +185,60 @@ func (c *OSVCache) GetDetail(id string) (*osvVuln, bool) {
 	return e.vuln, true
 }
 
-// PutDetail stores a successfully fetched vuln detail. Callers must
-// NOT put failed fetches (there is nothing to put — the contract is
-// enforced by the *osvVuln parameter being the fetched value).
-func (c *OSVCache) PutDetail(id string, v *osvVuln) {
+// queryAskedSince reports whether the cache holds an answer to this
+// question that was ASKED at or after since, both database times. A zero
+// since, or an entry with no asked time (PutQuery), is never satisfied. It
+// is how a re-link pass asks each question once (review round 1, B2): an
+// entry an earlier repository of the same pass asked for is at least as new
+// as the change the pass is there for.
+//
+// The asked time, not the stored time (Copilot's review of PR #264): a scan
+// reads its asked time once, before its whole network phase, and stores
+// each answer only when its question settles, after earlier batches,
+// retries and pages. An answer asked before the pass began and stored after
+// it is older than the change the pass took; judged by the stored time it
+// was used, every holder's findings were confirmed unchanged, and the owed
+// row was deleted. The asked time is read before the request is sent, so it
+// is never later than when OSV answered: what is left is the pass start's
+// own order against the take (WithRelinkPass).
+func (c *OSVCache) queryAskedSince(key string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.queries[key]
+	return hit && askedSince(e.askedAt, since)
+}
+
+// detailAskedSince is queryAskedSince for an advisory's detail.
+func (c *OSVCache) detailAskedSince(id string, since time.Time) bool {
+	if c == nil || since.IsZero() {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, hit := c.details[id]
+	return hit && askedSince(e.askedAt, since)
+}
+
+// askedSince is the one freshness rule of a re-link pass: an asked time at
+// or after the pass's start. The callers refuse a zero since; an unknown
+// (zero) asked time is before any other, so it is never fresh.
+func askedSince(askedAt, since time.Time) bool {
+	return !askedAt.Before(since)
+}
+
+// PutDetail stores a successfully fetched vuln detail, with no asked time:
+// a re-link pass never counts it as its own. Callers must NOT put failed
+// fetches (there is nothing to put — the contract is enforced by the
+// *advisory.Record parameter being the fetched value).
+func (c *OSVCache) PutDetail(id string, v *advisory.Record) {
+	c.putDetail(id, v, time.Time{})
+}
+
+// putDetail is PutDetail with the asked time of the scan that fetched it.
+func (c *OSVCache) putDetail(id string, v *advisory.Record, askedAt time.Time) {
 	if c == nil || v == nil {
 		return
 	}
@@ -189,7 +247,7 @@ func (c *OSVCache) PutDetail(id string, v *osvVuln) {
 	if len(c.details) >= osvDetailCacheCap {
 		c.evictDetailsLocked()
 	}
-	c.details[id] = osvDetailEntry{vuln: v, storedAt: c.now()}
+	c.details[id] = osvDetailEntry{vuln: v, storedAt: c.now(), askedAt: askedAt}
 }
 
 func (c *OSVCache) evictQueriesLocked() {

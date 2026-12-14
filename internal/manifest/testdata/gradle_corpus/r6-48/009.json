@@ -1,0 +1,26 @@
+{
+ "source": "r6-48",
+ "index": 9,
+ "name": "W O10 kotlin integration test source set",
+ "files": {
+  "build.gradle.kts": "plugins { java }\ngroup = \"io.it\"\nversion = \"1.0.0\"\nval integrationTest by sourceSets.creating {\n    compileClasspath += sourceSets.main.get().output\n    runtimeClasspath += sourceSets.main.get().output\n}\nconfigurations[\"integrationTestImplementation\"].extendsFrom(configurations.implementation.get())\nval junitVersion = \"5.10.1\"\ndependencies {\n    implementation(\"io.it:base:$version\")\n    testImplementation(\"org.junit.jupiter:junit-jupiter:$junitVersion\")\n}\n",
+  "settings.gradle.kts": "rootProject.name = \"it\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "io.it:base",
+   "mode": "declared",
+   "tool": "1.0.0"
+  },
+  {
+   "manifest": "build.gradle.kts",
+   "module": ":",
+   "dep": "org.junit.jupiter:junit-jupiter",
+   "mode": "declared",
+   "tool": "5.10.1"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

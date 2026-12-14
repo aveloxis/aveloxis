@@ -1,0 +1,25 @@
+{
+ "source": "p-builder",
+ "index": 236,
+ "name": "Q -DgroupId=zz",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>4</version><packaging>pom</packaging><dependencies><dependency><groupId>${groupId}</groupId><artifactId>m</artifactId><version>1</version></dependency><dependency><groupId>${artifactId}</groupId><artifactId>o</artifactId><version>1</version></dependency></dependencies></project>\n",
+  ".mvn/maven.config": "-DgroupId=zz\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "${groupId}:m",
+   "tool": "(not declared)"
+  },
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "${artifactId}:o",
+   "tool": "(not declared)"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

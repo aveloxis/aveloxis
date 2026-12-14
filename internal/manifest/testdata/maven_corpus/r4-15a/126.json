@@ -1,0 +1,19 @@
+{
+ "source": "r4-15a",
+ "index": 126,
+ "name": "b18 --activate-profiles=ci",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies><profiles><profile><id>ci</id><properties><lib.version>9</lib.version></properties></profile></profiles></project>\n",
+  ".mvn/maven.config": "--activate-profiles=ci\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 82,
+ "name": "O2 depth before name",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "a/x/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:${rootProject.v}\"\n}\n",
+  "b/build.gradle": "rootProject.ext.v = '2.0'\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a:x', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/x/build.gradle",
+   "module": ":a:x",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

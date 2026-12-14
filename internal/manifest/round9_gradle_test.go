@@ -137,7 +137,7 @@ func TestWhatTheRootDeclaresForItselfIsNotForItsSubprojectsDependencies(t *testi
 		"a platform inside subprojects": {"subprojects {\n dependencies {\n  implementation platform('b:boot:3')\n }\n}\n", "2.17.1"},
 	} {
 		build := c.management + "subprojects {\n dependencies {\n  implementation 'g:x'\n }\n}\n"
-		if x := r8Gradle(t, r8Remote, r8Build(build), "build.gradle")["g:x"]; x.Version != c.want {
+		if x := r8Gradle(t, r8Remote, r8BuildWithAProjectBelow(build), "build.gradle")["g:x"]; x.Version != c.want {
 			t.Errorf("%s: g:x, declared inside subprojects, at %q (%s), want %q", name, x.Version, x.VersionReason, c.want)
 		}
 	}
@@ -150,7 +150,7 @@ func TestAPlatformForTheProjectsBelowGivesTheRootNoReason(t *testing.T) {
 	failed := r8Remote
 	failed.outcomes = map[string]RemoteOutcome{"corp:plat:1": RemoteFailed}
 	build := "subprojects {\n dependencies {\n  implementation platform('corp:plat:1')\n  implementation 'g:below'\n }\n}\ndependencies {\n implementation 'g:own'\n}\n"
-	got := r8Gradle(t, failed, r8Build(build), "build.gradle")
+	got := r8Gradle(t, failed, r8BuildWithAProjectBelow(build), "build.gradle")
 	if own, below := got["g:own"], got["g:below"]; own.VersionReason != "" || below.VersionReason != model.VersionReasonInheritedLookupFailed {
 		t.Errorf("the root's own dependency has reason %q and its subprojects' %q; want none and %q", own.VersionReason, below.VersionReason, model.VersionReasonInheritedLookupFailed)
 	}
@@ -222,4 +222,11 @@ func r9Published(files map[string]string, outcome RemoteOutcome) outcomeSource {
 		src.has["t:"+artifact[1]+":1"] = pom
 	}
 	return src
+}
+
+// r8BuildWithAProjectBelow is r8Build with a settings file that includes one
+// project: a subprojects block runs on the projects the settings file
+// includes, and without one it runs on none (Gradle 9.9.1).
+func r8BuildWithAProjectBelow(body string) map[string]string {
+	return map[string]string{"build.gradle": body, "settings.gradle": "include 'app'\n", "app/build.gradle": "\n"}
 }

@@ -193,7 +193,7 @@ func TestSendVulnerabilityDigestReportsASkippedRecipient(t *testing.T) {
 	items := []VulnDigestItem{{RepoOwner: "o", RepoName: "r", VulnID: "GHSA-1", Severity: "CRITICAL", PackagePurl: "pkg:npm/x@1", Summary: "s"}}
 	for _, to := range []string{"sec@example.com, ops@example.com", `"sec team"@example.com`} {
 		m, sent, _ := captureMailer(t)
-		if err := m.SendVulnerabilityDigest(to, time.Now(), items); !IsSkip(err) {
+		if err := m.SendVulnerabilityDigest(to, time.Now(), nil, items, 0); !IsSkip(err) {
 			t.Errorf("SendVulnerabilityDigest(%q) = %v, want a skip error", to, err)
 		}
 		if len(*sent) != 0 {

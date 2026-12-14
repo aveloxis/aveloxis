@@ -27,7 +27,13 @@ Rules that hold everywhere:
   Ungated minting once handed 83,746 messages to a `jira@apache.org`
   phantom contributor; the ledgered heal
   (`v0.29.0 heal automation-phantom contributors`) repaired it and the
-  gates keep it repaired. Downstream analytics queries use the same
+  gates keep it repaired. Where the heal runs from 0.29.291 on (it runs
+  once per database, so a database that ran it earlier ran the rule
+  without its last clause), it takes a row for a phantom only when
+  it has an automation address, no login in `cntrb_login`, `gh_login` or
+  `gl_username`, and no forge user number (`gh_user_id`, `gl_id`, or an
+  identity row with a user id): a machine account the forge numbers has
+  an automation-looking address too, and is never a phantom. Downstream analytics queries use the same
   function as a row filter over tens of millions of message rows, so it
   is declared `PARALLEL SAFE` and its list-address lookup is served by
   the `idx_rgls_email_lower` expression index (v0.29.8). Before that,

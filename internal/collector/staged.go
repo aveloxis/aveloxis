@@ -326,7 +326,11 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	}
 	proc := NewProcessor(sc.store, sc.logger)
 	for _, et := range []string{EntityRepoInfo, EntityCloneStats, EntityTraffic, EntityRelease} {
-		if err := sc.store.ProcessStaged(ctx, repoID, et, 500, func(rows []db.StagedRow) error {
+		if err := sc.store.ProcessStaged(ctx, repoID, et, processBatchSize, func(rows []db.StagedRow) error {
+			// A release resolves its author: the resolver's cache is
+			// checked against the merge epoch per batch here too (review 28,
+			// F10).
+			proc.syncResolver(ctx)
 			return proc.processBatch(ctx, repoID, sc.platID, et, rows)
 		}); err != nil {
 			result.Errors = append(result.Errors, fmt.Errorf("process staged %s: %w", et, err))
@@ -335,27 +339,7 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	sc.logger.Info("metadata processed", "commit_count", result.CommitCount, "releases", result.Releases)
 
 	// Phase 1: Contributors.
-	sc.logger.Info("collecting contributors", "owner", owner, "repo", repo)
-	for contrib, err := range sc.client.ListContributors(ctx, owner, repo) {
-		if err != nil {
-			if isOptionalEndpointSkip(err) {
-				sc.logger.Info("skipping contributors endpoint",
-					"owner", owner, "repo", repo, "reason", err)
-				break
-			}
-			result.Errors = append(result.Errors, fmt.Errorf("contributors: %w", err))
-			break
-		}
-		if err := sw.Stage(ctx, EntityContributor, contrib); err != nil {
-			result.Errors = append(result.Errors, err)
-		}
-		result.Contributors++
-		if result.Contributors%100 == 0 {
-			sc.logger.Info("contributors progress",
-				"owner", owner, "repo", repo, "staged", result.Contributors)
-		}
-	}
-	sc.logger.Info("contributors staged", "owner", owner, "repo", repo, "count", result.Contributors)
+	optionalUnlisted := sc.collectContributors(ctx, sw, owner, repo, result)
 
 	// Decide between parallel and sequential collection based on commit count.
 	// Large repos (>10K commits) typically have many issues, PRs, and events.
@@ -380,9 +364,70 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 	sc.logger.Info("staged collection complete",
 		"repoID", repoID, "staged_issues", result.Issues,
 		"staged_prs", result.PullRequests, "staged_messages", result.Messages,
-		"staged_events", result.Events, "staged_releases", result.Releases)
+		"staged_events", result.Events, "staged_releases", result.Releases,
+		"optional_listings_failed", optionalUnlisted)
 
 	return result, nil
+}
+
+// collectContributors stages the repository's contributors (phase 1) and
+// returns how many optional listings failed: 1 when GitLab's git
+// contributors failed after the client's retries, else 0.
+//
+// A failure of the listing fails the job (result.Errors), with two
+// exceptions. The forge's answer about the project (the skip class) is
+// logged and the step ends. GitLab's git contributors, the second half of
+// its listing, failing after the client's retries (marked
+// platform.ErrOptionalListingFailed by the client; 0.29.311, review round
+// 3, I3-F3: decided on the platform's sentinel, so this package needs no
+// client package for it) is RECORDED, not failed (0.29.310, review round 2,
+// ID2-F2): a WARN with the error's kind and the project, and the count this
+// returns, which the job's closing line reports. The members, the half with
+// user ids, were staged before it. 0.29.309 (IC-2) failed the job for it,
+// and last_collected then stalled on every project whose endpoint keeps
+// failing: GitLab computes the listing from the repository and it times out
+// on large ones.
+//
+// GitHub/GitLab parity: GitHub's listing is one listing, of accounts with
+// ids, and its failure still fails the job, as does a failure of GitLab's
+// members. GitLab's git contributors are authors known by an address
+// alone, which the facade's commits give as well, so the job is complete
+// enough without them; GitHub has no such optional half.
+//
+// A stop is silent: the client ends the listing quietly on a cancelled
+// context, and a failure that arrives with the context done is not logged.
+func (sc *StagedCollector) collectContributors(ctx context.Context, sw trafficStager, owner, repo string, result *CollectResult) (optionalUnlisted int) {
+	sc.logger.Info("collecting contributors", "owner", owner, "repo", repo)
+	for contrib, err := range sc.client.ListContributors(ctx, owner, repo) {
+		if err != nil {
+			if isOptionalEndpointSkip(err) {
+				sc.logger.Info("skipping contributors endpoint",
+					"owner", owner, "repo", repo, "reason", err)
+				break
+			}
+			if errors.Is(err, platform.ErrOptionalListingFailed) {
+				if ctx.Err() == nil {
+					optionalUnlisted++
+					sc.logger.Warn("git contributors not listed: the listing failed after the client's retries; the job goes on with the project members (the authors come from the commits)",
+						"owner", owner, "repo", repo,
+						"kind", platform.ClassifyError(err).String(), "error", err)
+				}
+				break
+			}
+			result.Errors = append(result.Errors, fmt.Errorf("contributors: %w", err))
+			break
+		}
+		if err := sw.Stage(ctx, EntityContributor, contrib); err != nil {
+			result.Errors = append(result.Errors, err)
+		}
+		result.Contributors++
+		if result.Contributors%100 == 0 {
+			sc.logger.Info("contributors progress",
+				"owner", owner, "repo", repo, "staged", result.Contributors)
+		}
+	}
+	sc.logger.Info("contributors staged", "owner", owner, "repo", repo, "count", result.Contributors)
+	return optionalUnlisted
 }
 
 // collectSequential runs issues, PRs, events, and messages one after another.
@@ -1174,6 +1219,25 @@ func NewProcessor(store *db.PostgresStore, logger *slog.Logger) *Processor {
 
 const processBatchSize = 500
 
+// syncResolver checks the resolver's cache against the contributor merge
+// epoch at the start of a batch (db.ContributorResolver.SyncMergeEpoch;
+// review 25, H2): a contributor a merge has soft-deleted since is dropped
+// from it, so the batch writes no reference to a dead row. A failed check
+// is logged and the batch goes on with the cache as it is: a stale id is
+// what the batch would have written before the check existed.
+func (p *Processor) syncResolver(ctx context.Context) {
+	dropped, err := p.resolver.SyncMergeEpoch(ctx)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			p.logger.Warn("contributor cache: the merge epoch could not be read; the cache is kept as it is", "error", err)
+		}
+		return
+	}
+	if dropped > 0 {
+		p.logger.Info("contributor cache: dropped contributors a merge soft-deleted since they were cached", "dropped", dropped)
+	}
+}
+
 // ProcessRepo drains all staged data for a repo into the relational schema.
 // Entity types are processed in dependency order: contributors first, then
 // parent entities (issues, PRs), then events/messages, then metadata.
@@ -1205,6 +1269,7 @@ func (p *Processor) ProcessRepo(ctx context.Context, repoID int64, platID int16)
 		// messages) spent 4+ days here with zero log output.
 		prog := newProcessProgress(p.logger, repoID, entityType, processProgressEvery)
 		if err := p.store.ProcessStaged(ctx, repoID, entityType, processBatchSize, func(rows []db.StagedRow) error {
+			p.syncResolver(ctx)
 			if err := p.processBatch(ctx, repoID, platID, entityType, rows); err != nil {
 				return err
 			}
@@ -1286,6 +1351,7 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 	// then upsert in one transaction. This eliminates contention.
 	if entityType == EntityContributor {
 		var contribs []model.Contributor
+		var gitAuthors []db.GitAuthor
 		for _, row := range rows {
 			var c model.Contributor
 			if err := json.Unmarshal(row.Payload, &c); err != nil {
@@ -1293,7 +1359,43 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				p.errors++
 				continue
 			}
+			// A contributor with no forge identity is a git author: a
+			// name and an address, from a listing that gives no username
+			// and no user id. It is stored by its address and never under
+			// its name (operator, 2026-11-29). The rule is applied here,
+			// to every staged payload, so that one an earlier release
+			// staged with the name in Login is stored the same way.
+			if len(c.Identities) == 0 {
+				gitAuthors = append(gitAuthors, db.GitAuthor{Email: c.Email, FullName: c.FullName})
+				continue
+			}
 			contribs = append(contribs, c)
+		}
+		if len(gitAuthors) > 0 {
+			tally, err := p.store.EnsureGitAuthorContributors(ctx, gitAuthors)
+			if err != nil {
+				if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+					return err // shutdown: ProcessRepo reports it once
+				}
+				p.logger.Warn("failed to store git authors as contributors", "count", len(gitAuthors), "error", err)
+				p.errors += len(gitAuthors)
+				// Returned for the reason given below for the batch
+				// upsert: the staged rows stay unprocessed and the next
+				// drain replays them. Every statement of the call is
+				// idempotent, so the replay converges; an address that
+				// PostgreSQL could not store is left out before any
+				// statement (db.EnsureGitAuthorContributors).
+				return fmt.Errorf("storing %d git authors: %w", len(gitAuthors), err)
+			}
+			if tally.Ensured > 0 || tally.NamesTooLong > 0 || tally.Unusable > 0 {
+				// One line per batch. An address that is a registered
+				// mailing list's is not among the unusable ones: the Go
+				// rule does not know the registered lists, so it is
+				// stored as before.
+				p.logger.Info("git authors stored as contributors by address (an existing row found by its address is not written; a name too long to index is left out and the author kept; a registered mailing-list address is not recognised here and is stored)",
+					"repo_id", repoID, "already_held", tally.Held, "ensured", tally.Ensured,
+					"names_too_long", tally.NamesTooLong, "without_usable_address", tally.Unusable)
+			}
 		}
 		if len(contribs) > 0 {
 			if err := p.store.UpsertContributorBatch(ctx, contribs); err != nil {

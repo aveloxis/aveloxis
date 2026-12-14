@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 15,
+ "name": "W O17 groovy String.replace on an ext version for a classifier",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.nettyVersion = '4.1.104.Final'\next.nettyMajor = nettyVersion.replaceAll(/\\..*/, '')\ndependencies {\n    implementation \"io.netty:netty-handler:$nettyVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rp'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "io.netty:netty-handler",
+   "mode": "declared",
+   "tool": "4.1.104.Final"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

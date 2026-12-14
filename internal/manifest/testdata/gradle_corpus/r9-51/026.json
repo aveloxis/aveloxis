@@ -1,0 +1,54 @@
+{
+ "source": "r9-51",
+ "index": 26,
+ "name": "G G06 gradle.properties through 32 file links",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "p.properties": "v=2.0\n",
+  "settings.gradle": "rootProject.name = 'r51'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "gradle.properties": "l0",
+  "l0": "l1",
+  "l1": "l2",
+  "l10": "l11",
+  "l11": "l12",
+  "l12": "l13",
+  "l13": "l14",
+  "l14": "l15",
+  "l15": "l16",
+  "l16": "l17",
+  "l17": "l18",
+  "l18": "l19",
+  "l19": "l20",
+  "l2": "l3",
+  "l20": "l21",
+  "l21": "l22",
+  "l22": "l23",
+  "l23": "l24",
+  "l24": "l25",
+  "l25": "l26",
+  "l26": "l27",
+  "l27": "l28",
+  "l28": "l29",
+  "l29": "l30",
+  "l3": "l4",
+  "l30": "p.properties",
+  "l4": "l5",
+  "l5": "l6",
+  "l6": "l7",
+  "l7": "l8",
+  "l8": "l9",
+  "l9": "l10"
+ }
+}

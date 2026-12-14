@@ -76,6 +76,11 @@ jobs:
           go test ./internal/collector/ -run TestLiveCrandbForCommonmark -count=1 -v
           go test ./internal/collector/ -run TestLiveOSVMatchesAVersionSentWithAName -count=1 -v
           go test ./internal/collector/ -run TestLiveMavenForCommonsLang -count=1 -v
+          # 0.29.260: the enrichment sources (CISA's KEV catalogue, the
+          # EPSS score file, the CVE list's release entry) through the real
+          # request path and parsers. Added in 0.29.242 and never
+          # scheduled; found by TestEveryNetworkGatedTestIsScheduled.
+          go test ./internal/collector/ -run TestLiveEnrichmentSources -count=1 -v
           go test ./internal/platform/ecosystems/ -run TestLiveEcosystemsLookupForSeaborn -count=1 -v
           go test ./internal/platform/gitlab/ -run TestLiveGitLabRepoInfoForGitLabRunner -count=1 -v
           go test ./internal/platform/github/ -run TestLiveGraphQLListingAndPRBatchParityFields -count=1 -v
@@ -148,10 +153,15 @@ jobs:
   # units, the build-file readers); one has a tighter time bound without it
   # (the statement that does not end); four compare more generated cases
   # (Gemfile lines: 400,000 against 60,000; the pom tree and the two Gradle
-  # tree comparisons). Here they run once a week WITHOUT it: about a minute
-  # and a half on two processors. Weekly and in a job of its own, not on
-  # every push, because a judgement of time on a shared runner can be
-  # noisy: a failure here means "look at the readers", and is not a
+  # tree comparisons). Later releases added the Gradle evaluator's limits
+  # (0.29.294), its hostile families (0.29.327) and seven tests whose
+  # absolute wall-clock limits (one a hang deadline) are judged only
+  # without it (0.29.332); fullFormTests in internal/manifest is the list,
+  # and TestTheWeeklyJobRunsEveryFullFormTest pins this step to it. Here
+  # they run once a week WITHOUT it: about a minute and a half on two
+  # processors. The tests of perPushTests also run without it on every push
+  # (test.yml); the rest run only here, weekly and in a job of their own,
+  # because a judgement of time on a shared runner can be noisy: a failure here means "look at the readers", and is not a
   # registry or forge problem, whatever this workflow's name says. No
   # network is needed.
   manifest-speed:
@@ -163,7 +173,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run the manifest readers' full-form tests (no race detector)
-        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestThePomTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheNaiveReaderDoes|TestTheGradleTreeAnswersAsTheIndependentReferenceDoes)$' -count=1 -v -timeout 20m
+        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits|TestGradleHostileFamiliesScaleLinearly|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork)$' -count=1 -v -timeout 20m
 
   # v0.27.30 — REAL-BINARY tool canaries (audit G1: scancode is the
   # likeliest next silent-dark incident — unpinned monthly auto-upgrade
@@ -207,6 +217,37 @@ jobs:
           # release tarball), so this canary runs here now; before, it
           # skipped because the job never installed scorecard.
           go test ./internal/collector/ -run TestLiveScorecardOutputShape -count=1 -v
+
+  # summary/70 5.11 group D (the 0.29.230 hand run, item (b)): scancode
+  # installed WITHOUT the pluggy bound every install holds
+  # (collector.scancodePluggyPin), then the same output canary as the tools
+  # job. It is ALLOWED TO FAIL (continue-on-error): today it fails, because
+  # scancode-toolkit-mini does not start with the newest pluggy. Its first
+  # green run says a scancode release starts with it, and the bound can go
+  # (with the docs that name it: TestScancodePluggyPinIsTheSameEverywhere).
+  # A green run also needs the installed scancode version in the canary's
+  # scancodeValidatedVersions; a new version fails on that list first.
+  # The install is scancode's own (pipx, as install-tools does it, with the
+  # same libmagic injection and nothing else), not install-tools, which
+  # always holds the bound. TestTheUnpinnedScancodeJobIsAllowedToFail holds
+  # its shape.
+  scancode-unpinned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install scancode without the pluggy bound
+        run: |
+          pipx install scancode-toolkit-mini
+          pipx inject scancode-toolkit-mini typecode-libmagic
+      - name: Run the scancode canary against the unbounded install
+        env:
+          AVELOXIS_TEST_TOOLS: "1"
+        run: go test ./internal/collector/ -run TestLiveScancodeOutputShape -count=1 -v -timeout 15m
 
   # v0.29.67 (worklist 53): the SPDX project's validator (pyspdxtools) and
   # CycloneDX's (cyclonedx-python-lib) check generated SBOMs independently of

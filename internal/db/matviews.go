@@ -3,7 +3,7 @@
 
 // Package db — matviews.go manages the 8Knot materialized views (matviews.sql,
 // one batch). Views are created during migration and refreshed weekly. The
-// two Aveloxis-owned supply-chain views live in supply_chain_views.go.
+// Aveloxis-owned supply-chain views live in supply_chain_views.go.
 package db
 
 import (
@@ -188,7 +188,7 @@ func RefreshMaterializedViews(ctx context.Context, pg *PostgresStore, logger *sl
 	// had switched off. This check owns the question for BOTH callers —
 	// the weekly rebuild and `aveloxis refresh-views`.
 	//
-	// By NAME (v0.29.61, review round 1): the supply-chain pair lives in
+	// By NAME (v0.29.61, review round 1): the supply-chain set lives in
 	// the same schema on every deployment now, so "any matview here?"
 	// would answer yes for a database without the 8Knot set and this loop
 	// would issue twenty REFRESHes of absent views — the very symptom
@@ -198,7 +198,7 @@ func RefreshMaterializedViews(ctx context.Context, pg *PostgresStore, logger *sl
 		return fmt.Errorf("checking for materialized views: %w", err)
 	}
 	if present == 0 {
-		logger.Info("no 8Knot materialized views in this database — nothing to refresh (collection.materialized_views is off, or no migrate has built them yet; the supply-chain pair refreshes on its own)")
+		logger.Info("no 8Knot materialized views in this database — nothing to refresh (collection.materialized_views is off, or no migrate has built them yet; the supply-chain views refresh on their own)")
 		return nil
 	}
 
@@ -268,7 +268,7 @@ func matviewRefreshSQL(i int) string {
 // retry on the same dead ctx would land as a WARN plus a stale-view
 // failure on every `stop serve`) — the caller reads ctx.Err(). Any other
 // failure is logged here and returned for the caller to accumulate. Shared
-// by the 8Knot set and the supply-chain pair (SR-17).
+// by the 8Knot set and the supply-chain set (SR-17).
 func refreshMatview(ctx context.Context, pg *PostgresStore, logger *slog.Logger, name, concurrentlySQL, plainSQL string) error {
 	viewStart := time.Now()
 	_, err := pg.pool.Exec(ctx, concurrentlySQL)

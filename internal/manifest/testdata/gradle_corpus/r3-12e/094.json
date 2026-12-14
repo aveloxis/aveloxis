@@ -1,0 +1,28 @@
+{
+ "source": "r3-12e",
+ "index": 94,
+ "name": "GT03 allprojects assigns; then a top-level apply of a script with a LOCAL def of the name",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\nallprojects {\n    ext.libVersion = '9.0'\n}\napply from: \"$rootDir/versions.gradle\"\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "def libVersion = '2.0'\nprintln libVersion\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

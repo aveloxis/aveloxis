@@ -1,0 +1,20 @@
+{
+ "source": "s1-builder",
+ "index": 56,
+ "name": "extra in the root, Kotlin scripts",
+ "files": {
+  "app/build.gradle.kts": "plugins { java }\nval libVersion: String by rootProject.extra\ndependencies {\n    implementation(\"g:m:$libVersion\")\n}\n",
+  "build.gradle.kts": "extra[\"libVersion\"] = \"2.0\"\n",
+  "settings.gradle.kts": "rootProject.name = \"harness\"\ninclude(\"app\")\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

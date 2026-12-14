@@ -1,0 +1,25 @@
+{
+ "source": "r8-50",
+ "index": 12,
+ "name": "R R13 apply from: 'lnk/../common.gradle', lnk -> sub/deep",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\napply from: 'lnk/../common.gradle'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "common.gradle": "ext.v = '1.0'\n",
+  "settings.gradle": "rootProject.name = 'r50'\n",
+  "sub/common.gradle": "ext.v = '2.0'\n",
+  "sub/deep/keep": ""
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "sub/deep"
+ }
+}

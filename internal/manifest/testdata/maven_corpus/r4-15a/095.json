@@ -1,0 +1,27 @@
+{
+ "source": "r4-15a",
+ "index": 95,
+ "name": "a100 chain of four",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>p1</artifactId><version>1</version><packaging>pom</packaging><modules><module>a</module></modules><properties><lib.version>1</lib.version><x>1</x></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "a/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>p1</artifactId><version>1</version></parent><artifactId>p2</artifactId><packaging>pom</packaging><modules><module>b</module></modules><properties><x>2</x></properties></project>\n",
+  "a/b/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>p2</artifactId><version>1</version></parent><artifactId>p3</artifactId><packaging>pom</packaging><modules><module>c</module></modules><properties><lib.version>3</lib.version></properties></project>\n",
+  "a/b/c/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>p3</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency><dependency><groupId>g</groupId><artifactId>n</artifactId><version>${x}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/c/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "3"
+  },
+  {
+   "manifest": "a/b/c/pom.xml",
+   "module": "app",
+   "dep": "g:n",
+   "tool": "2"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 46,
+ "name": "L15 hasProperty of an extension",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = project.hasProperty('java') ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

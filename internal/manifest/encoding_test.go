@@ -84,9 +84,19 @@ func TestAnalysisReadsManifestsThroughOneReader(t *testing.T) {
 	if n := strings.Count(code, "io.ReadAll("); n != 1 {
 		t.Errorf("internal/manifest has %d io.ReadAll calls; the one is ReadManifestWithin's", n)
 	}
+	// The one raw read is readBytesWithin (0.29.294: gradle.properties is
+	// handed to Properties.load as bytes, as Gradle reads it); every
+	// manifest goes through ReadManifestWithin, which decodes them.
+	raw := srctest.StripGoComments(srctest.PackageFunc(t, "internal/manifest", "func readBytesWithin("))
+	if !strings.Contains(raw, "os.ReadFile(") || !strings.Contains(raw, "os.Open(") {
+		t.Error("readBytesWithin must be the one raw read")
+	}
 	within := srctest.StripGoComments(srctest.PackageFunc(t, "internal/manifest", "func ReadManifestWithin("))
-	if !strings.Contains(within, "os.ReadFile(") || !strings.Contains(within, "os.Open(") || !strings.Contains(within, "decodeIfUTF16(") {
-		t.Error("ReadManifestWithin must be the one raw read and must decode the encoding")
+	if !strings.Contains(within, "readBytesWithin(") || !strings.Contains(within, "decodeManifestBytes(") {
+		t.Error("ReadManifestWithin must read through readBytesWithin and decode the encoding")
+	}
+	if dec := srctest.StripGoComments(srctest.PackageFunc(t, "internal/manifest", "func decodeManifestBytes(")); !strings.Contains(dec, "decodeIfUTF16(") {
+		t.Error("decodeManifestBytes must decode UTF-16")
 	}
 	body := srctest.StripGoComments(srctest.PackageFunc(t, "internal/manifest", "func ReadManifest("))
 	if !strings.Contains(body, "ReadManifestWithin(path, 0)") {

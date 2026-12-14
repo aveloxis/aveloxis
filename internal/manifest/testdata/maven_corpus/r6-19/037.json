@@ -1,0 +1,19 @@
+{
+ "source": "r6-19",
+ "index": 37,
+ "name": "m02 child scm with only connection, parent tag",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><scm><tag>2.0</tag></scm><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><scm><connection>scm:git:x</connection></scm><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>1-${project.scm.tag}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "1-HEAD"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

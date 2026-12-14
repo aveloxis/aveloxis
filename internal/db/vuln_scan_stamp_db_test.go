@@ -10,6 +10,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // v0.28.1 (A4) — schema + store pins for the completed-vuln-scan
@@ -87,10 +89,10 @@ func TestVulnScanStampBackfillEndToEnd(t *testing.T) {
 
 	withFindings := seedRepoForDeps(t, store, ctx, "_avvstamp", "evidence")
 	clean := seedRepoForDeps(t, store, ctx, "_avvstamp", "clean")
-	mustExecRetry(ctx, t, store, `
+	mustExecRetry(ctx, t, store, testdb.WithSeededAdvisories(`
 		INSERT INTO aveloxis_data.repo_deps_vulnerabilities
 			(repo_id, vuln_id, package_name, severity, dependency_kind, last_seen_at)
-		VALUES ($1, 'GHSA-avvstamp-1', 'pkg', 'HIGH', 'direct', '2026-06-01T12:00:00Z')`, withFindings)
+		VALUES ($1, 'GHSA-avvstamp-1', 'pkg', 'HIGH', 'direct', '2026-06-01T12:00:00Z')`), withFindings)
 	t.Cleanup(func() {
 		cleanupExecRetry(context.Background(), store, `DELETE FROM aveloxis_data.repo_deps_vulnerabilities WHERE repo_id = $1`, withFindings)
 	})

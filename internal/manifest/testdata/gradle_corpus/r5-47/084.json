@@ -1,0 +1,23 @@
+{
+ "source": "r5-47",
+ "index": 84,
+ "name": "Z Z3 project dir is a link to another project's dir",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "build.gradle": "project(':a') { ext.v = '1.0' }\nproject(':b') { ext.v = '2.0' }\n",
+  "settings.gradle": "rootProject.name = 'rw'\ninclude 'a', 'b'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "b": "a"
+ }
+}

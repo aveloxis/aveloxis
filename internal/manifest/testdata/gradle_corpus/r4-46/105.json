@@ -1,0 +1,18 @@
+{
+ "source": "r4-46",
+ "index": 105,
+ "name": "Z28b version through a project alias",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\ndef p = project\np.version = '3.0'\ndependencies {\n    implementation \"g:m:$version\"\n}\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "3.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -1,0 +1,20 @@
+{
+ "source": "r5-47",
+ "index": 121,
+ "name": "V V34 findProperty toBoolean chain",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = findProperty('flag').toBoolean() ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "gradle.properties": "flag=1\n",
+  "settings.gradle": "rootProject.name = 'rw'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

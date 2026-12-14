@@ -139,6 +139,9 @@ var ledgeredStepLabels = []string{
 	// 0.29.145: the pre-0.29.143 REST fallback's star counts in
 	// watcher_count become NULL (repo_info_watchers.go).
 	"v0.29.145 clear the star counts the GitHub REST fallback stored as watcher_count",
+	// 0.29.237: the advisory store filled from the copies on the findings
+	// (advisory_seed.go).
+	"v0.29.237 seed the advisory store from the finding copies",
 }
 
 // TestLedgeredStepRegistry verifies every registered label is present

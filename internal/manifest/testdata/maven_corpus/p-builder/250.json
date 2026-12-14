@@ -1,0 +1,22 @@
+{
+ "source": "p-builder",
+ "index": 250,
+ "name": "SF8 exists ${basedir}/marker.txt, in the module's directory only",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><properties><lib.version>1</lib.version></properties></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  "app/marker.txt": "",
+  ".mvn/maven.config": "-s\nconf/settings.xml\n",
+  "conf/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s</id><activation><file><exists>${basedir}/marker.txt</exists></file></activation><properties><lib.version>7</lib.version></properties></profile></profiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "7"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

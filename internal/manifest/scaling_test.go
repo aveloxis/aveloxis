@@ -720,10 +720,23 @@ var scalingNotLinear = map[string]string{
 }
 
 // scalingTimeout is how long one reading of a shape may take before the
-// shape is failed and passed over.
+// shape is failed and passed over. TestBuildFileReadersScaleLinearly gives
+// it six times as long under the race detector.
 var scalingTimeout = 2 * time.Minute
 
 func TestBuildFileReadersScaleLinearly(t *testing.T) {
+	if raceEnabled {
+		// Under the race detector time is not judged (only a hang is), and
+		// the reader runs about eleven times slower: "tree: projects at the
+		// bottom of a chain of nested directories" at 196 KB took 3.8 s, and
+		// 42 s under -race, on an Apple M-series core, and did not finish in
+		// two minutes on 72d4e9ab's CI runner (the migrate job, 2026-12-08).
+		// Six times as long, as the statement bounds allow
+		// (round7_statement_bounds_test.go).
+		was := scalingTimeout
+		scalingTimeout = 6 * was
+		t.Cleanup(func() { scalingTimeout = was })
+	}
 	shapes := scalingShapes()
 	// The count is stated where a reader looks for it (the ledger once said
 	// 28 for 26): change it with the list.
@@ -761,6 +774,23 @@ func TestBuildFileReadersScaleLinearly(t *testing.T) {
 		}
 		allocRatio := float64(bigAlloc) / float64(smallAlloc+1)
 		keptRatio := float64(bigKept) / float64(smallKept+1)
+		// What a walk keeps is read as a process-wide heap difference, so
+		// garbage another test left behind can make one size's reading low
+		// (CI, 0.29.327: a linear shape read 0.7 MB where it keeps 1.8 MB at
+		// the small size, and 7.0 MB at the large one, x10.1). Before calling
+		// it super-linear, measure both sizes again (up to twice), keeping the
+		// largest small reading and the smallest large one: a real
+		// super-linear walk keeps about sixteen times, far past the limit, on
+		// every reading.
+		for again := 0; again < 2 && bigKept > scalingRetainedFloor && keptRatio > scalingLimit; again++ {
+			if _, k, d := scalingCost(t, s, scalingN); d >= 0 && k > smallKept {
+				smallKept = k
+			}
+			if _, k, d := scalingCost(t, s, 4*scalingN); d >= 0 && k < bigKept {
+				bigKept = k
+			}
+			keptRatio = float64(bigKept) / float64(smallKept+1)
+		}
 		t.Logf("%-78s alloc %6.1f -> %7.1f MB (x%.1f)  kept %5.1f -> %5.1f MB (x%.1f)  time %8s -> %8s", s.name,
 			float64(smallAlloc)/1e6, float64(bigAlloc)/1e6, allocRatio, float64(smallKept)/1e6, float64(bigKept)/1e6, keptRatio,
 			smallTime.Round(time.Microsecond), bigTime.Round(time.Microsecond))

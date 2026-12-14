@@ -304,6 +304,11 @@ func (s *PostgresStore) RefreshAllRepoAggregates(ctx context.Context, logger int
 	if !locked {
 		return ErrAggregateRebuildRunning
 	}
+	// Not confirmed before its writes, unlike the link and source locks
+	// (heldAdvisoryLock.confirm), on purpose (R3P-5, review round 3 over
+	// 0.29.303): a lost lock only lets a second pass run beside this one,
+	// and every write is a repository's DELETE+INSERT recomputed from the
+	// commits, so two passes interleave and converge on the same rows.
 	defer lock.release()
 
 	// Get all repo IDs that have commits.

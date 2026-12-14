@@ -1,0 +1,22 @@
+{
+ "source": "r5-16",
+ "index": 180,
+ "name": "x04 root and a nested aggregator with its own .mvn list one module",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>m</module></modules></project>\n",
+  ".mvn/maven.config": "-Dv=1\n",
+  "sub/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>rs</artifactId><version>1</version><packaging>pom</packaging><modules><module>../m</module></modules></project>\n",
+  "sub/.mvn/maven.config": "-Dv=2\n",
+  "m/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>m</artifactId><version>1</version><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${v}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "m/pom.xml",
+   "module": "m",
+   "dep": "g:m",
+   "tool": "1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

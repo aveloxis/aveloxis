@@ -79,6 +79,7 @@ func runLoadApacheLists(cfgPath string, dryRun bool, projURL, podURL string) err
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): FindRepoByURL answers by the configured instance (review round 3 of 0.29.296, R3A-2)
 
 	const system = "apache_ponymail"
 	backend := mailinglist.NewPonyMail("", "") // lists.apache.org, default UA

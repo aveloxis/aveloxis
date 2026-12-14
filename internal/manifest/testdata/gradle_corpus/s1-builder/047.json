@@ -1,0 +1,28 @@
+{
+ "source": "s1-builder",
+ "index": 47,
+ "name": "an allprojects block applies a script under a condition that does not hold and then assigns the name",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\nallprojects {\n    if (project.name == 'zzNo') {\n        apply from: \"$rootDir/versions.gradle\"\n    }\n    ext.libVersion = '4.0'\n}\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.libVersion = '2.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

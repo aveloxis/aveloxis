@@ -59,8 +59,8 @@ func TestTopContributorsHasReviewsArm(t *testing.T) {
 // never disagree about who a cntrb_id is.
 func TestTopContributorsIdentityJoin(t *testing.T) {
 	src := topContributorsSQL(t)
-	if !strings.Contains(src, "COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '')") {
-		t.Error("TopContributors must use the shared COALESCE login chain")
+	if strings.Count(src, "` + contributorDisplayLoginSQL + ` AS login,") != 2 {
+		t.Error("TopContributors and GetRepoContributors must both return the one display login (contributorDisplayLoginSQL)")
 	}
 	if !strings.Contains(src, "COALESCE(c.cntrb_deleted, 0) = 0") {
 		t.Error("TopContributors must exclude soft-deleted (merge-tombstone) contributors")
@@ -94,13 +94,15 @@ func TestTopContributorsBotFilterCoversNonHumanTypes(t *testing.T) {
 	// cntrb_login is '' with the login living only in gh_login (the
 	// search-resolve backfill path, R2 keeps cntrb_login immutable)
 	// must not slip the filter while DISPLAYING a bot-shaped login.
-	effLogin := `COALESCE(NULLIF(c.cntrb_login, ''), c.gh_login, c.gl_username, '')`
+	// The expression is the one display login (contributorDisplayLoginSQL);
+	// TestReadersShowTheDisplayLoginOfEveryContributorRow runs the filter.
+	effLogin := "` + contributorDisplayLoginSQL + `"
 	if !strings.Contains(src, "githubSystemAccounts") ||
 		!strings.Contains(src, `LOWER(`+effLogin+`) = ANY(`) {
 		t.Error("excludeBots must exclude the curated githubSystemAccounts list against the EFFECTIVE login expression (machine accounts typed 'User')")
 	}
 	if strings.Count(src, effLogin+` ILIKE '%[bot]%'`) != 1 ||
-		strings.Count(src, "displayBotLoginSQL(`"+effLogin+"`)") != 1 {
+		strings.Count(src, `displayBotLoginSQL(contributorDisplayLoginSQL)`) != 1 {
 		t.Error("the [bot]/-robot pattern predicates must test the effective-login expression, not bare cntrb_login")
 	}
 	if strings.Contains(src, `OR c.cntrb_login ILIKE`) {

@@ -139,6 +139,29 @@ func TestShippedSnapshotInputsLoad(t *testing.T) {
 	if len(tables) != 13 || must != 24 {
 		t.Errorf("the 0.29.207 rules name %d tables with %d must-differ rules; want 13 tables and 24 (two per new table, six for the added columns, two for the new indexes on existing tables)", len(tables), must)
 	}
+	// The rules of the second vulnerability chunk (origin/main at 0.29.235
+	// to 0.29.273): thirteen tables created (three of them seeded by the
+	// migrate, so their rows MUST differ), the findings' two new columns,
+	// indexes and foreign key, the two view indexes, the seed's ledger
+	// step and the markers. Written from a snapshot run over a database
+	// of real analysed repositories, which then PASSED with it.
+	raw, err = os.ReadFile("testdata/expect-0.29.273.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e, err = db.LoadContentExpectations(raw); err != nil {
+		t.Fatal(err)
+	}
+	tables, must = map[string]bool{}, 0
+	for _, r := range e.Rules {
+		tables[r.Table] = true
+		if r.Mode == "must-differ" {
+			must++
+		}
+	}
+	if len(tables) != 19 || must != 37 {
+		t.Errorf("the 0.29.273 rules name %d tables with %d must-differ rules; want 19 and 37", len(tables), must)
+	}
 	for _, shape := range []string{"testdata/shape-provisional.json", "testdata/shape-fleet-20261108.json"} {
 		if _, err := loadSeedShape(shape); err != nil {
 			t.Fatalf("%s: %v", shape, err)

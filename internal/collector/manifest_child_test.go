@@ -375,11 +375,12 @@ func TestAFrameCarriesEveryStringExactly(t *testing.T) {
 	}
 	var f manifestFrame
 	fill(reflect.ValueOf(&f).Elem())
-	// What the wire deliberately carries another way, or not at all.
+	// What the wire deliberately carries another way, or not at all. (A
+	// failure's TooLarge, its size and limit, is carried in the failure's
+	// own JSON since 0.29.306, and so is walked here like every field.)
 	f.PomAnswer.Pom.ServedBy = ""
 	for i := range f.Part.Failed {
 		f.Part.Failed[i].ManifestFailure.NoCarry = false
-		f.Part.Failed[i].ManifestFailure.TooLarge = false
 	}
 	before := fmt.Sprintf("%#v", f.Part.Deps)
 	var buf bytes.Buffer
@@ -418,6 +419,35 @@ func TestAFrameCarriesEveryStringExactly(t *testing.T) {
 	}
 	if len(run.decl.Failed) != 2 || !run.decl.Failed[0].NoCarry || run.decl.Failed[1].NoCarry {
 		t.Errorf("NoCarry did not cross the boundary: %+v", run.decl.Failed)
+	}
+	// A lockfile refused for its size crosses with the reader's two
+	// numbers (0.29.306): the size, or none when it was not known, and the
+	// limit, 0 included.
+	bigSize := int64(5 << 30)
+	tooLarge := []model.ManifestFailure{
+		{Path: "big/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: &model.FileTooLarge{SizeBytes: &bigSize, LimitBytes: 4 << 20}},
+		{Path: "grew/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedRead, TooLarge: &model.FileTooLarge{LimitBytes: 0}},
+		{Path: "bad/yarn.lock", Kind: "yarn.lock", Reason: model.ManifestFailedParse},
+	}
+	var sent []manifestWireFailure
+	for _, f := range tooLarge {
+		sent = append(sent, wireFailure(f))
+	}
+	var locks bytes.Buffer
+	if err := writeManifestFrame(&locks, &manifestFrame{T: framePart, Part: &manifestPart{Failed: sent}}); err != nil {
+		t.Fatal(err)
+	}
+	back, _, err = readManifestFrame(&locks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockRun := newManifestPending(manifestPassLockfiles)
+	defer lockRun.discard()
+	if err := lockRun.add(back.Part, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(lockRun.locks.Failed, tooLarge) {
+		t.Errorf("the size and the limit did not cross the boundary:\n got %s\nwant %s", failuresString(lockRun.locks.Failed), failuresString(tooLarge))
 	}
 	// A marked string that is not base64 is refused, not passed on.
 	var raw bytes.Buffer
@@ -1206,7 +1236,7 @@ func TestTheConfiguredLimitsStopTheRealChild(t *testing.T) {
 			if err != nil || run.locks == nil || len(run.locks.Failed) != 1 {
 				t.Fatalf("%s: %v; want the reading finished with the one file failed", c.name, err)
 			}
-			if f := run.locks.Failed[0]; f.TooLarge != c.tooLarge {
+			if f := run.locks.Failed[0]; (f.TooLarge != nil) != c.tooLarge {
 				t.Errorf("%s: the %d MiB file was refused for its size: %v (reason %s); want %v", c.name, size>>20, f.TooLarge, f.Reason, c.tooLarge)
 			}
 		}

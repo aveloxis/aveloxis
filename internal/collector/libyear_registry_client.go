@@ -22,15 +22,18 @@ package collector
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
@@ -83,6 +86,10 @@ var (
 	registryPaceMu        sync.Mutex
 	registryHostIntervals = map[string]time.Duration{
 		"crates.io": time.Second,
+		// EUVD publishes no rate; its capacity for automated use is
+		// reported as limited. One request a second walks its exploited
+		// list (19 pages on 2026-11-28) in under half a minute.
+		"euvdservices.enisa.europa.eu": time.Second,
 	}
 	registryNextSlot    = map[string]time.Time{}
 	registryPaceLastLog = map[string]time.Time{}
@@ -264,13 +271,7 @@ func doRegistryRequestBody(ctx context.Context, method, rawURL string, body []by
 			// A refused redirect is reported by its reason and the URL
 			// that was ASKED for: net/http's own error names the target,
 			// which can carry credentials.
-			for _, refusal := range []error{platform.ErrLinkLocalAddress, platform.ErrPrivateAddress,
-				platform.ErrRedirectTargetUserinfo, errRegistryRedirectScheme, errRegistryRedirectDistrusted, errTooManyRedirects} {
-				if errors.Is(err, refusal) {
-					return nil, fmt.Errorf("registry request %s: %w", platform.RedactURLUserinfo(rawURL), refusal)
-				}
-			}
-			return nil, err
+			return nil, requestErrorNamingAsked("registry request", rawURL, err)
 		}
 		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			breaker.RecordSuccess()
@@ -314,6 +315,115 @@ func doRegistryRequestBody(ctx context.Context, method, rawURL string, body []by
 		}
 		waited += wait
 	}
+}
+
+// requestErrorNamingAsked is the error of an outbound request that got no
+// answer, named by the URL that was ASKED for (its credentials removed).
+//
+// net/http's own error (*url.Error) names the URL of the hop that failed.
+// After a redirect that is the target, which a download host signs in its
+// query string, so its text must never reach a log or a caller: a boundary
+// refusal is reported by its reason, and any other failure by its cause
+// (review round 1: only refusals were rewritten, and a refused connection
+// or a timeout on a redirect hop carried the target's query string). The
+// cause stays reachable with errors.Is and errors.As. An error that names
+// no URL is passed on as it is.
+func requestErrorNamingAsked(what, asked string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if refusal := redirectRefusal(err); refusal != nil {
+		return fmt.Errorf("%s %s: %w", what, platform.RedactURLUserinfo(asked), refusal)
+	}
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		cause := ue.Err
+		// net/http writes a Location header it could not parse INTO the
+		// cause's text (review round 2), so the cause can name the target
+		// too. Only a cause of a kind known not to quote an address keeps
+		// its text; any other keeps its identity for errors.Is and
+		// errors.As, and is named by its type.
+		if cause != nil && !causeTextIsSafe(cause) {
+			cause = withheldCause{cause}
+		}
+		return fmt.Errorf("%s %s: %w", what, platform.RedactURLUserinfo(asked), cause)
+	}
+	return err
+}
+
+// causeTextIsSafe reports whether a request's cause is of a kind whose
+// text does not quote a URL: a context end, a network operation (it names
+// a dialled host and port, never a path or query), a timeout, a
+// certificate failure, or a body that ended early. It is decided by type,
+// never by the text. Its limit: errors.Is and errors.As look through any
+// wrapper, so a recognised error inside a wrapper that carries text of its
+// own passes. Neither net/http nor this package builds one.
+func causeTextIsSafe(cause error) bool {
+	// A *url.Error anywhere in the cause prints its own URL, and it is a
+	// net.Error, so it would pass below (review round 3).
+	var nested *url.Error
+	if errors.As(cause, &nested) {
+		return false
+	}
+	if errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded) ||
+		errors.Is(cause, io.EOF) || errors.Is(cause, io.ErrUnexpectedEOF) {
+		return true
+	}
+	// A *net.OpError prints what it wraps, so it is safe only when what
+	// it wraps is.
+	var op *net.OpError
+	if errors.As(cause, &op) {
+		var sys syscall.Errno
+		var dns *net.DNSError
+		return op.Err == nil || errors.As(op.Err, &sys) || errors.As(op.Err, &dns) || isTimeout(op.Err) ||
+			errors.Is(op.Err, context.Canceled) || errors.Is(op.Err, context.DeadlineExceeded) || errors.Is(op.Err, io.EOF)
+	}
+	var cert *tls.CertificateVerificationError
+	return isTimeout(cause) || errors.As(cause, &cert)
+}
+
+// isTimeout reports a net.Error that timed out.
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// withheldCause is a request's cause of a kind whose text may quote an
+// address. It prints its type and unwraps to the cause.
+type withheldCause struct{ cause error }
+
+func (w withheldCause) Error() string {
+	// A network operation names itself: its Op and Net are Go's own words
+	// ("remote error" for a TLS alert, "proxyconnect" for a proxy that
+	// refused), never the peer's, and they are most of what an operator
+	// needs (review round 4: a registry that dropped a TLS version, or a
+	// proxy answering 407, left a line with no reason in it).
+	var op *net.OpError
+	if errors.As(w.cause, &op) {
+		on := ""
+		if op.Net != "" { // empty for an OpError the TLS layer builds
+			on = fmt.Sprintf(" on %q", op.Net)
+		}
+		return fmt.Sprintf("the request failed in %q%s with a %T (its text is withheld: it can name another address)", op.Op, on, op.Err)
+	}
+	return fmt.Sprintf("the request failed with a %T (its text is withheld: it can name another address)", w.cause)
+}
+
+func (w withheldCause) Unwrap() error { return w.cause }
+
+// redirectRefusal returns the reason a request was refused by the boundary
+// (the address rule or the redirect rule), or nil when err is not such a
+// refusal. A caller reports that reason with the URL it ASKED for:
+// net/http's own error text names the redirect target, which can carry
+// credentials.
+func redirectRefusal(err error) error {
+	for _, refusal := range []error{platform.ErrLinkLocalAddress, platform.ErrPrivateAddress,
+		platform.ErrRedirectTargetUserinfo, errRegistryRedirectScheme, errRegistryRedirectDistrusted, errTooManyRedirects} {
+		if errors.Is(err, refusal) {
+			return refusal
+		}
+	}
+	return nil
 }
 
 // registryRetryAfter reads a Retry-After header (delta-seconds or an HTTP

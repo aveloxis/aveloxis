@@ -1,0 +1,29 @@
+{
+ "source": "r4-46",
+ "index": 83,
+ "name": "O5 allprojects in a child",
+ "files": {
+  "a/b/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "a/build.gradle": "allprojects { ext.v = '2.0' }\n",
+  "build.gradle": "ext.v = '1.0'\n",
+  "c/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a:b', 'c'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/b/build.gradle",
+   "module": ":a:b",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  },
+  {
+   "manifest": "c/build.gradle",
+   "module": ":c",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

@@ -24,6 +24,9 @@ func readWithin(t *testing.T, root, rel string, limit time.Duration) []model.Lib
 	t.Helper()
 	done := make(chan []model.LibyearDep, 1)
 	go func() { done <- NewWalk(root, nil).Read(filepath.Join(root, rel), Options{}).Deps }()
+	if limit <= 0 { // no deadline: go test's -timeout is the backstop
+		return <-done
+	}
 	select {
 	case deps := <-done:
 		return deps

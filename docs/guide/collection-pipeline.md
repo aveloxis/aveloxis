@@ -87,6 +87,19 @@ repository page and on every API endpoint, and the clone fails with
 
 If a redirect resolves to a URL that already exists in `aveloxis_data.repos`, the duplicate entry is dequeued. Only one copy of each repo is collected.
 
+### A GitLab repository off the configured instance
+
+A forge numbers its users per server, so a GitLab repository is collected over the API only from the configured GitLab instance (`gitlab.base_url`; gitlab.com by default). A GitLab URL on another host is stored as a generic git repository when it is added ([add-repo's platform detection](commands.md#platform-detection)). An organization scan stores each project under the `web_url` GitLab reports for it, so `gitlab.base_url` must be on the host GitLab gives as its external URL (its `external_url`), or the scanned projects are stored as generic git. A repository an earlier release stored as GitLab on such a host is guarded at each collection, before prelim:
+
+- Prelim (whose 404 or 410 would mark the repository gone) and the API phases do not run, and the GitLab API client is never called for it. The facade, analysis, scorecard, SBOM and vulnerability phases run, as for any git-only repository.
+- The same check runs again after prelim: a repository whose prelim follows a redirect to another host in that job is treated the same way from there on (its API phases are skipped).
+- The job is recorded **not successful**: `last_error` begins `repository is on a GitLab host that is not the configured GitLab instance`, names the repository's host, the configured instance and the fix, and then says what the job did. `force_full_collect` is set, so its API history is collected in full once that server is the configured one. The job is logged at ERROR.
+- The repository is never marked gone, and its stored platform is not changed.
+
+The periodic metadata backfill, `aveloxis collect`, `aveloxis backfill-repo-metadata` and `aveloxis heal-collection-gaps` refuse such a repository the same way, with the same reason, each saying what it does: `collect` stores and collects nothing for it, the backfills skip it, and `heal-collection-gaps` skips it with one ERROR line per run, counts it as `skipped_off_instance` (not as a failure, so a run that heals everything else exits 0), and says in `--dry-run` that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (`GitLab host guard … gitlab_instance=…`).
+
+To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until 0.30.0's `gitlab.instances`), or remove the repository.
+
 ---
 
 ## Phase 1: Staging (staged pipeline only)
@@ -231,7 +244,7 @@ After facade completes, git commit author emails are resolved to GitHub user acc
 
 ## Periodic: Contributor enrichment and canonical emails
 
-On a periodic scheduler ticker (default 30 minutes, `enrich_interval_minutes` — moved out of the per-job path in v0.18.29), `EnrichThinContributors` calls `GET /users/{login}` for contributors with missing profile data (empty company and location). This sets company, location and name from the profile when the profile has them, fills `cntrb_email` with the public email only when the column is empty (the first address observed stays, 0.29.216), fills an empty created_at, and sets `cntrb_canonical` from the public email (filtering noreply addresses; the profile's address replaces a stored canonical, an empty one clears nothing). It asks GitHub only; GitLab profiles are not enriched.
+On a periodic scheduler ticker (default 30 minutes, `enrich_interval_minutes` — moved out of the per-job path in v0.18.29), `EnrichThinContributors` calls `GET /users/{login}` for contributors with missing profile data (empty company and location). This sets company, location and name from the profile when the profile has them, fills `cntrb_email` with the public email only when the column is empty (the first address observed stays, 0.29.216), fills an empty created_at, and sets `cntrb_canonical` from the public email (filtering noreply addresses; the profile's address replaces a stored canonical, an empty one clears nothing). That is the GitHub half, and it asks only for a login the row carries GitHub evidence for (0.29.283). The same tick then looks up GitLab members by their numeric GitLab user id (`GET /users/:id`, up to 100 a tick) and fills an empty company and location, nothing else.
 
 **Token efficiency (v0.14.4+)**: Contributors are tracked via `cntrb_last_enriched_at` to prevent re-enriching users with genuinely empty GitHub profiles on every collection pass. They are retried after 30 days. (The separate `ResolveEmailsToCanonical` pass that older docs describe had not run since v0.19.7 and was removed in v0.29.68.)
 
@@ -360,7 +373,7 @@ In addition to per-repo collection, `aveloxis serve` runs these periodic tasks:
 | **Org refresh** | Every 4 hours | Re-fetches organization membership lists to discover new repos |
 | **Contributor breadth** | Every 15 minutes | Calls `GET /users/{login}/events` for up to 2,000 contributors per cycle (7-day jittered cooldown) to discover cross-repo activity. Results stored in `contributor_repo`. |
 | **Materialized view rebuild** | Weekly (Saturday) | Pauses all collection workers, refreshes the 20 8Knot matviews, resumes collection |
-| **Supply-chain view refresh** | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the two Aveloxis-owned supply-chain views CONCURRENTLY (seconds); collection never pauses |
+| **Supply-chain view refresh** | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the three Aveloxis-owned supply-chain views CONCURRENTLY (seconds); collection never pauses |
 | **Gone-repo recheck** | Hourly tick, each repo every `gone_repo_recheck_days` (28) | v0.29.7: re-probes up to 500 "gone" (404/410/451-sidelined, dequeued) repositories per tick with an unauthenticated `HEAD`; a definitive 2xx clears the gone state and re-enqueues the repo. `gone_repo_recheck_disabled: true` switches it off. |
 
 ---

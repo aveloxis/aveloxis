@@ -1,0 +1,28 @@
+{
+ "source": "r3-12e",
+ "index": 98,
+ "name": "GT09 allprojects { ext { } } with two names, then apply of a script that sets only the other",
+ "files": {
+  "app/build.gradle": "plugins { id 'java' }\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "build.gradle": "plugins { id 'java' }\nallprojects {\n    ext {\n        libVersion = '9.0'\n        other = '1.0'\n    }\n}\napply from: \"$rootDir/versions.gradle\"\ndependencies {\n    implementation \"g:m:$libVersion\"\n}\n",
+  "settings.gradle": "rootProject.name = 'harness'\ninclude 'app'\n",
+  "versions.gradle": "ext.other = '7.0'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.0"
+  },
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "9.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

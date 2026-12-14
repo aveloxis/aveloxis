@@ -68,7 +68,7 @@ func TestNoSourceOrFixtureIsGitIgnored(t *testing.T) {
 	}
 	// The fixtures of cmd/aveloxis/testdata are re-admitted by name; the
 	// ones the tests read must be among them.
-	for _, fixture := range []string{"cmd/aveloxis/testdata/expect-0.29.207.json", "cmd/aveloxis/testdata/deploy_ladder_digests.txt"} {
+	for _, fixture := range []string{"cmd/aveloxis/testdata/expect-0.29.207.json", "cmd/aveloxis/testdata/expect-0.29.273.json", "cmd/aveloxis/testdata/deploy_ladder_digests.txt"} {
 		if err := gitIn(root, "check-ignore", "-q", "--no-index", fixture).Run(); err == nil {
 			t.Errorf("%s is ignored by .gitignore", fixture)
 		}

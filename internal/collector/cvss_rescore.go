@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/aveloxis/aveloxis/internal/advisory"
 	"github.com/aveloxis/aveloxis/internal/db"
 )
 
@@ -29,7 +30,7 @@ func RescoreStoredVulnerabilities(ctx context.Context, store *db.PostgresStore, 
 	}
 	var unscoreable int
 	for _, vec := range vectors {
-		score, ok := cvssBaseScore(vec)
+		score, ok := advisory.BaseScore(vec)
 		if !ok {
 			unscoreable++
 			score = 0 // honest: no basis for a number

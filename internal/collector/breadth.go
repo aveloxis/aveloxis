@@ -44,6 +44,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
@@ -115,10 +116,15 @@ type breadthStore interface {
 // the single coordinator, but the mutex makes the worker safe even if
 // a scheduler tick overlaps a still-running prior cycle.
 type BreadthWorker struct {
-	store            breadthStore
-	http             *platform.HTTPClient
-	logger           *slog.Logger
-	fetchConcurrency int
+	// renamesNotWritten counts, per Run, the renames the store answered
+	// with nothing written because the row was merged away or belongs to
+	// another numbered account (review 25, L2). Fetchers add to it; Run
+	// resets it and reports it in its one closing line.
+	renamesNotWritten atomic.Int64
+	store             breadthStore
+	http              *platform.HTTPClient
+	logger            *slog.Logger
+	fetchConcurrency  int
 
 	mu               sync.Mutex // guards consecutive5xx + circuitOpenUntil
 	consecutive5xx   int
@@ -213,6 +219,9 @@ type BreadthResult struct {
 	Errors                int
 	Renames               int
 	CircuitBreakerTripped bool
+	// RenamesNotWritten: renames the store answered with nothing written
+	// (db.ErrContributorRowIsDeleted, db.ErrContributorIsAnotherAccount).
+	RenamesNotWritten int
 }
 
 // breadthFetchOutcome is what a fetcher goroutine hands the
@@ -258,6 +267,7 @@ type breadthFetchOutcome struct {
 // the configured BreadthBatchSize and BreadthCooldownDuration.
 func (bw *BreadthWorker) Run(ctx context.Context, limit int, cooldown time.Duration) (*BreadthResult, error) {
 	result := &BreadthResult{}
+	bw.renamesNotWritten.Store(0)
 
 	// v0.22.12 circuit breaker: skip the whole cycle if a prior
 	// run tripped the threshold and the pause window hasn't elapsed.
@@ -498,11 +508,13 @@ func (bw *BreadthWorker) Run(ctx context.Context, limit int, cooldown time.Durat
 	if elapsed > 0 {
 		perSec = float64(attempted) / elapsed.Seconds()
 	}
+	result.RenamesNotWritten = int(bw.renamesNotWritten.Load())
 	bw.logger.Info("contributor breadth complete",
 		"processed", result.ContributorsProcessed,
 		"events_inserted", result.EventsInserted,
 		"errors", result.Errors,
 		"renames", result.Renames,
+		"renames_not_written_row_merged_or_another_account", result.RenamesNotWritten,
 		"duration", elapsed.Round(time.Millisecond),
 		"contributors_per_sec", perSec,
 		"fetch_concurrency", concurrency)
@@ -550,6 +562,15 @@ func (bw *BreadthWorker) fetchContributor(ctx context.Context, c db.BreadthContr
 		"cntrb_id", c.ID, "old_login", c.Login, "new_login", newLogin,
 		"gh_user_id", c.GHUserID)
 	if renameErr := bw.store.RenameContributorGhLogin(ctx, c.ID, newLogin, c.GHUserID); renameErr != nil {
+		// The store's answers that write nothing are no failure (review
+		// 25, L2): the row was merged away since the run read it, or it
+		// belongs to another numbered account. Counted, and reported once
+		// in the run's closing line.
+		if errors.Is(renameErr, db.ErrContributorRowIsDeleted) || errors.Is(renameErr, db.ErrContributorIsAnotherAccount) {
+			bw.renamesNotWritten.Add(1)
+			bw.logger.Debug("breadth: rename not written", "cntrb_id", c.ID, "new_login", newLogin, "reason", renameErr)
+			return rows, false, err
+		}
 		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
 		// defect. Only the log is suppressed — surrounding behaviour is
 		// unchanged and the work is retried on the next cycle.

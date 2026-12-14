@@ -1,0 +1,20 @@
+{
+ "source": "p-builder",
+ "index": 152,
+ "name": "S13 two settings profiles set one property: s1 then s2 in the file, active s2,s1",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><lib.version>1</lib.version></properties><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${lib.version}</version></dependency></dependencies></project>\n",
+  ".mvn/settings.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>s1</id><properties><lib.version>7</lib.version></properties></profile><profile><id>s2</id><properties><lib.version>8</lib.version></properties></profile></profiles><activeProfiles><activeProfile>s2</activeProfile><activeProfile>s1</activeProfile></activeProfiles></settings>\n",
+  ".mvn/maven.config": "-s\n.mvn/settings.xml\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "8"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

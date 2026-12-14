@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 183,
+ "name": "x08 child scm without a tag, parent tag",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><scm><tag>8.0</tag></scm><modules><module>app</module></modules></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><scm><url>http://x</url></scm><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${project.scm.tag}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "HEAD"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

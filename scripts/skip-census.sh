@@ -105,8 +105,12 @@ else
 	# the slowest. It is the ONLY clock that ends a hang here: the CI job
 	# that runs this script sets no timeout-minutes, and GitHub's default
 	# for a job is six hours (0.29.216; the comment said the job had a
-	# 30-minute limit, which it has not).
-	AVELOXIS_STATEMENT_SITES_DIR="$SITES" go test ${SKIP_CENSUS_GOFLAGS:--race -shuffle=on} -timeout "${SKIP_CENSUS_TIMEOUT:-20m}" ./... -count=1 -json > "$OUT/suite.json" 2> "$OUT/stderr.txt"
+	# 30-minute limit, which it has not). 0.29.294 (operator, 2026-12-01: raise
+	# the timeout, never cut coverage): 60 minutes, about three times the
+	# slowest package on the CI runner (internal/manifest and internal/db each
+	# passed 1,200 s on PR #264; see .github/workflows/test.yml). 0.29.295: 120
+	# minutes, by the same rule (internal/manifest 809 s locally under -race).
+	AVELOXIS_STATEMENT_SITES_DIR="$SITES" go test ${SKIP_CENSUS_GOFLAGS:--race -shuffle=on} -timeout "${SKIP_CENSUS_TIMEOUT:-120m}" ./... -count=1 -json > "$OUT/suite.json" 2> "$OUT/stderr.txt"
 	suite_status=$?
 fi
 

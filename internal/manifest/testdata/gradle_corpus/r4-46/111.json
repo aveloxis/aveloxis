@@ -1,0 +1,21 @@
+{
+ "source": "r4-46",
+ "index": 111,
+ "name": "Z46 sub version bean from root gradle.properties",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\n\ndependencies {\n    implementation \"g:m:$version\"\n}\n",
+  "build.gradle": "version = '5.0'\n",
+  "gradle.properties": "version=4.0\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "4.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

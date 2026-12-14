@@ -1,0 +1,19 @@
+{
+ "source": "r4-46",
+ "index": 47,
+ "name": "L15b findProperty of a bean group",
+ "files": {
+  "a/build.gradle": "apply plugin: 'java'\next.v = hasProperty('group') ? '2.0' : '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'rv'\ninclude 'a'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "a/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

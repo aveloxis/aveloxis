@@ -1,0 +1,20 @@
+{
+ "source": "r6-19",
+ "index": 88,
+ "name": "v19 options file with -Dv= empty and activation without value",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><properties><pv>19.1</pv></properties><profiles><profile><id>a</id><activation><property><name>v</name></property></activation><properties><pv>19.2</pv></properties></profile></profiles><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${pv}</version></dependency></dependencies></project>\n",
+  ".mvn/jvm.config": "-XX:VMOptionsFile=.mvn/opts\n",
+  ".mvn/opts": "-Dv=\n"
+ },
+ "subjects": [
+  {
+   "manifest": "pom.xml",
+   "module": "root",
+   "dep": "g:m",
+   "tool": "19.1"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

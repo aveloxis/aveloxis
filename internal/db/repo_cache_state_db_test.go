@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // TestRepoCacheStates — v0.29.73: the state the API's repository-page cache
@@ -163,17 +164,57 @@ func TestRepoCacheStateSeesWritersOutsideTheJob(t *testing.T) {
 	}
 
 	const vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
-	if _, err := store.pool.Exec(ctx, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector, cvss_score)
-		VALUES ($1, 'GHSA-avrcsw', 'pkg', $2, 0)`, a, vector); err != nil {
+	if _, err := store.pool.Exec(ctx, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector, cvss_score)
+		VALUES ($1, 'GHSA-avrcsw', 'pkg', $2, 0)`), a, vector); err != nil {
 		t.Fatal(err)
 	}
+	// 0.29.239: the rescore writes the advisory store and OWES the stamp;
+	// the settler pays it. settle is the settler's pass over this test's
+	// advisories, through the store functions the loop uses.
+	settle := func(vulnIDs ...string) {
+		t.Helper()
+		var owed []int64
+		rows, err := store.pool.Query(ctx, `SELECT owed_id FROM aveloxis_ops.advisory_owed WHERE kind = 'stamp' AND vuln_id = ANY($1::text[])`, vulnIDs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			owed = append(owed, id)
+		}
+		rows.Close()
+		if len(owed) == 0 {
+			return // nothing owed: nothing is stamped
+		}
+		holders, err := store.AdvisoryHolderRepos(ctx, vulnIDs, 0, 1000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.StampRepoCacheStates(ctx, holders); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.DeleteOwedAdvisoryRows(ctx, owed); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = store.pool.Exec(bg, `DELETE FROM aveloxis_ops.advisory_owed WHERE vuln_id LIKE 'GHSA-avrcsw%'`)
+	})
 	before, otherBefore = fp(a), fp(other)
 	n, err := store.UpdateCVSSScoreForVector(ctx, vector, 9.8)
 	if err != nil || n < 1 {
 		t.Fatalf("rescore: %d rows, %v", n, err)
 	}
+	if fp(a) != before {
+		t.Error("a CVSS rescore stamped the repository itself; since 0.29.239 it owes the stamp and the settler pays it")
+	}
+	settle("GHSA-avrcsw")
 	if fp(a) == before {
-		t.Error("a CVSS rescore of a repository's findings must change its cache state")
+		t.Error("a CVSS rescore of a repository's advisory, once settled, must change its cache state")
 	}
 	if fp(other) != otherBefore {
 		t.Error("a repository without the rescored vector must not move")
@@ -192,22 +233,24 @@ func TestRepoCacheStateSeesWritersOutsideTheJob(t *testing.T) {
 		_, _ = store.pool.Exec(bg, `DELETE FROM aveloxis_data.repos WHERE repo_id = $1`, gone)
 	})
 	const goneVector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:N/A:N"
-	if _, err := store.pool.Exec(ctx, `INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector, cvss_score)
-		VALUES ($1, 'GHSA-avrcsw-gone', 'pkg', $2, 0)`, gone, goneVector); err != nil {
+	if _, err := store.pool.Exec(ctx, testdb.WithSeededAdvisories(`INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, cvss_vector, cvss_score)
+		VALUES ($1, 'GHSA-avrcsw-gone', 'pkg', $2, 0)`), gone, goneVector); err != nil {
 		t.Fatal(err)
 	}
 	goneBefore := fp(gone)
 	if n, err := store.UpdateCVSSScoreForVector(ctx, goneVector, 7.5); err != nil || n != 1 {
 		t.Fatalf("rescore of the gone repository: %d rows, %v", n, err)
 	}
+	settle("GHSA-avrcsw-gone")
 	if fp(gone) == goneBefore {
-		t.Error("a rescore of a repository with no queue row (gone, data kept) must change its cache state")
+		t.Error("a rescore of a repository with no queue row (gone, data kept), once settled, must change its cache state")
 	}
 
 	before = fp(a)
 	if n, err := store.UpdateCVSSScoreForVector(ctx, vector, 9.8); err != nil || n != 0 {
 		t.Fatalf("an unchanged rescore: %d rows, %v", n, err)
 	}
+	settle("GHSA-avrcsw", "GHSA-avrcsw-gone")
 	if fp(a) != before {
 		t.Error("a rescore that changes nothing must not move the cache state")
 	}
@@ -271,14 +314,14 @@ func TestRepoCacheStateMovesWithTheDataWrite(t *testing.T) {
 		Severity: "HIGH", Source: "osv.dev"}
 	moves("a vulnerability insert", func() error { return store.InsertVulnerabilityBatch(ctx, id, []*model.VulnerabilityRow{row}) })
 	moves("a vulnerability resolution", func() error {
-		n, err := store.MarkStaleVulnerabilitiesResolved(ctx, id, nil, nil, false, nil, model.DecisionGuard{})
+		n, err := closeStaleUnderLock(ctx, t, store, id, nil, nil, false, nil, model.DecisionGuard{})
 		if err == nil && n != 1 {
 			t.Errorf("resolved %d rows, want 1", n)
 		}
 		return err
 	})
 	before := fp()
-	if n, err := store.MarkStaleVulnerabilitiesResolved(ctx, id, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 0 {
+	if n, err := closeStaleUnderLock(ctx, t, store, id, nil, nil, false, nil, model.DecisionGuard{}); err != nil || n != 0 {
 		t.Fatalf("a resolution with nothing to resolve: %d, %v", n, err)
 	}
 	if fp() != before {

@@ -1,0 +1,22 @@
+{
+ "source": "r1-12c",
+ "index": 12,
+ "name": "G6 Kotlin apply(from) in subprojects",
+ "files": {
+  "app/build.gradle.kts": "plugins { java }\ndependencies {\n    implementation(\"g:m:${property(\"libVersion\")}\")\n}\n",
+  "build.gradle.kts": "subprojects {\n    apply(from = \"$rootDir/versions.gradle.kts\")\n}\n",
+  "gradle.properties": "libVersion=1.0\n",
+  "settings.gradle.kts": "rootProject.name = \"harness\"\ninclude(\"app\")\n",
+  "versions.gradle.kts": "extra[\"libVersion\"] = \"2.0\"\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/build.gradle.kts",
+   "module": ":app",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

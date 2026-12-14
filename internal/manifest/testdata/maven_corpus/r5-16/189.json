@@ -1,0 +1,19 @@
+{
+ "source": "r5-16",
+ "index": 189,
+ "name": "x14 ${description} unprefixed with a profile property description in the parent",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><description>14.0</description><modules><module>app</module></modules><profiles><profile><id>d</id><activation><activeByDefault>true</activeByDefault></activation><properties><description>14.9</description></properties></profile></profiles></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${description}</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "g:m",
+   "tool": "14.9"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

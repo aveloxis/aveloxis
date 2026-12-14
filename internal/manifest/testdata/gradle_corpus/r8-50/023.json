@@ -1,0 +1,19 @@
+{
+ "source": "r8-50",
+ "index": 23,
+ "name": "W W02 ext.a.b.m nested write",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.a = [b: [m: '1.0']]\next.a.b.m = '2.0'\ndependencies {\n    implementation \"g:m:${a.b.m}\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r50'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

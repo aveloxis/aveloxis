@@ -1,0 +1,34 @@
+{
+ "source": "r9-39",
+ "index": 79,
+ "name": "a21R RENAMED u: '<id>p<TAB></id>' DEF 3.0; g p DEF 2.0; t2 -P!p",
+ "files": {
+  "n004/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>c</artifactId><version>1</version><packaging>pom</packaging><properties><v>1.0</v></properties></project>\n",
+  "n001/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r1</artifactId><version>1</version><packaging>pom</packaging><modules><module>../n003</module></modules></project>\n",
+  "n000/pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>r2</artifactId><version>1</version><packaging>pom</packaging><modules><module>../n002</module></modules></project>\n",
+  "n003/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../n004/pom.xml</relativePath></parent><artifactId>m1</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d1</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "n002/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>c</artifactId><version>1</version><relativePath>../n004/pom.xml</relativePath></parent><artifactId>m2</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>d2</artifactId><version>${v}</version></dependency></dependencies></project>\n",
+  "n001/.mvn/maven.config": "-gs\ng.xml\n-s\nu.xml\n",
+  "n000/.mvn/maven.config": "-gs\ng.xml\n-s\nu.xml\n-P!p\n",
+  "n001/g.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>2.0</v></properties></profile></profiles></settings>\n",
+  "n001/u.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>p\t</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>3.0</v></properties></profile></profiles></settings>\n",
+  "n000/g.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>p</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>2.0</v></properties></profile></profiles></settings>\n",
+  "n000/u.xml": "<settings xmlns=\"http://maven.apache.org/SETTINGS/1.0.0\"><profiles><profile><id>p\t</id><activation><activeByDefault>true</activeByDefault></activation><properties><v>3.0</v></properties></profile></profiles></settings>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "n002/pom.xml",
+   "module": "m2",
+   "dep": "g:d2",
+   "tool": "1.0"
+  },
+  {
+   "manifest": "n003/pom.xml",
+   "module": "m1",
+   "dep": "g:d1",
+   "tool": "3.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

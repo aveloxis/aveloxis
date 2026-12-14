@@ -1,0 +1,25 @@
+{
+ "source": "r12-54",
+ "index": 22,
+ "name": "N N23 two projects, lnk -> real first, real second, real/gradle.properties by a link",
+ "files": {
+  "build.gradle": "",
+  "cfg/p": "v=2.0\n",
+  "real/build.gradle": "apply plugin: 'java'\next.v = findProperty('v') ?: '1.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'r54'\ninclude 'a', 'b'\nproject(':a').projectDir = file('lnk')\nproject(':b').projectDir = file('real')\n"
+ },
+ "subjects": [
+  {
+   "manifest": "real/build.gradle",
+   "module": ":a",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "2.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1",
+ "links": {
+  "lnk": "real",
+  "real/gradle.properties": "../cfg/p"
+ }
+}

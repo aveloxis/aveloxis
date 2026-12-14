@@ -97,7 +97,7 @@ The other blocks (`github`, `gitlab`, `web`, `collection`, `log_level`) can stay
 go run ./cmd/aveloxis migrate
 ```
 
-Expect a short stream of `migration step ok` log lines. The full schema (173 tables, 20 8Knot materialized views plus the two supply-chain views, 50+ indexes) lands in two passes — DDL then view creation; the 8Knot pass runs only with `collection.materialized_views` enabled (the default), and the per-package test databases skip both.
+Expect a short stream of `migration step ok` log lines. The full schema (186 tables, 20 8Knot materialized views plus the three supply-chain views, 50+ indexes) lands in two passes — DDL then view creation; the 8Knot pass runs only with `collection.materialized_views` enabled (the default), and the per-package test databases skip both.
 
 If you want to skip the matview build for faster iteration (you typically do during development):
 
@@ -160,7 +160,7 @@ AVELOXIS_TEST_DB="postgres://aveloxis:yourpass@localhost:5432/aveloxis_scratch_t
     go test ./internal/db/ -v -timeout 120s
 ```
 
-Each package's tests run in a database of their own, created from the one you name (`aveloxis_t_<pid>_<random>`), prepared before any test, checked with the data-verify battery after them, and dropped, so the role needs `CREATEDB` (`ALTER ROLE aveloxis CREATEDB`). See [testing.md](testing.md) ("Each package gets a database of its own"). Tests skip cleanly if `AVELOXIS_TEST_DB` is unset, so `go test ./...` stays fast for contributors without a database.
+Each package's tests run in a database of their own, created from the one you name (`aveloxis_t_<pid>_<random>`), prepared before any test, checked with the data-verify battery after them, and dropped, so the role needs `CREATEDB` (`ALTER ROLE aveloxis CREATEDB`). It also needs to change one server setting inside a transaction: `GRANT SET ON PARAMETER deadlock_timeout TO aveloxis;`, run by a superuser (PostgreSQL 15 or later). The test of the contributor steps' lock bound fails, and says so, where the role lacks it. See [testing.md](testing.md) ("Each package gets a database of its own"). Tests skip cleanly if `AVELOXIS_TEST_DB` is unset, so `go test ./...` stays fast for contributors without a database.
 
 **Safety:** point `AVELOXIS_TEST_DB` at a scratch server, never a production one. Test data goes to the per-package databases, but the tests also act on the server as a whole: they create and drop databases there (the per-package ones, and `_avcolfill_sidedb` for the column-fill diff test), create and drop login roles (the backend-visibility tests), and some helpers (e.g. v0.16.6's `RealignDueDates`) update every matching row of the database they run in.
 

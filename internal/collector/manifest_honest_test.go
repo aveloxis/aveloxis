@@ -130,6 +130,14 @@ func honestGradle(n int) (files map[string]string, src *mapPomSource, managed, u
 		b.WriteString("}\n")
 		files[fmt.Sprintf("p%d/build.gradle", p)] = b.String()
 	}
+	// The projects are the settings file's (0.29.294: a directory no
+	// include names is no project of the build, and Gradle never reads its
+	// build file).
+	var inc strings.Builder
+	for p := 0; p < n; p++ {
+		fmt.Fprintf(&inc, "include 'p%d'\n", p)
+	}
+	files["settings.gradle"] += inc.String()
 	return files, src, managed, unmanaged
 }
 

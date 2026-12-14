@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
+	"github.com/aveloxis/aveloxis/internal/testdb"
 )
 
 // generate-showcase (growth plan phase 4) — source-contract pins +
@@ -292,9 +293,9 @@ func TestGenerateShowcaseEndToEnd(t *testing.T) {
 		VALUES ($1, 'Maintained', '8', NOW()), ($1, '__overall__', '7.5', NOW())`, betaID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(ctx, `
+	if _, err := pool.Exec(ctx, testdb.WithSeededAdvisories(`
 		INSERT INTO aveloxis_data.repo_deps_vulnerabilities (repo_id, vuln_id, package_name, severity)
-		VALUES ($1, 'GHSA-avshow-test', 'left-pad', 'CRITICAL')`, betaID); err != nil {
+		VALUES ($1, 'GHSA-avshow-test', 'left-pad', 'CRITICAL')`), betaID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `

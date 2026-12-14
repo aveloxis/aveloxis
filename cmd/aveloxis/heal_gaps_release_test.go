@@ -62,8 +62,11 @@ type fakeGapStore struct {
 	restoreWaited []bool
 	interrupted   bool // set once a fill has seen the cancel
 	// Round 5: failure arms and hooks the earlier fake never reached.
-	lockErr       map[int64]error
-	repoErr       error
+	lockErr map[int64]error
+	repoErr error
+	// offInstance: GetRepoByID answers these ids with a GitLab URL off the
+	// configured instance (the host guard, summary/77).
+	offInstance   map[int64]bool
 	refreshCancel int64 // repo whose count refresh is interrupted
 	releaseAllErr error
 	onReleaseAll  func() // runs inside the exit release, before it returns
@@ -235,7 +238,12 @@ func (f *fakeGapStore) GetRepoByID(ctx context.Context, id int64) (*model.Repo, 
 	if f.repoErr != nil {
 		return nil, f.repoErr
 	}
-	return &model.Repo{ID: id, Owner: "single-owner", Name: fmt.Sprint(id), Platform: model.PlatformGitLab}, nil
+	host := "gitlab.com"
+	if f.offInstance[id] {
+		host = "gitlab.example.org"
+	}
+	return &model.Repo{ID: id, Owner: "single-owner", Name: fmt.Sprint(id), Platform: model.PlatformGitLab,
+		GitURL: fmt.Sprintf("https://%s/single-owner/%d", host, id)}, nil
 }
 
 func (f *fakeGapStore) GetRepoMetaCounts(ctx context.Context, _ int64) (int64, int64, error) {
@@ -542,6 +550,7 @@ func TestHealCollectionGapsWiring(t *testing.T) {
 				return fmt.Errorf("connecting to database: %w", err)
 			}
 			defer store.Close()
+			store.SetGitLabBaseURL(cfg.GitLab.BaseURL) // the host guard (summary/77): GitLab is the configured instance only
 
 			ghKeys, glKeys, err := loadKeys(ctx, cfg, store, false, logger)
 			if err != nil {
@@ -572,7 +581,7 @@ func TestHealCollectionGapsWiring(t *testing.T) {
 			// the healer's staging mid-heal. The run releases every row it
 			// still parks on exit, an interrupt included (v0.29.65).
 			_, err = runGapHeal(ctx, cancel, flags, store, logger, os.Stdout, workerID, gapHealPageSize,
-				gapHealClients{github: ghClient, gitlab: glClient},
+				gapHealClients{github: ghClient, gitlab: glClient, gitlabWebBases: platform.GitLabHints(cfg.GitLab.BaseURL)},
 				collectorGapFiller(store, logger, cfg.Collection.PRChildMode))
 			return err
 		},
@@ -847,7 +856,8 @@ func TestGapHealSingleRepoHealsTheRepoAsStored(t *testing.T) {
 	if err := run.run(context.Background(), 7, 0); err != nil {
 		t.Fatal(err)
 	}
-	want := db.GapHealCandidate{RepoID: 7, Owner: "single-owner", Name: "7", Platform: model.PlatformGitLab, MetaIssues: 7, MetaPRs: 9}
+	want := db.GapHealCandidate{RepoID: 7, Owner: "single-owner", Name: "7", Platform: model.PlatformGitLab,
+		GitURL: "https://gitlab.com/single-owner/7", MetaIssues: 7, MetaPRs: 9}
 	if len(got) != 1 || got[0] != want {
 		t.Errorf("fill got %+v, want %+v", got, want)
 	}
@@ -1120,7 +1130,8 @@ func runFromFlags(t *testing.T, store *fakeGapStore, logs, out *bytes.Buffer, ar
 	}
 	exec := func(ctx context.Context) (*gapHealRun, error) {
 		return runGapHeal(ctx, func() { atomic.AddInt32(&store.restoreCalls, 1) }, f, store, logger, out, testWorkerID, 2,
-			gapHealClients{github: fakeForgeClient{name: "github"}, gitlab: fakeForgeClient{name: "gitlab"}}, filler)
+			gapHealClients{github: fakeForgeClient{name: "github"}, gitlab: fakeForgeClient{name: "gitlab"},
+				gitlabWebBases: platform.GitLabHints(platform.PublicGitLabAPIBase)}, filler)
 	}
 	return exec, f, rec
 }
@@ -1277,7 +1288,7 @@ func TestGapHealFlagsDriveTheRun(t *testing.T) {
 		sameOwner(t, store)
 	})
 	t.Run("GitHub and GitLab candidates are filled with their own client", func(t *testing.T) {
-		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGitHub}, {RepoID: 102, Platform: model.PlatformGitLab}}, locked: map[int64]bool{}}
+		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGitHub}, {RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"}}, locked: map[int64]bool{}}
 		var logs, out bytes.Buffer
 		exec, _, rec := runFromFlags(t, store, &logs, &out)
 		if _, err := exec(bg); err != nil {
@@ -1288,8 +1299,102 @@ func TestGapHealFlagsDriveTheRun(t *testing.T) {
 		}
 		noRestore(t, store)
 	})
+	t.Run("a GitLab candidate off the configured instance is skipped, never filled, and the run converges", func(t *testing.T) {
+		// The host guard (summary/77): the configured server's listing for
+		// another server's owner/name is another project's issues and users.
+		// Such a row stays a candidate for good, so a failure here failed
+		// every fleet run for ever (review round 1 of 0.29.296, B4; SR-19):
+		// it is SKIPPED, with one ERROR line per run naming the reason, and
+		// the run exits clean.
+		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGitLab, GitURL: "https://gitlab.example.org/g/101"},
+			{RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"},
+			{RepoID: 103, Platform: model.PlatformGitLab, GitURL: "https://gitlab.example.org/g/103"}}, locked: map[int64]bool{}}
+		var logs, out bytes.Buffer
+		exec, _, rec := runFromFlags(t, store, &logs, &out, "--workers", "1")
+		run, err := exec(bg)
+		if err != nil {
+			t.Errorf("the refused candidates fail the run: %v", err)
+		}
+		if fmt.Sprint(rec.clients) != "map[102:gitlab]" || fmt.Sprint(store.lockTries) != "[102]" {
+			t.Errorf("clients by repo %v, locked %v; want only 102 (gitlab.com) locked and filled", rec.clients, store.lockTries)
+		}
+		if run == nil || run.failed != 0 || run.skippedOffInstance != 2 {
+			t.Errorf("want 0 failed and 2 skipped off the instance: run=%+v", run)
+		}
+		if n := strings.Count(logs.String(), "level=ERROR"); n != 1 || !strings.Contains(logs.String(), "not the configured GitLab instance") {
+			t.Errorf("%d ERROR lines; want ONE per run naming the reason:\n%s", n, logs.String())
+		}
+		if !strings.Contains(logs.String(), "skipped_off_instance=2") {
+			t.Errorf("the run's summary does not count the skipped rows:\n%s", logs.String())
+		}
+	})
+	t.Run("the fleet dry-run's count names the off-instance candidates apart", func(t *testing.T) {
+		// Review round 2 of 0.29.296, R2B-6: the last line counted every
+		// candidate as one to heal, the ones a real run skips included.
+		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGitLab, GitURL: "https://gitlab.example.org/g/101"},
+			{RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"},
+			{RepoID: 103, Platform: model.PlatformGitLab, GitURL: "https://gitlab.example.org/g/103"}}, locked: map[int64]bool{}}
+		var logs, out bytes.Buffer
+		exec, _, _ := runFromFlags(t, store, &logs, &out, "--dry-run")
+		if _, err := exec(bg); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		last := lines[len(lines)-1]
+		if !strings.Contains(last, "3 candidate repo(s), 2 of them off the configured GitLab instance and skipped") ||
+			!strings.Contains(last, "would heal 1") {
+			t.Errorf("the dry-run's last line does not count the skipped candidates apart: %q", last)
+		}
+		// None off the instance: the line reads as before.
+		store = &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"}}, locked: map[int64]bool{}}
+		out.Reset()
+		exec, _, _ = runFromFlags(t, store, &logs, &out, "--dry-run")
+		if _, err := exec(bg); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.HasSuffix(strings.TrimSpace(out.String()), "1 candidate repo(s). Re-run without --dry-run to heal.") {
+			t.Errorf("with no off-instance candidate the last line changed:\n%s", out.String())
+		}
+	})
+	t.Run("the fleet dry-run says an off-instance candidate would be refused", func(t *testing.T) {
+		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGitLab, GitURL: "https://gitlab.example.org/g/101"},
+			{RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"}}, locked: map[int64]bool{}}
+		var logs, out bytes.Buffer
+		exec, _, _ := runFromFlags(t, store, &logs, &out, "--dry-run")
+		if _, err := exec(bg); err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(out.String(), "\n")
+		if len(lines) < 2 || !strings.Contains(lines[0], "repo 101") || !strings.Contains(lines[0], "a real run would skip it") ||
+			!strings.Contains(lines[1], "repo 102") || strings.Contains(lines[1], "skip") {
+			t.Errorf("the dry-run does not say which candidate a real run would skip:\n%s", out.String())
+		}
+	})
+	t.Run("one off-instance repo by --repo-id is skipped, not failed, and its dry-run says so", func(t *testing.T) {
+		for _, dry := range []bool{false, true} {
+			store := &fakeGapStore{locked: map[int64]bool{}, offInstance: map[int64]bool{7: true}}
+			var logs, out bytes.Buffer
+			args := []string{"--repo-id", "7"}
+			if dry {
+				args = append(args, "--dry-run")
+			}
+			exec, _, rec := runFromFlags(t, store, &logs, &out, args...)
+			if _, err := exec(bg); err != nil {
+				t.Errorf("dry-run=%v: %v", dry, err)
+			}
+			if len(rec.clients) != 0 || len(store.lockTries) != 0 {
+				t.Errorf("dry-run=%v: filled %v, locked %v", dry, rec.clients, store.lockTries)
+			}
+			if !strings.Contains(logs.String(), "level=ERROR") || !strings.Contains(logs.String(), "not the configured GitLab instance") {
+				t.Errorf("dry-run=%v: no ERROR naming the reason:\n%s", dry, logs.String())
+			}
+			if dry && (strings.Contains(out.String(), "Re-run without --dry-run to heal") || !strings.Contains(out.String(), "a real run would skip it")) {
+				t.Errorf("the dry-run predicts a heal for a repository a real run skips:\n%s", out.String())
+			}
+		}
+	})
 	t.Run("a generic git candidate is never filled", func(t *testing.T) {
-		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGenericGit}, {RepoID: 102, Platform: model.PlatformGitLab}}, locked: map[int64]bool{}}
+		store := &fakeGapStore{candidates: []db.GapHealCandidate{{RepoID: 101, Platform: model.PlatformGenericGit}, {RepoID: 102, Platform: model.PlatformGitLab, GitURL: "https://gitlab.com/g/102"}}, locked: map[int64]bool{}}
 		var logs, out bytes.Buffer
 		exec, _, rec := runFromFlags(t, store, &logs, &out)
 		if _, err := exec(bg); err != nil {

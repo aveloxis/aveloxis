@@ -1,0 +1,19 @@
+{
+ "source": "r6-48",
+ "index": 29,
+ "name": "U U14 ext.properties copy (no write)",
+ "files": {
+  "build.gradle": "apply plugin: 'java'\next.v = '1.0'\next.properties.v = '2.0'\ndependencies {\n    implementation \"g:m:$v\"\n}\n",
+  "settings.gradle": "rootProject.name = 'u'\n"
+ },
+ "subjects": [
+  {
+   "manifest": "build.gradle",
+   "module": ":",
+   "dep": "g:m",
+   "mode": "declared",
+   "tool": "1.0"
+  }
+ ],
+ "gradle": "Gradle 9.9.1"
+}

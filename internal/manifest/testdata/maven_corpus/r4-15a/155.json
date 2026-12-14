@@ -1,0 +1,25 @@
+{
+ "source": "r4-15a",
+ "index": 155,
+ "name": "b48 ${project.parent.groupId} in a groupId, managed",
+ "files": {
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>root</artifactId><version>1</version><packaging>pom</packaging><modules><module>app</module></modules><dependencyManagement><dependencies><dependency><groupId>t</groupId><artifactId>lib</artifactId><version>3</version></dependency></dependencies></dependencyManagement></project>\n",
+  "app/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>root</artifactId><version>1</version></parent><groupId>o</groupId><artifactId>app</artifactId><dependencies><dependency><groupId>${project.parent.groupId}</groupId><artifactId>lib</artifactId></dependency><dependency><groupId>${parent.groupId}</groupId><artifactId>lib2</artifactId><version>4</version></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib",
+   "tool": "3"
+  },
+  {
+   "manifest": "app/pom.xml",
+   "module": "app",
+   "dep": "t:lib2",
+   "tool": "4"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

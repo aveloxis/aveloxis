@@ -1,0 +1,20 @@
+{
+ "source": "r8-21",
+ "index": 4,
+ "name": "zb05 one root -Drevision=6.0; parent pp version ${revision}; pp manages g:m ${revision}",
+ "files": {
+  ".mvn/maven.config": "-Drevision=6.0\n",
+  "pom.xml": "<project><modelVersion>4.0.0</modelVersion><groupId>t</groupId><artifactId>pp</artifactId><version>${revision}</version><packaging>pom</packaging><modules><module>m</module></modules><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId><version>${revision}</version></dependency></dependencies></dependencyManagement></project>\n",
+  "m/pom.xml": "<project><modelVersion>4.0.0</modelVersion><parent><groupId>t</groupId><artifactId>pp</artifactId><version>${revision}</version></parent><artifactId>m</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>m</artifactId></dependency></dependencies></project>\n"
+ },
+ "subjects": [
+  {
+   "manifest": "m/pom.xml",
+   "module": "m",
+   "dep": "g:m",
+   "tool": "6.0"
+  }
+ ],
+ "tool_version": "Apache Maven 3.10.0",
+ "tool_note": ""
+}

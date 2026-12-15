@@ -174,6 +174,11 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.333: a test cleanup and a testing rule. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- Tests: `TestSenderResolvePassCoolsDownANoIdentitySender` deletes the linked contributor's identity row before the contributor (`ON DELETE RESTRICT`) and reports a refused delete, so the Nightly race-stress run no longer fails it on every `-count` repeat after the first. `docs/contributing/testing.md` states the rule.
+- No behaviour change.
+
 **0.29.332: an advisory whose range events are reordered owes a re-link. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - **Advisory re-links.** A fetched advisory stored again with a range's events in another order now owes a re-link of the repositories that hold its package. Before, the digest that decides this sorted each range's events, so such a rewrite owed nothing. But Aveloxis matches GitHub Actions advisories itself and reads a range's events in order, so a reorder can change whether a pinned action is affected. Reordering whole entries, ranges or enumerated versions changes no match and still owes nothing; the fixed and introduced versions a finding records are read in record order, entries and ranges included, and the repository's next scan rewrites them.

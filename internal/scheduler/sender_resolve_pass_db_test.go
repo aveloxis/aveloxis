@@ -39,11 +39,30 @@ func TestSenderResolvePassCoolsDownANoIdentitySender(t *testing.T) {
 	const login = "avnoidprobe"
 	const email = login + "@users.noreply.github.com"
 	pool := store.Pool()
+	// The sweep reports every failed delete (after v0.29.332, the Nightly
+	// race-stress run of 2026-12-15): the link writes the account's
+	// identity row (contributor_identities, ON DELETE RESTRICT), so the
+	// contributor delete alone was refused — silently, under the discarded
+	// error — and the linked row, canonical at the sender's address,
+	// survived into the next -count repeat, where the candidate query
+	// excluded the sender and the pass stamped nothing. The identity row
+	// goes first, and a refused delete is a failure, not a quiet leftover.
 	clean := func() {
-		_, _ = pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors_aliases WHERE alias_email = $1`, email)
-		_, _ = pool.Exec(ctx, `DELETE FROM aveloxis_ops.mailing_list_sender_resolve WHERE sender_email = $1`, email)
-		_, _ = pool.Exec(ctx, `DELETE FROM aveloxis_data.email_message WHERE sender_email = $1`, email)
-		_, _ = pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors WHERE gh_login = $1 OR cntrb_login = $1`, login)
+		c := context.Background()
+		for _, d := range []struct {
+			sql string
+			arg string
+		}{
+			{`DELETE FROM aveloxis_data.contributors_aliases WHERE alias_email = $1`, email},
+			{`DELETE FROM aveloxis_ops.mailing_list_sender_resolve WHERE sender_email = $1`, email},
+			{`DELETE FROM aveloxis_data.email_message WHERE sender_email = $1`, email},
+			{`DELETE FROM aveloxis_data.contributor_identities WHERE cntrb_id IN (SELECT cntrb_id FROM aveloxis_data.contributors WHERE gh_login = $1 OR cntrb_login = $1)`, login},
+			{`DELETE FROM aveloxis_data.contributors WHERE gh_login = $1 OR cntrb_login = $1`, login},
+		} {
+			if _, err := pool.Exec(c, d.sql, d.arg); err != nil {
+				t.Errorf("clean: %s: %v", d.sql, err)
+			}
+		}
 	}
 	clean()
 	t.Cleanup(clean)

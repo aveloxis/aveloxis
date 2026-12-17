@@ -267,6 +267,10 @@ aveloxis collect [flags] <url> [<url> ...]
 | `--augur-keys` | boolean | `false` | Also load API keys from Augur's `augur_operations.worker_oauth` table. |
 | `--analysis` | boolean | `false` | After each repository's collection (whether or not every part of it succeeded, as for a job of `serve`), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below. |
 
+### Exit code
+
+`collect` works through every URL it is given and then exits with status **3** if any of them failed (since 0.29.336; before, it exited 0 for these). A target failed when it could not be stored, when its collection returned an error, or when its collection recorded errors (a listing that stopped part-way, a pull request batch that failed, and so on). The error it prints names each failed URL with its reason. Status **1** means `collect` could not run at all: no API keys, an unreachable database, a schema behind the binary, an invalid configuration. Rows that were collected and could not be written are logged and are not a failure, as for a scheduler job.
+
 ### What `collect` runs, and `--analysis`
 
 Without `--analysis`, `collect` runs the forge (API) collection, the facade (bare clone and `git log`) and commit resolution. It does not run dependency analysis, SBOM generation, the vulnerability scan or OpenSSF Scorecard, so the tables those phases fill are not written.
@@ -2274,6 +2278,7 @@ Every command reads the file named by `-c`/`--config`, default `aveloxis.json` i
 |---|---|
 | 0 | Success |
 | 1 | General error (invalid arguments, config not found, database connection failed) |
+| 3 | `aveloxis collect` only: it ran, and one or more of the repositories it was given failed (since 0.29.336) |
 
 ### Signal handling
 

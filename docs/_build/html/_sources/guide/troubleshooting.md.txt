@@ -1379,6 +1379,23 @@ the log lines name the row and the cause.
 The `processing complete` line also carries `absent_parents`: events and
 comments skipped because their issue or pull request is not stored.
 
+## "some manifests could not be read or parsed" (0.29.336)
+
+The WARN `dependency name inventory: some manifests could not be read or
+parsed and contributed nothing` appears at most once per repository and
+analysis run. `could_not_be_parsed` counts manifest files of a kind
+Aveloxis reads (a `package.json`, a `pom.xml`, …) that it could not parse;
+`unreadable_entries` counts entries of the clone the walk could not list or
+inspect (a directory it could not enter, for example); a manifest file that
+exists and cannot be opened is counted with the unparsable ones. `first_file` and `first_error` give one example.
+
+The names those files declare are missing from the repository's dependency
+name counts. A file that cannot be parsed already has its own warning from
+the pass that reads versions (`failed to parse package.json versions`, for
+example); this line is the name inventory's summary of the same files, and
+the only place an entry the walk could not list is reported. It reports; it does not
+change what is stored.
+
 ## GraphQL PR batch errors on large repos
 
 **Symptoms:**

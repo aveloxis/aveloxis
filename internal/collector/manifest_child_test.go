@@ -253,7 +253,7 @@ func TestTheChildReturnsWhatThePassReturns(t *testing.T) {
 			compared += len(here.Deps) + len(here.Unused)
 
 			// The name pass.
-			names, err := readManifestNames(dir)
+			names, _, err := readManifestNames(dir)
 			if err != nil {
 				t.Fatal(err)
 			}

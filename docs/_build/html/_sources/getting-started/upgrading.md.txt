@@ -174,6 +174,13 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.336: `collect` reports failure in its exit code; unreadable manifests are said. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- CLI: `aveloxis collect` exits with status 3 when any repository it was given failed: it could not be stored, its collection returned an error, or its collection recorded errors. It works through every URL first, and the error names each failed URL with its reason. Before, it exited 0 for these. A script that reads the exit code will now see those failures. Status 1 is unchanged: `collect` could not run at all (no API keys, an unreachable database, a schema behind the binary).
+- Data test: so that the new exit code does not end a run before its diff, a side whose `collect` reports a failed repository (status 3) is logged, recorded in `<work-dir>/collect-exits.json` and named in the report, and the diff is still written. Any other failure of `collect` stops the run, as before. No run was lost this way before: `collect` exited 0 until this release. A failed migrate or add-repo, and a collect that could not be started, still stop the run.
+- Analysis: when manifest files of a repository could not be read or parsed, the dependency name inventory logs one warning per repository and run, with how many and one example. Such files contribute nothing to its counts; the pass that reads versions already warned for each unparsable file, and this is the inventory's summary, plus the only report of an entry that could not be read. What is stored does not change.
+- Troubleshooting has a section for the new warning.
+
 **0.29.335: what was collected and not written is recorded; prioritize leaves a running collection alone. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - Collection: when the lookup of an event's or a comment's parent issue or pull request fails (a lost connection, a timeout), the row is a failed row: logged, counted, and recorded on the job. Before, the lookup's failure was read as "the parent is not stored" and the row was dropped with no log line and no count. A review comment whose review cannot be looked up is still stored without its review link, as before, and that is now logged and counted as a child write.

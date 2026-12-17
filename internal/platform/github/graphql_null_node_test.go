@@ -15,7 +15,8 @@ import (
 // (`"nodes":[null,{...}]`). Decoded into a slice of structs, the null became
 // a ZERO struct, and the mappers stored it: production held 43 pull request
 // reviews with platform id 0, no node id, state, body, author or time, all
-// from the PR batch (measured 2026-12-16). With the unique key on
+// from the PR batch (measured 2026-12-16, on an instance of about 186,000
+// repositories after about eight months of collection). With the unique key on
 // (pull_request_id, platform_review_id), a second such node on one pull
 // request overwrote the first. A null node is dropped at the decode
 // (0.29.334).

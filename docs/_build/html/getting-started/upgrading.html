@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.335 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.336 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=986a46bf"></script>
+      <script src="../_static/documentation_options.js?v=af92ccd5"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
@@ -754,6 +755,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -2086,6 +2088,13 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.336: <code class="docutils literal notranslate"><span class="pre">collect</span></code> reports failure in its exit code; unreadable manifests are said. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
+<ul class="simple">
+<li><p>CLI: <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> exits with status 3 when any repository it was given failed: it could not be stored, its collection returned an error, or its collection recorded errors. It works through every URL first, and the error names each failed URL with its reason. Before, it exited 0 for these. A script that reads the exit code will now see those failures. Status 1 is unchanged: <code class="docutils literal notranslate"><span class="pre">collect</span></code> could not run at all (no API keys, an unreachable database, a schema behind the binary).</p></li>
+<li><p>Data test: so that the new exit code does not end a run before its diff, a side whose <code class="docutils literal notranslate"><span class="pre">collect</span></code> reports a failed repository (status 3) is logged, recorded in <code class="docutils literal notranslate"><span class="pre">&lt;work-dir&gt;/collect-exits.json</span></code> and named in the report, and the diff is still written. Any other failure of <code class="docutils literal notranslate"><span class="pre">collect</span></code> stops the run, as before. No run was lost this way before: <code class="docutils literal notranslate"><span class="pre">collect</span></code> exited 0 until this release. A failed migrate or add-repo, and a collect that could not be started, still stop the run.</p></li>
+<li><p>Analysis: when manifest files of a repository could not be read or parsed, the dependency name inventory logs one warning per repository and run, with how many and one example. Such files contribute nothing to its counts; the pass that reads versions already warned for each unparsable file, and this is the inventory’s summary, plus the only report of an entry that could not be read. What is stored does not change.</p></li>
+<li><p>Troubleshooting has a section for the new warning.</p></li>
+</ul>
 <p><strong>0.29.335: what was collected and not written is recorded; prioritize leaves a running collection alone. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
 <ul class="simple">
 <li><p>Collection: when the lookup of an event’s or a comment’s parent issue or pull request fails (a lost connection, a timeout), the row is a failed row: logged, counted, and recorded on the job. Before, the lookup’s failure was read as “the parent is not stored” and the row was dropped with no log line and no count. A review comment whose review cannot be looked up is still stored without its review link, as before, and that is now logged and counted as a child write.</p></li>

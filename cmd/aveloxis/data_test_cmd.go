@@ -167,8 +167,14 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 				if err != nil {
 					return fmt.Errorf("runRowCountDiff: %w", err)
 				}
+				// And the collects that reported a failed repository, as it
+				// recorded them.
+				collectExits, err := readDataTestCollectExits(workDir)
+				if err != nil {
+					return err
+				}
 				reportPath := filepath.Join(workDir, "report.md")
-				if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis); err != nil {
+				if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis, collectExits); err != nil {
 					return fmt.Errorf("writeReport: %w", err)
 				}
 				logger.Info("report written (diff-only)", "path", reportPath,
@@ -238,6 +244,16 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 			// sides share the same API key pool, parallel runs would
 			// double API budget and produce flaky timings).
 
+			// A collect that ran and reported a failed repository (exit
+			// status 3) is recorded and the run goes on to the diff
+			// (0.29.336; dtCollectExit). Any other failure stops it.
+			// The record is written before the first collect (empty, so an
+			// earlier run's exits in this work dir do not stand) and again
+			// at each exit, so a run that stops part-way leaves what it saw.
+			var collectExits []dtCollectExit
+			if err := writeDataTestCollectExits(workDir, collectExits); err != nil {
+				return err
+			}
 			for i, side := range dataTestSides {
 				binary, cfg := binaries[i], cfgPaths[i]
 				logger.Info("running side", "side", side.name, "binary", binary)
@@ -252,7 +268,16 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 						return fmt.Errorf("dtRunAddRepo(%s): %w", side.name, err)
 					}
 					if err := dtRunCollect(ctx, logger, side.name, binary, cfg, repoURL, analysis[i] == dtAnalysisRan); err != nil {
-						return fmt.Errorf("dtRunCollect(%s): %w", side.name, err)
+						code, record := dtCollectStep(err, ctx.Err() != nil)
+						if !record {
+							return fmt.Errorf("dtRunCollect(%s): %w", side.name, err)
+						}
+						logger.Warn("collect reported a failed repository on this side — recorded; the run goes on to the diff, and the report says so",
+							"side", side.name, "repo_url", platform.RedactURLUserinfo(repoURL), "exit_code", code)
+						collectExits = append(collectExits, dtCollectExit{Side: side.name, RepoURL: platform.RedactURLUserinfo(repoURL), Code: code})
+						if err := writeDataTestCollectExits(workDir, collectExits); err != nil {
+							return err
+						}
 					}
 				}
 			}
@@ -268,10 +293,10 @@ FAIL (row loss / regression detected).`, dataTestSides[dataTestReleased].dbname,
 
 			// Phase 5: report
 			reportPath := filepath.Join(workDir, "report.md")
-			if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis); err != nil {
+			if err := writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, ", "), analysis, collectExits); err != nil {
 				return fmt.Errorf("writeReport: %w", err)
 			}
-			logger.Info("report written", "path", reportPath,
+			logger.Info("report written", "path", reportPath, "collect_exits", len(collectExits),
 				"row_failures", report.HasFailures(),
 				"column_failures", colReport.HasFailures())
 
@@ -711,7 +736,7 @@ func runRowCountDiff(ctx context.Context, logger *slog.Logger, cfg *config.Confi
 
 // writeReport renders a markdown report grouping rows by status
 // (FAIL first so the operator sees regressions immediately).
-func writeReport(path string, report *db.RowCountDiffReport, colReport *db.ColumnFillDiffReport, releasedTag, repoURL string, analysis dataTestAnalysis) error {
+func writeReport(path string, report *db.RowCountDiffReport, colReport *db.ColumnFillDiffReport, releasedTag, repoURL string, analysis dataTestAnalysis, collectExits []dtCollectExit) error {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# aveloxis data-test report\n\n")
 	fmt.Fprintf(&b, "- **Released tag**: %s (in `%s`)\n", releasedTag, dataTestSides[dataTestReleased].dbname)
@@ -719,6 +744,7 @@ func writeReport(path string, report *db.RowCountDiffReport, colReport *db.Colum
 	fmt.Fprintf(&b, "- **Test repo**: %s\n", repoURL)
 	fmt.Fprintf(&b, "- **Schemas**: %s\n", strings.Join(report.Schemas, ", "))
 	writeAnalysisNote(&b, analysis)
+	writeCollectExitsNote(&b, collectExits)
 	fmt.Fprintf(&b, "- **Generated**: %s\n\n", time.Now().UTC().Format(time.RFC3339))
 
 	var failed, flagged, passed []db.RowCountDiffRow

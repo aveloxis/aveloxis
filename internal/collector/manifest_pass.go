@@ -74,10 +74,53 @@ func skippedManifestDir(base string, names bool) bool {
 	return false
 }
 
+// manifestNamesSkipped is what the name inventory's walk could not use, for
+// ONE line per repository (0.29.336). A manifest that could not be parsed,
+// and an entry of the clone that could not be read, contribute nothing to
+// the inventory. The declaration pass already logs each file it cannot
+// parse; what was missing is the inventory's own account: nothing said that
+// its counts leave those files out, and an entry the walk could not read
+// was not said anywhere. A file no manifest kind claims is not counted, and
+// neither is a file refused for its size, which the declaration pass
+// records with its size and limit.
+type manifestNamesSkipped struct {
+	unparsed   int // a manifest kind claimed the file and could not read or parse it
+	unreadable int // an entry of the clone the walk could not stat or open
+	firstPath  string
+	firstErr   string
+}
+
+// note counts one skipped entry and keeps the first as the example. The
+// text is cut at manifestItemLimit, the bound every other text of a pass's
+// frame already has, so the record always fits one.
+func (s *manifestNamesSkipped) note(path, cause string) {
+	if s.firstPath != "" {
+		return
+	}
+	cut := func(v string) string {
+		if len(v) > manifestItemLimit {
+			return v[:manifestItemLimit]
+		}
+		return v
+	}
+	s.firstPath, s.firstErr = cut(path), cut(cause)
+}
+
+// log writes the one line, or nothing when nothing was skipped.
+func (s manifestNamesSkipped) log(logger *slog.Logger) {
+	if s.unparsed == 0 && s.unreadable == 0 {
+		return
+	}
+	logger.Warn("dependency name inventory: some manifests could not be read or parsed and contributed nothing; the names they declare are not counted",
+		"could_not_be_parsed", s.unparsed, "unreadable_entries", s.unreadable,
+		"first_file", s.firstPath, "first_error", s.firstErr)
+}
+
 // readManifestNames is the name inventory's walk (v0.29.158: walk first,
 // write last).
-func readManifestNames(workDir string) (manifestNames, error) {
+func readManifestNames(workDir string) (manifestNames, manifestNamesSkipped, error) {
 	depCounts := manifestNames{}
+	var skipped manifestNamesSkipped
 	err := filepath.Walk(workDir, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			if path == workDir {
@@ -85,7 +128,9 @@ func readManifestNames(workDir string) (manifestNames, error) {
 				// visited. Returned, so the previous snapshot stands.
 				return err
 			}
-			return nil // one unreadable entry: skipped, the rest is walked
+			skipped.unreadable++
+			skipped.note(path, err.Error())
+			return nil // one unreadable entry: skipped and counted, the rest is walked
 		}
 		// Reject symlinks to prevent traversal attacks. A malicious repo can
 		// symlink requirements.txt -> /etc/passwd and have host file contents
@@ -106,6 +151,10 @@ func readManifestNames(workDir string) (manifestNames, error) {
 			return nil // as a file that cannot be read: it contributes nothing
 		}
 		lang, deps, matched, err := manifest.Names(path)
+		if matched && err != nil {
+			skipped.unparsed++
+			skipped.note(path, err.Error())
+		}
 		if !matched || err != nil {
 			return nil
 		}
@@ -118,9 +167,9 @@ func readManifestNames(workDir string) (manifestNames, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, &errManifestRoot{err}
+		return nil, skipped, &errManifestRoot{err}
 	}
-	return depCounts, nil
+	return depCounts, skipped, nil
 }
 
 // readManifestDeclarations is the declarations' walk: every manifest the

@@ -27,8 +27,10 @@ var (
 
 // NoteRetryAfter records a wait a forge asked for. The first from a host is
 // that host's baseline and logs at INFO; each LARGER one logs a WARN with
-// the previous maximum. No threshold is chosen: in 48.7 hours of production
-// (2026-12-14 to 16) GitHub sent 4,334 waits of one minute and 3 of five,
+// the previous maximum. No threshold is chosen. For scale: on a production
+// instance of about 186,000 repositories that had been collecting for about
+// eight months, 48.7 hours of logs across 61,828 collection jobs (2026-12-14
+// to 16) held 4,334 waits of one minute and 3 of five, and nothing longer,
 // which is one INFO and one WARN. An equal or smaller wait logs nothing.
 func NoteRetryAfter(logger *slog.Logger, rawURL, keyRef string, wait time.Duration) {
 	// A URL that does not parse is not logged: it may carry credentials.

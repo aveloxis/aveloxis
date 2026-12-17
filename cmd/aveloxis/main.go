@@ -49,8 +49,25 @@ var Version = db.ToolVersion
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
-		os.Exit(1)
+		os.Exit(exitCodeFor(err))
 	}
+}
+
+// collectFailedExitCode is `aveloxis collect`'s exit status when it ran and
+// one or more of its repositories failed (errCollectFailed). Every other
+// failure of every command exits 1, as before: a caller can tell "collect
+// ran, and a repository failed" from "collect could not run" (no API keys,
+// an unreachable database, a schema behind the binary, a bad config), which
+// the data test needs: the first is recorded and its diff still written,
+// the second stops it.
+const collectFailedExitCode = 3
+
+// exitCodeFor is the process's exit status for a command's error.
+func exitCodeFor(err error) int {
+	if errors.Is(err, errCollectFailed) {
+		return collectFailedExitCode
+	}
+	return 1
 }
 
 // newRootCmd builds the whole command tree. It is separate from main so tests
@@ -640,6 +657,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			phases.SettingsAttrs()...)
 	}
 
+	var failed collectFailures
 	for _, repoURL := range repoURLs {
 		client, owner, repo, err := collector.ClientForRepo(repoURL, platform.GitLabHints(cfg.GitLab.BaseURL), ghClient, glClient)
 		if err != nil {
@@ -647,6 +665,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			// 0.29.296, B5): the host guard's refusal names the host and the
 			// fix only, and collect stores and collects nothing for it.
 			logger.Error("skipping repo: not stored, nothing collected", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			failed.add(repoURL, "not stored, nothing collected: "+err.Error())
 			continue
 		}
 
@@ -658,6 +677,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 		})
 		if err != nil {
 			logger.Error("failed to upsert repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			failed.add(repoURL, "not stored: "+err.Error())
 			continue
 		}
 
@@ -702,6 +722,9 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			logger.Warn("could not stamp the repository's cache state — its cached API answers may stay until its next collection",
 				"url", platform.RedactURLUserinfo(repoURL), "error", stampErr)
 		}
+		if reason, bad := collectTargetFailure(err, result); bad {
+			failed.add(repoURL, reason)
+		}
 		if err != nil {
 			logger.Error("collection failed", "url", platform.RedactURLUserinfo(repoURL), "error", err)
 			continue
@@ -713,7 +736,53 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			"releases", result.Releases, "contributors", result.Contributors,
 			"errors", len(result.Errors))
 	}
-	return nil
+	return failed.err(len(repoURLs))
+}
+
+// collectTargetFailure decides whether one collected target failed, and
+// says why. The collection's own error is a failure; so is any error it
+// recorded, with the phases' lines in the log above. That is stricter than
+// a scheduler job in one case: the one-shot collection records a failed
+// clone or commit resolution among its errors, so collect exits 3 for it,
+// where the scheduler records a clone failure on an API repository and
+// leaves the job successful (so that last_collected advances). Here there
+// is no queue row to protect, and a caller reading the exit code should
+// learn of it. Rows collected and not written (result.FailedRows) are
+// recorded, not a failure, there and here.
+func collectTargetFailure(err error, result *collector.CollectResult) (reason string, failed bool) {
+	if err != nil {
+		return "collection failed: " + err.Error(), true
+	}
+	if result != nil && len(result.Errors) > 0 {
+		return fmt.Sprintf("%d errors recorded, the first: %v", len(result.Errors), result.Errors[0]), true
+	}
+	return "", false
+}
+
+// errCollectFailed is `aveloxis collect`'s error when a target failed.
+var errCollectFailed = errors.New("collect: one or more repositories failed")
+
+// collectFailures are the targets of one `aveloxis collect` that failed,
+// each with its reason. The command works through every target and then
+// exits non-zero if any failed (0.29.336): it returned nil whatever
+// happened, so a script reading the exit code saw every run as good.
+type collectFailures struct{ lines []string }
+
+// add records one failed target with its reason; the URL's credentials, if
+// any, are not kept.
+func (f *collectFailures) add(repoURL, reason string) {
+	f.lines = append(f.lines, platform.RedactURLUserinfo(repoURL)+": "+reason)
+}
+
+// err is the command's error: nil when nothing failed, else every failed
+// target with its reason. Every one is named, not the first few: the
+// targets are the URLs typed on the command line, so the list is as long
+// as the operator made it, and each line is what they need to act on.
+func (f *collectFailures) err(targets int) error {
+	if len(f.lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %d of %d: %s", errCollectFailed, len(f.lines), targets, strings.Join(f.lines, "; "))
 }
 
 // --- add-repo: add repos to the collection queue ---

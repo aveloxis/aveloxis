@@ -12,9 +12,11 @@ import (
 // dropped at the decode. GitHub answers a node it will not show (a review or
 // comment whose author is hidden, an item removed mid-query) as null, and a
 // null decoded into a []T is T's ZERO value: the mappers stored it as a row
-// with platform id 0 and nothing else. Production held 43 such pull request
-// reviews (measured 2026-12-16), and the unique key on the platform id let a
-// second one on the same parent overwrite the first.
+// with platform id 0 and nothing else. For scale: a production instance of
+// about 186,000 repositories that had been collecting for about eight
+// months held 43 such pull request reviews in all, across five
+// repositories (measured 2026-12-16). Rare, and silent: the unique key on
+// the platform id let a second one on the same parent overwrite the first.
 //
 // Every nodes list of this package's decoders is a nodes[T]
 // (TestEveryGraphQLNodeListDropsNulls), so the rule is enforced where the

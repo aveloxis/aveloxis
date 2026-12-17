@@ -26,6 +26,10 @@ import (
 // fails the build when the interface grows a method GitLab lacks.
 var _ platform.Client = (*Client)(nil)
 
+// The approvals read is reached through a type assertion (the interface is
+// optional), so a drifted signature would be silence, not a build error.
+var _ platform.PRApprovalLister = (*Client)(nil)
+
 // Client implements platform.Client for GitLab (API v4).
 // Supports both gitlab.com and self-hosted instances.
 type Client struct {
@@ -341,38 +345,48 @@ func (c *Client) ListPRReviewers(ctx context.Context, owner, repo string, prNumb
 	}
 }
 
+// ListPRReviews yields nothing: GitLab has no review object. Its approvals
+// were returned here as reviews until 0.29.337, with the approval entry's
+// `id` as the review id; the entry has no id, so every one was 0 and the
+// reviews table's unique key kept one per merge request. They are read by
+// ListPRApprovals and stored as approvals.
 func (c *Client) ListPRReviews(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestReview, error] {
-	// A per-item child listing (labels, assignees, reviews, commits,
-	// files, comments of ONE issue/PR) is read as a truth set on refresh
-	// and gap fill; its pages are ascending with no since, so a new child
-	// lands on the LAST page while page 1 stays byte-stable — a cached
-	// ETag would 304 page 1 and end the walk before it (pass 31,
-	// v0.28.18). Never conditional.
-	ctx = platform.WithoutETag(ctx)
-	// GitLab doesn't have a direct "reviews" concept like GitHub.
-	// The closest equivalent is the approvals API.
-	pp := projectPath(owner, repo)
-	path := fmt.Sprintf("/projects/%s/merge_requests/%d/approvals", pp, prNumber)
+	return func(func(model.PullRequestReview, error) bool) {}
+}
 
-	return func(yield func(model.PullRequestReview, error) bool) {
-		var resp struct {
-			ApprovedBy []glMRApproval `json:"approved_by"`
-		}
-		if err := c.http.GetJSON(ctx, path, &resp); err != nil {
-			yield(model.PullRequestReview{}, err)
-			return
-		}
-		for _, approval := range resp.ApprovedBy {
-			if !yield(model.PullRequestReview{
-				PlatformReviewID: approval.ID,
-				PlatformID:       model.PlatformGitLab,
-				State:            "APPROVED",
-				AuthorRef:        glUserToRef(approval.User),
-			}, nil) {
-				return
-			}
-		}
+// ListPRApprovals returns the merge request's whole current set of
+// approvals (platform.PRApprovalLister). The endpoint answers every
+// approver in one response, so there is no paging: an empty `approved_by`
+// is a complete answer, and a failed request is the error.
+func (c *Client) ListPRApprovals(ctx context.Context, owner, repo string, prNumber int) ([]model.PullRequestApproval, error) {
+	// A per-item child read as a truth set: never conditional (pass 31,
+	// v0.28.18).
+	ctx = platform.WithoutETag(ctx)
+	path := fmt.Sprintf("/projects/%s/merge_requests/%d/approvals", projectPath(owner, repo), prNumber)
+	// A pointer, so "the list is not in the answer" is told from "the list
+	// is empty". Only the second is an answer: the caller replaces the
+	// stored approvals with it, and a 200 of another shape (a proxy's
+	// page, an error object, a null) must not read as "nobody approves".
+	var resp *struct {
+		ApprovedBy *[]glMRApproval `json:"approved_by"`
 	}
+	if err := c.http.GetJSON(ctx, path, &resp); err != nil {
+		return nil, err
+	}
+	if resp == nil || resp.ApprovedBy == nil {
+		return nil, fmt.Errorf("%w: the approvals answer of merge request %d carries no approved_by list", platform.ErrTransient, prNumber)
+	}
+	out := make([]model.PullRequestApproval, 0, len(*resp.ApprovedBy))
+	for _, a := range *resp.ApprovedBy {
+		out = append(out, model.PullRequestApproval{
+			PlatformID:             c.Platform(),
+			ApproverPlatformUserID: a.User.ID,
+			ApproverRef:            glUserToRef(a.User),
+			ApprovedAt:             a.ApprovedAt,
+			Origin:                 model.DataOrigin{ToolSource: "aveloxis", DataSource: "GitLab API (approvals)"},
+		})
+	}
+	return out, nil
 }
 
 func (c *Client) ListPRCommits(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestCommit, error] {
@@ -596,11 +610,8 @@ type glUserRefFlight struct {
 
 // --- EventCollector ---
 
-// ListRepoEvents composes the two per-target-type endpoint iterations
-// into the unified feed the platform.Client interface requires. Unlike
-// GitHub, GitLab uses DISTINCT URLs per kind (?target_type=issue vs
-// merge_request), so there is no ETag aliasing here and two fetches
-// are correct.
+// ListRepoEvents reads the project's activity feed ONCE and yields its
+// issue and merge request events (fetchProjectEvents has the rules).
 func (c *Client) ListRepoEvents(ctx context.Context, owner, repo string, since time.Time) iter.Seq2[platform.RepoEvent, error] {
 	if since.IsZero() {
 		// A full-snapshot listing is a truth set (the gap filler's set-diff,
@@ -609,101 +620,190 @@ func (c *Client) ListRepoEvents(ctx context.Context, owner, repo string, since t
 		ctx = platform.WithoutETag(ctx)
 	}
 	return func(yield func(platform.RepoEvent, error) bool) {
-		for ev, err := range c.ListIssueEvents(ctx, owner, repo, since) {
+		for raw, err := range c.fetchProjectEvents(ctx, owner, repo, since) {
 			if err != nil {
 				yield(platform.RepoEvent{}, err)
 				return
 			}
-			e := ev
-			if !yield(platform.RepoEvent{Issue: &e}, nil) {
-				return
+			var ev platform.RepoEvent
+			switch projectEventKind(raw.TargetType) {
+			case projectEventOfIssue:
+				e := c.issueEventOf(raw)
+				ev.Issue = &e
+			case projectEventOfMergeRequest:
+				e := c.prEventOf(raw)
+				ev.PR = &e
+			default:
+				continue
 			}
-		}
-		for ev, err := range c.ListPREvents(ctx, owner, repo, since) {
-			if err != nil {
-				yield(platform.RepoEvent{}, err)
-				return
-			}
-			e := ev
-			if !yield(platform.RepoEvent{PR: &e}, nil) {
+			if !yield(ev, nil) {
 				return
 			}
 		}
 	}
 }
 
-func (c *Client) ListIssueEvents(ctx context.Context, owner, repo string, since time.Time) iter.Seq2[model.IssueEvent, error] {
+// What a project event is an event of, judged from its target type.
+const (
+	projectEventOfNeither = iota
+	projectEventOfIssue
+	projectEventOfMergeRequest
+)
+
+// projectEventKind sorts a feed entry by its target type. An issue's event
+// has the target "Issue" or, when the issue was changed through GitLab's
+// work-item path, "WorkItem" (the number is the issue's either way).
+// Everything else in the feed is not an issue or merge request event:
+// comments ("Note", "DiffNote", "DiscussionNote") are collected as
+// messages, and pushes, wiki edits and milestones are project activity.
+func projectEventKind(targetType string) int {
+	switch targetType {
+	case "Issue", "WorkItem":
+		return projectEventOfIssue
+	case "MergeRequest":
+		return projectEventOfMergeRequest
+	}
+	return projectEventOfNeither
+}
+
+// projectEventAction is the action stored for a feed entry: the feed's own
+// name, except a merge. GitLab names a merge "accepted"; every reader of
+// pull_request_events counts merges by 'merged', GitHub's name, so that is
+// what is stored (one name for one act on both forges).
+func projectEventAction(actionName string) string {
+	if actionName == "accepted" {
+		return "merged"
+	}
+	return actionName
+}
+
+var projectEventOrigin = model.DataOrigin{ToolSource: "aveloxis", DataSource: "GitLab API (project events)"}
+
+func (c *Client) issueEventOf(raw glProjectEvent) model.IssueEvent {
+	return model.IssueEvent{
+		PlatformEventID: raw.ID,
+		PlatformID:      c.Platform(),
+		PlatformIssueID: raw.TargetIID,
+		Action:          projectEventAction(raw.ActionName),
+		CreatedAt:       raw.CreatedAt,
+		ActorRef:        glUserToRef(raw.Author),
+		Origin:          projectEventOrigin,
+	}
+}
+
+func (c *Client) prEventOf(raw glProjectEvent) model.PullRequestEvent {
+	return model.PullRequestEvent{
+		PlatformEventID: raw.ID,
+		PlatformID:      c.Platform(),
+		PlatformPRID:    raw.TargetIID,
+		Action:          projectEventAction(raw.ActionName),
+		CreatedAt:       raw.CreatedAt,
+		ActorRef:        glUserToRef(raw.Author),
+		Origin:          projectEventOrigin,
+	}
+}
+
+// projectEventsOffsetLimit is the item offset at which gitlab.com stops
+// offering a next page on the events feed (read there on 2026-12-17, at
+// three page sizes: the page that STARTS at item 10,000 names no successor,
+// the one before it does; pages 150 and 200 still answer entries). A walk
+// whose last page starts at or past it may have more behind it; one whose
+// last page starts before it is complete, since the feed would have named
+// the next. What this cannot tell: a feed that ends on that very page
+// (10,001 to 10,100 entries at 100 a page) warns though it was read whole;
+// on a server with a higher limit, or none, every complete walk longer
+// than this warns the same way; a server with a lower limit is not
+// detected.
+const projectEventsOffsetLimit = 10000
+
+// fetchProjectEvents walks the project's activity feed once and yields the
+// entries at or after since (all of them for a zero since). Read on
+// gitlab.com, 2026-12-17:
+//
+//   - The feed is read UNFILTERED. `target_type=issue` answers only events
+//     whose target is an "Issue"; an issue closed through the work-item
+//     path is an event on a "WorkItem", and no filter value names those.
+//     The callers judge the target type (projectEventKind).
+//   - `after=YYYY-MM-DD` EXCLUDES the day it names, judged in the server's
+//     time zone. Asking with since's own day, as this did, skipped the rest
+//     of that day on every incremental collection. It asks two days back,
+//     which covers any zone, and keeps what is at or after since itself.
+//   - The feed is ordered by event id, not by time, so an entry older than
+//     since does not end the walk.
+//   - The feed offers no next page past an item offset
+//     (projectEventsOffsetLimit), and a walk that ends there ends exactly
+//     as a complete one does. The walk STOPS there and says so: one
+//     warning with the oldest entry it reached. It does not read on past
+//     the limit: the limit is on an offset, the feed's only window is a
+//     day, and its order is by id, so any way past it has to assume how
+//     those relate (a walk in date windows looped without end on a server
+//     that judges days differently, and lost entries without a word where
+//     id order is not time order). The pages come back short, so the limit
+//     is known by where the last page started (platform.WithPageObserver),
+//     not by a count of entries.
+//
+// What that leaves out: on a first collection, a project with more feed
+// entries than the limit keeps only its newest ones (comments and pushes
+// are in the feed too and count against it); an incremental collection
+// loses entries only when more than the limit arrived since two days
+// before the last one.
+//
+// The feed carries what GitLab records as project activity: opened (a
+// reopen is named "opened" too), closed, a merge (named "accepted"),
+// approved, comments, pushes. Label, assignee and milestone changes are
+// per-item resource events, which are not collected.
+func (c *Client) fetchProjectEvents(ctx context.Context, owner, repo string, since time.Time) iter.Seq2[glProjectEvent, error] {
 	if since.IsZero() {
 		// A full-snapshot listing is a truth set (the gap filler's set-diff,
 		// a force-full recollect): never a 304 — the cache would answer a
 		// repeat walk in one process with "nothing new" (v0.28.18).
 		ctx = platform.WithoutETag(ctx)
 	}
-	pp := projectPath(owner, repo)
-	// GitLab uses resource state events per-issue. We iterate all issues and fetch events.
-	// For bulk collection, we use the project events endpoint filtered to issues.
-	path := fmt.Sprintf("/projects/%s/events?target_type=issue&sort=desc", pp)
+	path := fmt.Sprintf("/projects/%s/events?sort=desc", projectPath(owner, repo))
+	after := "none (a full listing)" // what the warning says was asked for
 	if !since.IsZero() {
-		path += "&after=" + since.UTC().Format("2006-01-02")
+		after = since.UTC().AddDate(0, 0, -2).Format(time.DateOnly)
+		path += "&after=" + after
 	}
-
-	return func(yield func(model.IssueEvent, error) bool) {
-		for raw, err := range platform.PaginateGitLab[glResourceEvent](ctx, c.http, path) {
+	return func(yield func(glProjectEvent, error) bool) {
+		lastPageStart, entries := 0, 0
+		var oldest time.Time
+		walk := platform.WithPageObserver(ctx, func(page string) { lastPageStart = platform.PageStartOffset(page) })
+		for raw, err := range platform.PaginateGitLab[glProjectEvent](walk, c.http, path) {
 			if err != nil {
-				yield(model.IssueEvent{}, err)
+				yield(glProjectEvent{}, err)
 				return
 			}
-			action := raw.Action
-			if action == "" {
-				action = raw.State
+			entries++
+			if !raw.CreatedAt.IsZero() && (oldest.IsZero() || raw.CreatedAt.Before(oldest)) {
+				oldest = raw.CreatedAt
 			}
-			if !yield(model.IssueEvent{
-				PlatformEventID: raw.ID,
-				PlatformID:      model.PlatformGitLab,
-				Action:          action,
-				CreatedAt:       raw.CreatedAt,
-				ActorRef:        glUserToRef(raw.User),
-			}, nil) {
+			if !since.IsZero() && raw.CreatedAt.Before(since) {
+				continue
+			}
+			if !yield(raw, nil) {
 				return
 			}
+		}
+		// The walk ended with no error and no next page. Past the feed's
+		// offset limit that is not the end of the feed.
+		if projectEventsWalkHitLimit(lastPageStart) {
+			reachedBack := "nothing dated was served"
+			if !oldest.IsZero() {
+				reachedBack = oldest.UTC().Format(time.RFC3339)
+			}
+			c.logger.Warn("GitLab's events feed serves no more than its offset limit in one listing, and this walk ended at it: entries older than the oldest one reached, if the feed holds any, were not listed",
+				"owner", owner, "repo", repo, "oldest_entry_reached", reachedBack, "entries_served", entries,
+				"feed_offset_limit", projectEventsOffsetLimit, "after_sent", after)
 		}
 	}
 }
 
-func (c *Client) ListPREvents(ctx context.Context, owner, repo string, since time.Time) iter.Seq2[model.PullRequestEvent, error] {
-	if since.IsZero() {
-		// A full-snapshot listing is a truth set (the gap filler's set-diff,
-		// a force-full recollect): never a 304 — the cache would answer a
-		// repeat walk in one process with "nothing new" (v0.28.18).
-		ctx = platform.WithoutETag(ctx)
-	}
-	pp := projectPath(owner, repo)
-	path := fmt.Sprintf("/projects/%s/events?target_type=merge_request&sort=desc", pp)
-	if !since.IsZero() {
-		path += "&after=" + since.UTC().Format("2006-01-02")
-	}
-
-	return func(yield func(model.PullRequestEvent, error) bool) {
-		for raw, err := range platform.PaginateGitLab[glResourceEvent](ctx, c.http, path) {
-			if err != nil {
-				yield(model.PullRequestEvent{}, err)
-				return
-			}
-			action := raw.Action
-			if action == "" {
-				action = raw.State
-			}
-			if !yield(model.PullRequestEvent{
-				PlatformEventID: raw.ID,
-				PlatformID:      model.PlatformGitLab,
-				Action:          action,
-				CreatedAt:       raw.CreatedAt,
-				ActorRef:        glUserToRef(raw.User),
-			}, nil) {
-				return
-			}
-		}
-	}
+// projectEventsWalkHitLimit reports whether a walk of the events feed whose
+// last page started at the item offset lastPageStart ended at the feed's
+// offset limit, and so may have left entries unlisted.
+func projectEventsWalkHitLimit(lastPageStart int) bool {
+	return lastPageStart >= projectEventsOffsetLimit
 }
 
 // --- MessageCollector ---
@@ -759,7 +859,7 @@ func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, sinc
 					return
 				}
 				if note.System {
-					continue // Skip system notes (events); we capture those separately.
+					continue // Skip system notes: GitLab's record of a change, not a comment. They are not collected.
 				}
 				msg := model.Message{
 					PlatformMsgID: note.ID,

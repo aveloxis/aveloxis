@@ -137,11 +137,11 @@ func TestAnAbsentParentIsCountedAndIsNotAFailedRow(t *testing.T) {
 // places a processor's counts are handed to the job's result do so.
 func TestProcessorCountsReachTheJobResult(t *testing.T) {
 	collectorSrc := srctest.StripGoComments(srctest.PackageSource(t, "internal/collector", 20))
-	if n := strings.Count(collectorSrc, "p.childErrors++"); n != 13 {
-		t.Errorf("%d child-write arms count a failure, the reviewed count is 13 (twelve child upserts and the review link)", n)
+	if n := strings.Count(collectorSrc, "p.childErrors++"); n != 14 {
+		t.Errorf("%d child-write arms count a failure, the reviewed count is 14 (twelve child upserts, the review link and the approvals)", n)
 	}
-	if n := strings.Count(collectorSrc, "p.absentParents++"); n != 4 {
-		t.Errorf("%d absent-parent sites, the reviewed count is 4", n)
+	if n := strings.Count(collectorSrc, "p.absentParents++"); n != 6 {
+		t.Errorf("%d absent-parent sites, the reviewed count is 6 (0.29.337: an event that names no parent is counted too)", n)
 	}
 	both := collectorSrc + srctest.StripGoComments(srctest.PackageSource(t, "internal/scheduler", 10))
 	for _, field := range []string{"result.FailedRows += proc.FailedRows()", "result.FailedChildWrites += proc.FailedChildWrites()"} {

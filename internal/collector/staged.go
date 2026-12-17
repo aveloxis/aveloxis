@@ -98,6 +98,53 @@ type stagedPR struct {
 	MetaBase  *model.PullRequestMeta      `json:"meta_base,omitempty"`
 	RepoHead  *model.PullRequestRepo      `json:"repo_head,omitempty"`
 	RepoBase  *model.PullRequestRepo      `json:"repo_base,omitempty"`
+	// Approvals and ApprovalsRead travel together (platform.StagedPR): the
+	// processor replaces the stored approvals only when the set was read.
+	Approvals     []model.PullRequestApproval `json:"approvals,omitempty"`
+	ApprovalsRead bool                        `json:"approvals_read,omitempty"`
+}
+
+// stagedPRFromBatch is the staged envelope of one pull request a forge's
+// batch returned: the one spelling of that copy (three sites had their
+// own, and a field added to the envelope had to be added to each).
+func stagedPRFromBatch(s platform.StagedPR) stagedPR {
+	return stagedPR{
+		PR:            s.PR,
+		Labels:        s.Labels,
+		Assignees:     s.Assignees,
+		Reviewers:     s.Reviewers,
+		Reviews:       s.Reviews,
+		Commits:       s.Commits,
+		Files:         s.Files,
+		MetaHead:      s.MetaHead,
+		MetaBase:      s.MetaBase,
+		RepoHead:      s.RepoHead,
+		RepoBase:      s.RepoBase,
+		Approvals:     s.Approvals,
+		ApprovalsRead: s.ApprovalsRead,
+	}
+}
+
+// readPRApprovals reads a merge request's approvals into a REST-path
+// envelope, on a forge whose client lists them (platform.PRApprovalLister;
+// GitLab). The set is taken only when the request succeeded: a failure is
+// counted with the other child listings and leaves the stored approvals as
+// they are, and a definitive 404 or 403 is the forge's answer that there
+// are none to read here (not counted, nothing replaced).
+func readPRApprovals(ctx context.Context, client platform.Client, fails *childListingFailures, owner, repo string, number int, envelope *stagedPR) {
+	lister, ok := client.(platform.PRApprovalLister)
+	if !ok {
+		return
+	}
+	approvals, err := lister.ListPRApprovals(ctx, owner, repo, number)
+	if err != nil {
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil || isOptionalEndpointSkip(err) {
+			return
+		}
+		fails.add("pr approvals", err)
+		return
+	}
+	envelope.Approvals, envelope.ApprovalsRead = approvals, true
 }
 
 // StagedCollector writes raw API data to the staging table instead of directly
@@ -855,6 +902,7 @@ func (sc *StagedCollector) collectPRsREST(ctx context.Context, sw *db.StagingWri
 			envelope.Reviewers = listed
 		}
 		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", sc.client.ListPRReviews(ctx, owner, repo, pr.Number))
+		readPRApprovals(ctx, sc.client, &childFails, owner, repo, pr.Number, &envelope)
 		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", sc.client.ListPRCommits(ctx, owner, repo, pr.Number))
 		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", sc.client.ListPRFiles(ctx, owner, repo, pr.Number))
 		head, base, err := sc.client.FetchPRMeta(ctx, owner, repo, pr.Number)
@@ -1059,19 +1107,7 @@ func sampleInts(v []int, n int) []int {
 // progress. Caller owns any locking around result / sw.
 func stagePRBatch(ctx context.Context, sw *db.StagingWriter, batch []platform.StagedPR, result *CollectResult, logger *slog.Logger, owner, repo string) {
 	for _, s := range batch {
-		envelope := stagedPR{
-			PR:        s.PR,
-			Labels:    s.Labels,
-			Assignees: s.Assignees,
-			Reviewers: s.Reviewers,
-			Reviews:   s.Reviews,
-			Commits:   s.Commits,
-			Files:     s.Files,
-			MetaHead:  s.MetaHead,
-			MetaBase:  s.MetaBase,
-			RepoHead:  s.RepoHead,
-			RepoBase:  s.RepoBase,
-		}
+		envelope := stagedPRFromBatch(s)
 		if err := sw.Stage(ctx, EntityPullRequest, envelope); err != nil {
 			result.Errors = append(result.Errors, err)
 		}
@@ -1250,6 +1286,9 @@ type Processor struct {
 	// (0.29.335). They were skipped silently; the repository's closing
 	// line now says how many. A lookup that FAILED is errParentLookup, not this.
 	absentParents int
+	// reviewsWithoutID counts staged reviews not stored because they carry
+	// no platform review id (processStagedPR has the reason).
+	reviewsWithoutID int
 	// childErrors counts child writes of an issue or pull request that
 	// failed while the parent row was written (0.29.335): one per SET for
 	// labels, assignees and reviewers, one per ROW for reviews, commits,
@@ -1428,7 +1467,7 @@ func (p *Processor) ProcessRepo(ctx context.Context, repoID int64, platID int16)
 	// how often a parent is legitimately absent (an event for an item
 	// outside this window) is not measured yet, and a WARN per repository
 	// could be most of the log. One cycle of this attribute decides.
-	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors, "failed_child_writes", p.childErrors, "absent_parents", p.absentParents)
+	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors, "failed_child_writes", p.childErrors, "absent_parents", p.absentParents, "reviews_without_id", p.reviewsWithoutID)
 	return nil
 }
 
@@ -1744,7 +1783,32 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			p.logger.Warn("failed to upsert PR reviewers", "pr_id", prID, "error", err)
 		}
 	}
+	if env.ApprovalsRead {
+		// The whole current set, an empty one included (every approval
+		// withdrawn). The approver is resolved as a review's author is.
+		for i := range env.Approvals {
+			env.Approvals[i].ContributorID = p.resolveUser(ctx, platID, env.Approvals[i].ApproverRef)
+		}
+		if err := p.store.ReplacePRApprovals(ctx, prID, repoID, env.Approvals); err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return err
+			}
+			p.childErrors++
+			p.logger.Warn("failed to replace PR approvals", "pr_id", prID, "error", err)
+		}
+	}
 	for _, review := range env.Reviews {
+		if review.PlatformReviewID == 0 {
+			// No identity: the reviews key is (pull request, platform
+			// review id), so every id-less review of a pull request would
+			// land on one row. GitLab's approvals were staged this way
+			// until 0.29.337 and an envelope staged by the older binary
+			// may still be waiting; a null GraphQL node was the other
+			// source (dropped at the client since 0.29.334). Counted in
+			// the completion line, not stored.
+			p.reviewsWithoutID++
+			continue
+		}
 		review.PRID = prID
 		review.RepoID = repoID
 		review.ContributorID = p.resolveUser(ctx, platID, review.AuthorRef)
@@ -1878,7 +1942,8 @@ func (p *Processor) processStagedIssueEvent(ctx context.Context, repoID int64, p
 		event.IssueID = dbID
 	}
 	if event.IssueID == 0 {
-		return nil // no parent issue — skip
+		p.absentParents++
+		return nil // the event names no issue: skipped, counted
 	}
 	event.ContributorID = p.resolveUser(ctx, platID, event.ActorRef)
 	return p.store.UpsertIssueEvent(ctx, &event)
@@ -1905,7 +1970,8 @@ func (p *Processor) processStagedPREvent(ctx context.Context, repoID int64, plat
 		event.PRID = dbID
 	}
 	if event.PRID == 0 {
-		return nil // no parent PR — skip
+		p.absentParents++
+		return nil // the event names no pull request: skipped, counted
 	}
 	event.ContributorID = p.resolveUser(ctx, platID, event.ActorRef)
 	return p.store.UpsertPREvent(ctx, &event)

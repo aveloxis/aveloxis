@@ -8,13 +8,15 @@ package collector
 // mechanism; these pins make the structure durable:
 //   - staged collectEvents consumes ONE ListRepoEvents stream
 //   - the GitHub client no longer exposes the two-pass iterators at all
-//   - GitLab keeps its two per-target-type iterators (DISTINCT URLs —
-//     no aliasing) and composes them into ListRepoEvents
+//   - GitLab reads its one events feed once for both kinds too
+//     (0.29.337), and has no single-kind iterator either
 
 import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 func TestStagedCollectEventsUsesSinglePass(t *testing.T) {
@@ -59,26 +61,26 @@ func TestGitHubClientHasNoTwoPassEventIterators(t *testing.T) {
 	}
 }
 
-func TestGitLabClientComposesRepoEvents(t *testing.T) {
-	src, err := os.ReadFile("../platform/gitlab/client.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	code := string(src)
+// GitLab's two kinds come from ONE feed too since 0.29.337 (the project's
+// events, read unfiltered once: its `target_type=issue` filter leaves out
+// issues changed through the work-item path). The two single-kind
+// listings, each a walk of that whole feed, are gone with their last
+// caller.
+func TestGitLabClientReadsRepoEventsInOnePass(t *testing.T) {
+	code := srctest.StripGoComments(srctest.PackageSource(t, "internal/platform/gitlab", 5))
 	if !strings.Contains(code, "func (c *Client) ListRepoEvents(") {
-		t.Error("gitlab/client.go must define ListRepoEvents (composing its two " +
-			"per-target-type endpoint iterations — distinct URLs, no aliasing)")
+		t.Error("the GitLab client must define ListRepoEvents")
 	}
-	// GitLab legitimately keeps the two underlying iterators: they hit
-	// DIFFERENT URLs (?target_type=issue vs merge_request).
-	for _, keep := range []string{
+	for _, old := range []string{
 		"func (c *Client) ListIssueEvents(",
 		"func (c *Client) ListPREvents(",
 	} {
-		if !strings.Contains(code, keep) {
-			t.Errorf("gitlab/client.go should keep %s as the underlying per-target "+
-				"fetcher that ListRepoEvents composes", keep)
+		if strings.Contains(code, old) {
+			t.Errorf("the GitLab client must not define %s: each would walk the whole events feed again", old)
 		}
+	}
+	if strings.Contains(code, "target_type=") {
+		t.Error("the GitLab client asks the events feed with target_type=: that filter leaves out work items")
 	}
 }
 

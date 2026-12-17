@@ -51,6 +51,22 @@ const plainMigrateCmd = "aveloxis migrate"
 type plainMigrate struct {
 	note  string
 	check deployStep
+	// more holds further checks, placed after check: the checks of the
+	// older plain migrates of an accumulated range that this one is carried
+	// together with (composePlainMigrates). A release's own plain migrate
+	// has none.
+	more []deployStep
+}
+
+// composePlainMigrates is the plain migrate a range carries when it holds
+// two releases that each need one: the newer release's note ahead of the
+// older's on the one migrate step, and the newer's check ahead of the
+// older's after it.
+func composePlainMigrates(newer, older plainMigrate) plainMigrate {
+	more := append([]deployStep{}, newer.more...)
+	more = append(more, older.check)
+	more = append(more, older.more...)
+	return plainMigrate{note: newer.note + older.note, check: newer.check, more: more}
 }
 
 // withPlainMigrate is prev with its one skip-views migrate step turned into a
@@ -77,6 +93,7 @@ func applyPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool)
 	for _, st := range steps {
 		if st.cmd == skipViewsMigrate {
 			out = append(out, deployStep{plainMigrateCmd, pm.note + st.desc}, pm.check)
+			out = append(out, pm.more...)
 			continue
 		}
 		out = append(out, st)
@@ -84,7 +101,9 @@ func applyPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool)
 	return out, true
 }
 
-// lowerPlainMigrate undoes applyPlainMigrate: the ladder pm was applied to.
+// lowerPlainMigrate undoes applyPlainMigrate for a release's OWN plain
+// migrate (one check; a composed one, with more, is never lowered): the
+// ladder pm was applied to.
 // False when steps are not of that shape (exactly one plain migrate step
 // whose note starts with pm.note, followed by pm.check).
 func lowerPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool) {
@@ -1028,6 +1047,7 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.334": v029334DeployChecklist,
 	"0.29.335": v029335DeployChecklist,
 	"0.29.336": v029336DeployChecklist,
+	"0.29.337": v029337DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -1521,6 +1541,7 @@ var stepSupersededBy = map[string]string{
 // instruction. TestEveryPlainMigrateIsCarried keeps this complete.
 var carriedPlainMigrates = map[string]plainMigrate{
 	"0.29.291": v029291PlainMigrate,
+	"0.29.337": v029337PlainMigrate,
 }
 
 // deployChecklistFor returns the steps for a version, if any.
@@ -1844,18 +1865,34 @@ func collapseIdenticalChecklists(list []versionSteps) []versionSteps {
 				}
 			}
 		}
-		steps := vs.steps
+		steps, rawNext := vs.steps, vs.steps
 		if merges && pm != nil {
-			// A carry lands on the one skip-views migrate step; a later
-			// ladder without one starts a block of its own.
-			steps, merges = applyPlainMigrate(vs.steps, *pm)
+			if own, plain := carriedPlainMigrates[vs.version]; plain && !lifted[vs.version] {
+				// This release has a plain migrate of its own: the carried
+				// one has no skip-views step to land on. Both are carried
+				// from here on, composed onto this release's skip-views
+				// base, which is also what the next release builds on.
+				base, ok := lowerPlainMigrate(vs.steps, own)
+				merges = ok
+				if ok {
+					both := composePlainMigrates(own, *pm)
+					if steps, merges = applyPlainMigrate(base, both); merges {
+						pm, rawNext = &both, base
+						carriedFrom[n-1] += "'s and " + vs.version
+					}
+				}
+			} else {
+				// A carry lands on the one skip-views migrate step; a later
+				// ladder without one starts a block of its own.
+				steps, merges = applyPlainMigrate(vs.steps, *pm)
+			}
 		}
 		if !merges {
 			out, raw, carried, carriedFrom = append(out, vs), append(raw, vs.steps), append(carried, nil), append(carriedFrom, "")
 			runStart, runPrev, contained = "", vs.version, false
 			continue
 		}
-		if !sameSteps(raw[n-1], vs.steps) {
+		if !sameSteps(raw[n-1], rawNext) {
 			contained = true
 		}
 		// The block is labelled by its LATEST version — the header a
@@ -1874,10 +1911,14 @@ func collapseIdenticalChecklists(list []versionSteps) []versionSteps {
 		}
 		if pm != nil {
 			how += "; its plain migrate and the check after it are " + carriedFrom[n-1] + "'s, carried onto this release's ladder"
+			if len(pm.more) > 0 {
+				how = strings.Replace(how, "the check after it are", "the checks after it are", 1)
+				how = strings.Replace(how, "carried onto this release's ladder", "on one step", 1)
+			}
 		}
 		out[n-1].version = vs.version + " (also " + covers + ", " + how + ")"
 		out[n-1].steps = steps
-		raw[n-1], carried[n-1] = vs.steps, pm
+		raw[n-1], carried[n-1] = rawNext, pm
 		runPrev = vs.version
 	}
 	return out
@@ -2567,6 +2608,26 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // upgrade and the monthly update; repo_labor rows record their scc version;
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
+
+// v029337DeployChecklist — 0.29.337: GitLab events and approvals (collection integrity, the GitLab part). Project events are decoded from the feed's own fields (action_name, author, target_iid): none was ever stored. Approvals are their own table, pull_request_approvals, every approver with a time: they were reviews with id 0, one kept per merge request. The events filter no longer skips the rest of the last collection's day. Approvals count as reviews in contributions, retention and three of the 20 8Knot materialized views: a PLAIN migrate where those views are read.
+// One new table; two recorded data steps.
+var v029337SkipViewsBase = withStartNote(v029336DeployChecklist, "0.29.337: one new table (aveloxis_data.pull_request_approvals) and two data steps that run once; no configuration change. GitLab only, with one exception for both forges: a staged review that carries no platform id is not stored, and is counted in the collection's completion line (reviews_without_id). An approval is attributed to its contributor as it is written, and `aveloxis backfill-identities` covers the approvals table. GitLab issue and merge request events are stored for the first time (none ever was: the decoder read fields the response does not have), an incremental collection no longer skips the events of the rest of its last collection's day, and a merge (which GitLab's feed names `accepted`) is stored as `merged`. One new warning: gitlab.com serves about 10,000 entries of that feed in one listing (comments and pushes count); a collection that reaches the limit stops there and logs `GitLab's events feed serves no more than its offset limit in one listing, and this walk ended at it` with the repository and the oldest entry reached, so a very active project keeps only its most recent events and the older ones are not asked for again. GitLab approvals are stored in the new table, one row per approver with the time; they were stored as reviews with a platform id of 0, which kept one per merge request. The migrate removes those review rows, and the all-empty reviews a null GraphQL node left before 0.29.334, once. With or without the plain migrate, the 8Knot views that list actions gain GitLab rows from the newly stored events at their next refresh. The migrate also flags every GitLab repository that has been collected for one full collection, so its approvals and events are read: nothing to run, provided the migrate runs with every process stopped as these steps have it (a serve left running clears the flag of each repository it was collecting when it finishes it, and an older serve would collect the rest with the old code). A full collection reads every issue, merge request, comment and per-merge-request child again through the API; the other phases of a collection (the clone update, the analysis, the SBOM and the vulnerability scan) run as on any collection, and the flag adds nothing to them. Each repository takes it at its next scheduled collection: within one recollection interval, or that interval times collection.archived_recollect_multiplier for an archived repository; `aveloxis prioritize` with a URL brings one forward. To repeat one later, `aveloxis recollect` with the URL while that repository is not being collected. Until a repository has been collected again it shows no reviews. ")
+
+// v029337PlainMigrate is what 0.29.337's ladder adds to its skip-views base:
+// three 8Knot view definitions changed (a GitLab approval counts as an
+// approving review in them), and only a plain migrate applies a changed
+// definition.
+var v029337PlainMigrate = plainMigrate{
+	note:  "0.29.337: NOT --skip-views where the 8Knot views are read. This release changes the definition of three of the 20 8Knot materialized views (explorer_contributor_actions with its alias augur_new_contributors, explorer_contributor_recent_actions, explorer_cntrb_per_file): a GitLab approval counts in them as an approving review. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild (hours on a large database), so allow that time. Column names, types and order are unchanged. A deployment where nothing reads those views (8Knot is not connected) loses nothing else of THIS release by running `aveloxis migrate --skip-views` here instead: the three views keep their old definitions until a later plain migrate, and this release's check then prints 0. That choice is for this release's change alone: if this step also carries an earlier release's plain migrate (its note follows), the earlier note decides. ",
+	check: deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_contributor_actions', 'explorer_contributor_recent_actions', 'explorer_cntrb_per_file') AND definition LIKE '%pull_request_approvals%'"`, "0.29.337's check: prints 3 after the plain migrate: the three views count GitLab approvals. It prints 0 if you migrated with --skip-views because nothing reads the 8Knot views, and on a deployment that builds no 8Knot views (collection.materialized_views false); that is a choice, not a failure. Run it on each database you migrate. 0 after a PLAIN migrate on a deployment that builds the views means the view batch failed (it is one batch: all of it or none): read the migrate's log and run the plain migrate again before starting"},
+}
+
+// v029337DeployChecklist is the base with a PLAIN migrate and a check
+// (v029337PlainMigrate). The NEXT release builds on v029337SkipViewsBase,
+// not on this, so it does not inherit the rebuild; an accumulated range that
+// holds this release and later ones carries the plain migrate and its check
+// onto the later block (carriedPlainMigrates).
+var v029337DeployChecklist = withPlainMigrate(v029337SkipViewsBase, v029337PlainMigrate)
 
 // v029336DeployChecklist — 0.29.336: `aveloxis collect` exits 3 when a target failed (it returned nil whatever happened; 1 still means it could not run); the data test records a side whose collect exits 3 in its work dir and its report and goes on to the diff, and stops on any other failure as before; the dependency name inventory says, once per repository, how many manifests it could not read or parse.
 // No schema change; --skip-views.

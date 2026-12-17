@@ -1618,6 +1618,99 @@ func (s *PostgresStore) UpsertPRAssignees(ctx context.Context, prID, repoID int6
 	})
 }
 
+// ReplacePRApprovals replaces a merge request's CURRENT approvals with the
+// set the forge answered, in one transaction (0.29.337). The approvals
+// endpoint returns the whole current set, so an approval that is no longer
+// in it was withdrawn: the current rows are deleted and the answered ones
+// written. Withdrawn approvals are not kept as history yet; revoked_at and
+// the three-column key are there for when they are.
+//
+// Call it only with a set that was read in FULL, an empty one included
+// (every approval withdrawn): a partial set would delete approvals that
+// still stand. An approver named twice in one answer is written once.
+func (s *PostgresStore) ReplacePRApprovals(ctx context.Context, prID, repoID int64, approvals []model.PullRequestApproval) error {
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+
+		// The rows removed hand back the contributor each approver was
+		// stored with: the last of the three sources below.
+		removed, err := tx.Query(ctx, `
+			DELETE FROM aveloxis_data.pull_request_approvals
+			WHERE pull_request_id = $1 AND revoked_at IS NULL
+			RETURNING approver_platform_user_id, cntrb_id::text`, prID)
+		if err != nil {
+			return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+		}
+		known := map[int64]string{}
+		for removed.Next() {
+			var user int64
+			var cntrb *string
+			if err := removed.Scan(&user, &cntrb); err != nil {
+				removed.Close()
+				return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+			}
+			if cntrb != nil {
+				known[user] = *cntrb
+			}
+		}
+		removed.Close()
+		if err := removed.Err(); err != nil {
+			return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+		}
+		// Attribution is done as the row is written. The contributor is, in
+		// order: the one the caller resolved; the one the forge identity
+		// names (contributor_identities, unique on the repository's
+		// platform and the approver's numeric user id: the rule
+		// backfill-identities applies, assignmentBackfillUpdateSQL, spelled
+		// here as a scalar subquery because an INSERT has no join; the two
+		// are held together by TestApprovalsTakeTheirContributorFromTheForgeIdentity);
+		// the one this table already held for the same approver of the
+		// same merge request. The held one comes last because it is the
+		// stalest: a merge of two contributor rows moves the identity to
+		// the winner and leaves this row on the loser. An approver none of
+		// the three knows stays unattributed, and backfill-identities
+		// fills the row once an identity exists.
+		seen := make(map[int64]bool, len(approvals))
+		batch := &pgx.Batch{}
+		for _, a := range approvals {
+			// The approver's user id is the row's identity: an entry
+			// without one names nobody (SR-6), and one named twice in an
+			// answer is one approval (the unique key cannot arbitrate a
+			// NULL approved_at).
+			if a.ApproverPlatformUserID <= 0 || seen[a.ApproverPlatformUserID] {
+				continue
+			}
+			seen[a.ApproverPlatformUserID] = true
+			var held *string
+			if id, ok := known[a.ApproverPlatformUserID]; ok {
+				held = &id
+			}
+			batch.Queue(`
+				INSERT INTO aveloxis_data.pull_request_approvals
+					(pull_request_id, repo_id, cntrb_id, platform_id, approver_platform_user_id, approved_at, data_source)
+				VALUES ($1,$2,
+					COALESCE($3::uuid, (SELECT ci.cntrb_id
+					   FROM aveloxis_data.contributor_identities ci
+					   JOIN aveloxis_data.repos r ON r.platform_id = ci.platform_id
+					  WHERE r.repo_id = $2 AND ci.platform_user_id = $5),
+					  $8::uuid),
+					$4,$5,$6,$7)
+				ON CONFLICT (pull_request_id, approver_platform_user_id, approved_at) DO NOTHING`,
+				prID, repoID, a.ContributorID, int16(a.PlatformID), a.ApproverPlatformUserID, a.ApprovedAt, a.Origin.DataSource, held)
+		}
+		if batch.Len() > 0 {
+			if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+				return fmt.Errorf("writing the merge request's approvals: %w", err)
+			}
+		}
+		return tx.Commit(ctx)
+	})
+}
+
 func (s *PostgresStore) UpsertPRReviewers(ctx context.Context, prID, repoID int64, reviewers []model.PullRequestReviewer) error {
 	return s.withRetry(ctx, func(ctx context.Context) error {
 		batch := &pgx.Batch{}

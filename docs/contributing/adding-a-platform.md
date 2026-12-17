@@ -73,7 +73,7 @@ This is the complete list of files a new platform needs. Some are mandatory; som
    - `repos.go` — `FetchRepoInfo`, `FetchCloneStats` and `FetchTraffic` (stubbed; Bugzilla products don't have clone or traffic stats).
    - `issues.go` — `ListIssues`, `ListIssueLabels`, `ListIssueAssignees`, `FetchIssueByNumber`, plus the unified `ListIssuesAndPRs`.
    - `messages.go` — comment-related methods.
-   - `events.go` — `ListIssueEvents` from bug history.
+   - `events.go` — `ListRepoEvents` from bug history.
    - `users.go` — `ListContributors`, `EnrichContributor`, `SearchUserByEmail`.
    - `urlparse.go` — `ParseRepoURL` (parses a Bugzilla product URL).
    - `errors.go` — mapping Bugzilla error codes to `platform.Class*` classifications.
@@ -217,7 +217,7 @@ internal/platform/bugzilla/
 ├── repos.go            # FetchRepoInfo (Bugzilla product metadata)
 ├── issues.go           # ListIssues, ListIssueLabels, ListIssueAssignees, FetchIssueByNumber, ListIssuesAndPRs
 ├── messages.go         # ListIssueComments + the per-issue variants
-├── events.go           # ListIssueEvents from Bugzilla bug history
+├── events.go           # ListRepoEvents from Bugzilla bug history
 ├── prs_noop.go         # No-op implementations of every PR-related method
 ├── releases_noop.go    # No-op ListReleases
 ├── users.go            # ListContributors, EnrichContributor, SearchUserByEmail

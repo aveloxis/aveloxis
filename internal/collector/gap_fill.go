@@ -440,19 +440,7 @@ func (gf *GapFiller) fetchPRsForGap(ctx context.Context, repoID int64, owner, re
 		// failure point, even when err != nil.
 		out := make([]stagedPR, 0, len(batch))
 		for _, s := range batch {
-			out = append(out, stagedPR{
-				PR:        s.PR,
-				Labels:    s.Labels,
-				Assignees: s.Assignees,
-				Reviewers: s.Reviewers,
-				Reviews:   s.Reviews,
-				Commits:   s.Commits,
-				Files:     s.Files,
-				MetaHead:  s.MetaHead,
-				MetaBase:  s.MetaBase,
-				RepoHead:  s.RepoHead,
-				RepoBase:  s.RepoBase,
-			})
+			out = append(out, stagedPRFromBatch(s))
 		}
 		if err != nil {
 			if isOptionalEndpointSkip(err) {
@@ -500,6 +488,7 @@ func (gf *GapFiller) fetchPRsForGap(ctx context.Context, repoID int64, owner, re
 			envelope.Reviewers = listed
 		}
 		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", gf.client.ListPRReviews(ctx, owner, repo, num))
+		readPRApprovals(ctx, gf.client, &childFails, owner, repo, num, &envelope)
 		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", gf.client.ListPRCommits(ctx, owner, repo, num))
 		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", gf.client.ListPRFiles(ctx, owner, repo, num))
 		out = append(out, envelope)

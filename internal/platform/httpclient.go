@@ -401,6 +401,31 @@ func WithoutETag(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxKeyBypassETag{}, true)
 }
 
+// ctxKeyPageObserver carries WithPageObserver's function.
+type ctxKeyPageObserver struct{}
+
+// WithPageObserver has a paginated listing under ctx call observe with the
+// path of every page it read, before that page's items are handed on. It is
+// for a caller that must know how far a walk got and not only what it
+// yielded: a forge that stops offering a next page at an item offset ends
+// the walk exactly as a complete listing does (PageStartOffset; the GitLab
+// events feed, 0.29.337).
+func WithPageObserver(ctx context.Context, observe func(path string)) context.Context {
+	return context.WithValue(ctx, ctxKeyPageObserver{}, observe)
+}
+
+// PageStartOffset is the item offset a page request starts at: its page
+// number less one, times its page size, as parsePage reads them from the
+// path (the one reader of a listing path's page and size). -1 when the path
+// does not say: no page size, or a page that is not a number.
+func PageStartOffset(path string) int {
+	perPage, page, ok := parsePage(path)
+	if !ok {
+		return -1
+	}
+	return (page - 1) * perPage
+}
+
 func bypassETag(ctx context.Context) bool {
 	v, _ := ctx.Value(ctxKeyBypassETag{}).(bool)
 	return v
@@ -1379,6 +1404,9 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 				probedSize = 0
 			}
 
+			if observe, ok := ctx.Value(ctxKeyPageObserver{}).(func(string)); ok && observe != nil {
+				observe(currentPath)
+			}
 			for _, item := range page {
 				if !yield(item, nil) {
 					return

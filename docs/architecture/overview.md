@@ -43,7 +43,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
   │                                                     │
   │  ┌───────────────────┐  ┌────────────────────────┐ │
   │  │ aveloxis_data     │  │ aveloxis_ops           │ │
-  │  │ 120 tables        │  │ 62 tables              │ │
+  │  │ 121 tables        │  │ 62 tables              │ │
   │  │ 23 matviews       │  │ - collection_queue     │ │
   │  │ - repos           │  │ - staging (JSONB)      │ │
   │  │ - issues          │  │ - collection_status    │ │
@@ -71,7 +71,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
 
 Aveloxis uses four PostgreSQL schemas to separate collected data, ScanCode results, operational state, and Augur compatibility.
 
-### `aveloxis_data` (120 tables + 23 materialized views)
+### `aveloxis_data` (121 tables + 23 materialized views)
 
 All collected open source community health data:
 
@@ -80,7 +80,7 @@ All collected open source community health data:
 | Core | 4 | `repos`, `repo_groups`, `platforms`, `repo_groups_list_serve` |
 | Contributors | 6 | `contributors`, `contributor_identities`, `contributors_aliases`, `contributor_affiliations`, `contributor_repo`, `unresolved_commit_emails` |
 | Issues | 5 | `issues`, `issue_labels`, `issue_assignees`, `issue_events`, `issue_message_ref` |
-| Pull Requests | 12 | `pull_requests`, `pull_request_labels`, `pull_request_assignees`, `pull_request_reviewers`, `pull_request_reviews`, `pull_request_commits`, `pull_request_files`, `pull_request_events`, `pull_request_meta`, `pull_request_repo`, `pull_request_message_ref`, `pull_request_review_message_ref` |
+| Pull Requests | 13 | `pull_requests`, `pull_request_labels`, `pull_request_assignees`, `pull_request_reviewers`, `pull_request_reviews`, `pull_request_approvals`, `pull_request_commits`, `pull_request_files`, `pull_request_events`, `pull_request_meta`, `pull_request_repo`, `pull_request_message_ref`, `pull_request_review_message_ref` |
 | Messages | 3 | `messages`, `review_comments`, `pull_request_teams` |
 | Commits | 3 | `commits`, `commit_parents`, `commit_messages` |
 | Releases | 1 | `releases` |
@@ -247,7 +247,7 @@ aveloxis/
       postgres.go         # All upsert methods
       staging.go          # JSONB staging writer and processor
       migrate.go          # Schema migration
-      schema.sql          # Full DDL (186 tables)
+      schema.sql          # Full DDL (187 tables)
       matviews.sql        # the 20 8Knot materialized views (the three supply-chain views are built from supply_chain_views.go)
       contributors.go     # Contributor resolver with cache
       affiliations.go     # Email domain -> org resolver

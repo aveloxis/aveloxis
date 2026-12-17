@@ -378,7 +378,6 @@ internal/collector/stage_flush_test.go internal/db/staging.go
 internal/collector/staged_case_heal_test.go internal/collector/staged.go
 internal/collector/staged_events_single_pass_test.go internal/collector/staged.go
 internal/collector/staged_events_single_pass_test.go internal/platform/github/client.go
-internal/collector/staged_events_single_pass_test.go internal/platform/gitlab/client.go
 internal/collector/staged_events_single_pass_test.go internal/platform/platform.go
 internal/collector/threading_mode_test.go internal/collector/staged.go
 internal/collector/threading_mode_test.go internal/config/config.go

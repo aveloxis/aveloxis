@@ -97,6 +97,15 @@ jobs:
           # a key with at least the Reporter role (and read_api), so
           # the canary skips, visibly, on a 403 or 404.
           go test ./internal/platform/gitlab/ -run TestLiveGitLabProjectStatisticsContract -count=1 -v
+          # 0.29.337 — GitLab's project events feed and approvals answer,
+          # with no token (a public project's are readable without one):
+          # the fields and names the reader stores, the feed's offset
+          # limit, the approved_by list. The events decoder read fields
+          # the feed does not have for as long as it existed, behind
+          # tests that served made-up bodies; only this sees the live
+          # shape. A rate limit or an outage fails it with a message
+          # that says so.
+          go test ./internal/platform/gitlab/ -run TestLiveGitLabEventsAndApprovalsShape -count=1 -v
           # v0.29.145 — the REST fallback's watcher count (0.29.143 read
           # it from subscribers_count; watchers_count is the star count).
           # The canary has existed since 0.29.143 and was never

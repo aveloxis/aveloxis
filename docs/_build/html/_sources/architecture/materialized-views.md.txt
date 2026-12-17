@@ -115,7 +115,7 @@ The `action` column takes one of these values:
 - `pull_request_closed` — closed a PR without merging
 - `pull_request_merged` — closed a PR by merging it
 - `pull_request_comment` — wrote a comment on a PR
-- `pull_request_review_<state>` — submitted a PR review (state = `approved` / `changes_requested` / `commented`)
+- `pull_request_review_<state>` — submitted a PR review (state as stored, in upper case: `APPROVED` / `CHANGES_REQUESTED` / `COMMENTED`). A GitLab merge request approval that still stands is listed as `pull_request_review_APPROVED`: GitLab has no review object, and its approvals are stored in `pull_request_approvals`.
 
 The `rank` column numbers the actions for each (contributor, repo) pair from most-recent-first: rank=1 is the contributor's most recent action on that repo, rank=2 the next most recent, and so on.
 
@@ -154,7 +154,7 @@ The name is misleading inherited Augur terminology — "new contributors" sugges
 
 ### `explorer_cntrb_per_file`
 
-**One row per (repo, file path)** with two CSV-string columns aggregating who's touched the file. Columns: `repo_id`, `file_path`, `cntrb_ids` (CSV of PR-author cntrb_ids who modified the file), `reviewer_ids` (CSV of cntrb_ids who reviewed PRs modifying the file).
+**One row per (repo, file path)** with two CSV-string columns aggregating who's touched the file. Columns: `repo_id`, `file_path`, `cntrb_ids` (CSV of PR-author cntrb_ids who modified the file), `reviewer_ids` (CSV of cntrb_ids who reviewed PRs modifying the file, or on GitLab approved the merge request with an approval that still stands).
 
 **What the table tells you**: for every file in every tracked repo, who's authored a change to it via a PR and who's reviewed those PRs. Roughly an "ownership map" at the file level.
 

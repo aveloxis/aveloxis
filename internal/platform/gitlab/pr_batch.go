@@ -89,17 +89,17 @@ func (c *Client) fetchOnePRWithChildren(ctx context.Context, owner, repo string,
 	staged.Assignees = mrAssignees(raw)
 	staged.Reviewers = mrReviewers(raw)
 
-	// Reviews, commits, and files are distinct endpoints; skip-class
-	// errors leave the slice empty (parity with the GitHub path's "no
-	// children rather than fail").
-	for rv, err := range c.ListPRReviews(ctx, owner, repo, number) {
-		if err != nil {
-			if platform.ClassifyError(err) == platform.ClassSkip {
-				break
-			}
-			return nil, fmt.Errorf("reviews: %w", err)
-		}
-		staged.Reviews = append(staged.Reviews, rv)
+	// No reviews: GitLab has no review object (ListPRReviews yields
+	// nothing). Approvals, commits and files are distinct endpoints.
+
+	// Approvals: the whole current set, or nothing. A skip-class answer
+	// leaves the stored approvals alone (ApprovalsRead stays false).
+	approvals, err := c.ListPRApprovals(ctx, owner, repo, number)
+	switch {
+	case err == nil:
+		staged.Approvals, staged.ApprovalsRead = approvals, true
+	case platform.ClassifyError(err) != platform.ClassSkip:
+		return nil, fmt.Errorf("approvals: %w", err)
 	}
 
 	for cm, err := range c.ListPRCommits(ctx, owner, repo, number) {

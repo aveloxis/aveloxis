@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.336 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.337 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=af92ccd5"></script>
+      <script src="../_static/documentation_options.js?v=0bea48cc"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -838,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -1672,6 +1673,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -2528,9 +2530,9 @@ are left as they are.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate
 </pre></div>
 </div>
-<p>Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the three supply-chain views:</p>
+<p>Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the three supply-chain views:</p>
 <ul class="simple">
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (120 tables + 23 materialized views) – all collected data</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (121 tables + 23 materialized views) – all collected data</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code></strong> (62 tables) – operational state</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code></strong> (4 tables) – scancode per-file license/copyright results</p></li>
 </ul>
@@ -2559,6 +2561,13 @@ audit found <code class="docutils literal notranslate"><span class="pre">cntrb_i
 <code class="docutils literal notranslate"><span class="pre">pull_request_assignees</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviewers</span></code>, and
 <code class="docutils literal notranslate"><span class="pre">pull_request_meta</span></code>, and <code class="docutils literal notranslate"><span class="pre">issues.closed_by_id</span></code> at 0.015% — while the
 raw identity material (platform user ids) was stored at ~100%.</p>
+<p>Since 0.29.337 the first phase also covers GitLab’s merge request approvals
+(<code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code>). An approval is attributed as it is written: by the
+contributor the collection resolved, else by the forge identity of the
+approver’s numeric user id on the repository’s platform
+(<code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code>), else by the contributor the row already had for
+that approver. This command fills an approval whose identity
+arrived only afterwards.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--dry-run<span class="w">          </span><span class="c1"># candidate counts, no writes</span>
 aveloxis<span class="w"> </span>backfill-identities<span class="w">                    </span><span class="c1"># all phases</span>
 aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">1</span><span class="w">          </span><span class="c1"># assignment joins + pr_meta owners + pr_repo owners (SQL only)</span>
@@ -3196,7 +3205,7 @@ the two collections run against a live repo minutes apart.</p></li>
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">shadow-diff</span></code><a class="headerlink" href="#aveloxis-shadow-diff" title="Link to this heading"></a></h2>
 <p>Semantic equivalence diff of issue/PR collection between two databases
 (the harness behind the REST → GraphQL refactor’s per-phase validation).
-Compares issues, PRs, labels, assignees, reviewers, reviews, commits,
+Compares issues, PRs, labels, assignees, reviewers, reviews, approvals, commits,
 files, messages, and bridge tables by platform-stable keys.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>shadow-diff<span class="w"> </span>--rest-dsn<span class="w"> </span>postgres://.../aveloxis_shadow_rest<span class="w"> </span><span class="se">\</span>
 <span class="w">                     </span>--graphql-dsn<span class="w"> </span>postgres://.../aveloxis_shadow_graphql
@@ -4058,7 +4067,7 @@ says everything the one before it does: since 0.29.207 a release that only prepe
 to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
 plain one, or replaces a step it supersedes. A block lists the checks to run before
 the stop step first, and a plain migrate an earlier release needs is carried onto the
-later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+later block with its check, unless a later release in the range lifts it (two releases in a range that each need a plain migrate share the one migrate step, the newer release’s note and check first). When more than one release has steps, a
 header comes first: run the checks each block lists before its stop step (they read
 the running release’s database), then <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">all</span></code>, the migrate and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span> <span class="pre">all</span></code> <strong>once</strong>, not once per block — the migrate is the strongest any block
 asks for (a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> if any block needs one and no later

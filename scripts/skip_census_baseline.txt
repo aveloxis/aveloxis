@@ -37,6 +37,9 @@ internal/platform/github TestLiveGraphQLListingAndPRBatchParityFields
 internal/platform/github TestLiveRESTRepoInfoReadsSubscribers
 internal/platform/github TestLiveRootTreeAcceptsHEAD
 internal/platform/github TestSearchCommitByAuthorEmailLive
+# 0.29.337 (approved by the operator, 2026-12-17): the events feed's fields and names, its offset
+# limit and the approvals answer, read from gitlab.com with no token; needs AVELOXIS_TEST_NETWORK=1.
+internal/platform/gitlab TestLiveGitLabEventsAndApprovalsShape
 internal/platform/gitlab TestLiveGitLabProjectStatisticsContract
 internal/platform/gitlab TestLiveGitLabRepoInfoForGitLabRunner
 #

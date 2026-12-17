@@ -48,7 +48,7 @@ import (
 // are deliberately NOT audited — no writer is their documented state.
 var auditedTables = []string{
 	"repos", "repo_info", "issues", "pull_requests", "messages",
-	"pull_request_reviews", "review_comments", "issue_events",
+	"pull_request_reviews", "pull_request_approvals", "review_comments", "issue_events",
 	"pull_request_events", "releases", "contributors", "commits",
 	"pull_request_meta", "pull_request_repo", "pull_request_commits",
 	"pull_request_files", "repo_deps_libyear", "repo_dependencies",
@@ -69,6 +69,7 @@ var auditedTables = []string{
 // list IS the documentation contract (mirrored in
 // docs/architecture/column-mapping.md "Known-empty columns").
 var documentedEmpty = map[string]string{
+	"pull_request_approvals.revoked_at":        "0.29.337: reserved for keeping withdrawn approvals as history; a current approval has NULL and nothing writes a withdrawal yet (a replace removes the row)",
 	"contributors_aliases.cntrb_last_modified": "DEFAULT NOW() at insert; alias rows are insert-only (ON CONFLICT keeps or repoints, never edits in place), so no refresh writer exists by design",
 	"jira_identities.first_seen":               "DEFAULT NOW() at first insert and deliberately never refreshed — it records the FIRST observation; last_seen is the refreshed twin",
 	"issues.pull_request":                      "Augur-legacy: aveloxis stores PRs in their own table; the column is structurally always NULL",

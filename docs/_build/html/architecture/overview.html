@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Architecture Overview &mdash; Aveloxis 0.29.336 documentation</title>
+  <title>Architecture Overview &mdash; Aveloxis 0.29.337 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=af92ccd5"></script>
+      <script src="../_static/documentation_options.js?v=0bea48cc"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -838,7 +839,7 @@
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -1672,6 +1673,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -1968,7 +1970,7 @@
   │                                                     │
   │  ┌───────────────────┐  ┌────────────────────────┐ │
   │  │ aveloxis_data     │  │ aveloxis_ops           │ │
-  │  │ 120 tables        │  │ 62 tables              │ │
+  │  │ 121 tables        │  │ 62 tables              │ │
   │  │ 23 matviews       │  │ - collection_queue     │ │
   │  │ - repos           │  │ - staging (JSONB)      │ │
   │  │ - issues          │  │ - collection_status    │ │
@@ -1995,8 +1997,8 @@
 <section id="four-schemas">
 <h2>Four schemas<a class="headerlink" href="#four-schemas" title="Link to this heading"></a></h2>
 <p>Aveloxis uses four PostgreSQL schemas to separate collected data, ScanCode results, operational state, and Augur compatibility.</p>
-<section id="aveloxis-data-120-tables-23-materialized-views">
-<h3><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)<a class="headerlink" href="#aveloxis-data-120-tables-23-materialized-views" title="Link to this heading"></a></h3>
+<section id="aveloxis-data-121-tables-23-materialized-views">
+<h3><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)<a class="headerlink" href="#aveloxis-data-121-tables-23-materialized-views" title="Link to this heading"></a></h3>
 <p>All collected open source community health data:</p>
 <table class="docutils align-default">
 <thead>
@@ -2019,8 +2021,8 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">issues</span></code>, <code class="docutils literal notranslate"><span class="pre">issue_labels</span></code>, <code class="docutils literal notranslate"><span class="pre">issue_assignees</span></code>, <code class="docutils literal notranslate"><span class="pre">issue_events</span></code>, <code class="docutils literal notranslate"><span class="pre">issue_message_ref</span></code></p></td>
 </tr>
 <tr class="row-odd"><td><p>Pull Requests</p></td>
-<td><p>12</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">pull_requests</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_labels</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_assignees</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviewers</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_commits</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_files</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_events</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_meta</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_repo</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_message_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_review_message_ref</span></code></p></td>
+<td><p>13</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pull_requests</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_labels</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_assignees</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviewers</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_commits</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_files</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_events</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_meta</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_repo</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_message_ref</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_review_message_ref</span></code></p></td>
 </tr>
 <tr class="row-even"><td><p>Messages</p></td>
 <td><p>3</p></td>
@@ -2262,7 +2264,7 @@ Done -&gt; repo re-queued with new due time
       <span class="n">postgres</span><span class="o">.</span><span class="n">go</span>         <span class="c1"># All upsert methods</span>
       <span class="n">staging</span><span class="o">.</span><span class="n">go</span>          <span class="c1"># JSONB staging writer and processor</span>
       <span class="n">migrate</span><span class="o">.</span><span class="n">go</span>          <span class="c1"># Schema migration</span>
-      <span class="n">schema</span><span class="o">.</span><span class="n">sql</span>          <span class="c1"># Full DDL (186 tables)</span>
+      <span class="n">schema</span><span class="o">.</span><span class="n">sql</span>          <span class="c1"># Full DDL (187 tables)</span>
       <span class="n">matviews</span><span class="o">.</span><span class="n">sql</span>        <span class="c1"># the 20 8Knot materialized views (the three supply-chain views are built from supply_chain_views.go)</span>
       <span class="n">contributors</span><span class="o">.</span><span class="n">go</span>     <span class="c1"># Contributor resolver with cache</span>
       <span class="n">affiliations</span><span class="o">.</span><span class="n">go</span>     <span class="c1"># Email domain -&gt; org resolver</span>

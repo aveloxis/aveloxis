@@ -22,6 +22,7 @@ platform.Client
   |     |-- ListPullRequests
   |     |-- ListPRLabels, ListPRAssignees, ListPRReviewers
   |     |-- ListPRReviews, ListPRCommits, ListPRFiles
+  |     |-- (optional) PRApprovalLister: ListPRApprovals, GitLab only
   |     |-- FetchPRMeta
   |-- EventCollector
   |     |-- ListRepoEvents
@@ -213,11 +214,13 @@ The `HTTPClient`, `KeyPool`, and pagination engine are reusable across all platf
 
 ## GitHub vs GitLab data gaps
 
-All `platform.Client` interface methods are implemented for both platforms. The following data discrepancies exist due to GitLab API limitations:
+All `platform.Client` interface methods are implemented for both platforms. The following data discrepancies exist, most of them due to GitLab API limitations and some because a GitLab source is not collected yet (the row says which):
 
 | Data | GitHub | GitLab | Impact |
 |---|---|---|---|
-| Community profile files | GraphQL file detection (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY) | Not yet implemented (closable via `/repository/tree`) | `repo_info` community fields empty for GitLab |
+| Issue and pull request events | `/issues/events`: every timeline event | The project events feed, read once: opened, closed, merged (the feed names it `accepted`) and approved. No label, assignee or milestone events (GitLab keeps those as per-item resource events, which are not collected yet); a reopen is named `opened`. About 10,000 feed entries per listing | `issue_events` and `pull_request_events` hold fewer kinds for GitLab, and only the most recent events of a very active project after its first collection (a WARN says when the limit was reached) |
+| Reviews and approvals | Reviews, in `pull_request_reviews` | No review object: `ListPRReviews` yields nothing. Approvals come from `/merge_requests/:iid/approvals` through the optional `PRApprovalLister` interface | `pull_request_reviews` is empty for GitLab; `pull_request_approvals` holds one row per approver, counted as an approving review by the contribution and retention queries and the 8Knot views |
+| Community profile files | GraphQL file detection (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY) | `/repository/tree` file detection | Full parity |
 | Watcher count | `watchers.totalCount` via GraphQL | No public API | `repo_info.watcher_count` is 0 for GitLab |
 | Clone stats | `/traffic/clones` | Daily HTTP clone and pull counts for the last 30 days through `GET /projects/:id/statistics` (at least the Reporter role), no unique counts | `repo_clones.unique_clones` is NULL for GitLab |
 | Traffic (views, top paths and referrers, 14-day and weekly uniques) | `/traffic/views` (daily and weekly), `/traffic/clones?per=week`, `/traffic/popular/paths`, `/traffic/popular/referrers` (push access, or "Administration" read for a fine-grained token) | No API for page views, popular paths, referrers or unique visitors and cloners | `FetchTraffic` returns nil without a request; `repo_views`, `repo_traffic_paths`, `repo_traffic_referrers`, `repo_traffic_windows` and `repo_traffic_weeks` empty for GitLab |

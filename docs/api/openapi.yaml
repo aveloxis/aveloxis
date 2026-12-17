@@ -769,7 +769,8 @@ paths:
       description: |
         A contribution is a commit authored, an issue opened or closed, an
         issue or pull-request event, a pull request opened, a review
-        submitted, or any comment. Commits whose author was never resolved
+        submitted (on GitLab, a merge request approval that still stands),
+        or any comment. Commits whose author was never resolved
         to a contributor are not counted. The window starts two years before
         the Monday (UTC) that starts the current week by default; an omitted
         `until` ends it at the latest plausible commit time (UTC midnight two
@@ -7971,7 +7972,7 @@ components:
           description: Pull requests opened.
         reviews:
           type: integer
-          description: Reviews submitted.
+          description: Reviews submitted, and on GitLab the merge request approvals that still stand.
         comments:
           type: integer
           description: Issue, pull-request and inline review comments.

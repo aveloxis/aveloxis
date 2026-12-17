@@ -39,23 +39,25 @@ func TestSinceIsSentInUTC(t *testing.T) {
 
 	for range client.ListIssues(context.Background(), "g", "p", since) {
 	}
-	for range client.ListIssueEvents(context.Background(), "g", "p", since) {
+	for range client.ListRepoEvents(context.Background(), "g", "p", since) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
 	if got := seen["updated_after"]; got != "2026-03-01T20:00:00Z" {
 		t.Errorf("updated_after = %q, want the UTC instant 2026-03-01T20:00:00Z", got)
 	}
-	if got := seen["after"]; got != "2026-03-01" {
-		t.Errorf("after = %q, want the UTC day 2026-03-01", got)
+	// The events feed's `after` excludes the day it names, in the server's
+	// zone, so two days before since's UTC day is asked for (0.29.337).
+	if got := seen["after"]; got != "2026-02-27" {
+		t.Errorf("after = %q, want 2026-02-27: two days before since's UTC day (2026-03-01)", got)
 	}
 }
 
 // The class: no since is formatted into a request without .UTC(). Counts the
 // sites it examined in both forge clients.
 func TestNoSinceIsFormattedInItsLocalZone(t *testing.T) {
-	format := regexp.MustCompile(`since(\.UTC\(\))?\.Format\(`)
-	for dir, want := range map[string]int{"internal/platform/gitlab": 7, "internal/platform/github": 4} {
+	format := regexp.MustCompile(`since(\.UTC\(\))?(?:\.AddDate\([^)]*\))?\.Format\(`)
+	for dir, want := range map[string]int{"internal/platform/gitlab": 6, "internal/platform/github": 4} {
 		sites := format.FindAllStringSubmatch(srctest.StripGoComments(srctest.PackageSource(t, dir, 5)), -1)
 		if len(sites) != want {
 			t.Errorf("%s: %d since.Format sites, the reviewed count is %d", dir, len(sites), want)

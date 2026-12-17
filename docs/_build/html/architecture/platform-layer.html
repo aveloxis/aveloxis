@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Platform Abstraction Layer &mdash; Aveloxis 0.29.336 documentation</title>
+  <title>Platform Abstraction Layer &mdash; Aveloxis 0.29.337 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=af92ccd5"></script>
+      <script src="../_static/documentation_options.js?v=0bea48cc"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -838,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -1672,6 +1673,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -1947,6 +1949,7 @@
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPullRequests</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPRLabels</span><span class="p">,</span> <span class="n">ListPRAssignees</span><span class="p">,</span> <span class="n">ListPRReviewers</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPRReviews</span><span class="p">,</span> <span class="n">ListPRCommits</span><span class="p">,</span> <span class="n">ListPRFiles</span>
+  <span class="o">|</span>     <span class="o">|--</span> <span class="p">(</span><span class="n">optional</span><span class="p">)</span> <span class="n">PRApprovalLister</span><span class="p">:</span> <span class="n">ListPRApprovals</span><span class="p">,</span> <span class="n">GitLab</span> <span class="n">only</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">FetchPRMeta</span>
   <span class="o">|--</span> <span class="n">EventCollector</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListRepoEvents</span>
@@ -2168,7 +2171,7 @@ the first response.</p>
 </section>
 <section id="github-vs-gitlab-data-gaps">
 <h2>GitHub vs GitLab data gaps<a class="headerlink" href="#github-vs-gitlab-data-gaps" title="Link to this heading"></a></h2>
-<p>All <code class="docutils literal notranslate"><span class="pre">platform.Client</span></code> interface methods are implemented for both platforms. The following data discrepancies exist due to GitLab API limitations:</p>
+<p>All <code class="docutils literal notranslate"><span class="pre">platform.Client</span></code> interface methods are implemented for both platforms. The following data discrepancies exist, most of them due to GitLab API limitations and some because a GitLab source is not collected yet (the row says which):</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Data</p></th>
@@ -2178,10 +2181,20 @@ the first response.</p>
 </tr>
 </thead>
 <tbody>
+<tr class="row-even"><td><p>Issue and pull request events</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>: every timeline event</p></td>
+<td><p>The project events feed, read once: opened, closed, merged (the feed names it <code class="docutils literal notranslate"><span class="pre">accepted</span></code>) and approved. No label, assignee or milestone events (GitLab keeps those as per-item resource events, which are not collected yet); a reopen is named <code class="docutils literal notranslate"><span class="pre">opened</span></code>. About 10,000 feed entries per listing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">issue_events</span></code> and <code class="docutils literal notranslate"><span class="pre">pull_request_events</span></code> hold fewer kinds for GitLab, and only the most recent events of a very active project after its first collection (a WARN says when the limit was reached)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Reviews and approvals</p></td>
+<td><p>Reviews, in <code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code></p></td>
+<td><p>No review object: <code class="docutils literal notranslate"><span class="pre">ListPRReviews</span></code> yields nothing. Approvals come from <code class="docutils literal notranslate"><span class="pre">/merge_requests/:iid/approvals</span></code> through the optional <code class="docutils literal notranslate"><span class="pre">PRApprovalLister</span></code> interface</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code> is empty for GitLab; <code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code> holds one row per approver, counted as an approving review by the contribution and retention queries and the 8Knot views</p></td>
+</tr>
 <tr class="row-even"><td><p>Community profile files</p></td>
 <td><p>GraphQL file detection (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY)</p></td>
-<td><p>Not yet implemented (closable via <code class="docutils literal notranslate"><span class="pre">/repository/tree</span></code>)</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">repo_info</span></code> community fields empty for GitLab</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/repository/tree</span></code> file detection</p></td>
+<td><p>Full parity</p></td>
 </tr>
 <tr class="row-odd"><td><p>Watcher count</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">watchers.totalCount</span></code> via GraphQL</p></td>

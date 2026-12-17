@@ -885,6 +885,28 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.pull_request_reviewers (
     UNIQUE (pull_request_id, platform_reviewer_id)
 );
 
+-- An approval of a merge request, where the forge has approving as its own
+-- act (GitLab). 0.29.337: GitLab's approvals were stored as reviews with a
+-- platform id of 0 (an approval has none), so the reviews table's unique key
+-- kept one per merge request. One row per approval; current approvals have
+-- revoked_at NULL, and a later release can keep withdrawn ones as history
+-- without changing a column or the key.
+CREATE TABLE IF NOT EXISTS aveloxis_data.pull_request_approvals (
+    pr_approval_id   BIGSERIAL PRIMARY KEY,
+    pull_request_id  BIGINT NOT NULL REFERENCES aveloxis_data.pull_requests(pull_request_id) ON UPDATE CASCADE ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
+    repo_id          BIGINT NOT NULL REFERENCES aveloxis_data.repos(repo_id) ON UPDATE CASCADE ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
+    cntrb_id         UUID REFERENCES aveloxis_data.contributors(cntrb_id) ON UPDATE CASCADE ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
+    platform_id      SMALLINT NOT NULL REFERENCES aveloxis_data.platforms(platform_id) DEFERRABLE INITIALLY DEFERRED,
+    approver_platform_user_id BIGINT NOT NULL,
+    approved_at      TIMESTAMPTZ,
+    revoked_at       TIMESTAMPTZ,
+    tool_source      TEXT DEFAULT 'aveloxis',
+    tool_version     TEXT DEFAULT '',
+    data_source      TEXT DEFAULT '',
+    data_collection_date TIMESTAMPTZ DEFAULT NOW(),
+    UNIQUE (pull_request_id, approver_platform_user_id, approved_at)
+);
+
 CREATE TABLE IF NOT EXISTS aveloxis_data.pull_request_reviews (
     pr_review_id     BIGSERIAL PRIMARY KEY,
     pull_request_id  BIGINT NOT NULL REFERENCES aveloxis_data.pull_requests(pull_request_id) ON UPDATE CASCADE ON DELETE RESTRICT DEFERRABLE INITIALLY DEFERRED,
@@ -3833,6 +3855,9 @@ CREATE INDEX IF NOT EXISTS idx_pull_request_message_ref_repo_id ON aveloxis_data
 CREATE INDEX IF NOT EXISTS idx_pull_request_meta_repo_id ON aveloxis_data.pull_request_meta (repo_id);
 CREATE INDEX IF NOT EXISTS idx_pull_request_review_message_ref_repo_id ON aveloxis_data.pull_request_review_message_ref (repo_id);
 CREATE INDEX IF NOT EXISTS idx_pull_request_reviewers_repo_id ON aveloxis_data.pull_request_reviewers (repo_id);
+-- 0.29.337: a table born in this release, so its FK indexes are built here on an empty table (SR-2's CONCURRENTLY rule is for tables that already hold a fleet's rows).
+CREATE INDEX IF NOT EXISTS idx_pull_request_approvals_repo_id ON aveloxis_data.pull_request_approvals (repo_id);
+CREATE INDEX IF NOT EXISTS idx_pull_request_approvals_cntrb_id ON aveloxis_data.pull_request_approvals (cntrb_id);
 CREATE INDEX IF NOT EXISTS idx_pull_request_reviews_repo_id ON aveloxis_data.pull_request_reviews (repo_id);
 CREATE INDEX IF NOT EXISTS idx_repo_badging_repo_id ON aveloxis_data.repo_badging (repo_id);
 CREATE INDEX IF NOT EXISTS idx_repo_clones_repo_id ON aveloxis_data.repo_clones (repo_id);

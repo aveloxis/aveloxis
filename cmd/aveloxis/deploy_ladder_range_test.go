@@ -82,6 +82,60 @@ func TestARangeAcrossAPlainMigratePrintsOneMigrate(t *testing.T) {
 	}
 }
 
+// A range that holds TWO releases with a plain migrate of their own
+// (0.29.291 and 0.29.337) printed two blocks, the second repeating the
+// first, with 0.29.291's check in the earlier block only. It is one block:
+// one plain migrate step that opens with both notes, both checks after it;
+// and a later release built on 0.29.337's skip-views base lands on the same
+// block.
+func TestARangeAcrossTwoPlainMigratesPrintsOneBlock(t *testing.T) {
+	list := deployStepsFrom("0.29.290", false, "0.29.337")
+	srctest.MinCount(t, "releases with steps after 0.29.290 up to 0.29.337", len(list), 40)
+	later := versionSteps{version: "9.9.9", steps: withStartNote(v029337SkipViewsBase, "9.9.9: a later release, for the test.")}
+	for name, in := range map[string][]versionSteps{"up to 0.29.337": list, "with a later release": append(append([]versionSteps{}, list...), later)} {
+		blocks := collapseIdenticalChecklists(in)
+		if len(blocks) != 1 {
+			t.Fatalf("%s: %d blocks, want 1: %q", name, len(blocks), versions(blocks))
+		}
+		if !strings.Contains(blocks[0].version, "0.29.291") || !strings.Contains(blocks[0].version, "0.29.337") || !strings.Contains(blocks[0].version, "on one step") {
+			t.Errorf("%s: label = %q; want both plain migrates named, on one step", name, blocks[0].version)
+		}
+		steps := blocks[0].steps
+		m := -1
+		for i, st := range steps {
+			if _, ok := migrateStepOf([]deployStep{st}); ok {
+				if m >= 0 {
+					t.Fatalf("%s: more than one migrate step in the block", name)
+				}
+				m = i
+			}
+		}
+		if m < 0 || steps[m].cmd != plainMigrateCmd {
+			t.Fatalf("%s: the block's migrate step is not the plain migrate", name)
+		}
+		if !strings.HasPrefix(steps[m].desc, v029337PlainMigrate.note+v029291PlainMigrate.note) {
+			t.Errorf("%s: the migrate step opens %.90q; want 0.29.337's note, then 0.29.291's", name, steps[m].desc)
+		}
+		if m+2 >= len(steps) || steps[m+1] != v029337PlainMigrate.check || steps[m+2] != v029291PlainMigrate.check {
+			t.Errorf("%s: both checks must follow the plain migrate, the newer release's first", name)
+		}
+		if name != "up to 0.29.337" {
+			found := false
+			for _, st := range steps {
+				found = found || strings.Contains(st.desc, "9.9.9: a later release")
+			}
+			if !found {
+				t.Errorf("%s: the later release's note is not in the block", name)
+			}
+		}
+		for _, st := range steps {
+			if st.cmd == skipViewsMigrate {
+				t.Errorf("%s: a step tells the operator to run --skip-views in a range that needs the plain migrate", name)
+			}
+		}
+	}
+}
+
 // The pre-deploy checks of 0.29.284, 0.29.289, 0.29.296 and 0.29.310 were
 // prose in the upgrade notes (or the ladder said "run the queries in the
 // upgrade note"). They are numbered steps before the stop, oldest first,

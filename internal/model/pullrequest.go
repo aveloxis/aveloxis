@@ -87,6 +87,24 @@ type PullRequestReview struct {
 	Origin            DataOrigin
 }
 
+// PullRequestApproval is one approval of a merge request, on a forge where
+// approving is its own act and not a review (GitLab: the entries of
+// `approved_by`, which carry a user and a time and no id of their own).
+// GitHub's approvals are reviews and are not stored here.
+type PullRequestApproval struct {
+	ID            int64
+	PRID          int64
+	RepoID        int64
+	ContributorID *string
+	ApproverRef   UserRef // identity as delivered by the API; input to resolution
+	PlatformID    Platform
+	// ApproverPlatformUserID is the approver's numeric user id on the forge:
+	// with the merge request and the time, what makes an approval one row.
+	ApproverPlatformUserID int64
+	ApprovedAt             *time.Time // nil when the forge gives no time
+	Origin                 DataOrigin
+}
+
 // PullRequestMeta holds head or base branch metadata for a PR/MR.
 type PullRequestMeta struct {
 	ID         int64

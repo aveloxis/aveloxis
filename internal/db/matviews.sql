@@ -296,6 +296,23 @@ SELECT a.id AS cntrb_id,
 
         UNION ALL
 
+        -- merge request approvals, on a forge where approving is its own
+        -- act and not a review (GitLab; 0.29.337). Counted as an approving
+        -- review, so a GitLab project's reviewers are not missing here.
+        SELECT pull_request_approvals.cntrb_id AS id,
+               pull_request_approvals.approved_at AS created_at,
+               pull_requests.repo_id,
+               'pull_request_review_APPROVED'::text AS action,
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
+          FROM aveloxis_data.pull_requests,
+               (aveloxis_data.pull_request_approvals
+                LEFT JOIN aveloxis_data.contributors
+                  ON contributors.cntrb_id = pull_request_approvals.cntrb_id)
+         WHERE pull_requests.pull_request_id = pull_request_approvals.pull_request_id
+           AND pull_request_approvals.revoked_at IS NULL
+
+        UNION ALL
+
         -- pull requests opened
         SELECT pull_requests.author_id AS id,
                pull_requests.created_at AS created_at,
@@ -1022,6 +1039,21 @@ SELECT a.id AS cntrb_id,
 
         UNION ALL
 
+        -- merge request approvals (recent 13 months): GitLab's approvals,
+        -- counted as approving reviews (0.29.337)
+        SELECT pa.cntrb_id AS id,
+               pa.approved_at AS created_at,
+               pr.repo_id,
+               'pull_request_review_APPROVED'::text AS action,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
+          FROM aveloxis_data.pull_requests pr
+          JOIN aveloxis_data.pull_request_approvals pa ON pa.pull_request_id = pr.pull_request_id
+          LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = pa.cntrb_id
+         WHERE pa.revoked_at IS NULL
+           AND pa.approved_at >= now() - interval '13 months'
+
+        UNION ALL
+
         -- pull requests opened (recent 13 months)
         SELECT pr.author_id AS id,
                pr.created_at AS created_at,
@@ -1114,7 +1146,12 @@ INNER JOIN
 ON
     pr.pull_request_id = prf.pull_request_id
 LEFT OUTER JOIN
-    aveloxis_data.pull_request_reviews prr
+    -- reviewers: review authors, and (0.29.337) the approvers of a forge
+    -- where approving is its own act (GitLab). One derived table, so the
+    -- join does not multiply reviews by approvals.
+    (SELECT pull_request_id, cntrb_id FROM aveloxis_data.pull_request_reviews
+     UNION
+     SELECT pull_request_id, cntrb_id FROM aveloxis_data.pull_request_approvals WHERE revoked_at IS NULL) prr
 ON
     pr.pull_request_id = prr.pull_request_id
 GROUP BY prf.pr_file_path, pr.repo_id;

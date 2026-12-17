@@ -450,9 +450,9 @@ are left as they are.
 aveloxis migrate
 ```
 
-Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
+Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
 
-- **`aveloxis_data`** (120 tables + 23 materialized views) -- all collected data
+- **`aveloxis_data`** (121 tables + 23 materialized views) -- all collected data
 - **`aveloxis_ops`** (62 tables) -- operational state
 - **`aveloxis_scan`** (4 tables) -- scancode per-file license/copyright results
 
@@ -487,6 +487,14 @@ audit found `cntrb_id` 0% populated on `issue_assignees`,
 `pull_request_assignees`, `pull_request_reviewers`, and
 `pull_request_meta`, and `issues.closed_by_id` at 0.015% — while the
 raw identity material (platform user ids) was stored at ~100%.
+
+Since 0.29.337 the first phase also covers GitLab's merge request approvals
+(`pull_request_approvals`). An approval is attributed as it is written: by the
+contributor the collection resolved, else by the forge identity of the
+approver's numeric user id on the repository's platform
+(`contributor_identities`), else by the contributor the row already had for
+that approver. This command fills an approval whose identity
+arrived only afterwards.
 
 ```bash
 aveloxis backfill-identities --dry-run          # candidate counts, no writes
@@ -1117,7 +1125,7 @@ diff — so it is deliberately out of scope.
 
 Semantic equivalence diff of issue/PR collection between two databases
 (the harness behind the REST → GraphQL refactor's per-phase validation).
-Compares issues, PRs, labels, assignees, reviewers, reviews, commits,
+Compares issues, PRs, labels, assignees, reviewers, reviews, approvals, commits,
 files, messages, and bridge tables by platform-stable keys.
 
 ```bash
@@ -1999,7 +2007,7 @@ says everything the one before it does: since 0.29.207 a release that only prepe
 to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
 plain one, or replaces a step it supersedes. A block lists the checks to run before
 the stop step first, and a plain migrate an earlier release needs is carried onto the
-later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+later block with its check, unless a later release in the range lifts it (two releases in a range that each need a plain migrate share the one migrate step, the newer release's note and check first). When more than one release has steps, a
 header comes first: run the checks each block lists before its stop step (they read
 the running release's database), then `aveloxis stop all`, the migrate and `aveloxis
 start all` **once**, not once per block — the migrate is the strongest any block

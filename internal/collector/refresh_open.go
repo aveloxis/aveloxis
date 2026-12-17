@@ -276,6 +276,7 @@ func (r *OpenItemRefresher) fetchPRsForRefreshREST(ctx context.Context, owner, r
 			envelope.Reviewers = listed
 		}
 		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", r.client.ListPRReviews(ctx, owner, repo, num))
+		readPRApprovals(ctx, r.client, &childFails, owner, repo, num, &envelope)
 		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", r.client.ListPRCommits(ctx, owner, repo, num))
 		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", r.client.ListPRFiles(ctx, owner, repo, num))
 		out = append(out, envelope)
@@ -291,19 +292,7 @@ func (r *OpenItemRefresher) fetchPRsForRefreshGraphQL(ctx context.Context, owner
 	}
 	out := make([]stagedPR, 0, len(batch))
 	for _, s := range batch {
-		out = append(out, stagedPR{
-			PR:        s.PR,
-			Labels:    s.Labels,
-			Assignees: s.Assignees,
-			Reviewers: s.Reviewers,
-			Reviews:   s.Reviews,
-			Commits:   s.Commits,
-			Files:     s.Files,
-			MetaHead:  s.MetaHead,
-			MetaBase:  s.MetaBase,
-			RepoHead:  s.RepoHead,
-			RepoBase:  s.RepoBase,
-		})
+		out = append(out, stagedPRFromBatch(s))
 	}
 	return out
 }

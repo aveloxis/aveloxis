@@ -104,7 +104,7 @@ Then run migrations:
 aveloxis migrate
 ```
 
-This creates 186 tables (120 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
+This creates 187 tables (121 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
 
 ### OAUTH App Setup
 You will need a github OAUTH application for login to work on the web view. And there's nothing available without login. You can also use GitLab's OAUTH, or configure both. 
@@ -545,8 +545,8 @@ Combine with `aveloxis prioritize <url>` if you want the re-collection to start 
 aveloxis migrate
 ```
 
-Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
-- **`aveloxis_data`** (120 tables + 23 materialized views) — all collected data plus analytics views
+Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
+- **`aveloxis_data`** (121 tables + 23 materialized views) — all collected data plus analytics views
 - **`aveloxis_ops`** (62 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
 - **`aveloxis_scan`** (4 tables) — scancode per-file license/copyright results and history
 - **`aveloxis_augur_data`** (6 views) — Augur compatibility layer for 8Knot. Contains views that alias Aveloxis column names to Augur conventions (e.g., `star_count` → `stars_count`, `pr_number` → `pr_src_number`). Only tables with column name differences have views here; identical tables resolve via search_path fallback to `aveloxis_data`.
@@ -855,8 +855,8 @@ GitHub and GitLab implement the same `platform.Client` interface with 7 sub-inte
 |---|---|---|
 | `RepoCollector` | `FetchRepoInfo`, `FetchCloneStats`, `FetchTraffic` | GitLab clone counts come from `GET /projects/:id/statistics`; its `FetchTraffic` returns nothing |
 | `IssueCollector` | `ListIssues`, `ListIssueLabels`, `ListIssueAssignees` | |
-| `PullRequestCollector` | `ListPullRequests`, `ListPRLabels`, `ListPRAssignees`, `ListPRReviewers`, `ListPRReviews`, `ListPRCommits`, `ListPRFiles`, `FetchPRMeta` | GitLab MRs mapped to PR model |
-| `EventCollector` | `ListIssueEvents`, `ListPREvents` | GitLab uses resource events API |
+| `PullRequestCollector` | `ListPullRequests`, `ListPRLabels`, `ListPRAssignees`, `ListPRReviewers`, `ListPRReviews`, `ListPRCommits`, `ListPRFiles`, `FetchPRMeta` | GitLab MRs mapped to PR model. GitLab has no review object: `ListPRReviews` yields nothing there, and approvals are read through the optional `PRApprovalLister` (`ListPRApprovals`) |
+| `EventCollector` | `ListRepoEvents` (issue and pull request events in one pass) | GitLab's project events feed (`/projects/:id/events`), read once for both kinds: opened, closed, merged and approved. Label, assignee and milestone changes are not in that feed and are not collected. |
 | `MessageCollector` | `ListIssueComments`, `ListPRComments`, `ListReviewComments` | GitLab review comments use `/merge_requests/:iid/discussions` with diff position filtering |
 | `ReleaseCollector` | `ListReleases` | |
 | `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors`; a git author of the second has no username and is yielded with an empty login |
@@ -961,7 +961,7 @@ Beside them are the three supply-chain views, `explorer_package_exposure`, `expl
 
 Four schemas in PostgreSQL: two with full parity to Augur's `augur_data` and `augur_operations`, a dedicated schema for ScanCode results, and one carrying the Augur-compatibility views:
 
-- **`aveloxis_data`** (120 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
+- **`aveloxis_data`** (121 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
 - **`aveloxis_ops`** (62 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
 - **`aveloxis_scan`** (4 tables) — ScanCode per-file license and copyright detection: `scancode_scans` (scan metadata), `scancode_file_results` (per-file SPDX license, copyrights, holders, packages as JSONB), plus `_history` tables for both.
 - **`aveloxis_augur_data`** (views only, no tables) — Augur-compatibility views for 8Knot: `repo`, `repo_info`, `issues`, `pull_requests`, `releases`, `message`. Only the entities whose column names differ from Augur's need a view; 8Knot reads with `search_path = aveloxis_augur_data,aveloxis_data` so everything else resolves straight through to the real tables.
@@ -1050,15 +1050,16 @@ Both platforms collect the same data types. Most fields have full parity; known 
 | PR/MR Labels | Embedded in PRs | Embedded in MRs | `pull_request_labels` |
 | PR/MR Assignees | Embedded in PRs | Embedded in MRs | `pull_request_assignees` |
 | PR/MR Reviewers | `/pulls/{n}/requested_reviewers` | Embedded in MRs | `pull_request_reviewers` |
-| PR/MR Reviews | `/pulls/{n}/reviews` | `/merge_requests/{n}/approvals` | `pull_request_reviews` + `messages` + `pull_request_review_message_ref` (review body stored as message via bridge table) |
+| PR/MR Reviews | `/pulls/{n}/reviews` | None: GitLab has no review object | `pull_request_reviews` + `messages` + `pull_request_review_message_ref` (review body stored as message via bridge table) |
+| MR Approvals | Not applicable: a GitHub approval is a review | `/merge_requests/{n}/approvals` | `pull_request_approvals` (one row per approver, with the time; since 0.29.337) |
 | PR/MR Commits | `/pulls/{n}/commits` | `/merge_requests/{n}/commits` | `pull_request_commits` |
 | PR/MR Files | `/pulls/{n}/files` | `/merge_requests/{n}/diffs` | `pull_request_files` |
 | PR/MR Head/Base Meta | Embedded in PR response | Source/target branch from MR | `pull_request_meta` |
 | Issue Comments | `/issues/comments` | `/issues/{n}/notes` | `messages` + `issue_message_ref` |
 | PR/MR Comments | `/issues/comments` (shared endpoint) | `/merge_requests/{n}/notes` | `messages` + `pull_request_message_ref` |
 | Review Comments | `/pulls/comments` | `/merge_requests/{n}/discussions` (diff-positioned) | `messages` + `review_comments` |
-| Issue Events | `/issues/events` | `/projects/{id}/events` + resource events | `issue_events` |
-| PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` + resource events | `pull_request_events` |
+| Issue Events | `/issues/events` | `/projects/{id}/events` (the project's activity feed) | `issue_events` |
+| PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` (the project's activity feed) | `pull_request_events` |
 | Releases | `/repos/{o}/{r}/releases` | `/projects/{id}/releases` | `releases` |
 | Repo Info (metadata) | GraphQL API (counts, community profile, license, status) | `/projects/{id}?statistics=true` + `/issues_statistics` + MR counts via `X-Total` | `repo_info` (latest) + `repo_info_history` |
 | Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` (git authors: a name and an address, no username; stored by the address with an empty `cntrb_login`, none stored without a usable address) | `contributors` + `contributor_identities` |
@@ -1087,6 +1088,8 @@ The following fields differ between the two forges — most are available from G
 
 | Field | GitHub | GitLab | Notes |
 |---|---|---|---|
+| Issue and pull request events (`issue_events`, `pull_request_events`) | The issue events API: every timeline event, including labeled, assigned and milestoned | The project events feed: opened, closed, merged and approved (since 0.29.337; before, none was stored) | GitLab keeps label, assignee and milestone changes in per-item resource events, which are not collected yet. The feed names a merge `accepted`; it is stored as `merged`, GitHub's name. A reopen is named `opened` by the feed and is stored as that: it cannot be told from a first open. Comments are collected as messages, not as events. gitlab.com serves about 10,000 entries of the feed in one listing (comments and pushes count against that): a collection that reaches the limit stops there and logs a WARN with the oldest entry it reached, so a first collection of a very active project stores only its most recent events, and the older ones are not asked for again. |
+| Reviews and approvals | Reviews, with their state, body and time, in `pull_request_reviews` | Approvals, one row per approver with the time, in `pull_request_approvals` (since 0.29.337) | GitLab has no review object: a merge request is approved, not reviewed. An approval counts as an approving review in the contribution and retention queries and in the 8Knot views. Changes-requested and comment-only reviews have no GitLab equivalent. |
 | Contributor profile enrichment (`cntrb_company`, `cntrb_location`, the profile's address in `cntrb_canonical`) | Periodic `GET /users/{login}` for thin contributors | Not run | Not an API limitation: GitLab's `/users` has the data and nothing asks for it yet (planned) |
 | Community profile files (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY) | GraphQL file detection | `/repository/tree` file detection (v0.12.2) | Full parity |
 | `repo_info.commit_count` | REST `/repos/{o}/{r}` — accurate | `GET /projects/:id?statistics=true` → often 0 for mirrored or private-low-scope projects | v0.16.9+ backfills from facade's `git log` count after a successful clone so the monitor/web "Metadata commits" column matches reality |

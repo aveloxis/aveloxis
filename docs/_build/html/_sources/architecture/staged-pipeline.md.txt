@@ -93,6 +93,8 @@ A staged PR envelope contains:
   "assignees": [ /* ... */ ],
   "reviewers": [ /* ... */ ],
   "reviews": [ /* ... */ ],
+  "approvals": [ /* GitLab only */ ],
+  "approvals_read": true,
   "commits": [ /* ... */ ],
   "files": [ /* ... */ ],
   "head_meta": { /* ... */ },
@@ -103,7 +105,7 @@ A staged PR envelope contains:
 When processed:
 
 1. The PR is upserted, returning its `pull_request_id`
-2. Labels, assignees, reviewers, reviews, commits, and files are upserted with that ID
+2. Labels, assignees, reviewers, reviews, commits, and files are upserted with that ID. A GitLab envelope also carries `approvals` with `approvals_read`: the stored approvals of the merge request are replaced by that set only when it was read in full (an empty set that was read clears them; a set that was not read changes nothing)
 3. Head and base metadata are upserted with that ID
 
 ### Why envelopes?

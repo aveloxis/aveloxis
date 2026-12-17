@@ -50,19 +50,26 @@ func drainChildren[T any](ctx context.Context, fails *childListingFailures, kind
 				// were silent on it. Still incomplete.
 				return out, false
 			}
-			fails.count++
-			if fails.kinds == nil {
-				fails.kinds = map[string]int{}
-			}
-			fails.kinds[kind]++
-			if fails.first == nil {
-				fails.first = err
-			}
+			fails.add(kind, err)
 			return out, false
 		}
 		out = append(out, item)
 	}
 	return out, true
+}
+
+// add counts one child listing of kind that failed with err: the one place
+// a failure is recorded, for the listings drainChildren walks and for the
+// approvals read (readPRApprovals).
+func (f *childListingFailures) add(kind string, err error) {
+	f.count++
+	if f.kinds == nil {
+		f.kinds = map[string]int{}
+	}
+	f.kinds[kind]++
+	if f.first == nil {
+		f.first = err
+	}
 }
 
 // report logs the pass's incomplete child listings as one WARN, and nothing
@@ -76,7 +83,7 @@ func (f *childListingFailures) report(ctx context.Context, logger *slog.Logger, 
 		kinds = append(kinds, k)
 	}
 	sort.Strings(kinds)
-	logger.Warn("per-item child listings did not complete: labels, assignees and reviewers of those items were left as stored (a partial set would delete rows), reviews, commits and files keep what was read; the next collection of the item lists them again",
+	logger.Warn("per-item child listings did not complete: labels, assignees, reviewers and approvals of those items were left as stored (a partial set would delete rows), reviews, commits and files keep what was read; the next collection of the item lists them again",
 		"owner", owner, "repo", repo, "count", f.count, "kinds", strings.Join(kinds, ","),
 		"first_kind", platform.ClassifyError(f.first).String(), "first_error", f.first)
 }

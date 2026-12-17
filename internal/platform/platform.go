@@ -178,10 +178,23 @@ type IssueCollector interface {
 	FetchIssueByNumber(ctx context.Context, owner, repo string, number int) (*model.Issue, error)
 }
 
+// PRApprovalLister is a forge client that can list a merge request's
+// approvals, where approving is its own act and not a review (GitLab). A
+// client that does not implement it has none to list (GitHub: its approvals
+// are reviews).
+type PRApprovalLister interface {
+	// ListPRApprovals returns the WHOLE current set of approvals of one
+	// merge request. An empty list with a nil error is a complete answer
+	// (no approval stands); any failure is an error, never an empty list,
+	// because the caller replaces the stored set with the answer.
+	ListPRApprovals(ctx context.Context, owner, repo string, prNumber int) ([]model.PullRequestApproval, error)
+}
+
 // StagedPR bundles a PullRequest with every child entity the collector
 // stages alongside it. Produced by FetchPRBatch, which in one call
 // fetches a parent PR plus its labels, assignees, reviewers, reviews,
-// commits, files, head/base meta, and head/base repositories.
+// commits, files, head/base meta, and head/base repositories, and on
+// GitLab its approvals.
 //
 // Shape mirrors the collector's internal stagedPR envelope so callers
 // can hand results straight to the staging writer without re-shaping.
@@ -200,6 +213,15 @@ type StagedPR struct {
 	MetaBase  *model.PullRequestMeta
 	RepoHead  *model.PullRequestRepo
 	RepoBase  *model.PullRequestRepo
+
+	// Approvals is the merge request's whole current set of approvals,
+	// and ApprovalsRead says it was read in full (0.29.337). The store
+	// REPLACES the stored set from it, so the two travel together: a set
+	// that was not read (a failed or skipped request, a forge with no
+	// approvals) leaves ApprovalsRead false and the stored set alone; an
+	// empty set that WAS read clears it.
+	Approvals     []model.PullRequestApproval
+	ApprovalsRead bool
 
 	// Phase 4: inline PR conversation comments delivered by GitHub's
 	// GraphQL `PullRequest.comments` connection. Each entry carries a
@@ -234,7 +256,9 @@ type PullRequestCollector interface {
 	// ListPRReviewers returns requested reviewers for a specific PR/MR.
 	ListPRReviewers(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestReviewer, error]
 
-	// ListPRReviews returns completed reviews for a specific PR/MR.
+	// ListPRReviews returns completed reviews for a specific PR/MR. GitLab
+	// has no review object and yields none; its approvals are read through
+	// PRApprovalLister.
 	ListPRReviews(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestReview, error]
 
 	// ListPRCommits returns commits in a PR/MR.

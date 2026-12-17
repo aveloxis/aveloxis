@@ -291,6 +291,7 @@ var loserRepoIDDeletes = []string{
 	"aveloxis_data.pull_request_labels",
 	"aveloxis_data.pull_request_assignees",
 	"aveloxis_data.pull_request_reviewers",
+	"aveloxis_data.pull_request_approvals",
 	"aveloxis_data.pull_request_commits",
 	"aveloxis_data.pull_request_files",
 	"aveloxis_data.pull_request_events",

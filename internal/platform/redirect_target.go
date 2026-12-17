@@ -24,14 +24,32 @@ import (
 // see that function's callers for what each does with it.
 var ErrOffHostRefused = errors.New("off-host request refused")
 
-// ErrListingTruncated wraps an ErrOffHostRefused that stopped a paginated
-// listing AFTER page 1 (a refused Link continuation, or a refused redirect on
-// a later page). The pages already yielded are real but the listing is
-// incomplete; as a ClassSkip the job would go green and last_collected would
-// advance past the pages never listed (review of v0.29.12), so ClassifyError
-// checks this sentinel first and returns ClassFatal: the endpoint fails and
-// the window is listed again next cycle.
-var ErrListingTruncated = errors.New("listing truncated by a refused off-host continuation")
+// ErrListingTruncated is a paginated listing that stopped AFTER it yielded
+// pages, because its continuation could not be followed: a Link continuation
+// or a later page's redirect refused as off-host (it then wraps
+// ErrOffHostRefused; v0.29.12), a GitLab X-Next-Page that is not a page
+// number, or a next page that is the page just read (both 0.29.334). The
+// pages already yielded are real but the listing is incomplete; as a
+// ClassSkip the job would go green and last_collected would advance past
+// the pages never listed, so ClassifyError checks this sentinel first and
+// returns ClassFatal: the endpoint fails and the window is listed again
+// next cycle.
+var ErrListingTruncated = errors.New("listing truncated: its continuation could not be followed")
+
+// ErrGraphQLRootUnanswered is a GraphQL response whose required root (the
+// `repository` of a repository-rooted query; graphqlRequiredRoots) is null:
+// the forge answered nothing, whatever reason it gave (0.29.334). It is in
+// no skip class and no retryable one, so ClassifyError's default applies,
+// ClassFatal: one request failed, the caller's endpoint fails, a batch is
+// not split and nothing is "rescued" item by item.
+var ErrGraphQLRootUnanswered = errors.New("graphql: the query's root came back null")
+
+// ErrCursorStalled is a cursor-paged listing whose page says there is a
+// next one and gives no cursor to reach it, or gives the cursor already
+// sent (0.29.334). The pages read so far are real and the listing is
+// incomplete. It is deliberately in no skip class: ClassifyError's default
+// is ClassFatal, so the endpoint fails and the window is listed again.
+var ErrCursorStalled = errors.New("listing cursor did not advance")
 
 // onClientHost reports nil only when target is on the client base URL's
 // scheme and host (host case-insensitive, port included) and carries no

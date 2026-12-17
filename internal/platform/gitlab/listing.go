@@ -43,6 +43,12 @@ func (c *Client) ListIssuesAndPRs(ctx context.Context, owner, repo string, since
 			if platform.ClassifyError(err) == platform.ClassSkip {
 				break
 			}
+			if len(batch.PullRequests) == 0 {
+				// The issues above are complete and no merge request was
+				// read: the caller lists them itself (the marker's
+				// promise), as it did before 0.29.334.
+				return batch, fmt.Errorf("gitlab list merge requests: %w: %w", platform.ErrPullRequestsNotListed, err)
+			}
 			return batch, fmt.Errorf("gitlab list merge requests: %w", err)
 		}
 		batch.PullRequests = append(batch.PullRequests, pr)

@@ -494,7 +494,7 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			// key; a rate-limit body is a secondary limit without the header
 			// (PR #218 review E3); anything else is a permission error.
 			if resp.Header.Get("Retry-After") != "" {
-				wait := parseRetryAfter(resp)
+				wait := c.notedRetryAfter(resp, url, key)
 				c.logger.Info("graphql secondary rate limit", "url", RedactURLUserinfo(url), "query", query, "wait", wait,
 					"token_hash", TokenHash(key.Token), "key", key.Ref())
 				// 2026-09-12 (Bug C of the production analysis): rest THIS
@@ -595,7 +595,7 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 
 		case resp.StatusCode == http.StatusTooManyRequests:
 			_ = resp.Body.Close()
-			wait := parseRetryAfter(resp)
+			wait := c.notedRetryAfter(resp, url, key)
 			c.logger.Info("graphql 429 rate limited", "url", RedactURLUserinfo(url), "wait", wait,
 				"token_hash", TokenHash(key.Token), "key", key.Ref())
 			// 429 is the same per-key throttle as 403 + Retry-After
@@ -759,6 +759,7 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	// "activity checked, no data" because every contributionsCollection
 	// alias errored this way and the tolerance path swallowed it.
 	var globalErrs []graphqlError
+	var rootErrs []graphqlError
 	var partialErrs []graphqlError
 	for _, e := range env.Errors {
 		// Rate limits hoist like RESOURCE_LIMITS_EXCEEDED (review F1,
@@ -776,6 +777,12 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 		if len(e.Path) == 0 || e.Type == "RESOURCE_LIMITS_EXCEEDED" || isGraphQLRateLimitError(e) ||
 			isGraphQLExecutionTimeout(e) {
 			globalErrs = append(globalErrs, e)
+		} else if isRequiredRootPath(e.Path) {
+			// 0.29.334: the query has no answer under a required root
+			// (graphqlRequiredRoots). Left in the partial arm, its null
+			// was decoded as an empty connection with no next page,
+			// which a listing read as complete.
+			rootErrs = append(rootErrs, e)
 		} else {
 			partialErrs = append(partialErrs, e)
 		}
@@ -806,6 +813,38 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 		return classifyGraphQLErrors(globalErrs)
 	}
 
+	// A required root the forge would not answer: ONE class whatever reason
+	// it gives, and not a retryable one (ErrGraphQLRootUnanswered,
+	// ClassFatal). The two narrower answers were each wrong in review of
+	// 0.29.334. Through the ordinary table NOT_FOUND and FORBIDDEN were
+	// ClassSkip, and the PR batch dropped the batches it had fetched and
+	// the job succeeded (round 1). As ClassTransient the PR batch split
+	// every batch down to single items and fetched each through REST, whose
+	// own 404 is a skip: 29 requests per 10 pull requests, and a green job
+	// with nothing staged (round 2). One failed request is the honest
+	// answer: the issue listing's first page and the pull request listing
+	// fall back to REST; a later page of the issue listing and a PR batch
+	// fail their endpoint. A global error above (a rate limit,
+	// resource limits) wins: it is the more specific cause.
+	if len(rootErrs) > 0 {
+		e := rootErrs[0]
+		return &classifiedGraphQLError{
+			class:   ClassFatal,
+			message: fmt.Sprintf("graphql %s on %v, which the query has no answer without: %s", e.Type, e.Path, e.Message),
+			wrapped: ErrGraphQLRootUnanswered,
+		}
+	}
+	// The same with no error entry naming the root (GraphQL's own rule is
+	// that a null from a failure carries one; this is the response that
+	// breaks it), or with data itself null beside such an entry (above).
+	if root, null := nullRequiredRoot(env.Data); null {
+		return &classifiedGraphQLError{
+			class:   ClassFatal,
+			message: fmt.Sprintf("graphql data.%s is null with no error naming it", root),
+			wrapped: ErrGraphQLRootUnanswered,
+		}
+	}
+
 	// Decode the data field if a destination was provided.
 	if dest != nil && len(env.Data) > 0 && !bytes.Equal(env.Data, []byte("null")) {
 		if err := json.Unmarshal(env.Data, dest); err != nil {
@@ -814,6 +853,48 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	}
 
 	return nil
+}
+
+// graphqlRequiredRoots are the root fields whose null is never a result.
+// Every repository-rooted query of the GitHub client (the issue and pull
+// request listings, the PR batch, the child-connection walks, repository
+// metadata, issue closers) selects everything UNDER `repository`, so a null
+// there means the query answered nothing. An aliased batch's roots (u14,
+// i3) are its items, and one of those missing is the ordinary partial
+// answer, so no rule covers every root: the roots are named here, at the one
+// parser (SR-18), instead of as a pointer and a nil check in each of the
+// thirteen decode structs.
+var graphqlRequiredRoots = map[string]bool{"repository": true}
+
+// isRequiredRootPath reports whether an error's path is exactly one
+// required root. ["repository", "pr9"] is an item under an answered
+// repository and stays a partial error.
+func isRequiredRootPath(path []any) bool {
+	if len(path) != 1 {
+		return false
+	}
+	name, ok := path[0].(string)
+	return ok && graphqlRequiredRoots[name]
+}
+
+// nullRequiredRoot reports a required root that data carries as null. It
+// reads data's FIRST key only, through the decoder, so the cost does not
+// grow with the response (a PR batch is megabytes, and every response comes
+// through here): each repository-rooted query has `repository` as its first
+// root, and GitHub answers in the query's order. A later root is not looked
+// at; the error-path rule above covers a null wherever it stands.
+func nullRequiredRoot(data json.RawMessage) (string, bool) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
+		return "", false // null, or not an object: the decode below judges it
+	}
+	key, err := dec.Token()
+	name, ok := key.(string)
+	if err != nil || !ok || !graphqlRequiredRoots[name] {
+		return "", false
+	}
+	value, err := dec.Token()
+	return name, err == nil && value == nil
 }
 
 // isGraphQLRateLimitError is THE rate-limit recognizer (SR-17): one

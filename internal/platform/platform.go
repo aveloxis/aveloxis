@@ -7,6 +7,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"time"
 
@@ -118,6 +119,13 @@ type RepoCollector interface {
 	// from FetchCloneStats.
 	FetchTraffic(ctx context.Context, owner, repo string) (*model.RepoTraffic, error)
 }
+
+// ErrPullRequestsNotListed marks a ListIssuesAndPRs error that came from the
+// pull request half, with the issue half COMPLETE and no pull request
+// returned: the caller has every issue and lists the pull requests another
+// way. An error without it may have cut the issues short, so a batch that
+// holds items alongside it is a prefix.
+var ErrPullRequestsNotListed = errors.New("pull requests not listed; the issue listing is complete")
 
 // IssueAndPRBatch bundles the result of a unified issue + PR enumeration
 // (phase 2 of the REST→GraphQL refactor). Replaces two separate iterator

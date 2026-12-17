@@ -174,6 +174,23 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.334: a listing that stops part-way fails its job. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- Collection: a job whose listing stops part-way now fails, keeps the rows it read, and lists the same window again on its next cycle. Before, it succeeded and an incremental collection never listed the rest. This covers GitHub's combined issue and pull request listing erroring after some issues, a cursor that does not advance, a GitLab `X-Next-Page` that is not a page number, and a next-page link that names the page just read. Expect a small number of jobs that used to succeed to fail once and recover.
+- Collection: a GitHub GraphQL answer with no repository under it was read as an empty result. It is an error now: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. The batch is not split and its items are not fetched one by one.
+- Collection: when the combined listing fails in its pull request half only, the issues are kept and the pull requests are listed through REST, as before. When it delivers no issues at all, the repo-wide comment listing now runs; before, it was skipped by configuration and that window's issue comments were not collected.
+- Collection: a connection node GitHub answers as `null` is dropped when the response is read. Before, it was stored as a row with a platform id of 0 and nothing else (seen on pull request reviews). Rows of that shape stored by earlier releases are left in place.
+- Collection: on a large repository, a programming error in one of the parallel listing workers now fails the job; it used to be logged and the job succeeded without that worker's share.
+- Collection: a per-item listing of labels, assignees or reviewers that errors part-way leaves the stored rows of that item alone. Before, the partial list replaced them. One warning per repository reports the count. These per-item listings run in the `"rest"` modes, for every GitLab issue, and in the open-item refresh and the gap fill of issues.
+- Both forges: the `since` time of every incremental request is sent in UTC. A collector whose process runs in a zone east of UTC sent an offset the forge misread, and GitLab's two date-only filters used the local day.
+- Rate limits: a `Retry-After` is still obeyed in full and is not bounded. The largest wait each host has asked for is logged (`Retry-After high-water mark`), once at INFO and then at WARN each time a host exceeds it.
+- Troubleshooting has a section for the new failure lines.
+
+**0.29.333: a test cleanup and a testing rule. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- Tests: `TestSenderResolvePassCoolsDownANoIdentitySender` deletes the linked contributor's identity row before the contributor (`ON DELETE RESTRICT`) and reports a refused delete, so the Nightly race-stress run no longer fails it on every `-count` repeat after the first. `docs/contributing/testing.md` states the rule.
+- No behaviour change.
+
 **0.29.332: an advisory whose range events are reordered owes a re-link. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - **Advisory re-links.** A fetched advisory stored again with a range's events in another order now owes a re-link of the repositories that hold its package. Before, the digest that decides this sorted each range's events, so such a rewrite owed nothing. But Aveloxis matches GitHub Actions advisories itself and reads a range's events in order, so a reorder can change whether a pinned action is affected. Reordering whole entries, ranges or enumerated versions changes no match and still owes nothing; the fixed and introduced versions a finding records are read in record order, entries and ranges included, and the repository's next scan rewrites them.

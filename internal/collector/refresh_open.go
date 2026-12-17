@@ -96,6 +96,8 @@ func (r *OpenItemRefresher) RefreshOpenItems(ctx context.Context, repoID int64, 
 // refreshIssues re-fetches specific issues by number and stages them.
 // Uses the same envelope pattern as the staged collector and gap filler.
 func (r *OpenItemRefresher) refreshIssues(ctx context.Context, repoID int64, owner, repo string, numbers []int) int {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, r.logger, owner, repo) }()
 	refreshed := 0
 	sw := db.NewStagingWriter(r.store, repoID, int16(r.client.Platform()), r.logger)
 
@@ -108,17 +110,11 @@ func (r *OpenItemRefresher) refreshIssues(ctx context.Context, repoID int64, own
 		}
 
 		envelope := stagedIssue{Issue: *issue}
-		for label, err := range r.client.ListIssueLabels(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "issue labels", r.client.ListIssueLabels(ctx, owner, repo, num)); complete {
+			envelope.Labels = listed
 		}
-		for assignee, err := range r.client.ListIssueAssignees(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if listed, complete := drainChildren(ctx, &childFails, "issue assignees", r.client.ListIssueAssignees(ctx, owner, repo, num)); complete {
+			envelope.Assignees = listed
 		}
 
 		if err := sw.Stage(ctx, EntityIssue, envelope); err != nil {
@@ -260,6 +256,8 @@ func (r *OpenItemRefresher) fetchPRsForRefresh(ctx context.Context, owner, repo 
 }
 
 func (r *OpenItemRefresher) fetchPRsForRefreshREST(ctx context.Context, owner, repo string, numbers []int) []stagedPR {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, r.logger, owner, repo) }()
 	out := make([]stagedPR, 0, len(numbers))
 	for _, num := range numbers {
 		pr, err := r.client.FetchPRByNumber(ctx, owner, repo, num)
@@ -268,42 +266,18 @@ func (r *OpenItemRefresher) fetchPRsForRefreshREST(ctx context.Context, owner, r
 			continue
 		}
 		envelope := stagedPR{PR: *pr}
-		for label, err := range r.client.ListPRLabels(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "pr labels", r.client.ListPRLabels(ctx, owner, repo, num)); complete {
+			envelope.Labels = listed
 		}
-		for assignee, err := range r.client.ListPRAssignees(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if listed, complete := drainChildren(ctx, &childFails, "pr assignees", r.client.ListPRAssignees(ctx, owner, repo, num)); complete {
+			envelope.Assignees = listed
 		}
-		for reviewer, err := range r.client.ListPRReviewers(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, reviewer)
+		if listed, complete := drainChildren(ctx, &childFails, "pr reviewers", r.client.ListPRReviewers(ctx, owner, repo, num)); complete {
+			envelope.Reviewers = listed
 		}
-		for review, err := range r.client.ListPRReviews(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
-		}
-		for commit, err := range r.client.ListPRCommits(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
-		}
-		for file, err := range r.client.ListPRFiles(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
-		}
+		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", r.client.ListPRReviews(ctx, owner, repo, num))
+		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", r.client.ListPRCommits(ctx, owner, repo, num))
+		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", r.client.ListPRFiles(ctx, owner, repo, num))
 		out = append(out, envelope)
 	}
 	return out

@@ -1312,6 +1312,41 @@ aveloxis collect --full https://github.com/owner/repo
 
 ---
 
+## A job fails with an incomplete listing (0.29.334)
+
+Since 0.29.334 a listing that stops part-way fails its job instead of
+letting it succeed on what was read. The rows read before the stop are
+kept. `last_collected` does not advance, so the next collection of the
+repository lists the same window again. Nothing needs doing unless the same
+repository fails the same way cycle after cycle.
+
+| `last_error` or log line | What happened |
+|---|---|
+| `unified listing incomplete after N issues and M pull requests` | GitHub's combined issue and pull request listing returned an error after some pages. Before 0.29.334 the job succeeded and the items past the error were not listed again by an incremental collection. |
+| `graphql … on [repository], which the query has no answer without`, or `graphql data.repository is null` | GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error). This was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts. |
+| `listing cursor did not advance` | A page said more pages follow and gave no cursor, or repeated the cursor it was asked with. |
+| `listing truncated: its continuation could not be followed` | The next-page link could not be used: it left the API host, GitLab's `X-Next-Page` was not a page number, or it named the page just read. |
+| `collection worker panicked` | One of the parallel listing workers of a large repository hit a programming error. The panic and its stack are in the log at ERROR under `goroutine panic recovered`; please report it. |
+
+Four lines do not fail the job. The first three are warnings; the last is
+INFO for the first wait a host asks for and a warning for each longer one:
+
+- `per-item child listings did not complete` (one line per repository, with
+  a count): the labels, assignees or reviewers of some items could not be
+  listed in full, so those items keep the rows already stored. These
+  per-item listings run in the `"rest"` modes, for every GitLab issue, and
+  in the open-item refresh and the gap fill of issues. A 404 or 403 on such
+  a listing is the forge's answer and is not counted.
+- `unified listing: the pull request half failed after the issues were
+  listed in full`: the pull requests are then listed on their own,
+  and nothing is missing. `the unified listing did not deliver this
+  window's issues` means the issue comments are fetched by the repo-wide
+  comment listing for the same reason.
+- `Retry-After high-water mark`: a host asked, in a `Retry-After` header,
+  for a longer wait than any before it since the process started. The wait is obeyed in full and is
+  not bounded; the line makes an unusual value visible. The first wait from
+  each host is logged once at INFO as the baseline.
+
 ## GraphQL PR batch errors on large repos
 
 **Symptoms:**

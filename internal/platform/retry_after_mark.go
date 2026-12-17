@@ -1,0 +1,68 @@
+// SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
+// SPDX-License-Identifier: MIT
+
+package platform
+
+import (
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"sync"
+	"time"
+)
+
+// Retry-After high-water marks (0.29.334; operator decision 2026-12-16). A
+// forge's Retry-After is obeyed in full: the key rests and the caller waits
+// for as long as it says, and neither is bounded, because bounding them
+// makes collection inconsistent for no gain. So an abnormal value (hours,
+// from a proxy or a misconfigured server) parks a key and a worker for that
+// long, and before this it was one INFO line among thousands. The largest
+// wait seen from each host since the process started is kept, as the
+// response sizes are (NoteResponseSize): observation only.
+var (
+	retryAfterMu  sync.Mutex
+	retryAfterMax = map[string]time.Duration{}
+)
+
+// NoteRetryAfter records a wait a forge asked for. The first from a host is
+// that host's baseline and logs at INFO; each LARGER one logs a WARN with
+// the previous maximum. No threshold is chosen: in 48.7 hours of production
+// (2026-12-14 to 16) GitHub sent 4,334 waits of one minute and 3 of five,
+// which is one INFO and one WARN. An equal or smaller wait logs nothing.
+func NoteRetryAfter(logger *slog.Logger, rawURL, keyRef string, wait time.Duration) {
+	// A URL that does not parse is not logged: it may carry credentials.
+	host, shown := "(unparsed URL)", ""
+	if u, err := url.Parse(rawURL); err == nil && u.Host != "" {
+		host, shown = u.Host, rawURL
+	}
+	retryAfterMu.Lock()
+	prev, seen := retryAfterMax[host]
+	if seen && wait <= prev {
+		retryAfterMu.Unlock()
+		return
+	}
+	retryAfterMax[host] = wait
+	retryAfterMu.Unlock()
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if !seen {
+		logger.Info("Retry-After high-water mark: the first wait this host asked for", "host", host, "wait", wait, "key", keyRef, "url", RedactURLUserinfo(shown))
+		return
+	}
+	logger.Warn("Retry-After high-water mark: this host asked for a longer wait than any before it in this process; the key rests and the caller waits for all of it (nothing is bounded)",
+		"host", host, "wait", wait, "previous_max", prev, "key", keyRef, "url", RedactURLUserinfo(shown))
+}
+
+// notedRetryAfter is parseRetryAfter for a caller about to WAIT it out: the
+// same value, noted first when the HOST gave it. With no header, or one
+// parseRetryAfter does not read (the HTTP-date form), the wait is this
+// client's 60-second default and is no mark of the host's.
+func (c *HTTPClient) notedRetryAfter(resp *http.Response, rawURL string, key *APIKey) time.Duration {
+	wait := parseRetryAfter(resp)
+	if _, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && wait > 0 { // 0 or a negative number is no wait
+		NoteRetryAfter(c.logger, rawURL, key.Ref(), wait)
+	}
+	return wait
+}

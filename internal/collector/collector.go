@@ -141,13 +141,17 @@ func (c *Collector) collectAndProcess(ctx context.Context, repoID int64, owner, 
 
 // CollectResult summarizes the outcome of a collection run.
 type CollectResult struct {
-	Issues       int
-	PullRequests int
-	Messages     int
-	Events       int
-	Releases     int
-	Contributors int
-	CommitCount  int // from repo_info metadata, used for large-repo detection
+	// issueCommentsInline: the unified listing delivered this window's
+	// issues, and with them their comments. Set by preEnumerateIfGraphQL;
+	// collectMessages skips the repo-wide comment listing only then.
+	issueCommentsInline bool
+	Issues              int
+	PullRequests        int
+	Messages            int
+	Events              int
+	Releases            int
+	Contributors        int
+	CommitCount         int // from repo_info metadata, used for large-repo detection
 	// InlineIssueComments and InlinePRComments are per-cycle counters
 	// of conversation comments staged inline from the phase-2 unified
 	// GraphQL listing and the phase-1 PR batch respectively. They are

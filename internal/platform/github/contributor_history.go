@@ -181,10 +181,10 @@ type historyRepoEntry struct {
 		PageInfo   struct {
 			HasNextPage bool `json:"hasNextPage"`
 		} `json:"pageInfo"`
-		Nodes []struct {
+		Nodes nodes[struct {
 			OccurredAt  time.Time `json:"occurredAt"`
 			CommitCount int       `json:"commitCount"`
-		} `json:"nodes"`
+		}] `json:"nodes"`
 	} `json:"contributions"`
 }
 

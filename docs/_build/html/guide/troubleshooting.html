@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.29.334 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -752,6 +752,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -3068,6 +3069,55 @@ aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </div>
 </section>
 <hr class="docutils" />
+<section id="a-job-fails-with-an-incomplete-listing-0-29-334">
+<h2>A job fails with an incomplete listing (0.29.334)<a class="headerlink" href="#a-job-fails-with-an-incomplete-listing-0-29-334" title="Link to this heading"></a></h2>
+<p>Since 0.29.334 a listing that stops part-way fails its job instead of
+letting it succeed on what was read. The rows read before the stop are
+kept. <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> does not advance, so the next collection of the
+repository lists the same window again. Nothing needs doing unless the same
+repository fails the same way cycle after cycle.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p><code class="docutils literal notranslate"><span class="pre">last_error</span></code> or log line</p></th>
+<th class="head"><p>What happened</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unified</span> <span class="pre">listing</span> <span class="pre">incomplete</span> <span class="pre">after</span> <span class="pre">N</span> <span class="pre">issues</span> <span class="pre">and</span> <span class="pre">M</span> <span class="pre">pull</span> <span class="pre">requests</span></code></p></td>
+<td><p>GitHub’s combined issue and pull request listing returned an error after some pages. Before 0.29.334 the job succeeded and the items past the error were not listed again by an incremental collection.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">…</span> <span class="pre">on</span> <span class="pre">[repository],</span> <span class="pre">which</span> <span class="pre">the</span> <span class="pre">query</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">answer</span> <span class="pre">without</span></code>, or <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data.repository</span> <span class="pre">is</span> <span class="pre">null</span></code></p></td>
+<td><p>GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error). This was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">listing</span> <span class="pre">cursor</span> <span class="pre">did</span> <span class="pre">not</span> <span class="pre">advance</span></code></p></td>
+<td><p>A page said more pages follow and gave no cursor, or repeated the cursor it was asked with.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">listing</span> <span class="pre">truncated:</span> <span class="pre">its</span> <span class="pre">continuation</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">followed</span></code></p></td>
+<td><p>The next-page link could not be used: it left the API host, GitLab’s <code class="docutils literal notranslate"><span class="pre">X-Next-Page</span></code> was not a page number, or it named the page just read.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection</span> <span class="pre">worker</span> <span class="pre">panicked</span></code></p></td>
+<td><p>One of the parallel listing workers of a large repository hit a programming error. The panic and its stack are in the log at ERROR under <code class="docutils literal notranslate"><span class="pre">goroutine</span> <span class="pre">panic</span> <span class="pre">recovered</span></code>; please report it.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Four lines do not fail the job. The first three are warnings; the last is
+INFO for the first wait a host asks for and a warning for each longer one:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">per-item</span> <span class="pre">child</span> <span class="pre">listings</span> <span class="pre">did</span> <span class="pre">not</span> <span class="pre">complete</span></code> (one line per repository, with
+a count): the labels, assignees or reviewers of some items could not be
+listed in full, so those items keep the rows already stored. These
+per-item listings run in the <code class="docutils literal notranslate"><span class="pre">&quot;rest&quot;</span></code> modes, for every GitLab issue, and
+in the open-item refresh and the gap fill of issues. A 404 or 403 on such
+a listing is the forge’s answer and is not counted.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">unified</span> <span class="pre">listing:</span> <span class="pre">the</span> <span class="pre">pull</span> <span class="pre">request</span> <span class="pre">half</span> <span class="pre">failed</span> <span class="pre">after</span> <span class="pre">the</span> <span class="pre">issues</span> <span class="pre">were</span> <span class="pre">listed</span> <span class="pre">in</span> <span class="pre">full</span></code>: the pull requests are then listed on their own,
+and nothing is missing. <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">unified</span> <span class="pre">listing</span> <span class="pre">did</span> <span class="pre">not</span> <span class="pre">deliver</span> <span class="pre">this</span> <span class="pre">window's</span> <span class="pre">issues</span></code> means the issue comments are fetched by the repo-wide
+comment listing for the same reason.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">Retry-After</span> <span class="pre">high-water</span> <span class="pre">mark</span></code>: a host asked, in a <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> header,
+for a longer wait than any before it since the process started. The wait is obeyed in full and is
+not bounded; the line makes an unusual value visible. The first wait from
+each host is logged once at INFO as the baseline.</p></li>
+</ul>
+</section>
 <section id="graphql-pr-batch-errors-on-large-repos">
 <h2>GraphQL PR batch errors on large repos<a class="headerlink" href="#graphql-pr-batch-errors-on-large-repos" title="Link to this heading"></a></h2>
 <p><strong>Symptoms:</strong></p>

@@ -50,7 +50,9 @@ const prBatchSize = 10
 // Returns an error classified via platform.ClassifyError so callers in
 // staged.go / refresh_open.go / gap_fill.go apply the right retry/skip
 // semantics (ClassSkip for NOT_FOUND, ClassRateLimit for RATE_LIMITED,
-// etc.).
+// etc.). A response with no repository under it is
+// platform.ErrGraphQLRootUnanswered (ClassFatal, 0.29.334): the batches
+// fetched before it are returned beside the error.
 func (c *Client) FetchPRBatch(ctx context.Context, owner, repo string, numbers []int) ([]StagedPR, error) {
 	if len(numbers) == 0 {
 		return nil, nil
@@ -310,9 +312,10 @@ func (c *Client) fetchPRBatchOne(ctx context.Context, owner, repo string, number
 	out := make([]StagedPR, 0, len(numbers))
 	repoData := resp.Repository
 	if repoData == nil {
-		// Whole repository field came back null — unusual, typically means
-		// the repository was deleted mid-collection. Treat as empty batch;
-		// the collector will log and move on.
+		// Not reached for a null in the response: the parser returns
+		// platform.ErrGraphQLRootUnanswered for it (0.29.334). Still
+		// reached for a response with no repository key at all, and for
+		// `data: null` with no errors, which stay an empty batch.
 		return out, nil
 	}
 	for i, n := range numbers {
@@ -527,6 +530,25 @@ type prBatchPageInfo struct {
 	EndCursor   string `json:"endCursor"`
 }
 
+// stalled reports a page that cannot be advanced from: it has a next page
+// and its cursor is empty or is sent, the cursor this page was asked with.
+// Every cursor loop calls it before taking EndCursor
+// (TestEveryCursorAdvanceChecksForAStall): an empty cursor restarts the
+// listing at its first page and a repeated one asks for the same page, both
+// without end.
+func (pi prBatchPageInfo) stalled(sent string) error {
+	if !pi.HasNextPage {
+		return nil
+	}
+	if pi.EndCursor == "" {
+		return fmt.Errorf("%w: hasNextPage with an empty endCursor", platform.ErrCursorStalled)
+	}
+	if pi.EndCursor == sent {
+		return fmt.Errorf("%w: hasNextPage with the cursor that was sent", platform.ErrCursorStalled)
+	}
+	return nil
+}
+
 // prBatchLabels deliberately omits databaseId. GitHub's GraphQL Label
 // type exposes only the global node ID — there's no databaseId field
 // (REST returns one, but it's a backwards-compat REST-only artifact).
@@ -535,31 +557,31 @@ type prBatchPageInfo struct {
 // mismatch on aveloxis_data.pull_request_labels.platform_label_id;
 // it's a known parity gap, not a regression.
 type prBatchLabels struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		ID          string `json:"id"`
 		Name        string `json:"name"`
 		Color       string `json:"color"`
 		Description string `json:"description"`
 		IsDefault   bool   `json:"isDefault"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchUserConn struct {
-	Nodes    []prBatchUser   `json:"nodes"`
-	PageInfo prBatchPageInfo `json:"pageInfo"`
+	Nodes    nodes[prBatchUser] `json:"nodes"`
+	PageInfo prBatchPageInfo    `json:"pageInfo"`
 }
 
 type prBatchReviewReqs struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		RequestedReviewer *prBatchUser `json:"requestedReviewer"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchReviews struct {
-	Nodes    []prBatchReviewNode `json:"nodes"`
-	PageInfo prBatchPageInfo     `json:"pageInfo"`
+	Nodes    nodes[prBatchReviewNode] `json:"nodes"`
+	PageInfo prBatchPageInfo          `json:"pageInfo"`
 }
 
 // prBatchReviewNode carries everything we need from a PullRequestReview
@@ -590,7 +612,7 @@ type prBatchReviewNode struct {
 // nodes, identical in shape to Issue.comments. Mapped to MessageWithRef
 // with a PRRef so the staged collector writes to pull_request_message_ref.
 type prBatchComments struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		DatabaseID        int64        `json:"databaseId"`
 		ID                string       `json:"id"`
 		Body              string       `json:"body"`
@@ -599,12 +621,12 @@ type prBatchComments struct {
 		URL               string       `json:"url"`
 		AuthorAssociation string       `json:"authorAssociation"`
 		Author            *prBatchUser `json:"author"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchCommits struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		Commit struct {
 			ID            string    `json:"id"`
 			OID           string    `json:"oid"`
@@ -617,16 +639,16 @@ type prBatchCommits struct {
 				User  *prBatchUser `json:"user"`
 			} `json:"author"`
 		} `json:"commit"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchFiles struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		Path      string `json:"path"`
 		Additions int    `json:"additions"`
 		Deletions int    `json:"deletions"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
@@ -1101,6 +1123,9 @@ func (c *Client) paginatePRCommits(ctx context.Context, owner, repo string, numb
 		if !pi.HasNextPage {
 			return out, nil
 		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
+		}
 		cursor = pi.EndCursor
 	}
 }
@@ -1140,6 +1165,9 @@ func (c *Client) paginatePRFiles(ctx context.Context, owner, repo string, number
 		pi := resp.Repository.PullRequest.Files.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1197,6 +1225,9 @@ func (c *Client) paginatePRReviews(ctx context.Context, owner, repo string, numb
 		if !pi.HasNextPage {
 			return out, nil
 		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
+		}
 		cursor = pi.EndCursor
 	}
 }
@@ -1240,6 +1271,9 @@ func (c *Client) paginatePRLabels(ctx context.Context, owner, repo string, numbe
 		if !pi.HasNextPage {
 			return out, nil
 		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
+		}
 		cursor = pi.EndCursor
 	}
 }
@@ -1278,6 +1312,9 @@ func (c *Client) paginatePRAssignees(ctx context.Context, owner, repo string, nu
 		pi := resp.Repository.PullRequest.Assignees.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1324,6 +1361,9 @@ func (c *Client) paginatePRReviewers(ctx context.Context, owner, repo string, nu
 		pi := resp.Repository.PullRequest.ReviewRequests.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1384,6 +1424,9 @@ func (c *Client) paginatePRComments(ctx context.Context, owner, repo string, num
 		pi := resp.Repository.PullRequest.Comments.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = pi.EndCursor
 	}

@@ -109,7 +109,7 @@ func (c *Client) ListIssues(ctx context.Context, owner, repo string, since time.
 	pp := projectPath(owner, repo)
 	path := fmt.Sprintf("/projects/%s/issues?scope=all&sort=desc&order_by=updated_at", pp)
 	if !since.IsZero() {
-		path += "&updated_after=" + since.Format(time.RFC3339)
+		path += "&updated_after=" + since.UTC().Format(time.RFC3339)
 	}
 
 	return func(yield func(model.Issue, error) bool) {
@@ -219,7 +219,7 @@ func (c *Client) ListPullRequests(ctx context.Context, owner, repo string, since
 	pp := projectPath(owner, repo)
 	path := fmt.Sprintf("/projects/%s/merge_requests?scope=all&sort=desc&order_by=updated_at", pp)
 	if !since.IsZero() {
-		path += "&updated_after=" + since.Format(time.RFC3339)
+		path += "&updated_after=" + since.UTC().Format(time.RFC3339)
 	}
 
 	return func(yield func(model.PullRequest, error) bool) {
@@ -644,7 +644,7 @@ func (c *Client) ListIssueEvents(ctx context.Context, owner, repo string, since 
 	// For bulk collection, we use the project events endpoint filtered to issues.
 	path := fmt.Sprintf("/projects/%s/events?target_type=issue&sort=desc", pp)
 	if !since.IsZero() {
-		path += "&after=" + since.Format("2006-01-02")
+		path += "&after=" + since.UTC().Format("2006-01-02")
 	}
 
 	return func(yield func(model.IssueEvent, error) bool) {
@@ -680,7 +680,7 @@ func (c *Client) ListPREvents(ctx context.Context, owner, repo string, since tim
 	pp := projectPath(owner, repo)
 	path := fmt.Sprintf("/projects/%s/events?target_type=merge_request&sort=desc", pp)
 	if !since.IsZero() {
-		path += "&after=" + since.Format("2006-01-02")
+		path += "&after=" + since.UTC().Format("2006-01-02")
 	}
 
 	return func(yield func(model.PullRequestEvent, error) bool) {
@@ -721,7 +721,7 @@ func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, sinc
 	// We iterate issues and fetch their notes.
 	issuesPath := fmt.Sprintf("/projects/%s/issues?scope=all&sort=desc&order_by=updated_at", pp)
 	if !since.IsZero() {
-		issuesPath += "&updated_after=" + since.Format(time.RFC3339)
+		issuesPath += "&updated_after=" + since.UTC().Format(time.RFC3339)
 	}
 
 	// The whole walk bypasses the ETag cache. The issue/MR listing is a
@@ -797,7 +797,7 @@ func (c *Client) ListPRComments(ctx context.Context, owner, repo string, since t
 	pp := projectPath(owner, repo)
 	mrsPath := fmt.Sprintf("/projects/%s/merge_requests?scope=all&sort=desc&order_by=updated_at", pp)
 	if !since.IsZero() {
-		mrsPath += "&updated_after=" + since.Format(time.RFC3339)
+		mrsPath += "&updated_after=" + since.UTC().Format(time.RFC3339)
 	}
 
 	// The whole walk bypasses the ETag cache. The issue/MR listing is a
@@ -874,7 +874,7 @@ func (c *Client) ListReviewComments(ctx context.Context, owner, repo string, sin
 	pp := projectPath(owner, repo)
 	mrsPath := fmt.Sprintf("/projects/%s/merge_requests?scope=all&sort=desc&order_by=updated_at", pp)
 	if !since.IsZero() {
-		mrsPath += "&updated_after=" + since.Format(time.RFC3339)
+		mrsPath += "&updated_after=" + since.UTC().Format(time.RFC3339)
 	}
 
 	// The whole walk bypasses the ETag cache. The issue/MR listing is a

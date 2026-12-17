@@ -34,8 +34,10 @@ func TestEveryGoroutineLabelIsClassifiedForPoolDemand(t *testing.T) {
 		}
 	}
 	// Any logger receiver (s.logger, w.Logger), goTracked, singleFlight
-	// (whose label is its second argument) and safego.Recover.
-	labelRe := regexp.MustCompile(`(?:safego\.Go\([^,]+,|s\.goTracked\(|goTracked\(|singleFlight\([^,]+,|safego\.Recover\([^,]+,)\s*"([^"]+)"`)
+	// (whose label is its second argument), safego.Recover and
+	// safego.RecoverWith (0.29.334: the staged collector's workers moved
+	// onto it, and the sweep read their labels as gone).
+	labelRe := regexp.MustCompile(`(?:safego\.Go\([^,]+,|s\.goTracked\(|goTracked\(|singleFlight\([^,]+,|safego\.Recover(?:With)?\([^,]+,)\s*"([^"]+)"`)
 	// Every package that receives the store (review round 5: the sweep
 	// stopped at this package while the collector, its distribution
 	// sub-package and db spawn pool consumers of their own).
@@ -87,7 +89,7 @@ func TestStagedFanOutMatchesTheCollector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := strings.Count(srctest.StripGoComments(string(src)), `safego.Recover(sc.logger, "collect-`)
+	n := strings.Count(srctest.StripGoComments(string(src)), `safego.RecoverWith(sc.logger, "collect-`)
 	if n != stagedFanOut {
 		t.Fatalf("staged.go runs %d concurrent collect-* goroutines, stagedFanOut says %d — update the constant with the fan-out", n, stagedFanOut)
 	}

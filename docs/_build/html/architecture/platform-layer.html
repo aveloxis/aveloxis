@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Platform Abstraction Layer &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Platform Abstraction Layer &mdash; Aveloxis 0.29.334 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -752,6 +752,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -2039,6 +2040,8 @@ than once is one key of the pool (<code class="docutils literal notranslate"><sp
 <li><p><strong>Configurable buffer</strong>: stops using a key when <code class="docutils literal notranslate"><span class="pre">remaining</span></code> drops to <code class="docutils literal notranslate"><span class="pre">buffer</span></code> (default 15).</p></li>
 <li><p><strong>Resource-aware</strong>: <code class="docutils literal notranslate"><span class="pre">core</span></code> and <code class="docutils literal notranslate"><span class="pre">graphql</span></code> balances are tracked separately; <code class="docutils literal notranslate"><span class="pre">search</span></code> is refusal-only (rule 2). Other resources are not tracked.</p></li>
 <li><p><strong>Secondary limits</strong> (<code class="docutils literal notranslate"><span class="pre">Retry-After</span></code>): the key rests in the pool for the <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code>, and the refused request waits it out before retrying. GitHub warns that continuing while secondary-limited can get an integration banned, and tokens owned by the same GitHub account share limits. A 403 whose body says it is a rate limit but that carries no <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> and no exhausted-budget headers rests the key for GitHub’s documented 60-second floor; the body is read before the key is handed back, so no other request can lease it in between (v0.29.69). The REST client and the GraphQL client both do this, and the request is retried on another key; before, a GraphQL 403 of this shape failed as a permission error. The rule is GitHub’s: a GitLab 403 never rests a key this way. The unauthenticated-IP form of that body rests nothing: it means a request went out without its key.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> is not bounded</strong> (0.29.334): the key’s rest and the caller’s wait last as long as the host asks. The largest wait each host has asked for since the process started is logged as <code class="docutils literal notranslate"><span class="pre">Retry-After</span> <span class="pre">high-water</span> <span class="pre">mark</span></code>: the first at INFO, each larger one at WARN.</p></li>
+<li><p><strong>A null node is not a row</strong> (0.29.334): GitHub answers a connection node it will not show as <code class="docutils literal notranslate"><span class="pre">null</span></code>; such a node is dropped when the response is decoded, and a query whose <code class="docutils literal notranslate"><span class="pre">repository</span></code> is null is one failed request, not an empty result: the issue listing’s first page and the pull request listing fall back to REST, and a later page of the issue listing or a pull request batch fails its job.</p></li>
 <li><p><strong>Not shared across processes</strong>: <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">web</span></code> org scans, one-shot CLI commands and scorecard subprocesses spend the same tokens outside <code class="docutils literal notranslate"><span class="pre">serve</span></code>’s pool. <code class="docutils literal notranslate"><span class="pre">serve</span></code> sees that spend in the next response it gets on each key, and at the latest in the first refusal (rule 2).</p></li>
 <li><p><strong>Observability</strong>: the 5-minute <code class="docutils literal notranslate"><span class="pre">key</span> <span class="pre">pool</span> <span class="pre">summary</span></code> log line reports tracked balances plus <code class="docutils literal notranslate"><span class="pre">refused_core_now</span></code>, <code class="docutils literal notranslate"><span class="pre">refused_graphql_now</span></code>, <code class="docutils literal notranslate"><span class="pre">refused_search_now</span></code> and <code class="docutils literal notranslate"><span class="pre">refusals_lifetime</span></code> (one per refused response).</p></li>
 </ul>

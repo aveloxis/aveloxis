@@ -463,11 +463,18 @@ type preEnumerateBatch struct {
 // it returns an empty batch — the legacy per-path iterators in
 // collectIssues and collectPRs remain in charge.
 //
-// Non-fatal errors from the unified listing are logged and the function
-// returns an empty batch so collection falls through to the legacy
-// iterators. This way a transient GraphQL problem doesn't take down the
-// entire repo's collection — we just lose the speedup for this cycle.
-func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, repo string, since time.Time, _ *CollectResult) preEnumerateBatch {
+// A listing that failed BEFORE it returned anything is logged and answered
+// with an empty batch, so collectIssues and collectPRs run the REST
+// listings, which are complete. A listing that failed AFTER it returned
+// some items hands back that prefix, and the two callers take a non-nil
+// slice as the whole window: no REST listing runs for it. So the error is
+// appended to result.Errors (0.29.334): the prefix is staged, the job
+// fails, last_collected holds and the next cycle lists the window again.
+// Before that the job succeeded on the prefix and the items past the error
+// were never listed by an incremental run. It is the rule the REST listing
+// has had since 0.29.12 (platform.ErrListingTruncated). A shutdown records
+// nothing.
+func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, repo string, since time.Time, result *CollectResult) preEnumerateBatch {
 	if sc.listingMode != "graphql" {
 		return preEnumerateBatch{}
 	}
@@ -478,15 +485,36 @@ func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, rep
 		// fallback fails fast and the job ends unrecorded (pass 36).
 		return preEnumerateBatch{}
 	}
+	if err != nil && errors.Is(err, platform.ErrPullRequestsNotListed) && batch != nil && len(batch.PullRequests) == 0 {
+		// The issue half is complete; only the pull request half failed,
+		// and it returned nothing. collectPRs lists them through REST (a
+		// nil slice), so nothing is missing and the job goes on, as it did
+		// before 0.29.334 (review round 1, A-1).
+		sc.logger.Warn("unified listing: the pull request half failed after the issues were listed in full — listing pull requests on their own",
+			"owner", owner, "repo", repo, "error", err, "issues", len(batch.Issues))
+		issues := batch.Issues
+		if issues == nil {
+			issues = []model.Issue{}
+		}
+		result.issueCommentsInline = true
+		return preEnumerateBatch{
+			issues:         issues,
+			issueComments:  batch.IssueComments,
+			issueLabels:    batch.IssueLabels,
+			issueAssignees: batch.IssueAssignees,
+		}
+	}
 	if err != nil {
-		// Surface partial results even on error: ListIssuesAndPRs (phase 5)
-		// returns the batch with whatever issues/labels/assignees made it
-		// before the error, so we still stage them rather than discarding
-		// all the work done so far.
+		// Partial results are staged (ListIssuesAndPRs returns what it
+		// listed before the error; 0.20.9 keeps that work), and the error
+		// goes to the job's result: see the function comment.
 		if batch != nil && (len(batch.Issues) > 0 || len(batch.PullRequests) > 0) {
-			sc.logger.Warn("unified GraphQL listing errored after partial results — staging what we got, then falling back to REST iterators for the rest",
+			sc.logger.Warn("unified GraphQL listing errored after partial results — staging what was listed and failing the job, so the next cycle lists this window again",
 				"owner", owner, "repo", repo, "error", err,
 				"partial_issues", len(batch.Issues), "partial_prs", len(batch.PullRequests))
+			result.Errors = append(result.Errors, fmt.Errorf("unified listing incomplete after %d issues and %d pull requests: %w",
+				len(batch.Issues), len(batch.PullRequests), err))
+			result.issueCommentsInline = true // what was listed came with its comments; the job fails and lists again
 			return preEnumerateBatch{
 				issues:         batch.Issues,
 				prs:            batch.PullRequests,
@@ -504,6 +532,7 @@ func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, rep
 			"owner", owner, "repo", repo, "error", err)
 		return preEnumerateBatch{}
 	}
+	result.issueCommentsInline = true
 	sc.logger.Info("unified listing complete",
 		"owner", owner, "repo", repo,
 		"issues", len(batch.Issues), "prs", len(batch.PullRequests),
@@ -562,6 +591,35 @@ func (sc *StagedCollector) fullGraphQLMode() bool {
 		sc.platID == int16(model.PlatformGitHub)
 }
 
+// errWorkerPanicked marks the job error a recovered worker panic leaves.
+var errWorkerPanicked = errors.New("collection worker panicked")
+
+// workerPanicInto is the onPanic of a listing or shard worker whose results
+// the parent merges after a Wait: it records the panic among the job's
+// errors under the workers' mutex, so the job fails (0.29.334). A bare
+// safego.Recover logged the panic and left the result without it, and the
+// job succeeded with that worker's whole share missing. Defer it AFTER
+// `defer wg.Done()`, so it runs BEFORE Done and the parent cannot read the
+// result ahead of the append.
+func workerPanicInto(mu *sync.Mutex, result *CollectResult, name string) func(any) {
+	return func(r any) {
+		mu.Lock()
+		defer mu.Unlock()
+		result.Errors = append(result.Errors, fmt.Errorf("%s: %w: %v", name, errWorkerPanicked, r))
+	}
+}
+
+// issueCommentsArrivedInline reports whether collectMessages may skip the
+// repo-wide /issues/comments listing: the collector is in full GraphQL mode
+// AND the unified listing delivered this window's issues (with their
+// comments inline). Deciding it from the mode alone skipped the listing
+// when the unified listing had failed and the issues came from REST, which
+// carries no comments: that window's issue comments were never fetched and
+// the job succeeded (0.29.334, review round 1, A-2).
+func (sc *StagedCollector) issueCommentsArrivedInline(result *CollectResult) bool {
+	return sc.fullGraphQLMode() && result.issueCommentsInline
+}
+
 // collectParallel runs issues, PRs, and events concurrently in 3 goroutines,
 // each with its own StagingWriter for thread safety. The parent waits for all
 // three to complete before collecting messages. Claims ParallelSlots so
@@ -588,8 +646,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 1: Issues + inline issue comments from the unified listing.
 	go func() {
-		defer safego.Recover(sc.logger, "collect-issues")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-issues", workerPanicInto(&mu, result, "collect-issues"))
 		issueSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectIssues(ctx, issueSW, owner, repo, since, localResult, pre.issues, pre.issueLabels, pre.issueAssignees)
@@ -611,8 +669,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 2: Pull Requests + inline PR / review comments (phase 4).
 	go func() {
-		defer safego.Recover(sc.logger, "collect-prs")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-prs", workerPanicInto(&mu, result, "collect-prs"))
 		prSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectPRs(ctx, prSW, owner, repo, since, localResult, pre.prs)
@@ -629,8 +687,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 3: Events
 	go func() {
-		defer safego.Recover(sc.logger, "collect-messages")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-messages", workerPanicInto(&mu, result, "collect-events"))
 		eventSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectEvents(ctx, eventSW, owner, repo, since, localResult)
@@ -671,6 +729,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 // REST composition, GraphQL listing fell back) the legacy per-issue
 // REST iterators run as before.
 func (sc *StagedCollector) collectIssues(ctx context.Context, sw *db.StagingWriter, owner, repo string, since time.Time, result *CollectResult, preEnumerated []model.Issue, preLabels map[int][]model.IssueLabel, preAssignees map[int][]model.IssueAssignee) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, sc.logger, owner, repo) }()
 	mode := sc.listingMode
 	if preEnumerated == nil && mode == "graphql" {
 		// Pre-enumeration failed or wasn't done. Fall back to REST.
@@ -714,17 +774,11 @@ func (sc *StagedCollector) collectIssues(ctx context.Context, sw *db.StagingWrit
 			envelope.Assignees = preAssignees[issue.Number]
 		} else {
 			// Legacy REST path: two per-issue iterators.
-			for label, err := range sc.client.ListIssueLabels(ctx, owner, repo, issue.Number) {
-				if err != nil {
-					break
-				}
-				envelope.Labels = append(envelope.Labels, label)
+			if listed, complete := drainChildren(ctx, &childFails, "issue labels", sc.client.ListIssueLabels(ctx, owner, repo, issue.Number)); complete {
+				envelope.Labels = listed
 			}
-			for assignee, err := range sc.client.ListIssueAssignees(ctx, owner, repo, issue.Number) {
-				if err != nil {
-					break
-				}
-				envelope.Assignees = append(envelope.Assignees, assignee)
+			if listed, complete := drainChildren(ctx, &childFails, "issue assignees", sc.client.ListIssueAssignees(ctx, owner, repo, issue.Number)); complete {
+				envelope.Assignees = listed
 			}
 		}
 		if err := sw.Stage(ctx, EntityIssue, envelope); err != nil {
@@ -784,44 +838,22 @@ func (sc *StagedCollector) collectPRs(ctx context.Context, sw *db.StagingWriter,
 // HTTP calls per PR. The pre-v0.18.1 behavior, preserved as the default
 // until the GraphQL path is validated in production.
 func (sc *StagedCollector) collectPRsREST(ctx context.Context, sw *db.StagingWriter, owner, repo string, prs []model.PullRequest, result *CollectResult) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, sc.logger, owner, repo) }()
 	for _, pr := range prs {
 		envelope := stagedPR{PR: pr}
-		for label, err := range sc.client.ListPRLabels(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "pr labels", sc.client.ListPRLabels(ctx, owner, repo, pr.Number)); complete {
+			envelope.Labels = listed
 		}
-		for a, err := range sc.client.ListPRAssignees(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, a)
+		if listed, complete := drainChildren(ctx, &childFails, "pr assignees", sc.client.ListPRAssignees(ctx, owner, repo, pr.Number)); complete {
+			envelope.Assignees = listed
 		}
-		for r, err := range sc.client.ListPRReviewers(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, r)
+		if listed, complete := drainChildren(ctx, &childFails, "pr reviewers", sc.client.ListPRReviewers(ctx, owner, repo, pr.Number)); complete {
+			envelope.Reviewers = listed
 		}
-		for review, err := range sc.client.ListPRReviews(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
-		}
-		for commit, err := range sc.client.ListPRCommits(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
-		}
-		for file, err := range sc.client.ListPRFiles(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
-		}
+		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", sc.client.ListPRReviews(ctx, owner, repo, pr.Number))
+		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", sc.client.ListPRCommits(ctx, owner, repo, pr.Number))
+		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", sc.client.ListPRFiles(ctx, owner, repo, pr.Number))
 		head, base, err := sc.client.FetchPRMeta(ctx, owner, repo, pr.Number)
 		if err == nil {
 			envelope.MetaHead = head
@@ -934,8 +966,8 @@ func (sc *StagedCollector) runPRBatchSharded(ctx context.Context, sw *db.Staging
 	wg.Add(shardCount)
 	for shardIdx, shardPRs := range partitions {
 		go func(idx int, prs []model.PullRequest) {
-			defer safego.Recover(sc.logger, "pr-shard")
 			defer wg.Done()
+			defer safego.RecoverWith(sc.logger, "pr-shard", workerPanicInto(&mu, result, fmt.Sprintf("pr-shard %d", idx)))
 			if len(prs) == 0 {
 				return
 			}
@@ -1118,7 +1150,11 @@ func (sc *StagedCollector) collectEvents(ctx context.Context, sw *db.StagingWrit
 // returns far fewer rows than /issues/comments so the net phase-4
 // speedup is preserved.
 func (sc *StagedCollector) collectMessages(ctx context.Context, sw *db.StagingWriter, owner, repo string, since time.Time, result *CollectResult) {
-	full := sc.fullGraphQLMode()
+	full := sc.issueCommentsArrivedInline(result)
+	if !full && sc.fullGraphQLMode() && ctx.Err() == nil { // a shutdown is not this (it lists nothing below either)
+		sc.logger.Warn("the unified listing did not deliver this window's issues, so their comments did not arrive inline — running the repo-wide /issues/comments listing",
+			"owner", owner, "repo", repo)
+	}
 	if full {
 		sc.logger.Info("collectMessages phase plan: issue + PR conversation comments arrived inline via GraphQL listing; "+
 			"repo-wide /issues/comments REST iterator intentionally skipped to avoid duplicate work; "+

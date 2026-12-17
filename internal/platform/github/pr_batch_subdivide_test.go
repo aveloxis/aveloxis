@@ -49,13 +49,13 @@ func TestFetchPRBatch_SubdividesOnTransient(t *testing.T) {
 		totalCalls.Add(1)
 		// We're going to ignore the batch boundary differentiator
 		// for now and just always return a small successful
-		// response, but with an empty repository. The test goal
+		// response, but with an empty (answered, not null) repository. The test goal
 		// is to pin that FetchPRBatch's iteration doesn't abort
 		// on a single sub-batch failure when sub-batch retry
 		// kicks in. We use a stricter test below for the actual
 		// subdivision behavior.
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data":{"repository":null}}`))
+		w.Write([]byte(`{"data":{"repository":{}}}`))
 	}))
 	defer server.Close()
 
@@ -97,11 +97,11 @@ func TestFetchPRBatch_SubdivisionRecoversFromOneBadHalf(t *testing.T) {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		// Return a minimal valid response: empty repository works
+		// Return a minimal valid response: an empty answered repository works
 		// because mapPRNodeToStagedPR handles null aliases as
 		// "skip cleanly."
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data":{"repository":null}}`))
+		w.Write([]byte(`{"data":{"repository":{}}}`))
 	}))
 	defer server.Close()
 

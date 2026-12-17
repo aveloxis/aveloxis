@@ -50,7 +50,9 @@ func (c *Client) ListIssuesAndPRs(ctx context.Context, owner, repo string, since
 
 	prs, err := c.listPullRequestsGraphQL(ctx, owner, repo, since)
 	if err != nil {
-		return batch, fmt.Errorf("graphql pullRequests listing: %w", err)
+		// The issues above are complete and no pull request is returned
+		// (a prefix of them is dropped here), which the marker says.
+		return batch, fmt.Errorf("graphql pullRequests listing: %w: %w", platform.ErrPullRequestsNotListed, err)
 	}
 	batch.PullRequests = prs
 
@@ -141,7 +143,7 @@ func (c *Client) listIssuesGraphQL(ctx context.Context, owner, repo string, sinc
 		var resp struct {
 			Repository struct {
 				Issues struct {
-					Nodes []struct {
+					Nodes nodes[struct {
 						DatabaseID int64      `json:"databaseId"`
 						ID         string     `json:"id"`
 						Number     int        `json:"number"`
@@ -154,7 +156,7 @@ func (c *Client) listIssuesGraphQL(ctx context.Context, owner, repo string, sinc
 						ClosedAt   *time.Time `json:"closedAt"`
 						Comments   struct {
 							TotalCount int `json:"totalCount"`
-							Nodes      []struct {
+							Nodes      nodes[struct {
 								DatabaseID        int64        `json:"databaseId"`
 								ID                string       `json:"id"`
 								Body              string       `json:"body"`
@@ -163,13 +165,13 @@ func (c *Client) listIssuesGraphQL(ctx context.Context, owner, repo string, sinc
 								URL               string       `json:"url"`
 								AuthorAssociation string       `json:"authorAssociation"`
 								Author            *prBatchUser `json:"author"`
-							} `json:"nodes"`
+							}] `json:"nodes"`
 							PageInfo prBatchPageInfo `json:"pageInfo"`
 						} `json:"comments"`
 						Labels    prBatchLabels   `json:"labels"`
 						Assignees prBatchUserConn `json:"assignees"`
 						Author    *prBatchUser    `json:"author"`
-					} `json:"nodes"`
+					}] `json:"nodes"`
 					PageInfo prBatchPageInfo `json:"pageInfo"`
 				} `json:"issues"`
 			} `json:"repository"`
@@ -286,6 +288,9 @@ func (c *Client) listIssuesGraphQL(ctx context.Context, owner, repo string, sinc
 		if !resp.Repository.Issues.PageInfo.HasNextPage {
 			return out, comments, labelsByNumber, assigneesByNumber, nil
 		}
+		if err := resp.Repository.Issues.PageInfo.stalled(cursor); err != nil {
+			return out, comments, labelsByNumber, assigneesByNumber, err
+		}
 		cursor = resp.Repository.Issues.PageInfo.EndCursor
 	}
 }
@@ -330,6 +335,9 @@ func (c *Client) paginateIssueLabels(ctx context.Context, owner, repo string, is
 		if !pi.HasNextPage {
 			return out, nil
 		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
+		}
 		cursor = pi.EndCursor
 	}
 }
@@ -373,6 +381,9 @@ func (c *Client) paginateIssueAssignees(ctx context.Context, owner, repo string,
 		if !pi.HasNextPage {
 			return out, nil
 		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
+		}
 		cursor = pi.EndCursor
 	}
 }
@@ -401,7 +412,7 @@ func (c *Client) paginateIssueComments(ctx context.Context, owner, repo string, 
 			Repository struct {
 				Issue struct {
 					Comments struct {
-						Nodes []struct {
+						Nodes nodes[struct {
 							DatabaseID        int64        `json:"databaseId"`
 							ID                string       `json:"id"`
 							Body              string       `json:"body"`
@@ -410,7 +421,7 @@ func (c *Client) paginateIssueComments(ctx context.Context, owner, repo string, 
 							URL               string       `json:"url"`
 							AuthorAssociation string       `json:"authorAssociation"`
 							Author            *prBatchUser `json:"author"`
-						} `json:"nodes"`
+						}] `json:"nodes"`
 						PageInfo prBatchPageInfo `json:"pageInfo"`
 					} `json:"comments"`
 				} `json:"issue"`
@@ -443,6 +454,9 @@ func (c *Client) paginateIssueComments(ctx context.Context, owner, repo string, 
 		pi := resp.Repository.Issue.Comments.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -485,7 +499,7 @@ func (c *Client) listPullRequestsGraphQL(ctx context.Context, owner, repo string
 		var resp struct {
 			Repository struct {
 				PullRequests struct {
-					Nodes []struct {
+					Nodes nodes[struct {
 						DatabaseID        int64      `json:"databaseId"`
 						ID                string     `json:"id"`
 						Number            int        `json:"number"`
@@ -503,7 +517,7 @@ func (c *Client) listPullRequestsGraphQL(ctx context.Context, owner, repo string
 							OID string `json:"oid"`
 						} `json:"mergeCommit"`
 						Author *prBatchUser `json:"author"`
-					} `json:"nodes"`
+					}] `json:"nodes"`
 					PageInfo prBatchPageInfo `json:"pageInfo"`
 				} `json:"pullRequests"`
 			} `json:"repository"`
@@ -555,6 +569,9 @@ func (c *Client) listPullRequestsGraphQL(ctx context.Context, owner, repo string
 		}
 		if !resp.Repository.PullRequests.PageInfo.HasNextPage {
 			return out, nil
+		}
+		if err := resp.Repository.PullRequests.PageInfo.stalled(cursor); err != nil {
+			return out, err
 		}
 		cursor = resp.Repository.PullRequests.PageInfo.EndCursor
 	}

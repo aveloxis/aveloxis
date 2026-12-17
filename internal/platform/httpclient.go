@@ -885,7 +885,7 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 		// (the "for <IP>" body shape).
 		if resp.Header.Get("Retry-After") != "" {
 			resp.Body.Close()
-			wait := parseRetryAfter(resp)
+			wait := c.notedRetryAfter(resp, url, key)
 			c.logger.Info("secondary rate limit", "url", RedactURLUserinfo(url), "wait", wait,
 				"token_hash", TokenHash(key.Token), "key", key.Ref())
 			// 2026-09-12 (Bug C): THIS key is resting in the pool for the
@@ -968,7 +968,7 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 			// GitHub also spells primary exhaustion as a 429.
 			return c.primaryRefusal(ctx, resp, url, key, attempt, res)
 		}
-		wait := parseRetryAfter(resp)
+		wait := c.notedRetryAfter(resp, url, key)
 		c.logger.Info("rate limited", "url", RedactURLUserinfo(url), "wait", wait,
 			"token_hash", TokenHash(key.Token), "key", key.Ref())
 		// 429 is the same per-key throttle as 403 + Retry-After: the key
@@ -1134,7 +1134,12 @@ func rebaseContinuation(next, basePath string) string {
 func nextPageGitLab(resp *http.Response, basePath, clientBase string) (string, error) {
 	if nextPage := resp.Header.Get("X-Next-Page"); nextPage != "" {
 		pageNum, err := strconv.Atoi(nextPage)
-		if err != nil || pageNum == 0 {
+		if err != nil || pageNum < 0 {
+			// 0.29.334: not a page number. Answering "", nil here ended
+			// the listing as complete on the pages read so far.
+			return "", fmt.Errorf("%w: X-Next-Page %q is not a page number", ErrListingTruncated, truncateBody(nextPage, 64))
+		}
+		if pageNum == 0 {
 			return "", nil
 		}
 		p := setQueryParam(basePath, "page", nextPage)
@@ -1395,6 +1400,16 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 					c.logger.Error("pagination stopped — the next-page link could not be used; the listing is incomplete",
 						"path", currentPath, "error", nerr)
 				}
+				var zero T
+				yield(zero, nerr)
+				return
+			}
+			if next != "" && next == currentPath {
+				// 0.29.334: a continuation that names the page just read
+				// would be read again without end.
+				nerr := fmt.Errorf("%w: the next page is the page just read", ErrListingTruncated)
+				c.logger.Error("pagination stopped — the next-page link names the page just read; the listing is incomplete",
+					"path", currentPath, "error", nerr)
 				var zero T
 				yield(zero, nerr)
 				return

@@ -95,6 +95,14 @@ func (s *Server) handleMonitorPrioritize(w http.ResponseWriter, r *http.Request,
 			http.Error(w, "repo not found in queue", http.StatusNotFound)
 			return
 		}
+		if errors.Is(err, db.ErrRepoCollecting) {
+			// 0.29.335: the row was left to the worker that holds it, and
+			// the page it came from shows that row as collecting: back
+			// to it, as a successful prioritize goes (a bare 409 text
+			// page was a dead end for a form post).
+			http.Redirect(w, r, "/monitor", http.StatusFound)
+			return
+		}
 		s.serverError(w, r, "handleMonitorPrioritize", err)
 		return
 	}

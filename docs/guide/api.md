@@ -2354,10 +2354,13 @@ Admin-only:
   otherwise.
 - `POST /api/v1/admin/monitor/queue/{repoID}/prioritize` — the SPA
   monitor's "Boost" button (v0.27.14). Pushes the repo to priority 0,
-  makes it immediately due, and resets its status to `queued` — the
+  makes it immediately due, and sets its status to `queued` — the
   exact same `PrioritizeRepo` store call the legacy :5555 monitor's
   `/api/prioritize/{repoID}` makes. 404 when the repo has no queue
-  row; 400 for a non-numeric id. Returns `{ok: true, repo_id}`.
+  row; 400 for a non-numeric id; 409 with the text `repository already collecting data` when a
+  worker holds the row (status `collecting`): nothing is changed then, and the request is
+  made again when that collection has finished (since 0.29.335).
+  Returns `{ok: true, repo_id}`.
 
 ## Collections (v0.27.63)
 

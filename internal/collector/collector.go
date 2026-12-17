@@ -135,6 +135,10 @@ func (c *Collector) collectAndProcess(ctx context.Context, repoID int64, owner, 
 		if procErr := proc.ProcessRepo(ctx, repoID, c.platID); procErr != nil {
 			err = procErr
 		}
+		if result != nil {
+			result.FailedRows += proc.FailedRows()
+			result.FailedChildWrites += proc.FailedChildWrites()
+		}
 	}
 	return result, err
 }
@@ -161,6 +165,14 @@ type CollectResult struct {
 	InlineIssueComments int
 	InlinePRComments    int
 	Errors              []error
+	// FailedRows and FailedChildWrites are what the staged processor could
+	// not write (0.29.335): staged rows that failed and were marked
+	// processed, and child sets of an issue or pull request (labels,
+	// assignees, reviews, commits, files, meta) whose upsert failed while
+	// the parent was written. Recorded in the job's last_error; they do
+	// not fail the job (the scheduler's buildOutcome says why).
+	FailedRows        int
+	FailedChildWrites int
 }
 
 // CollectRepo runs a full collection for the given repository.

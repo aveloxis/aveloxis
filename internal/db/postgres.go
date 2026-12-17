@@ -962,8 +962,14 @@ func (s *PostgresStore) FindReviewDBID(ctx context.Context, repoID, platformRevi
 		`SELECT pr_review_id FROM aveloxis_data.pull_request_reviews
 		 WHERE platform_review_id = $1 AND repo_id = $2`,
 		platformReviewID, repoID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindReviewDBID: %w", err)
 	}
 	return id, nil
 }
@@ -974,8 +980,14 @@ func (s *PostgresStore) FindIssueDBID(ctx context.Context, repoID, issueNumber i
 	err := s.pool.QueryRow(ctx,
 		`SELECT issue_id FROM aveloxis_data.issues WHERE repo_id = $1 AND issue_number = $2`,
 		repoID, issueNumber).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindIssueDBID: %w", err)
 	}
 	return id, nil
 }
@@ -986,8 +998,14 @@ func (s *PostgresStore) FindPRDBID(ctx context.Context, repoID, prNumber int64) 
 	err := s.pool.QueryRow(ctx,
 		`SELECT pull_request_id FROM aveloxis_data.pull_requests WHERE repo_id = $1 AND pr_number = $2`,
 		repoID, prNumber).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindPRDBID: %w", err)
 	}
 	return id, nil
 }

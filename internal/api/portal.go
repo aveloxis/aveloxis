@@ -711,6 +711,8 @@ func (s *Server) handleAdminMonitorQueue(w http.ResponseWriter, r *http.Request)
 // button: pure reuse of store.PrioritizeRepo — the identical call the
 // legacy :5555 monitor's POST /api/prioritize/{repoID} makes (push to
 // priority 0, due now, back to 'queued').
+// A repository a worker is collecting right now is left alone and answered
+// 409 (0.29.335).
 func (s *Server) handleAdminPrioritizeRepo(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireAdmin(w, r); !ok {
 		return
@@ -723,6 +725,12 @@ func (s *Server) handleAdminPrioritizeRepo(w http.ResponseWriter, r *http.Reques
 	if err := s.store.PrioritizeRepo(r.Context(), repoID); err != nil {
 		if errors.Is(err, db.ErrRepoNotInQueue) {
 			http.Error(w, "repo not found in queue", http.StatusNotFound)
+			return
+		}
+		if errors.Is(err, db.ErrRepoCollecting) {
+			// 0.29.335: the row was left to the worker that holds it. The
+			// operator's wording; aveloxis-gui shows it after "Boost failed: ".
+			http.Error(w, "repository already collecting data", http.StatusConflict)
 			return
 		}
 		s.serverError(w, r, "handleAdminPrioritizeRepo", err)

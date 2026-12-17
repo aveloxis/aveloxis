@@ -10,6 +10,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -176,6 +177,12 @@ func (s *PostgresStore) findOrCreateNamedGroup(ctx context.Context, userID int, 
 		ORDER BY group_id LIMIT 1`, userID, name).Scan(&id)
 	if err == nil {
 		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		// 0.29.335 (SR-5): a failed lookup is not "no such group". It
+		// went on to the create, a second write on a store that had just
+		// failed a read.
+		return 0, fmt.Errorf("find group %q of user %d: %w", name, userID, err)
 	}
 	return s.CreateUserGroup(ctx, userID, name)
 }

@@ -174,6 +174,16 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.29.335: what was collected and not written is recorded; prioritize leaves a running collection alone. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- Collection: when the lookup of an event's or a comment's parent issue or pull request fails (a lost connection, a timeout), the row is a failed row: logged, counted, and recorded on the job. Before, the lookup's failure was read as "the parent is not stored" and the row was dropped with no log line and no count. A review comment whose review cannot be looked up is still stored without its review link, as before, and that is now logged and counted as a child write.
+- Collection: a successful job's `last_error` now records what it fetched and could not store, as `collected but not written` with counts of staged rows, child writes (labels, assignees, reviewers, reviews, commits, files, branch data) and commit rows. The job still succeeds. Before, these were counted in the log only. Both monitors mark any row that has a `last_error`, so such a row shows the error mark although its job succeeded.
+- Collection: a pull request batch error anywhere among a job's errors arms the full recollect of the next cycle. Before, only the first recorded error was read.
+- Collection: the per-item REST fetch that rescues a single pull request no longer stores a partial list of labels, assignees or reviewers when their listing errors part-way; the stored rows are left as they are and one warning names the pull request and what could not be read.
+- Queue: `aveloxis prioritize`, the monitor's `POST /api/prioritize/{repoID}`, the API's prioritize route and the web monitor's Boost button no longer take a repository away from the worker that holds its queue row. Nothing is changed on such a row: the command prints `boost failed. repository already collecting data` and exits 0, the two JSON endpoints answer `409` with `repository already collecting data`, and the web page returns to the monitor. Boost it again when that collection has finished. Before, a second worker could start on the same repository. A row held by a worker that has died is released by the scheduler's stale-lock recovery, not by prioritize.
+- Logging: the `processing complete` line carries `failed_child_writes` and `absent_parents`; a failed read of the host name, of a caller's stars in repository search, and of a leftover-staging row are logged or returned where they were dropped.
+- Troubleshooting has a section for the new `last_error` line.
+
 **0.29.334: a listing that stops part-way fails its job. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - Collection: a job whose listing stops part-way now fails, keeps the rows it read, and lists the same window again on its next cycle. Before, it succeeded and an incremental collection never listed the rest. This covers GitHub's combined issue and pull request listing erroring after some issues, a cursor that does not advance, a GitLab `X-Next-Page` that is not a page number, and a next-page link that names the page just read. Expect a small number of jobs that used to succeed to fail once and recover.

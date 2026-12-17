@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.334 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.29.335 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
+      <script src="../_static/documentation_options.js?v=986a46bf"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -753,6 +753,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -4410,10 +4411,13 @@ the counts show 0) and the failure is logged; the key is absent
 otherwise.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/v1/admin/monitor/queue/{repoID}/prioritize</span></code> — the SPA
 monitor’s “Boost” button (v0.27.14). Pushes the repo to priority 0,
-makes it immediately due, and resets its status to <code class="docutils literal notranslate"><span class="pre">queued</span></code> — the
+makes it immediately due, and sets its status to <code class="docutils literal notranslate"><span class="pre">queued</span></code> — the
 exact same <code class="docutils literal notranslate"><span class="pre">PrioritizeRepo</span></code> store call the legacy :5555 monitor’s
 <code class="docutils literal notranslate"><span class="pre">/api/prioritize/{repoID}</span></code> makes. 404 when the repo has no queue
-row; 400 for a non-numeric id. Returns <code class="docutils literal notranslate"><span class="pre">{ok:</span> <span class="pre">true,</span> <span class="pre">repo_id}</span></code>.</p></li>
+row; 400 for a non-numeric id; 409 with the text <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> when a
+worker holds the row (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>): nothing is changed then, and the request is
+made again when that collection has finished (since 0.29.335).
+Returns <code class="docutils literal notranslate"><span class="pre">{ok:</span> <span class="pre">true,</span> <span class="pre">repo_id}</span></code>.</p></li>
 </ul>
 </section>
 <section id="collections-v0-27-63">

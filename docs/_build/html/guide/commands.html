@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.334 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.29.335 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
+      <script src="../_static/documentation_options.js?v=986a46bf"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -753,6 +753,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -2477,6 +2478,7 @@ aveloxis<span class="w"> </span>add-key<span class="w"> </span>--from-augur
 </pre></div>
 </div>
 <p>Sets the repo’s priority to 0 and due time to now. The scheduler will collect it next. The repository must already be tracked: a URL Aveloxis does not know (a typo, or a repository never added) is refused with a message to add it first with <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-repo</span></code>, and nothing is created (since 0.29.93).</p>
+<p>A repository whose queue row a worker holds (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>) is left exactly as it is: nothing is restarted and its priority is not changed, because the priority and the due time are set again when that collection ends. Prioritize it again after the collection has finished. The command prints <code class="docutils literal notranslate"><span class="pre">boost</span> <span class="pre">failed.</span> <span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> and exits 0, and the monitor and API endpoints answer <code class="docutils literal notranslate"><span class="pre">409</span></code> with <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> (since 0.29.335; before, the row was set back to <code class="docutils literal notranslate"><span class="pre">queued</span></code> with no lock, and a second worker could start on the same repository while the first was still writing). A row held by a worker that has died is released by the scheduler’s stale-lock recovery (an hour after its last heartbeat, checked every five minutes, and at a restart), not by <code class="docutils literal notranslate"><span class="pre">prioritize</span></code>; the troubleshooting guide’s stuck-lock steps cover a faster manual release.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>prioritize<span class="w"> </span>https://github.com/chaoss/augur
 </pre></div>
 </div>

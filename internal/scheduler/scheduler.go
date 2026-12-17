@@ -313,7 +313,11 @@ func NewWithKeys(store *db.PostgresStore, ghClient, glClient platform.Client, gh
 		ghKeys.RecordResetAgreement()
 	}
 
-	hostname, _ := os.Hostname()
+	hostname, hostErr := os.Hostname()
+	if hostErr != nil {
+		// 0.29.335: said, not dropped. The worker id is then "-HHMMSS".
+		logger.Warn("the host name could not be read — this scheduler's worker id carries none", "error", hostErr)
+	}
 	workerID := hostname + "-" + time.Now().Format("150405")
 
 	s := &Scheduler{
@@ -2143,6 +2147,10 @@ func (s *Scheduler) collectAndProcess(ctx context.Context, repoID int64, repo *m
 		if procErr := proc.ProcessRepo(ctx, repoID, int16(repo.Platform)); procErr != nil {
 			err = procErr
 		}
+		if result != nil {
+			result.FailedRows += proc.FailedRows()
+			result.FailedChildWrites += proc.FailedChildWrites()
+		}
 	}
 	return result, err
 }
@@ -2484,7 +2492,14 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 	} else if result != nil && len(result.Errors) > 0 {
 		out.success = false
 		out.errMsg = result.Errors[0].Error()
-		out.forceFull = errors.Is(result.Errors[0], platform.ErrPRBatch)
+		// ANY collected error, not the first alone (0.29.335): a batch
+		// error behind a listing error armed nothing.
+		for _, e := range result.Errors {
+			if errors.Is(e, platform.ErrPRBatch) {
+				out.forceFull = true
+				break
+			}
+		}
 	}
 
 	// Gap-fill error takes effect only when the main collection
@@ -2579,12 +2594,51 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 		}
 	}
 
+	// 0.29.335: what was collected and could not be WRITTEN is recorded.
+	// The processor counted failed rows and logged them, the facade counted
+	// commit rows it could not persist, and neither reached the job's row:
+	// success, no last_error. They are recorded and do NOT fail the job
+	// (operator, 2026-12-16): a row that fails every time would fail its
+	// repository every cycle, with a growing window, and whether such rows
+	// exist is not known. One cycle of these counts decides. The commit
+	// walk covers the whole branch on every run, so its rows are written
+	// again next cycle either way. Only on a job that is otherwise clean:
+	// an error already recorded is the more useful line.
+	if out.success && out.errMsg == "" {
+		out.errMsg = recordedWriteFailures(result, facadeResult)
+	}
+
 	// v0.25.38's git-only rule (a failed facade on a generic-git repository
 	// reported SUCCESS with no last_error, every cycle) is the result == nil
 	// arm of the facade branch above: the facade's error is handed over as
 	// a value now, so the nil-facadeResult shape no longer carries it.
 
 	return out
+}
+
+// recordedWriteFailures is the last_error line of a job that collected and
+// could not write everything, or "" when everything was written.
+func recordedWriteFailures(result *collector.CollectResult, facadeResult *collector.FacadeResult) string {
+	var parts []string
+	plural := func(n int, one, many string) string {
+		if n == 1 {
+			return fmt.Sprintf("1 %s", one)
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	if result != nil && result.FailedRows > 0 {
+		parts = append(parts, plural(result.FailedRows, "staged row", "staged rows"))
+	}
+	if result != nil && result.FailedChildWrites > 0 {
+		parts = append(parts, plural(result.FailedChildWrites, "child write", "child writes"))
+	}
+	if facadeResult != nil && facadeResult.CommitWriteFailures > 0 {
+		parts = append(parts, plural(facadeResult.CommitWriteFailures, "commit row", "commit rows"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "collected but not written (the job is recorded as successful; the log names each): " + strings.Join(parts, ", ")
 }
 
 // scorecardRepoURL is the URL the scorecard phase hands the subprocess: the
@@ -2618,9 +2672,12 @@ func (s *Scheduler) identifyLeftoverDrainSet(ctx context.Context) ([]int64, erro
 	var repoIDs []int64
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err == nil {
-			repoIDs = append(repoIDs, id)
+		if err := rows.Scan(&id); err != nil {
+			// 0.29.335: a row that could not be read was left out of
+			// the set without a word, so its repository was not drained.
+			return nil, fmt.Errorf("leftover staging repositories: %w", err)
 		}
+		repoIDs = append(repoIDs, id)
 	}
 	return repoIDs, rows.Err()
 }

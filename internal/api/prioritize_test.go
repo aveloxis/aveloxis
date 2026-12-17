@@ -14,6 +14,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 func TestPrioritizeRouteRegistered(t *testing.T) {
@@ -60,5 +62,32 @@ func TestPrioritizeInvalidID400(t *testing.T) {
 	s.handleAdminPrioritizeRepo(rec, req.WithContext(ctx))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("invalid repo id must 400, got %d", rec.Code)
+	}
+}
+
+// A repository whose queue row a worker holds is left to it
+// (db.ErrRepoCollecting, 0.29.335), and no surface that prioritizes answers
+// it as a server error: the two JSON endpoints say 409, the web page goes
+// back to the monitor (which shows the row as collecting), the command
+// says so and exits 0. The monitor's handler has a behaviour test
+// over its store interface; the API route and the web page hold the
+// concrete store, so their arm is pinned at the function, and the CLI's too.
+func TestEveryPrioritizeSurfaceReportsACollectingRepository(t *testing.T) {
+	for _, h := range []struct{ dir, sig, want string }{
+		{"internal/api", "func (s *Server) handleAdminPrioritizeRepo(", "http.StatusConflict"},
+		{"internal/web", "func (s *Server) handleMonitorPrioritize(", `http.Redirect(w, r, "/monitor", http.StatusFound)`},
+		{"internal/monitor", "func (s *Server) handlePrioritize(", "http.StatusConflict"},
+		{"cmd/aveloxis", "func runPrioritize(", "return nil"},
+	} {
+		body := srctest.StripGoComments(srctest.PackageFunc(t, h.dir, h.sig))
+		arm := strings.Index(body, "if errors.Is(err, db.ErrRepoCollecting) {")
+		if arm < 0 {
+			t.Errorf("%s %s does not report db.ErrRepoCollecting", h.dir, h.sig)
+			continue
+		}
+		// The arm's own text: up to the first closing brace after it.
+		if end := strings.Index(body[arm:], "}\n"); end < 0 || !strings.Contains(body[arm:arm+end], h.want) {
+			t.Errorf("%s %s: the collecting arm does not answer with %s", h.dir, h.sig, h.want)
+		}
 	}
 }

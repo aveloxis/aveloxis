@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>API reference &mdash; Aveloxis 0.29.334 documentation</title>
+  <title>API reference &mdash; Aveloxis 0.29.335 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
+      <script src="../_static/documentation_options.js?v=986a46bf"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -753,6 +753,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -6412,7 +6413,11 @@ rides on whatever that request answers, a <code class="docutils literal notransl
 </dd>
 </dl>
 <p><strong>Moves a repository to the front of the collection queue.</strong></p>
-<p>Sets priority 0, due now, and status <code class="docutils literal notranslate"><span class="pre">queued</span></code>.</p>
+<p>Sets priority 0, due now, and status <code class="docutils literal notranslate"><span class="pre">queued</span></code>. A repository whose
+queue row a worker holds (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>) is left exactly as
+it is and the answer is <code class="docutils literal notranslate"><span class="pre">409</span></code>: prioritize it again when that
+collection has finished (since 0.29.335; before, a second worker
+could claim the row).</p>
 <p>Handler: <code class="docutils literal notranslate"><span class="pre">handleAdminPrioritizeRepo</span></code>.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -6433,6 +6438,7 @@ rides on whatever that request answers, a <code class="docutils literal notransl
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/401">401 Unauthorized</a></span> – No valid Bearer token: missing, unknown, expired or revoked. <a class="reference internal" href="#shared-response-unauthorized"><span class="std std-ref">Shared response Unauthorized</span></a>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/403">403 Forbidden</a></span> – The token is valid but may not do this: an API token on an administrator or account-settings route, or a session that is not an administrator’s. <a class="reference internal" href="#shared-response-forbidden"><span class="std std-ref">Shared response Forbidden</span></a>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/404">404 Not Found</a></span> – The repository has no queue row.</p></li>
+<li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/409">409 Conflict</a></span> – A worker holds the repository’s queue row (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>). Nothing was changed. The body is <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/429">429 Too Many Requests</a></span> – Refused by a rate limit; retry after <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> seconds. <a class="reference internal" href="#shared-response-toomanyrequests"><span class="std std-ref">Shared response TooManyRequests</span></a>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/500">500 Internal Server Error</a></span> – A server-side failure. <a class="reference internal" href="#shared-response-servererror"><span class="std std-ref">Shared response ServerError</span></a>.</p></li>
 <li><p><span><a class="reference external" href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Status/503">503 Service Unavailable</a></span> – Retry later; this is never a sign-out. <a class="reference internal" href="#shared-response-serviceunavailable"><span class="std std-ref">Shared response ServiceUnavailable</span></a>.</p></li>

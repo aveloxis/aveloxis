@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.29.334 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.29.335 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=3c12c2a6"></script>
+      <script src="../_static/documentation_options.js?v=986a46bf"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -753,6 +753,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#re-running-a-failed-repo">Re-running a failed repo</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -3117,6 +3118,37 @@ for a longer wait than any before it since the process started. The wait is obey
 not bounded; the line makes an unusual value visible. The first wait from
 each host is logged once at INFO as the baseline.</p></li>
 </ul>
+</section>
+<section id="last-error-says-collected-but-not-written-on-a-successful-job-0-29-335">
+<h2><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)<a class="headerlink" href="#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335" title="Link to this heading"></a></h2>
+<p>A job whose <code class="docutils literal notranslate"><span class="pre">last_error</span></code> begins <code class="docutils literal notranslate"><span class="pre">collected</span> <span class="pre">but</span> <span class="pre">not</span> <span class="pre">written</span></code> succeeded: its
+listings completed and <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> advanced. The line counts what the
+collection fetched and could not store:</p>
+<ul class="simple">
+<li><p><strong>staged rows</strong>: rows the processor could not write. For most the log has
+one <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">process</span> <span class="pre">staged</span> <span class="pre">row</span></code> line each, with the staging id and the
+error; a contributor or clone-statistics row that could not be decoded
+has a line of its own. An event or comment whose parent issue or pull
+request could not be looked up (<code class="docutils literal notranslate"><span class="pre">parent</span> <span class="pre">lookup</span> <span class="pre">failed</span></code>: a lost
+connection, a timeout) is one of these; before 0.29.335 it was dropped
+with no log line.</p></li>
+<li><p><strong>child writes</strong>: a write under an issue or pull request that failed
+while the parent was written (<code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">upsert</span> <span class="pre">…</span></code> in the log). Labels,
+assignees and reviewers count once per set; reviews, commits, files,
+branch data and the head and base repositories once per row. A review
+comment stored without its review link, because the review could not be
+looked up, counts here too.</p></li>
+<li><p><strong>commit rows</strong>: commit rows the git phase could not write. The git phase
+walks the whole default branch on every run, so they are written again on
+the next collection.</p></li>
+</ul>
+<p>Before 0.29.335 these were counted in the log only and the job row showed
+nothing. They are recorded and do not fail the job. Both monitors mark any
+row that has a <code class="docutils literal notranslate"><span class="pre">last_error</span></code>, so such a row carries the error mark although
+its job succeeded. If the same repository shows the line cycle after cycle,
+the log lines name the row and the cause.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">processing</span> <span class="pre">complete</span></code> line also carries <code class="docutils literal notranslate"><span class="pre">absent_parents</span></code>: events and
+comments skipped because their issue or pull request is not stored.</p>
 </section>
 <section id="graphql-pr-batch-errors-on-large-repos">
 <h2>GraphQL PR batch errors on large repos<a class="headerlink" href="#graphql-pr-batch-errors-on-large-repos" title="Link to this heading"></a></h2>

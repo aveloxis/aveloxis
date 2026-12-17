@@ -101,7 +101,7 @@ func TestDrainChildrenIsSilentOnShutdown(t *testing.T) {
 // it examined, so an emptied package cannot pass it.
 func TestNoChildListingBreaksOnItsErrorByHand(t *testing.T) {
 	code := srctest.StripGoComments(srctest.PackageSource(t, "internal/collector", 20))
-	bare := regexp.MustCompile(`(?s)for \w+, err := range [\w.]+\.List(?:Issue|PR)(?:Labels|Assignees|Reviewers|Reviews|Commits|Files)\([^)]*\) \{\s*if err != nil \{\s*break\s*\}`)
+	bare := regexp.MustCompile(`(?s)for \w+, \w+ := range [\w.]+\.List(?:Issue|PR)(?:Labels|Assignees|Reviewers|Reviews|Commits|Files)\([^)]*\) \{\s*if \w+ != nil \{\s*break\s*\}`)
 	if m := bare.FindString(code); m != "" {
 		t.Errorf("a child listing breaks on its error by hand:\n%s", m)
 	}

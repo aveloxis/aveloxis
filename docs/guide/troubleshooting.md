@@ -1347,6 +1347,38 @@ INFO for the first wait a host asks for and a warning for each longer one:
   not bounded; the line makes an unusual value visible. The first wait from
   each host is logged once at INFO as the baseline.
 
+## `last_error` says "collected but not written" on a successful job (0.29.335)
+
+A job whose `last_error` begins `collected but not written` succeeded: its
+listings completed and `last_collected` advanced. The line counts what the
+collection fetched and could not store:
+
+- **staged rows**: rows the processor could not write. For most the log has
+  one `failed to process staged row` line each, with the staging id and the
+  error; a contributor or clone-statistics row that could not be decoded
+  has a line of its own. An event or comment whose parent issue or pull
+  request could not be looked up (`parent lookup failed`: a lost
+  connection, a timeout) is one of these; before 0.29.335 it was dropped
+  with no log line.
+- **child writes**: a write under an issue or pull request that failed
+  while the parent was written (`failed to upsert …` in the log). Labels,
+  assignees and reviewers count once per set; reviews, commits, files,
+  branch data and the head and base repositories once per row. A review
+  comment stored without its review link, because the review could not be
+  looked up, counts here too.
+- **commit rows**: commit rows the git phase could not write. The git phase
+  walks the whole default branch on every run, so they are written again on
+  the next collection.
+
+Before 0.29.335 these were counted in the log only and the job row showed
+nothing. They are recorded and do not fail the job. Both monitors mark any
+row that has a `last_error`, so such a row carries the error mark although
+its job succeeded. If the same repository shows the line cycle after cycle,
+the log lines name the row and the cause.
+
+The `processing complete` line also carries `absent_parents`: events and
+comments skipped because their issue or pull request is not stored.
+
 ## GraphQL PR batch errors on large repos
 
 **Symptoms:**

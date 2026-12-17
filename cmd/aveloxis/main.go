@@ -1174,6 +1174,12 @@ func runPrioritize(cfgPath, target string) error {
 			return err
 		}
 		if err := store.PrioritizeRepo(ctx, repoID); err != nil {
+			if errors.Is(err, db.ErrRepoCollecting) {
+				// 0.29.335: not a failure of the command.
+				logger.Info("boost failed. repository already collecting data",
+					"url", platform.RedactURLUserinfo(target), "repo_id", repoID)
+				return nil
+			}
 			return err
 		}
 		logger.Info("repo pushed to top of queue", "url", platform.RedactURLUserinfo(target), "repo_id", repoID)

@@ -6,6 +6,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strconv"
 	"strings"
 	"time"
@@ -185,6 +186,23 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 	return out, nil
 }
 
+// restChildren reads one per-item REST child listing to its end; complete
+// is false when it errored part-way, and out then holds the prefix read.
+//
+// The collector's drainChildren does the same with a per-repository failure
+// counter. This package cannot import the collector, and the rescue names
+// its unread parts in one WARN per pull request instead of counting them,
+// so the two stay apart (recorded for L18).
+func restChildren[T any](seq iter.Seq2[T, error]) (out []T, complete bool) {
+	for item, err := range seq {
+		if err != nil {
+			return out, false
+		}
+		out = append(out, item)
+	}
+	return out, true
+}
+
 // fetchPRBatchOneREST is the v0.20.20 (Fix L) REST fallback
 // invoked by fetchPRBatchWithSubdivide at size 1 — i.e., when
 // the GraphQL path can't reduce the batch any further but the
@@ -230,65 +248,62 @@ func (c *Client) fetchPRBatchOneREST(ctx context.Context, owner, repo string, nu
 		}
 		envelope := StagedPR{PR: *pr}
 
-		// Children — each iterator is per-PR and bounded.
-		// On per-page error inside an iterator, the loop
-		// breaks (matches the gap-fill REST branch's existing
-		// pattern). Partial children are preferable to losing
-		// the whole rescued PR.
-		for label, lerr := range c.ListPRLabels(ctx, owner, repo, num) {
-			if lerr != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		// Children. A listing that errors part-way is told apart by kind
+		// (0.29.335, the 0.29.334 rule of the collector's drainChildren,
+		// which this function was not swept for): labels, assignees and
+		// reviewers are REPLACED from the staged set by the store, so a
+		// prefix would delete stored rows, and they are staged only from
+		// a complete listing; reviews, commits and files are only added
+		// to, so their prefix is kept, which is still better than losing
+		// the rescued PR.
+		var incomplete []string
+		if labels, ok := restChildren(c.ListPRLabels(ctx, owner, repo, num)); ok {
+			envelope.Labels = labels
+		} else {
+			incomplete = append(incomplete, "labels")
 		}
-		for assignee, aerr := range c.ListPRAssignees(ctx, owner, repo, num) {
-			if aerr != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if assignees, ok := restChildren(c.ListPRAssignees(ctx, owner, repo, num)); ok {
+			envelope.Assignees = assignees
+		} else {
+			incomplete = append(incomplete, "assignees")
 		}
-		for reviewer, rerr := range c.ListPRReviewers(ctx, owner, repo, num) {
-			if rerr != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, reviewer)
+		if reviewers, ok := restChildren(c.ListPRReviewers(ctx, owner, repo, num)); ok {
+			envelope.Reviewers = reviewers
+		} else {
+			incomplete = append(incomplete, "reviewers")
 		}
-		for review, rerr := range c.ListPRReviews(ctx, owner, repo, num) {
-			if rerr != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
+		var ok bool
+		if envelope.Reviews, ok = restChildren(c.ListPRReviews(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "reviews")
 		}
-		for commit, cerr := range c.ListPRCommits(ctx, owner, repo, num) {
-			if cerr != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
+		if envelope.Commits, ok = restChildren(c.ListPRCommits(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "commits")
 		}
-		for file, ferr := range c.ListPRFiles(ctx, owner, repo, num) {
-			if ferr != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
+		if envelope.Files, ok = restChildren(c.ListPRFiles(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "files")
 		}
 		if head, base, merr := c.FetchPRMeta(ctx, owner, repo, num); merr == nil {
 			envelope.MetaHead = head
 			envelope.MetaBase = base
+		} else {
+			incomplete = append(incomplete, "branch data")
 		}
 		if headRepo, baseRepo, rerr := c.FetchPRRepos(ctx, owner, repo, num); rerr == nil {
 			envelope.RepoHead = headRepo
 			envelope.RepoBase = baseRepo
+		} else {
+			incomplete = append(incomplete, "head and base repositories")
 		}
 
-		// Conversation comments — see function docstring for
-		// why this is required in full-GraphQL mode. The
-		// per-page error semantics match the children: break
-		// and keep what we have.
-		for cref, cerr := range c.ListCommentsForPR(ctx, owner, repo, num) {
-			if cerr != nil {
-				break
-			}
-			envelope.Comments = append(envelope.Comments, cref)
+		// Conversation comments — see function docstring for why this is
+		// required in full-GraphQL mode. Only added to, so a prefix is
+		// kept.
+		if envelope.Comments, ok = restChildren(c.ListCommentsForPR(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "comments")
+		}
+		if len(incomplete) > 0 && ctx.Err() == nil {
+			c.logger.Warn("REST rescue of a pull request: some of its parts could not be read in full — labels, assignees and reviewers among them are left as stored, the others keep what was read",
+				"owner", owner, "repo", repo, "pr_number", num, "incomplete", strings.Join(incomplete, ","))
 		}
 
 		out = append(out, envelope)

@@ -336,6 +336,9 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 			result.Errors = append(result.Errors, fmt.Errorf("process staged %s: %w", et, err))
 		}
 	}
+	// The early processor's failed rows count with the main one's (0.29.335).
+	result.FailedRows += proc.FailedRows()
+	result.FailedChildWrites += proc.FailedChildWrites()
 	sc.logger.Info("metadata processed", "commit_count", result.CommitCount, "releases", result.Releases)
 
 	// Phase 1: Contributors.
@@ -1242,7 +1245,50 @@ type Processor struct {
 	// the client never set the parent number — one aggregate WARN per
 	// repo makes the class impossible to lose silently again.
 	unresolvableRefs int
+	// absentParents counts events and messages skipped because the parent
+	// lookup ANSWERED and found no issue or pull request under that number
+	// (0.29.335). They were skipped silently; the repository's closing
+	// line now says how many. A lookup that FAILED is errParentLookup, not this.
+	absentParents int
+	// childErrors counts child writes of an issue or pull request that
+	// failed while the parent row was written (0.29.335): one per SET for
+	// labels, assignees and reviewers, one per ROW for reviews, commits,
+	// files and branch data; and a review comment stored without its
+	// review link because the review could not be looked up. Each was a WARN and nothing else; errors
+	// (failed ROWS) decides the repository's core status as before, and
+	// this does not.
+	childErrors int
 }
+
+// FailedRows is the number of staged rows this processor could not write.
+// Most were marked processed all the same; a contributor batch that failed
+// is counted here and its rows stay unprocessed.
+func (p *Processor) FailedRows() int { return p.errors }
+
+// FailedChildWrites is the number of child writes that failed under a
+// parent that was written (see childErrors for the unit of each kind).
+func (p *Processor) FailedChildWrites() int { return p.childErrors }
+
+// errParentLookup marks a staged event or message whose parent (the issue
+// or pull request it belongs to) could not be LOOKED UP: the lookup failed, which
+// is not the parent being absent (SR-5; 0.29.335). The row is a FAILED ROW
+// like any other: processBatch logs it, counts it, and the count reaches
+// the job's last_error; before, it was dropped as "parent not stored" with
+// no log line and no count.
+//
+// It does not fail its batch. The first cut of 0.29.335 did, so the batch
+// would replay, and that was wrong in a job (review round 1): the error
+// aborted the repository's processing and failed the job, the next job's
+// purge deleted the unprocessed staged rows, and one transient lookup
+// failure cost a whole collection, a first collection of a large
+// repository included. A number the column cannot hold would have failed
+// every cycle. A parent that is really absent is a nil lookup error and is
+// counted in Processor.absentParents, not this.
+//
+// A review comment is different: it can be stored without its review, so a
+// failed review lookup stores it unlinked and counts a failed child write
+// (processStagedReviewComment).
+var errParentLookup = errors.New("parent lookup failed")
 
 // NewProcessor creates a staging processor.
 func NewProcessor(store *db.PostgresStore, logger *slog.Logger) *Processor {
@@ -1378,7 +1424,11 @@ func (p *Processor) ProcessRepo(ctx context.Context, repoID int64, platID int16)
 		p.logger.Warn("messages skipped: parent reference unresolvable (no number, no id) — a platform client is emitting refs the processor cannot link",
 			"repo_id", repoID, "skipped", p.unresolvableRefs)
 	}
-	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors)
+	// absent_parents rides the closing line and is not a WARN of its own:
+	// how often a parent is legitimately absent (an event for an item
+	// outside this window) is not measured yet, and a WARN per repository
+	// could be most of the log. One cycle of this attribute decides.
+	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors, "failed_child_writes", p.childErrors, "absent_parents", p.absentParents)
 	return nil
 }
 
@@ -1622,6 +1672,7 @@ func (p *Processor) processStagedIssue(ctx context.Context, repoID int64, platID
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert issue labels", "issue_id", issueID, "error", err)
 		}
 	}
@@ -1636,6 +1687,7 @@ func (p *Processor) processStagedIssue(ctx context.Context, repoID int64, platID
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert issue assignees", "issue_id", issueID, "error", err)
 		}
 	}
@@ -1664,6 +1716,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR labels", "pr_id", prID, "error", err)
 		}
 	}
@@ -1675,6 +1728,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR assignees", "pr_id", prID, "error", err)
 		}
 	}
@@ -1686,6 +1740,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR reviewers", "pr_id", prID, "error", err)
 		}
 	}
@@ -1697,6 +1752,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR review", "pr_id", prID, "error", err)
 		}
 	}
@@ -1708,6 +1764,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR commit", "pr_id", prID, "error", err)
 		}
 	}
@@ -1718,6 +1775,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR file", "pr_id", prID, "error", err)
 		}
 	}
@@ -1732,6 +1790,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(metaErr, context.Canceled) || ctx.Err() != nil {
 				return metaErr
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR meta (head)", "pr_id", prID, "error", metaErr)
 		}
 	}
@@ -1745,6 +1804,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(metaErr, context.Canceled) || ctx.Err() != nil {
 				return metaErr
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR meta (base)", "pr_id", prID, "error", metaErr)
 		}
 	}
@@ -1779,6 +1839,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR repo (head)", "pr_id", prID, "error", err)
 		}
 	}
@@ -1789,6 +1850,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR repo (base)", "pr_id", prID, "error", err)
 		}
 	}
@@ -1806,8 +1868,12 @@ func (p *Processor) processStagedIssueEvent(ctx context.Context, repoID int64, p
 	// Resolve platform issue number to DB issue_id.
 	if event.PlatformIssueID != 0 {
 		dbID, err := p.store.FindIssueDBID(ctx, repoID, event.PlatformIssueID)
-		if err != nil || dbID == 0 {
-			return nil // parent issue not in DB — skip silently
+		if err != nil {
+			return fmt.Errorf("%w: issue #%d of an issue event: %w", errParentLookup, event.PlatformIssueID, err)
+		}
+		if dbID == 0 {
+			p.absentParents++
+			return nil // parent issue not stored: skipped, counted
 		}
 		event.IssueID = dbID
 	}
@@ -1829,8 +1895,12 @@ func (p *Processor) processStagedPREvent(ctx context.Context, repoID int64, plat
 	// Resolve platform PR number to DB pull_request_id.
 	if event.PlatformPRID != 0 {
 		dbID, err := p.store.FindPRDBID(ctx, repoID, event.PlatformPRID)
-		if err != nil || dbID == 0 {
-			return nil // parent PR not in DB — skip silently
+		if err != nil {
+			return fmt.Errorf("%w: pull request #%d of a pull request event: %w", errParentLookup, event.PlatformPRID, err)
+		}
+		if dbID == 0 {
+			p.absentParents++
+			return nil // parent PR not stored: skipped, counted
 		}
 		event.PRID = dbID
 	}
@@ -1859,8 +1929,12 @@ func (p *Processor) processStagedMessage(ctx context.Context, repoID int64, plat
 		}
 		if num != 0 {
 			dbID, err := p.store.FindIssueDBID(ctx, repoID, num)
-			if err != nil || dbID == 0 {
-				return nil // parent issue not in DB — skip
+			if err != nil {
+				return fmt.Errorf("%w: issue #%d of a message: %w", errParentLookup, num, err)
+			}
+			if dbID == 0 {
+				p.absentParents++
+				return nil // parent issue not stored: skipped, counted
 			}
 			msg.IssueRef.IssueID = dbID
 		} else {
@@ -1876,8 +1950,12 @@ func (p *Processor) processStagedMessage(ctx context.Context, repoID int64, plat
 		}
 		if num != 0 {
 			dbID, err := p.store.FindPRDBID(ctx, repoID, num)
-			if err != nil || dbID == 0 {
-				return nil // parent PR not in DB — skip
+			if err != nil {
+				return fmt.Errorf("%w: pull request #%d of a message: %w", errParentLookup, num, err)
+			}
+			if dbID == 0 {
+				p.absentParents++
+				return nil // parent PR not stored: skipped, counted
 			}
 			msg.PRRef.PRID = dbID
 		} else {
@@ -1901,13 +1979,36 @@ func (p *Processor) processStagedReviewComment(ctx context.Context, repoID int64
 	// Resolve platform review ID to DB pr_review_id — repo-scoped
 	// (v0.25.33): the parent review must belong to this repo, or a
 	// case-variant duplicate pair gets cross-linked bridge rows.
+	var linkErr error
 	if rc.Comment.PlatformReviewID != 0 {
 		dbID, err := p.store.FindReviewDBID(ctx, repoID, rc.Comment.PlatformReviewID)
-		if err == nil && dbID != 0 {
+		if err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return err
+			}
+			// The comment is still stored, without its review link, as
+			// before 0.29.335: dropping it would lose a comment the
+			// previous release kept, and the upsert sets the link if a
+			// later collection lists the comment again. What is new is
+			// that the missing link is said and counted, below, once the
+			// comment itself is written.
+			linkErr = err
+		}
+		// A review that is not stored (dbID 0) leaves the comment without
+		// its link, as before; it is stored, so it is not an absent parent.
+		if dbID != 0 {
 			rc.Comment.ReviewID = dbID
 		}
 	}
-	return p.store.UpsertReviewCommentBatch(ctx, []platform.ReviewCommentWithRef{rc})
+	if err := p.store.UpsertReviewCommentBatch(ctx, []platform.ReviewCommentWithRef{rc}); err != nil {
+		return err // the row failed: one failed staged row, and no claim that it was stored
+	}
+	if linkErr != nil {
+		p.childErrors++
+		p.logger.Warn("review comment stored without its review link: the review could not be looked up",
+			"repo_id", repoID, "platform_review_id", rc.Comment.PlatformReviewID, "error", linkErr)
+	}
+	return nil
 }
 
 // processStagedRelease handles one staged EntityRelease row (v0.27.42 — extracted from

@@ -5114,7 +5114,11 @@ paths:
       operationId: prioritizeRepository
       summary: Moves a repository to the front of the collection queue.
       description: |
-        Sets priority 0, due now, and status `queued`.
+        Sets priority 0, due now, and status `queued`. A repository whose
+        queue row a worker holds (status `collecting`) is left exactly as
+        it is and the answer is `409`: prioritize it again when that
+        collection has finished (since 0.29.335; before, a second worker
+        could claim the row).
 
         Handler: `handleAdminPrioritizeRepo`.
       tags: [Admin monitor]
@@ -5144,6 +5148,12 @@ paths:
           $ref: '#/components/responses/Forbidden'
         "404":
           description: The repository has no queue row.
+          content:
+            text/plain:
+              schema:
+                type: string
+        "409":
+          description: A worker holds the repository's queue row (status `collecting`). Nothing was changed. The body is `repository already collecting data`.
           content:
             text/plain:
               schema:

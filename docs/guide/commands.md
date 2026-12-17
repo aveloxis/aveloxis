@@ -390,6 +390,8 @@ aveloxis prioritize <url>
 
 Sets the repo's priority to 0 and due time to now. The scheduler will collect it next. The repository must already be tracked: a URL Aveloxis does not know (a typo, or a repository never added) is refused with a message to add it first with `aveloxis add-repo`, and nothing is created (since 0.29.93).
 
+A repository whose queue row a worker holds (status `collecting`) is left exactly as it is: nothing is restarted and its priority is not changed, because the priority and the due time are set again when that collection ends. Prioritize it again after the collection has finished. The command prints `boost failed. repository already collecting data` and exits 0, and the monitor and API endpoints answer `409` with `repository already collecting data` (since 0.29.335; before, the row was set back to `queued` with no lock, and a second worker could start on the same repository while the first was still writing). A row held by a worker that has died is released by the scheduler's stale-lock recovery (an hour after its last heartbeat, checked every five minutes, and at a restart), not by `prioritize`; the troubleshooting guide's stuck-lock steps cover a faster manual release.
+
 ```bash
 aveloxis prioritize https://github.com/chaoss/augur
 ```

@@ -68,3 +68,29 @@ func (c *HTTPClient) notedRetryAfter(resp *http.Response, rawURL string, key *AP
 	}
 	return wait
 }
+
+// refusalLimiterAttrs are the log attributes that say WHICH limiter refused
+// a request and what it had counted (0.29.338), in either forge's header
+// spelling; an absent header is an empty value. GitLab names its limiter
+// (RateLimit-Name) and its count (RateLimit-Observed), so a refusal by the
+// hourly limit or by one endpoint's own limit can be told from the
+// per-minute one. retry_after is the header as sent: `wait` on the same
+// line is the client's reading of it.
+func refusalLimiterAttrs(resp *http.Response) []any {
+	// A header is the host's text: bounded, so a misbehaving one cannot put
+	// a page on every refusal's line.
+	h := func(v string) string { return TruncateForLog([]byte(v), refusalHeaderLogMax) }
+	return []any{
+		"limiter", h(firstHeader(resp, "RateLimit-Name", "X-RateLimit-Resource")),
+		"limit", h(firstHeader(resp, "X-RateLimit-Limit", "RateLimit-Limit")),
+		"remaining", h(firstHeader(resp, "X-RateLimit-Remaining", "RateLimit-Remaining")),
+		"observed", h(firstHeader(resp, "RateLimit-Observed", "X-RateLimit-Used")),
+		"reset", h(firstHeader(resp, "X-RateLimit-Reset", "RateLimit-Reset")),
+		"retry_after", h(resp.Header.Get("Retry-After")),
+	}
+}
+
+// refusalHeaderLogMax bounds one rate-limit header value on a log line.
+// The longest real one is a limiter's name (gitlab.com's is 32 bytes); 80
+// leaves room for a longer name and keeps six of them on a line.
+const refusalHeaderLogMax = 80

@@ -716,6 +716,12 @@ type CollectionConfig struct {
 	GitHubMaxInflight                int `json:"github_max_inflight"`
 	GitHubMaxInflightPerKey          int `json:"github_max_inflight_per_key"`
 	GitHubBudgetForegroundReservePct int `json:"github_budget_foreground_reserve_pct"`
+	// GitLabMaxRequestsPerHour is the hourly request limit of the GitLab
+	// instance for one user (0.29.338). No response header carries it, so
+	// the key pool counts what it sends and stops a key short of it. 0 or
+	// absent is gitlab.com's 5,000; a NEGATIVE value is no hourly cap (an
+	// instance without one). See GitLabMaxRequestsPerHourValue.
+	GitLabMaxRequestsPerHour int `json:"gitlab_max_requests_per_hour"`
 	// ScorecardMaxConcurrent bounds concurrent scorecard SUBPROCESSES.
 	// A subprocess cannot hold a pool lease, so it is bounded here and
 	// its tokens are BORROWED through the pool (LendTokens) rather than
@@ -2770,6 +2776,25 @@ func (c *CollectionConfig) GitHubMaxInflightValue() int {
 	return c.GitHubMaxInflight
 }
 
+// GitLabComRequestsPerHour is gitlab.com's limit on one user's requests in
+// an hour (stated by the operator 2026-12-17; in force since 2026-10-19,
+// with 100 a minute, which the key pool reads from the response headers).
+const GitLabComRequestsPerHour = 5000
+
+// GitLabMaxRequestsPerHourValue is the hourly cap the GitLab key pool
+// counts against (the single default layer, SR-10): absent or 0 is
+// gitlab.com's limit, a positive value is the instance's own, and a
+// negative value returns 0, which the pool reads as no cap.
+func (c *CollectionConfig) GitLabMaxRequestsPerHourValue() int {
+	switch {
+	case c.GitLabMaxRequestsPerHour < 0:
+		return 0
+	case c.GitLabMaxRequestsPerHour == 0:
+		return GitLabComRequestsPerHour
+	}
+	return c.GitLabMaxRequestsPerHour
+}
+
 // GitHubMaxInflightPerKeyValue is the per-key in-flight ceiling (absent →
 // 4: bounds per-key points/minute by construction at any latency ≥ 120 ms).
 func (c *CollectionConfig) GitHubMaxInflightPerKeyValue() int {
@@ -2890,6 +2915,7 @@ func DefaultConfig() *Config {
 			GitHubMaxInflight:                40,
 			GitHubMaxInflightPerKey:          4,
 			GitHubBudgetForegroundReservePct: 25,
+			GitLabMaxRequestsPerHour:         GitLabComRequestsPerHour,
 			ScorecardMaxConcurrent:           8,
 			Workers:                          12,
 			RepoCloneDir:                     defaultCloneDir(),

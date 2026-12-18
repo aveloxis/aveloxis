@@ -58,8 +58,8 @@ func TestEachLadderCarriesItsPredecessorsNotes(t *testing.T) {
 			t.Errorf("ladder %s does not carry ladder %s's notes — build it as withStartNote(the %s ladder, note)", v, prev, prev)
 		}
 	}
-	// Guard the denominator: 270 ladders at 0.29.337 (every release from
-	// 0.29.68 to 0.29.337), so a broken ordering or filter cannot pass by
+	// Guard the denominator: 271 ladders at 0.29.338 (every release from
+	// 0.29.68 to 0.29.338), so a broken ordering or filter cannot pass by
 	// checking nothing.
-	srctest.MinCount(t, "ladders checked for their chain", checked, 270)
+	srctest.MinCount(t, "ladders checked for their chain", checked, 271)
 }

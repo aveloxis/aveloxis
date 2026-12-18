@@ -202,6 +202,30 @@ func TestActivityHistoryKnobsEndToEnd(t *testing.T) {
 // nonsense falls back; an EXPLICIT reserve percentage is clamped to [1, 99]
 // (100 would be a background off-switch) and absent/non-positive → 25,
 // because the reservation is never a disable switch in either direction.
+// TestGitLabMaxRequestsPerHourKnob: JSON value -> the accessor the key pool
+// is given (cmd/aveloxis loadKeys; the pool's behaviour under the value is
+// platform.TestHourlyCap*). Absent and 0 are gitlab.com's limit; a negative
+// value is "no hourly cap", which the pool reads as 0.
+func TestGitLabMaxRequestsPerHourKnob(t *testing.T) {
+	for _, tc := range []struct {
+		json string
+		want int
+	}{
+		{`{}`, 5000},
+		{`{"collection":{"gitlab_max_requests_per_hour":0}}`, 5000},
+		{`{"collection":{"gitlab_max_requests_per_hour":36000}}`, 36000},
+		{`{"collection":{"gitlab_max_requests_per_hour":-1}}`, 0},
+	} {
+		var cfg Config
+		if err := json.Unmarshal([]byte(tc.json), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if got := cfg.Collection.GitLabMaxRequestsPerHourValue(); got != tc.want {
+			t.Errorf("%s: the hourly cap is %d, want %d", tc.json, got, tc.want)
+		}
+	}
+}
+
 func TestKeyPoolAdmissionKnobsEndToEnd(t *testing.T) {
 	var c CollectionConfig
 	if c.GitHubMaxInflightValue() != 40 ||

@@ -2527,26 +2527,44 @@ func loadKeys(ctx context.Context, cfg *config.Config, store *db.PostgresStore, 
 	// every forge constraint (per-key and pool-wide in-flight ceilings,
 	// the foreground budget reservation). The accessors are the one
 	// default layer (SR-10); log the EFFECTIVE values at the point of use.
-	// GitLab gets only the pool-wide ceiling as a backstop. The per-key
-	// ceiling is DERIVED from GitHub's per-key secondary limits, which
-	// GitLab does not have in that shape — a one-token GitLab fleet under
-	// a per-key 4 would be capped at four concurrent requests across the
-	// whole worker pool, a bound no knob names (review round on the
-	// 2026-09-12 change). The reserve only ever applies to GraphQL
-	// background callers, which the GitLab path never is.
+	// GitLab's per-key ceiling is its own (0.29.338), not GitHub's: the
+	// GitHub one is derived from GitHub's per-key secondary limits, which
+	// GitLab does not have in that shape. gitlab.com allows each user 100
+	// requests a minute, and the pool paces a key under such a window with
+	// a ceiling equal to its buffer, whatever the number of collectors
+	// (UnifiedBudgetInflightPerKey: pacing, not a guarantee). Before, GitLab had no per-key ceiling,
+	// and every collector could lease the one key at the same tracked
+	// balance. The reserve only ever applies to GraphQL background
+	// callers, which the GitLab path never is.
 	maxInflight := cfg.Collection.GitHubMaxInflightValue()
 	maxPerKey := cfg.Collection.GitHubMaxInflightPerKeyValue()
 	reservePct := cfg.Collection.GitHubBudgetForegroundReservePctValue()
-	const glPerKey = 0 // no per-key ceiling on GitLab; one spelling for the call and the log
 	gh.SetAdmission(maxInflight, maxPerKey, reservePct)
-	gl.SetAdmission(maxInflight, glPerKey, reservePct)
+	glPerKey, glPerHour := applyGitLabAdmission(gl, &cfg.Collection) // the values the pool was given, for the log
 	logger.Info("API key pool admission",
 		"github_keys", gh.Len(), "gitlab_keys", gl.Len(), // the pools' counts: a token listed twice is one key
 
 		"max_inflight", maxInflight, "max_inflight_per_key", maxPerKey,
 		"gitlab_max_inflight_per_key", glPerKey,
+		"gitlab_max_requests_per_hour", glPerHour, // 0 = no hourly cap
 		"foreground_reserve_pct", reservePct)
 	return gh, gl, nil
+}
+
+// applyGitLabAdmission gives the GitLab key pool its admission settings
+// from the configuration and returns the two that are GitLab's own, as
+// applied: the per-key in-flight ceiling, which the pool derives for a
+// per-minute window, and the hourly request cap (0 = none), which is in no
+// response header, so the pool counts its own leases against the
+// configured one (0.29.338). One function, so the test that drives a JSON
+// value to the pool's behaviour runs what loadKeys runs
+// (TestGitLabHourlyCapFromJSONToThePool).
+func applyGitLabAdmission(gl *platform.KeyPool, c *config.CollectionConfig) (perKey, perHour int) {
+	perKey = gl.UnifiedBudgetInflightPerKey()
+	gl.SetAdmission(c.GitHubMaxInflightValue(), perKey, c.GitHubBudgetForegroundReservePctValue())
+	perHour = c.GitLabMaxRequestsPerHourValue()
+	gl.SetHourlyRequestCap(perHour)
+	return perKey, perHour
 }
 
 // mailerConfigFrom maps the aveloxis.json mail block onto the mailer

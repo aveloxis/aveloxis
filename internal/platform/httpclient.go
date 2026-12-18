@@ -994,8 +994,8 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 			return c.primaryRefusal(ctx, resp, url, key, attempt, res)
 		}
 		wait := c.notedRetryAfter(resp, url, key)
-		c.logger.Info("rate limited", "url", RedactURLUserinfo(url), "wait", wait,
-			"token_hash", TokenHash(key.Token), "key", key.Ref())
+		c.logger.Info("rate limited", append([]any{"url", RedactURLUserinfo(url), "wait", wait,
+			"token_hash", TokenHash(key.Token), "key", key.Ref()}, refusalLimiterAttrs(resp)...)...)
 		// 429 is the same per-key throttle as 403 + Retry-After: the key
 		// is already resting (UpdateFromResponse, under the lease — PR
 		// #203 review); this is only this attempt's own pacing.

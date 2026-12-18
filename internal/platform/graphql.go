@@ -596,8 +596,8 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 		case resp.StatusCode == http.StatusTooManyRequests:
 			_ = resp.Body.Close()
 			wait := c.notedRetryAfter(resp, url, key)
-			c.logger.Info("graphql 429 rate limited", "url", RedactURLUserinfo(url), "wait", wait,
-				"token_hash", TokenHash(key.Token), "key", key.Ref())
+			c.logger.Info("graphql 429 rate limited", append([]any{"url", RedactURLUserinfo(url), "wait", wait,
+				"token_hash", TokenHash(key.Token), "key", key.Ref()}, refusalLimiterAttrs(resp)...)...)
 			// 429 is the same per-key throttle as 403 + Retry-After
 			// (GitHub documents both shapes for secondary limits): the
 			// key is already resting (UpdateFromResponse, under the

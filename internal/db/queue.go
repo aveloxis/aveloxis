@@ -158,9 +158,11 @@ func (s *PostgresStore) DequeueNext(ctx context.Context, workerID string, exclud
 // Successful completions clear the force_full_collect flag so a repo that
 // was previously auto/manually flagged returns to normal incremental
 // collection after a good pass. Failed completions leave the flag as-is
-// — the scheduler decides separately, with errors.Is(err,
-// platform.ErrPRBatch) on the recorded error, whether to set it via
-// SetForceFullCollect.
+// — the scheduler decides separately whether to set it via
+// SetForceFullCollect (buildOutcome: a pull request batch error in a full
+// collection or in gap fill, and the GitLab host guard). A job that
+// succeeded "with losses" (rows collected and not written, recorded in
+// last_error) and a skipped job both count as a success here and clear it.
 // v0.27.139 — last_collected semantics (the blind-window fix):
 //   - startedAt is the JOB START time; on a successful pass
 //     last_collected = startedAt (NOT completion NOW()). determineSince
@@ -173,7 +175,7 @@ func (s *PostgresStore) DequeueNext(ctx context.Context, workerID string, exclud
 //     convert the next round to incremental over data it never
 //     collected (the podman-desktop cohort-A class: five failed first
 //     rounds stamped last_collected and stranded pre-existing history).
-//     due_at, attempts, and last_error still advance for retry pacing.
+//     due_at and last_error are still written for retry pacing.
 //
 // archivedStretchCaseSQL — v0.28.1 (A7): the ONE spelling (SR-17) of
 // the archived-repo cadence stretch, shared by BOTH due_at writers

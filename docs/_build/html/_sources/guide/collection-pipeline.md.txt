@@ -98,7 +98,7 @@ A forge numbers its users per server, so a GitLab repository is collected over t
 
 The periodic metadata backfill, `aveloxis collect`, `aveloxis backfill-repo-metadata` and `aveloxis heal-collection-gaps` refuse such a repository the same way, with the same reason, each saying what it does: `collect` stores and collects nothing for it, the backfills skip it, and `heal-collection-gaps` skips it with one ERROR line per run, counts it as `skipped_off_instance` (not as a failure, so a run that heals everything else exits 0), and says in `--dry-run` that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (`GitLab host guard … gitlab_instance=…`).
 
-To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until 0.30.0's `gitlab.instances`), or remove the repository.
+To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until a later release adds `gitlab.instances`), or remove the repository.
 
 ---
 

@@ -27,7 +27,7 @@ type RepoURL struct {
 	Raw      string // original URL
 	// WebBase is the forge instance's web base URL
 	// (model.NormalizeInstanceWebBase): the matched GitLab web base for a
-	// hinted URL, otherwise scheme://host. v0.30.0's field, carried here
+	// hinted URL, otherwise scheme://host. v0.31.0's field, carried here
 	// since stage 1 of summary/59 so the rebase keeps one shape; the
 	// platform above is only the family (1/2/3).
 	WebBase string
@@ -69,11 +69,11 @@ func ParseRepoURL(rawURL string) (RepoURL, error) {
 
 // ParseRepoURLWithHints parses a repo URL, using gitlabWebBases — the
 // configured GitLab instance's web URL (on this release the one derived
-// from gitlab.base_url by GitLabWebBaseForAPI; v0.30 passes every
+// from gitlab.base_url by GitLabWebBaseForAPI; v0.31 passes every
 // configured instance) — to recognize a self-hosted GitLab whose hostname
 // lacks "gitlab" and an install under a sub-path. A URL under a web base
 // (host and path prefix, longest match) is GitLab with owner/repo taken
-// from the path after the prefix (v0.30.0's rule, stage 1 of summary/59).
+// from the path after the prefix (v0.31.0's rule, stage 1 of summary/59).
 func ParseRepoURLWithHints(rawURL string, gitlabWebBases []string) (RepoURL, error) {
 	rawURL = model.NormalizeRepoGitURL(rawURL) // the stored spelling (follow-up 8)
 
@@ -310,7 +310,7 @@ func SameHostAndFirstSegment(a, b string) bool {
 // instance's web base, GitLab's full group path); this parser is kept apart
 // on purpose (0.29.106 whole-branch review P5): it answers OrgOnGitHubHost
 // for every stored org_url, including rows written under the old grammar,
-// and v0.30's forge-instances design replaces both. The scheme rule is
+// and v0.31's forge-instances design replaces both. The scheme rule is
 // ParseOrgRef's: http or https, nothing a browser or the API cannot reach.
 func ParseOrgURL(rawURL string) (host, orgName string, err error) {
 	rawURL = strings.TrimSpace(rawURL)

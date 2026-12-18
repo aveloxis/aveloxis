@@ -26,7 +26,7 @@ package db
 // second spelling appears.
 //
 // Servers. A forge numbers its users per server, so the key's forge is the
-// SERVER: its platform_id, one per server, as 0.30.0 builds them (summary/77
+// SERVER: its platform_id, one per server, as 0.31.0 builds them (summary/77
 // option P, the operator's decision of 2026-09-14 and 2026-12-02):
 // github.com is 1, the database's historical GitLab server 2, and every
 // other GitLab server an id of model.GitLabInstanceIDMin..Max.
@@ -40,7 +40,7 @@ package db
 // key carried an instance field, always empty, and refused to derive an id
 // for a non-empty one; a server's own platform_id replaced it. No code on
 // this release observes a server other than 1 and 2: collection from
-// another server is 0.30.0's.
+// another server is 0.31.0's.
 
 import (
 	"errors"
@@ -102,7 +102,7 @@ func GitHubUserContributorID(userID int64) (string, error) {
 // user".
 //
 // github and gitlab are the servers whose numbers the MIRROR columns hold:
-// gh_user_id is platform 1's and gl_id platform 2's (0.30.0's mirror rule:
+// gh_user_id is platform 1's and gl_id platform 2's (0.31.0's mirror rule:
 // gl_id is filled for platform 2 only, since a number means nothing without
 // its server and the column has none beside it). They are those two
 // servers, not the families, on purpose.
@@ -402,7 +402,7 @@ const (
 // observedOnGitHubSQL and observedOnGitLabSQL: the observation is of that
 // forge. A forge's login mirror (gh_login, gl_username) is written only for
 // an observation of that forge. gh_login mirrors github.com (platform 1)
-// alone; gl_username mirrors every GitLab server (0.30.0's mirror rule, the
+// alone; gl_username mirrors every GitLab server (0.31.0's mirror rule, the
 // operator's choice of 2026-12-02), so its test is the family's
 // (obsPlatformIsAGitLabServerSQL), and a writer of the gl_* mirror adds
 // gitLabMirrorOpenToObservedServerSQL beside it: a server-2 account's

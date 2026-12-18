@@ -621,7 +621,7 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 		}
 	}
 
-	// The host guard (summary/77 §1 item 1; 0.30.0's classifyRepoPlatform,
+	// The host guard (summary/77 §1 item 1; 0.31.0's classifyRepoPlatform,
 	// with gitlab.base_url as its registry): a GitLab repository off the
 	// configured instance is generic git, whatever its caller parsed. Its
 	// users are numbered by another server, and a platform-2 row would have
@@ -3517,7 +3517,7 @@ func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string
 		// glUser.State / glMember.State but never plumbed
 		// through to contributors.gl_state.
 		//
-		// 0.30.0's mirror rule (summary/77, the operator's choice of
+		// 0.31.0's mirror rule (summary/77, the operator's choice of
 		// 2026-12-02): every GitLab server fills gl_username, gl_web_url,
 		// gl_avatar_url, gl_full_name and gl_state, but gl_id only server
 		// 2: a numeric user id identifies nobody without its server, and

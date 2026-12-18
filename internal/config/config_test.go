@@ -220,8 +220,16 @@ func TestGitLabMaxRequestsPerHourKnob(t *testing.T) {
 		if err := json.Unmarshal([]byte(tc.json), &cfg); err != nil {
 			t.Fatal(err)
 		}
-		if got := cfg.Collection.GitLabMaxRequestsPerHourValue(); got != tc.want {
-			t.Errorf("%s: the hourly cap is %d, want %d", tc.json, got, tc.want)
+		if got := cfg.Collection.GitLabMaxRequestsPerHourValue(true); got != tc.want {
+			t.Errorf("%s: the hourly cap on gitlab.com is %d, want %d", tc.json, got, tc.want)
+		}
+		// Another server: only an explicit positive value counts (0.30.0).
+		elsewhere := tc.want
+		if cfg.Collection.GitLabMaxRequestsPerHour == 0 {
+			elsewhere = 0
+		}
+		if got := cfg.Collection.GitLabMaxRequestsPerHourValue(false); got != elsewhere {
+			t.Errorf("%s: the hourly cap on another server is %d, want %d", tc.json, got, elsewhere)
 		}
 	}
 }

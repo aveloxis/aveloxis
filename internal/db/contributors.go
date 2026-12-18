@@ -375,7 +375,7 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 			if userID > 0 {
 				var ghLogin, glUsername string
 				var ghUserID, glID any
-				// 0.30.0's mirror rule (summary/77): gh_* mirror github.com
+				// 0.31.0's mirror rule (summary/77): gh_* mirror github.com
 				// alone; gl_username every GitLab server, gl_id server 2
 				// alone (a number means nothing without its server). It is
 				// inside the one rule for the gl_* mirror

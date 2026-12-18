@@ -97,7 +97,7 @@
     "github_max_inflight": 40,
     "github_max_inflight_per_key": 4,
     "github_budget_foreground_reserve_pct": 25,
-    "gitlab_max_requests_per_hour": 5000,
+    "gitlab_max_requests_per_hour": 0,
     "gone_repo_recheck_days": 28,
     "gone_repo_recheck_disabled": false,
     "scancode_timeout_cap_strikes": 3,

@@ -508,7 +508,7 @@ Platform is auto-detected from the URL. GitLab nested subgroups are supported:
 https://gitlab.com/group/subgroup/project  ->  owner="group/subgroup", repo="project"
 ```
 
-A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until 0.30.0's `gitlab.instances`.
+A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until a later release adds `gitlab.instances`.
 
 ### `aveloxis add-key` — Store API keys
 

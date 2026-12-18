@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.29.339 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=47886f17"></script>
+      <script src="../_static/documentation_options.js?v=a7ea5d77"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2035,7 +2035,7 @@ restored repository is re-enqueued on its own</p></li>
 <li><p>The repository is never marked gone, and its stored platform is not changed.</p></li>
 </ul>
 <p>The periodic metadata backfill, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code>, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">backfill-repo-metadata</span></code> and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">heal-collection-gaps</span></code> refuse such a repository the same way, with the same reason, each saying what it does: <code class="docutils literal notranslate"><span class="pre">collect</span></code> stores and collects nothing for it, the backfills skip it, and <code class="docutils literal notranslate"><span class="pre">heal-collection-gaps</span></code> skips it with one ERROR line per run, counts it as <code class="docutils literal notranslate"><span class="pre">skipped_off_instance</span></code> (not as a failure, so a run that heals everything else exits 0), and says in <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (<code class="docutils literal notranslate"><span class="pre">GitLab</span> <span class="pre">host</span> <span class="pre">guard</span> <span class="pre">…</span> <span class="pre">gitlab_instance=…</span></code>).</p>
-<p>To collect it over the API, point <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> at that server’s API URL (one GitLab server per deployment until 0.30.0’s <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code>), or remove the repository.</p>
+<p>To collect it over the API, point <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> at that server’s API URL (one GitLab server per deployment until a later release adds <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code>), or remove the repository.</p>
 </section>
 </section>
 <hr class="docutils" />

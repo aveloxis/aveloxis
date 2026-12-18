@@ -19,7 +19,7 @@ import (
 // derivation identityDerivedIDSQL, run in the database, gives the id
 // platformUUIDInternal gives, over a sample that holds both layouts (A's
 // edges, B's range, a negative number) on GitHub, gitlab.com and GitLab
-// servers of the 0.30.0 range; and the reading (contributorRowIDIsDerivedSQL
+// servers of the 0.31.0 range; and the reading (contributorRowIDIsDerivedSQL
 // and contributorRowIDForgeSQL) says of each id what its bytes say.
 //
 // A platform that is not a forge (a git-only host, a number no server has)

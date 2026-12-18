@@ -3,7 +3,7 @@
 
 package db
 
-// 0.30.0's mirror rule, ported with its test (feat/gitlab-multitenancy's
+// 0.31.0's mirror rule, ported with its test (feat/gitlab-multitenancy's
 // TestGitLabInstanceIdentityFillsGlColumnsButGlIDOnlyForInstance2, adapted
 // to this branch's writers; summary/77 §1 item 3, the operator's choice of
 // 2026-12-02): the gl_* columns mirror a GitLab identity of ANY server, so

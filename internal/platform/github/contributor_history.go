@@ -362,9 +362,20 @@ func (c *Client) fetchHistoryWindow(ctx context.Context, login string, w History
 		unanswered := errors.Is(err, platform.ErrGraphQLRootUnanswered) || errors.Is(err, errNullContributions)
 		if w.To.Sub(w.From) >= historyMinWindow &&
 			(tooExpensive || unanswered || platform.ClassifyError(err) == platform.ClassTransient) {
+			// Which shape it was, with the error (0.30.0): when the halves
+			// answer, this line is the only record of what the wide window
+			// got for this login.
+			reason := "transient"
+			switch {
+			case tooExpensive:
+				reason = "too_expensive"
+			case unanswered:
+				reason = "unanswered"
+			}
 			c.logger.Info("activity history: query too expensive, unanswered or transient — subdividing window",
-				"login", login,
-				"from", w.From.Format("2006-01-02"), "to", w.To.Format("2006-01-02"))
+				"login", login, "reason", reason,
+				"from", w.From.Format("2006-01-02"), "to", w.To.Format("2006-01-02"),
+				"cause", platform.TruncateForLog([]byte(err.Error()), 300))
 			mid := w.From.Add(w.To.Sub(w.From) / 2)
 			if serr := c.fetchHistoryWindow(ctx, login, HistoryWindow{From: w.From, To: mid}, acc); serr != nil {
 				return serr

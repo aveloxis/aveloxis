@@ -14,7 +14,7 @@ import (
 )
 
 // Every per-forge mirror column of contributors has ONE registered write
-// policy (SR-11; summary/77 §1, item 5, under 0.30.0's mirror rule: gh_*
+// policy (SR-11; summary/77 §1, item 5, under 0.31.0's mirror rule: gh_*
 // mirror github.com, gl_* every GitLab server, gl_id server 2). The mirror
 // columns are read from the table's DDL, every gh_* and gl_* column but the
 // ones of the activity sweep and the history backfill, which describe no

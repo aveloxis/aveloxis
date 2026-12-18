@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -167,5 +168,39 @@ func TestHistoryWindowNeverAnsweredFailsAfterABoundedWalk(t *testing.T) {
 	// 4320 h, 2160, 1080, 540, 270, 135, 67.5, then 33.75 h, under the floor.
 	if n := queries.Load(); n != 8 {
 		t.Errorf("%d queries, want 8: the wide window and one left half per level down to the 48-hour floor", n)
+	}
+}
+
+// The halving line says WHY the window was halved (0.30.0): too expensive,
+// unanswered or transient, with the error. Without it, a window the halves
+// recovered leaves no trace of which shape GitHub sent for that login.
+func TestHistoryHalvingLineNamesItsReason(t *testing.T) {
+	for want, first := range map[string]string{
+		"reason=unanswered":    `{"data":{"user":null},"errors":[{"type":"INTERNAL","path":["user","contributionsCollection","commitContributionsByRepository",5],"message":"Something broke"}]}`,
+		"reason=too_expensive": `{"errors":[{"type":"RESOURCE_LIMITS_EXCEEDED","message":"Resource limits for this query exceeded."}]}`,
+	} {
+		t.Run(want, func(t *testing.T) {
+			var queries atomic.Int64
+			client, logs := newHistoryTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if queries.Add(1) == 1 {
+					fmt.Fprint(w, first)
+					return
+				}
+				fmt.Fprint(w, historyResponse(false, false))
+			})
+			wins := []HistoryWindow{{From: day("2026-01-01"), To: day("2026-06-30")}}
+			if _, _, err := client.FetchContributorDailyHistory(t.Context(), "busy", wins); err != nil {
+				t.Fatal(err)
+			}
+			var line string
+			for _, l := range strings.Split(logs.String(), "\n") {
+				if strings.Contains(l, "subdividing window") {
+					line = l
+				}
+			}
+			if !strings.Contains(line, want) || !strings.Contains(line, "login=busy") || !strings.Contains(line, "cause=") {
+				t.Errorf("the halving line is %q; want %s, the login and the cause", line, want)
+			}
+		})
 	}
 }

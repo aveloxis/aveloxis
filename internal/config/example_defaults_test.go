@@ -119,7 +119,7 @@ var effectiveAccessors = map[string]func(c *CollectionConfig) any{
 	"GitHubMaxInflight":                           func(c *CollectionConfig) any { return c.GitHubMaxInflightValue() },
 	"GitHubMaxInflightPerKey":                     func(c *CollectionConfig) any { return c.GitHubMaxInflightPerKeyValue() },
 	"GitHubBudgetForegroundReservePct":            func(c *CollectionConfig) any { return c.GitHubBudgetForegroundReservePctValue() },
-	"GitLabMaxRequestsPerHour":                    func(c *CollectionConfig) any { return c.GitLabMaxRequestsPerHourValue() },
+	"GitLabMaxRequestsPerHour":                    func(c *CollectionConfig) any { return c.GitLabMaxRequestsPerHourValue(true) }, // the example config collects from gitlab.com
 	"GoneRepoRecheckDays":                         func(c *CollectionConfig) any { return c.GoneRepoRecheckInterval() },
 	"GoneRepoRecheckDisabled":                     func(c *CollectionConfig) any { return c.GoneRepoRecheckEnabled() },
 	"ScancodeTimeoutCapStrikes":                   func(c *CollectionConfig) any { return c.ScancodeTimeoutCapStrikesOrDefault() },

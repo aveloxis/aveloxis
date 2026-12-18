@@ -1505,8 +1505,16 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				p.logger.Warn("failed to store git authors as contributors", "count", len(gitAuthors), "error", err)
 				p.errors += len(gitAuthors)
 				// Returned for the reason given below for the batch
-				// upsert: the staged rows stay unprocessed and the next
-				// drain replays them. Every statement of the call is
+				// upsert: the staged rows stay unprocessed. WHAT REPLAYS
+				// THEM depends on where this runs (corrected 0.30.0; the
+				// three comments here said "the next drain" for both).
+				// In a drain after a restart, the next drain does. Inside
+				// a collection job the error fails the job, and the next
+				// job starts by purging the repository's unprocessed
+				// staged rows (PurgeStagedForRepo), so it is the next
+				// COLLECTION of the same window that fetches and writes
+				// them again: one failed batch costs that collection.
+				// Every statement of the call is
 				// idempotent, so the replay converges; an address that
 				// PostgreSQL could not store is left out before any
 				// statement (db.EnsureGitAuthorContributors).
@@ -1544,7 +1552,8 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				// is captured through captureErr and skipped, so a
 				// batch-level error can only come from the savepoint
 				// machinery, the COMMIT, or the connection — all
-				// transient, so the replay converges. A future change
+				// transient, so the replay converges (by the next drain,
+				// or inside a job by the next collection: see above). A future change
 				// that lets a single poison payload fail the batch
 				// would turn this into a permanent per-repo block and
 				// needs to defer the row instead (the
@@ -1579,7 +1588,9 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				return err
 			}
 			// Returned, not swallowed: the staged rows stay unprocessed
-			// and the next drain writes the whole batch again.
+			// and are written again by the next drain, or inside a job
+			// fetched and written again by the next collection (the
+			// note at the git-author arm above).
 			return fmt.Errorf("upserting %d clone days: %w", len(clones), err)
 		}
 		return nil

@@ -106,6 +106,7 @@ func TestPublicInboxRefusesAnInboxNameThatIsNotOneSegment(t *testing.T) {
 		"..@vger.kernel.org",
 		".hidden@vger.kernel.org",
 		"-upload-pack=x@vger.kernel.org",
+		"-dash@vger.kernel.org", // every character is allowed; only the leading dash refuses it
 		"a\nb@vger.kernel.org",
 		"a b@vger.kernel.org",
 	} {

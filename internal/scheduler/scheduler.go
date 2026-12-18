@@ -1640,7 +1640,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		return
 	}
 
-	// The host guard (summary/77 §1 item 1; 0.30.0's decision of
+	// The host guard (summary/77 §1 item 1; 0.31.0's decision of
 	// 2026-09-14): a GitLab repository whose host is not the configured
 	// GitLab instance is another server's, and its users' numbers must not
 	// be read as the configured server's (SR-6). Its git-only phases run;
@@ -1687,7 +1687,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// is asked again of the URL prelim left (a pure check; nil when nothing
 	// moved), and its refusal is the one above: no API phase, the git-only
 	// phases, not successful, force_full_collect, never gone (prelim has
-	// run; a 404 would have skipped the job before here). 0.30.0 chooses its
+	// run; a 404 would have skipped the job before here). 0.31.0 chooses its
 	// client after prelim (clientForRepo) for the same reason.
 	if hostErr == nil {
 		if hostErr = s.gitLabHostCheck(repo); hostErr != nil {
@@ -3332,7 +3332,7 @@ func (s *Scheduler) refreshUserOrgs(ctx context.Context, onlyNeverScanned bool) 
 
 		// The listing and the ingest run together: what the forge lists is
 		// recorded as it arrives (the one lister per forge, the one ingest —
-		// stage 1 of summary/59). The error contract is v0.30's: a
+		// stage 1 of summary/59). The error contract is v0.31's: a
 		// cancellation stamps nothing; a pool emptied mid-listing
 		// (ErrNoKeys) leaves the rows unstamped so they retry when keys exist
 		// (N8; the demand probe skips while the pool is empty, so this cannot

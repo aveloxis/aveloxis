@@ -201,7 +201,7 @@ func (s *Scheduler) gitlabWebBase() string {
 // (a group's website, an org registration) lives on, or ok=false with the
 // reason: no GitLab keys, no usable host, or a host other than the
 // configured instance's — GitLab keys are only ever sent to that instance
-// (platform.GitLabAPIBaseForURL, v0.29.11). On the v0.30 rebase this body
+// (platform.GitLabAPIBaseForURL, v0.29.11). On the v0.31 rebase this body
 // becomes the instances registry's lookup.
 func (s *Scheduler) gitlabClientForWebURL(webURL string) (*gitlab.Client, bool, string) {
 	if s.glKeys == nil || s.glKeys.IsEmpty() {

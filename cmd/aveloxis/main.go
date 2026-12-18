@@ -2542,7 +2542,7 @@ func loadKeys(ctx context.Context, cfg *config.Config, store *db.PostgresStore, 
 	maxPerKey := cfg.Collection.GitHubMaxInflightPerKeyValue()
 	reservePct := cfg.Collection.GitHubBudgetForegroundReservePctValue()
 	gh.SetAdmission(maxInflight, maxPerKey, reservePct)
-	glPerKey, glPerHour := applyGitLabAdmission(gl, &cfg.Collection) // the values the pool was given, for the log
+	glPerKey, glPerHour := applyGitLabAdmission(gl, cfg) // the values the pool was given, for the log
 	logger.Info("API key pool admission",
 		"github_keys", gh.Len(), "gitlab_keys", gl.Len(), // the pools' counts: a token listed twice is one key
 
@@ -2561,12 +2561,28 @@ func loadKeys(ctx context.Context, cfg *config.Config, store *db.PostgresStore, 
 // configured one (0.29.338). One function, so the test that drives a JSON
 // value to the pool's behaviour runs what loadKeys runs
 // (TestGitLabHourlyCapFromJSONToThePool).
-func applyGitLabAdmission(gl *platform.KeyPool, c *config.CollectionConfig) (perKey, perHour int) {
+//
+// The hourly default depends on the server (0.30.0): 5,000 an hour is
+// gitlab.com's limit, so it is the default only when gitlab.base_url is
+// gitlab.com. Another server's limit is not known, and before 0.29.338 it
+// had no hourly count at all, so it gets none unless the operator sets one.
+func applyGitLabAdmission(gl *platform.KeyPool, cfg *config.Config) (perKey, perHour int) {
+	c := &cfg.Collection
 	perKey = gl.UnifiedBudgetInflightPerKey()
 	gl.SetAdmission(c.GitHubMaxInflightValue(), perKey, c.GitHubBudgetForegroundReservePctValue())
-	perHour = c.GitLabMaxRequestsPerHourValue()
+	perHour = c.GitLabMaxRequestsPerHourValue(gitLabBaseIsGitLabCom(cfg.GitLab.BaseURL))
 	gl.SetHourlyRequestCap(perHour)
 	return perKey, perHour
+}
+
+// gitLabBaseIsGitLabCom reports whether gitlab.base_url names gitlab.com.
+// The scheme is not part of which server it is: the comparison is the one
+// the host rules use (model.SchemelessWebBase), so "http://gitlab.com/api/v4"
+// is gitlab.com here as it is for them. An empty base is "no GitLab
+// instance" (the default is gitlab.com's full URL), and is not gitlab.com.
+func gitLabBaseIsGitLabCom(apiBase string) bool {
+	web, ok := platform.GitLabWebBaseForAPI(apiBase)
+	return ok && model.SchemelessWebBase(web) == model.SchemelessWebBase(platform.PublicGitLabWebBase)
 }
 
 // mailerConfigFrom maps the aveloxis.json mail block onto the mailer

@@ -8,7 +8,9 @@ package scripts
 // held, read from the import declarations and selector uses of the
 // non-test sources:
 //
-//   - nothing under internal/platform imports internal/db. The forge and
+//   - nothing under internal/platform imports internal/db DIRECTLY (a
+//     package in between is not followed; `go list -deps` shows the
+//     closure is model and safego only today). The forge and
 //     registry clients sit below the store; the two clients that imported
 //     it for the version string alone now take their User-Agent from the
 //     caller.

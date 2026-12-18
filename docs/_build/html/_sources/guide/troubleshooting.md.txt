@@ -230,18 +230,13 @@ These only report; nothing acts on them.
    GROUP BY entity_type;
    ```
 
-3. If staging is not empty, clear it:
-   ```sql
-   TRUNCATE aveloxis_ops.staging;
-   ```
-
-4. Restart:
+3. Restart. Leftover staging data is processed on startup, in the background, so nothing needs clearing:
    ```bash
    aveloxis serve --workers 4 --monitor 127.0.0.1:5555
    ```
 
-```{note}
-Normally, leftover staging data is processed on startup. Clearing staging only loses data that was already fetched from the API but not yet processed into relational tables. The next collection cycle will re-fetch it.
+```{warning}
+Do not truncate `aveloxis_ops.staging` as a routine step. It holds data that was fetched from the API but not yet processed into the relational tables, and truncating it discards that data. As a last resort, when the same staged rows keep failing after a restart, `TRUNCATE aveloxis_ops.staging;` (with serve stopped) removes them. The next collection of each affected repository fetches the data again.
 ```
 
 ---
@@ -1039,12 +1034,11 @@ The standard restart procedure for any issue:
 # 1. Stop all running instances
 aveloxis stop all
 
-# 2. (Optional) Clear staging if you suspect corrupt staged data
-psql -U aveloxis -d aveloxis -c "TRUNCATE aveloxis_ops.staging;"
-
-# 3. Restart all components in the background
+# 2. Restart all components in the background
 aveloxis start all
 ```
+
+Do not clear `aveloxis_ops.staging` as part of a restart. It holds data that was fetched but not yet processed, and serve processes it after it starts.
 
 On startup, Aveloxis automatically:
 
@@ -1102,7 +1096,7 @@ FROM aveloxis_ops.collection_queue
 GROUP BY status ORDER BY n DESC;
 ```
 
-If `due_now` is tiny relative to `n` (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That's working as designed; collection cadence is gated by `days_until_recollect` (default 21 days). Operators who want immediate recollection of specific repos should `UPDATE ... SET due_at = NOW()` on those rows.
+If `due_now` is tiny relative to `n` (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That's working as designed; collection cadence is gated by `days_until_recollect` (default 1 day). Operators who want immediate recollection of specific repos should `UPDATE ... SET due_at = NOW()` on those rows.
 
 ### Step 2 — understand the priority direction
 
@@ -1411,7 +1405,7 @@ change what is stored.
 - **Fix A (v0.18.21).** Shrunk each child connection page inside the batched PR fragment from `first: 100` → `first: 50` (`prNodeFragment` in `internal/platform/github/graphql_pr_batch.go`). Halves the worst-case per-PR payload. Oversized children (over 50 items of any type) are still fetched completely via the existing cursor-based `paginateOversizedChildren` path — no data loss.
 - **Fix B (v0.18.22).** Lowered `prBatchSize` from 25 → 10 PRs per GraphQL call. Proportionally smaller queries, lighter validation, shorter per-call wall clock. Roughly 2.5× more calls, still well under the 5,000 point/hour GraphQL budget per key.
 - **Fix C (v0.18.23).** Retries mid-body stream-CANCEL and unexpected-EOF errors. Previously a RST_STREAM during body read was treated as terminal; now classified transient and retried with bounded attempts.
-- **Auto force-recollect (v0.18.24+).** A repo whose collection ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. That catches whatever the failed batch missed without operator intervention. See below for manual triggering.
+- **Auto force-recollect (v0.18.24+).** A full collection, or gap fill, that ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. An incremental collection is not flagged (since 0.29.339): its job fails, `last_collected` does not advance, and the next cycle lists the same window and fetches the same pull requests again. See below for manual triggering.
 
 **If you still see these errors:**
 
@@ -1436,7 +1430,7 @@ Batch form (multiple repos at once):
 aveloxis recollect https://github.com/a/b https://github.com/c/d
 ```
 
-The scheduler also sets this flag automatically when a collection ends with an error class that indicates partial data (currently: GraphQL PR batch stream-CANCEL, validation timeout, or retry exhaustion).
+The scheduler also sets this flag automatically in the cases listed under [Automatic triggering](commands.md#automatic-triggering-v01824).
 
 ---
 

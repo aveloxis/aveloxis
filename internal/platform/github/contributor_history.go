@@ -111,16 +111,25 @@ func (c *Client) FetchContributorHistoryMeta(ctx context.Context, login string) 
 	// 2026-09-12 moved the line from a per-key cliff to a pool-level share).
 	ctx = platform.WithGraphQLBackgroundBudget(ctx)
 	query := fmt.Sprintf(`query { user(login: %q) { createdAt contributionsCollection { contributionYears } } }`, login)
+	// A null `user` never reaches the decode: the parser returns it as an
+	// error (platform's graphqlRequiredRoots; NOT_FOUND for a deleted
+	// account). The collection is a pointer for the null one level down: a
+	// per-path error there is tolerated by the parser, and decoded into a
+	// plain struct it read as "no contribution years", which the sweep
+	// stamps as nothing to fetch (0.29.339).
 	var resp struct {
 		User struct {
 			CreatedAt               time.Time `json:"createdAt"`
-			ContributionsCollection struct {
+			ContributionsCollection *struct {
 				ContributionYears []int `json:"contributionYears"`
 			} `json:"contributionsCollection"`
 		} `json:"user"`
 	}
 	if err := c.http.GraphQL(ctx, query, nil, &resp); err != nil {
 		return time.Time{}, nil, fmt.Errorf("contributor history meta %q: %w", login, err)
+	}
+	if resp.User.ContributionsCollection == nil {
+		return time.Time{}, nil, fmt.Errorf("contributor history meta %q: %w", login, errNullContributions)
 	}
 	return resp.User.CreatedAt, resp.User.ContributionsCollection.ContributionYears, nil
 }
@@ -150,10 +159,17 @@ func (a *historyAccumulator) row(dayISO, repo string) *model.ContributorDayActiv
 	return r
 }
 
-// historyWindowResp mirrors the per-window GraphQL response.
+// errNullContributions: a history answer whose contributionsCollection is
+// null. The forge did not say what the contributor did, so the fetch failed;
+// it is not an account without contributions. The window fetch halves a wide
+// window on it (fetchHistoryWindow); the meta query fails the contributor.
+var errNullContributions = errors.New("the contributions collection is null (the forge did not answer it)")
+
+// historyWindowResp mirrors the per-window GraphQL response. The collection
+// is a pointer so its null is told from an empty one (errNullContributions).
 type historyWindowResp struct {
 	User struct {
-		ContributionsCollection historyCollection `json:"contributionsCollection"`
+		ContributionsCollection *historyCollection `json:"contributionsCollection"`
 	} `json:"user"`
 }
 
@@ -296,7 +312,11 @@ func (c *Client) fetchHistoryWindow(ctx context.Context, login string, w History
 } } }`, login, w.From.UTC().Format(time.RFC3339), w.To.UTC().Format(time.RFC3339))
 
 	var resp historyWindowResp
-	if err := c.http.GraphQL(ctx, query, nil, &resp); err != nil {
+	err := c.http.GraphQL(ctx, query, nil, &resp)
+	if err == nil && resp.User.ContributionsCollection == nil {
+		err = errNullContributions
+	}
+	if err != nil {
 		// Error-path policy (rounds 26/28/29 + code-review round
 		// 2026-09-06 — one narrative, superseding the earlier stacked
 		// comments; production logs 2026-09-03..05 are the evidence base):
@@ -326,10 +346,23 @@ func (c *Client) fetchHistoryWindow(ctx context.Context, login string, w History
 		// of cost: it BUBBLES, the contributor fails un-stamped, and the
 		// scheduler's failure cooldown retires it from the claim head
 		// (code-review finding 3) — nothing incomplete is ever stamped.
+		//
+		// 0.29.339 adds a fourth shape: the window came back with a null
+		// where the user or its contributions should be, and no error
+		// that is the forge's answer about the account (NOT_FOUND on the
+		// user is returned as such and is not halved, nor is any other
+		// error on exactly the user: a narrower range does not cure a
+		// failed account lookup). Per-path INTERNAL errors were seen on
+		// the most active accounts (2026-09-05); whether the user was null
+		// there was not recorded, so the null is treated as "too
+		// expensive": halve above the floor. At the floor it BUBBLES, like
+		// any failure that is not the explicit marker: nothing incomplete
+		// is stamped.
 		tooExpensive := errors.Is(err, platform.ErrResourceLimits)
+		unanswered := errors.Is(err, platform.ErrGraphQLRootUnanswered) || errors.Is(err, errNullContributions)
 		if w.To.Sub(w.From) >= historyMinWindow &&
-			(tooExpensive || platform.ClassifyError(err) == platform.ClassTransient) {
-			c.logger.Info("activity history: query too expensive or transient — subdividing window",
+			(tooExpensive || unanswered || platform.ClassifyError(err) == platform.ClassTransient) {
+			c.logger.Info("activity history: query too expensive, unanswered or transient — subdividing window",
 				"login", login,
 				"from", w.From.Format("2006-01-02"), "to", w.To.Format("2006-01-02"))
 			mid := w.From.Add(w.To.Sub(w.From) / 2)
@@ -346,7 +379,7 @@ func (c *Client) fetchHistoryWindow(ctx context.Context, login string, w History
 		}
 		return fmt.Errorf("contributor history window %q %s→%s: %w", login, w.From.Format("2006-01-02"), w.To.Format("2006-01-02"), err)
 	}
-	cc := resp.User.ContributionsCollection
+	cc := *resp.User.ContributionsCollection
 	capped := historyWindowCapped(cc)
 	if capped != "" {
 		if w.To.Sub(w.From) >= historyMinWindow {

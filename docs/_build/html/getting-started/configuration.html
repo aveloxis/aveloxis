@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration &mdash; Aveloxis 0.29.338 documentation</title>
+  <title>Configuration &mdash; Aveloxis 0.29.339 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e3f0eb0e"></script>
+      <script src="../_static/documentation_options.js?v=47886f17"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -493,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -902,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1367,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1487,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -2321,7 +2337,7 @@ a half against its own reference table below:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.activity_history_window_days</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">180</span></code></p></td>
-<td><p>Span of each GitHub <code class="docutils literal notranslate"><span class="pre">contributionsCollection</span></code> window the daily contributor-history backfill queries (v0.27.58). Clamped to 365 (GitHub’s hard 1-year window limit); non-positive falls back to 180. This is the STARTING span — when a window hits the 100-repositories-per-type cap or a contribution page cap, the worker halves the window recursively and logs the cap hit at INFO so loss rate is trackable.</p></td>
+<td><p>Span of each GitHub <code class="docutils literal notranslate"><span class="pre">contributionsCollection</span></code> window the daily contributor-history backfill queries (v0.27.58). Clamped to 365 (GitHub’s hard 1-year window limit); non-positive falls back to 180. This is the STARTING span — when a window hits the 100-repositories-per-type cap or a contribution page cap, the worker halves the window recursively and logs the cap hit at INFO so loss rate is trackable. It also halves a window that GitHub reports as too expensive, that fails with a transient error, or (since 0.29.339) that comes back null with no error on the account itself; the floor is 48 hours.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.activity_history_interval_minutes</span></code></p></td>
 <td><p>integer</p></td>
@@ -2870,7 +2886,7 @@ a half against its own reference table below:</p>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.gone_repo_recheck_days</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">28</span></code></p></td>
-<td><p>v0.29.7. Per-repo cadence on which <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> re-verifies a “gone” repository against its forge. A repository whose URL returned a definitive 404/410/451 is dequeued, so no collection cycle ever probes it again — without this ticker a repository made private and later public again stayed gone until an operator ran <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code>. Every hour the scheduler claims up to 500 gone-stamped repos whose last check is older than this many days (never-checked rows first), probes each with the same unauthenticated <code class="docutils literal notranslate"><span class="pre">HEAD</span></code> prelim uses (no API-key budget), and on a definitive 2xx clears the gone state and re-enqueues the repo; a 404/410/451, an indeterminate status (403/429/5xx) or a transport error restamps the check and the repo waits another cadence (the probe already makes four attempts on transient network errors, and an unbounded retry-next-tick arm would let a permanently unreachable cohort head every claim). The 500-per-hour batch cycles a 300K-repo gone cohort inside the 28-day default when the hosts answer (a HEAD to github.com takes ~200 ms). A host that never answers costs up to 73 seconds per repository (the probe’s retry ladder), once per cadence, so the cadence holds for at most <code class="docutils literal notranslate"><span class="pre">gone_repo_recheck_days</span> <span class="pre">×</span> <span class="pre">86,400</span> <span class="pre">/</span> <span class="pre">73</span></code> such repositories (about 33,000 at the default of 28, about 1,200 at 1). Any single cycle that runs longer than its hour logs <code class="docutils literal notranslate"><span class="pre">gone</span> <span class="pre">recheck</span> <span class="pre">cycle</span> <span class="pre">overran</span> <span class="pre">its</span> <span class="pre">tick</span></code> with the achieved <code class="docutils literal notranslate"><span class="pre">probes_per_hour</span></code>. About 50 unreachable repositories in one batch are enough to trigger it, so the warning means “this batch was slow”, not “the cadence slipped”. Absent or non-positive falls back to 28 — <code class="docutils literal notranslate"><span class="pre">0</span></code> is not a disable switch; values above 365 are clamped to 365.</p></td>
+<td><p>v0.29.7. Per-repo cadence on which <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> re-verifies a “gone” repository against its forge. A repository whose URL returned a definitive 404/410/451 is dequeued, so no collection cycle ever probes it again — without this ticker a repository made private and later public again stayed gone until an operator ran <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">mark-gone-repos</span></code>. Every hour the scheduler claims up to 500 gone-stamped repos whose last check is older than this many days (never-checked rows first), probes each with the same unauthenticated <code class="docutils literal notranslate"><span class="pre">HEAD</span></code> prelim uses (no API-key budget, except one API request for the notice of a GitHub repository that answers 451), and on a definitive 2xx clears the gone state and re-enqueues the repo; a 404/410/451, an indeterminate status (403/429/5xx) or a transport error restamps the check and the repo waits another cadence (the probe already makes four attempts on transient network errors, and an unbounded retry-next-tick arm would let a permanently unreachable cohort head every claim). The 500-per-hour batch cycles a 300K-repo gone cohort inside the 28-day default when the hosts answer (a HEAD to github.com takes ~200 ms). A host that never answers costs up to 73 seconds per repository (the probe’s retry ladder), once per cadence, so the cadence holds for at most <code class="docutils literal notranslate"><span class="pre">gone_repo_recheck_days</span> <span class="pre">×</span> <span class="pre">86,400</span> <span class="pre">/</span> <span class="pre">73</span></code> such repositories (about 33,000 at the default of 28, about 1,200 at 1). Any single cycle that runs longer than its hour logs <code class="docutils literal notranslate"><span class="pre">gone</span> <span class="pre">recheck</span> <span class="pre">cycle</span> <span class="pre">overran</span> <span class="pre">its</span> <span class="pre">tick</span></code> with the achieved <code class="docutils literal notranslate"><span class="pre">probes_per_hour</span></code>. About 50 unreachable repositories in one batch are enough to trigger it, so the warning means “this batch was slow”, not “the cadence slipped”. Absent or non-positive falls back to 28 — <code class="docutils literal notranslate"><span class="pre">0</span></code> is not a disable switch; values above 365 are clamped to 365.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.gone_repo_recheck_disabled</span></code></p></td>
 <td><p>boolean</p></td>

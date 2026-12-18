@@ -146,8 +146,10 @@ var ErrNoKeys = errors.New("no API keys configured")
 var ErrUnprocessableEntity = errors.New("unprocessable entity")
 
 // ErrPRBatch marks a failed GraphQL pull-request batch — the fetch or its
-// child pagination — which leaves PR child data incomplete, so the job arms
-// force_full (v0.18.24). The scheduler decides with errors.Is on the error
+// child pagination — which leaves PR child data incomplete. The job fails,
+// and a full collection or gap fill arms force_full (v0.18.24); an
+// incremental job's held window covers it (0.29.339, the scheduler's
+// prBatchErrorNeedsFullWalk). The scheduler decides with errors.Is on the error
 // it records; before v0.29.71 it searched the error TEXT for this message,
 // the error-text class the ratchet cannot see across a function boundary.
 // Its message keeps the recorded last_error text unchanged.

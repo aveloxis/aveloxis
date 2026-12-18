@@ -1,6 +1,6 @@
 # Platform Abstraction Layer
 
-The `internal/platform` package is the HTTP client, rate limiting, and API abstraction layer that enables Aveloxis to collect from GitHub and GitLab with equal completeness through a single interface.
+The `internal/platform` package is the HTTP client, rate limiting, and API abstraction layer that enables Aveloxis to collect from GitHub and GitLab through a single interface, with parity wherever the forge APIs allow (the gaps are listed below).
 
 ---
 

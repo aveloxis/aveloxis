@@ -23,6 +23,8 @@ Every finding gets exactly one severity. Severity orders the report; it does not
 | **MINOR** | A clear improvement, low risk |
 | **NIT** | Taste. Keep these rare; batch them in one comment |
 
+A rule citation sets the minimum severity only when the path is reachable in normal operation. For a path that needs an unusual trigger (a forge breaking its own protocol, a closed pool, a hand-built fixture), state the trigger and rank the finding by how likely it is and what it costs, not by the rule it names.
+
 **Disposition (house; `review-pass-brief.md`).** A finding is reported only after it is **verified against the code** (read the file, run the test, or reproduce it). Every verified finding, whatever its severity, is then either:
 
 - **taken**: fixed red-first (a test that fails for the right reason, then the fix), with a class sweep of the sibling sites (L11), and mutation-proven where the fix is behavioural; or

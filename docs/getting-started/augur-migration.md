@@ -165,7 +165,7 @@ After migration, you will notice several improvements:
 
 | Area | Augur | Aveloxis |
 |---|---|---|
-| Dead repos | Retried every cycle | Permanently sidelined (data preserved) |
+| Dead repos | Retried every cycle | Sidelined with data preserved, and re-checked every `collection.gone_repo_recheck_days` (default 28) |
 | Repo renames | Not detected | Detected and URLs auto-updated |
 | Duplicate repos | Not detected | Detected via redirect resolution |
 | Monitoring | Flower (separate service) | Built-in dashboard at `/` |

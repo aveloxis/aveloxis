@@ -1,6 +1,6 @@
 # Collection Pipeline
 
-Aveloxis has two collection pipelines: the **staged pipeline** (used by `aveloxis serve`) for production workloads, and the **direct pipeline** (used by `aveloxis collect`) for ad-hoc runs. Both pipelines collect the same data through the same phases, but differ in how they write to the database.
+Aveloxis has one collection pipeline, the **staged pipeline**. `aveloxis serve` runs it from the queue for production workloads, and `aveloxis collect` runs it once for the repositories named on the command line. Both stage API data as JSONB and then process it into the relational tables.
 
 ---
 
@@ -53,7 +53,7 @@ A successful read is staged as one row (beside the daily clones rows) and writte
 
 The 3 extra goroutines claim parallel slots tracked by an atomic counter. The scheduler's `fillWorkerSlots` pauses new job starts while the total active count (semaphore + parallel slots) exceeds the configured worker limit.
 
-The direct pipeline is simpler -- it writes directly to relational tables with inline contributor resolution. Best for testing or collecting a small number of repos.
+`aveloxis collect` uses the same staged path for one repository at a time, outside the queue. It is best for testing or collecting a small number of repos. See [the comparison](../architecture/staged-pipeline.md#scheduled-and-one-shot-collection).
 
 ---
 
@@ -102,7 +102,7 @@ To collect it over the API, point `gitlab.base_url` at that server's API URL (on
 
 ---
 
-## Phase 1: Staging (staged pipeline only)
+## Phase 1: Staging
 
 Raw API responses are written to a JSONB staging table (`aveloxis_ops.staging`). No FK lookups, no contributor resolution. Multiple workers can write concurrently with zero contention on any relational table.
 
@@ -128,11 +128,11 @@ This bundling means that when a PR is processed, all its children can be inserte
 
 ### Batch flushing
 
-Data is flushed to the staging table in batches (default: 1000 rows per batch, configurable via `collection.batch_size`). Each batch is a single `INSERT` with multiple values.
+Data is flushed to the staging table in batches (500 rows per batch, a fixed value). Each batch is sent in one round trip.
 
 ---
 
-## Phase 2: Processing (staged pipeline only)
+## Phase 2: Processing
 
 Staged data is drained in 500-row batches by entity type, in dependency order.
 

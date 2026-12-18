@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Review lenses — the adversarial pass every diff gets before it ships &mdash; Aveloxis 0.29.338 documentation</title>
+  <title>Review lenses — the adversarial pass every diff gets before it ships &mdash; Aveloxis 0.29.339 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e3f0eb0e"></script>
+      <script src="../_static/documentation_options.js?v=47886f17"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -493,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -902,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1367,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1487,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -2236,6 +2252,87 @@ say what was consolidated and what was left apart, with the reason.</p></li>
 meter, one refusal body) replaced three hand-rolled window maps, a
 refusal log and a session threshold in the api, and the store’s group
 links all go through one writer.</p>
+</section>
+<section id="l19-a-prefix-is-not-a-set">
+<h2>L19 — A prefix is not a set<a class="headerlink" href="#l19-a-prefix-is-not-a-set" title="Link to this heading"></a></h2>
+<p>Added in 0.29.339, after one sweep found the same mistake under six rules:
+a rule the project had already decided at one site was missing at its
+siblings (L11), and every one of them was a place where part of an answer
+was treated as the whole of it.</p>
+<p>A read that fails part-way leaves a PREFIX: the items that arrived before
+the error. A read that the forge would not answer leaves NOTHING, which
+decodes exactly like “there are none”. Neither is the set. The rule:</p>
+<ul class="simple">
+<li><p><strong>A prefix may be stored.</strong> Rows that arrived are real, and upserts are
+idempotent. Staging them saves the next cycle the work.</p></li>
+<li><p><strong>A prefix is never reported as complete.</strong> The error reaches the
+job’s result, so the job fails, <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> holds and the same
+window is listed again. A marker, a checkpoint or a “listing completed”
+flag is set only by the complete read (SR-3).</p></li>
+<li><p><strong>A prefix is never used to delete.</strong> “Replace the stored children with
+the listed ones” removes everything past the error. A replace runs only
+on a listing that ended without one; an incomplete listing leaves the
+stored rows alone.</p></li>
+<li><p><strong>A successful empty answer is evidence; a skipped, failed or null
+answer is not.</strong> Zero items from a request that completed means there
+are none. Zero items because the request was skipped, errored, or came
+back with a null where the connection should be means unknown.</p></li>
+</ul>
+<p>Ask of every loop in the diff that reads a list from outside the process:</p>
+<ul class="simple">
+<li><p><strong>What does each exit leave behind?</strong> For every <code class="docutils literal notranslate"><span class="pre">break</span></code>, <code class="docutils literal notranslate"><span class="pre">return</span></code> and
+recovered panic: does the caller see an error, or a shorter list?</p></li>
+<li><p><strong>What reads the list as complete?</strong> A delete of absent rows, a
+count written as a total, a stamp, a “nothing new” decision, a skipped
+fallback because the slice is non-nil.</p></li>
+<li><p><strong>Can “no answer” decode as “empty”?</strong> A null GraphQL root, a 304, a
+missing header, a malformed continuation, a lookup error read as “not
+found” (L1).</p></li>
+<li><p><strong>Does a worker that dies take its share with it?</strong> A recovered panic
+in a goroutine whose results are merged must add an error to the merged
+result, not only a log line.</p></li>
+</ul>
+<p>The sites that taught it, as vocabulary for a finding:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>The rule already decided</p></th>
+<th class="head"><p>Applied at</p></th>
+<th class="head"><p>Missed at</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A truncated listing is an error</p></td>
+<td><p>REST continuation refusals</p></td>
+<td><p>the partial branch of the unified GraphQL listing</p></td>
+</tr>
+<tr class="row-odd"><td><p>A null GraphQL node is not “empty”</p></td>
+<td><p>repository info; the activity sweep, for query-wide refusals</p></td>
+<td><p>the issue and pull request listing decoders; the <code class="docutils literal notranslate"><span class="pre">user</span></code> root of the contributor history queries</p></td>
+</tr>
+<tr class="row-even"><td><p>A lookup error is not “no” (L1)</p></td>
+<td><p>most store probes</p></td>
+<td><p>the three parent-row lookups of the staged processor</p></td>
+</tr>
+<tr class="row-odd"><td><p>A recovered panic reaches the result</p></td>
+<td><p>three goroutines</p></td>
+<td><p>the parallel collection and the shard workers</p></td>
+</tr>
+<tr class="row-even"><td><p>A child list is replaced only by a complete listing</p></td>
+<td><p>the inline GraphQL children</p></td>
+<td><p>the per-item REST loops, which broke out silently</p></td>
+</tr>
+<tr class="row-odd"><td><p>A malformed continuation is not the last page</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">Link</span></code> headers</p></td>
+<td><p>a non-numeric next-page header; a next page equal to the current one</p></td>
+</tr>
+</tbody>
+</table>
+<p>Three tests hold parts of this for every site: every GraphQL request’s
+response root is required at the parser or reviewed
+(<code class="docutils literal notranslate"><span class="pre">TestEveryGraphQLRootIsRequiredOrReviewed</span></code>), every <code class="docutils literal notranslate"><span class="pre">nodes</span></code> list drops
+nulls (<code class="docutils literal notranslate"><span class="pre">TestEveryGraphQLNodeListDropsNulls</span></code>), and every <code class="docutils literal notranslate"><span class="pre">safego.Recover</span></code>
+site is reviewed for what a panic there loses
+(<code class="docutils literal notranslate"><span class="pre">TestEverySafegoRecoverSiteIsReviewed</span></code>). The rest is this lens.</p>
 </section>
 <section id="running-the-pass">
 <h2>Running the pass<a class="headerlink" href="#running-the-pass" title="Link to this heading"></a></h2>

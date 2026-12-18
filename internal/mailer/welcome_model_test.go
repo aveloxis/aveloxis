@@ -34,3 +34,33 @@ func TestWelcomeDescribesPerAdditionApproval(t *testing.T) {
 		}
 	}
 }
+
+// With no mail.site_url the welcome e-mail printed "Sign in: (your Aveloxis
+// site URL)", a line that tells the reader nothing (0.29.339). The line is
+// left out; with a URL configured it is there.
+func TestWelcomeOmitsTheSignInLineWithoutASiteURL(t *testing.T) {
+	for _, site := range []string{"", "https://aveloxis.example.org"} {
+		m, sent, _ := captureMailer(t)
+		m.cfg.SiteURL = site
+		if err := m.SendWelcome("user@example.com", "alice", "GitHub"); err != nil {
+			t.Fatalf("SendWelcome = %v", err)
+		}
+		_, body := readSent(t, (*sent)[0])
+		if strings.Contains(body, "(your Aveloxis site URL)") {
+			t.Errorf("site %q: the body carries the placeholder:\n%s", site, body)
+		}
+		if got, want := strings.Contains(body, "Sign in:"), site != ""; got != want {
+			t.Errorf("site %q: a sign-in line present = %v, want %v:\n%s", site, got, want, body)
+		}
+		if site != "" && !strings.Contains(body, "Sign in: "+site) {
+			t.Errorf("site %q: the sign-in line does not carry the URL:\n%s", site, body)
+		}
+		flat := strings.Join(strings.Fields(body), " ")
+		if !strings.Contains(flat, "You'll get an email when an addition is decided.") || !strings.HasSuffix(strings.TrimSpace(body), "— Aveloxis") {
+			t.Errorf("site %q: the body lost its last paragraph or its signature:\n%s", site, body)
+		}
+		if strings.Contains(body, "\n\n\n") {
+			t.Errorf("site %q: the body has a double blank line:\n%q", site, body)
+		}
+	}
+}

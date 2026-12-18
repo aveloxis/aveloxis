@@ -73,12 +73,55 @@ func TestAnyPRBatchErrorArmsAFullRecollect(t *testing.T) {
 		"no batch error":         {[]error{other}, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			out := s.buildOutcome(true, &collector.CollectResult{Issues: 1, Errors: tc.errs}, nil, nil, nil, nil, nil)
+			// A FULL collection (0.29.339: an incremental one arms nothing).
+			out := s.buildOutcome(false, &collector.CollectResult{Issues: 1, Errors: tc.errs}, nil, nil, nil, nil, nil)
 			if out.forceFull != tc.want {
 				t.Errorf("forceFull = %v, want %v", out.forceFull, tc.want)
 			}
 			if out.errMsg != tc.errs[0].Error() {
 				t.Errorf("last_error = %q; the first error stays the recorded one", out.errMsg)
+			}
+		})
+	}
+}
+
+// Which pull request batch errors arm force_full_collect (0.29.339). In an
+// incremental job the failed job's held window is listed again, so a walk
+// of the whole history adds nothing; a full collection, gap fill (pull
+// requests from outside the window) and the host guard's refusal still arm.
+func TestAPRBatchErrorArmsAFullWalkOnlyWhereTheHeldWindowDoesNotCoverIt(t *testing.T) {
+	s := &Scheduler{}
+	batch := fmt.Errorf("pull requests graphql batch: %w: boom", platform.ErrPRBatch)
+	inResult := &collector.CollectResult{Issues: 1, Errors: []error{errors.New("issues: boom"), batch}}
+	hostGuard := fmt.Errorf("%w: gitlab.example.org", platform.ErrGitLabHostNotConfigured)
+	for name, tc := range map[string]struct {
+		incremental           bool
+		result                *collector.CollectResult
+		collectionErr, gapErr error
+		want                  bool
+	}{
+		"incremental, collected error":  {true, inResult, nil, nil, false},
+		"incremental, collection error": {true, nil, batch, nil, false},
+		"full, collected error":         {false, inResult, nil, nil, true},
+		"full, collection error":        {false, nil, batch, nil, true},
+		"incremental, gap fill":         {true, &collector.CollectResult{Issues: 1}, nil, batch, true},
+		"full, gap fill":                {false, &collector.CollectResult{Issues: 1}, nil, batch, true},
+		// Gap fill runs whenever the collection returned no error, so it
+		// can fail beside an error the collection only recorded. Its pull
+		// requests are outside the window whatever else went wrong.
+		"incremental, collected batch error and gap fill":               {true, inResult, nil, batch, true},
+		"incremental, another collected error and gap fill":             {true, &collector.CollectResult{Issues: 1, Errors: []error{errors.New("issues: boom")}}, nil, batch, true},
+		"incremental, collected batch error, gap fill failed otherwise": {true, inResult, nil, errors.New("gap fill: boom"), false},
+		"incremental, host guard":                                       {true, nil, hostGuard, nil, true},
+		"full, host guard":                                              {false, nil, hostGuard, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			out := s.buildOutcome(tc.incremental, tc.result, nil, nil, tc.collectionErr, tc.gapErr, nil)
+			if out.success {
+				t.Fatal("the job succeeded; every case here is a failure")
+			}
+			if out.forceFull != tc.want {
+				t.Errorf("forceFull = %v, want %v", out.forceFull, tc.want)
 			}
 		})
 	}
@@ -95,5 +138,37 @@ func TestLeftoverDrainSetReturnsAScanError(t *testing.T) {
 	}
 	if !strings.Contains(body, "rows.Scan(&id); err != nil") || !strings.Contains(body, "return nil, fmt.Errorf(") {
 		t.Error("a scan error is not returned")
+	}
+}
+
+// The force_full log line names the error that armed the flag (0.29.339).
+// A gap-fill batch error arms beside a main error whose message is the
+// recorded one; the line said "GraphQL PR batch error class" and showed the
+// main error, which was no batch error.
+func TestForceFullLogLineNamesTheErrorThatArmedIt(t *testing.T) {
+	s := &Scheduler{}
+	batch := fmt.Errorf("gap fill PR batch: %w: boom", platform.ErrPRBatch)
+	main := &collector.CollectResult{Issues: 1, Errors: []error{errors.New("issues: 500")}}
+
+	out := s.buildOutcome(true, main, nil, nil, nil, batch, nil)
+	if out.errMsg != "issues: 500" {
+		t.Fatalf("last_error = %q; the main error stays the recorded one", out.errMsg)
+	}
+	why, cause := forceFullReason(out, false)
+	if !strings.Contains(why, "gap fill") || cause != batch.Error() {
+		t.Errorf("reason = %q, error = %q; want gap fill named with its own error %q", why, cause, batch.Error())
+	}
+
+	// A full collection's own batch error, and gap fill alone.
+	full := s.buildOutcome(false, &collector.CollectResult{Issues: 1, Errors: []error{batch}}, nil, nil, nil, nil, nil)
+	if why, cause := forceFullReason(full, false); strings.Contains(why, "gap fill") || cause != full.errMsg {
+		t.Errorf("a main batch error: reason = %q, error = %q", why, cause)
+	}
+	alone := s.buildOutcome(true, &collector.CollectResult{Issues: 1}, nil, nil, nil, batch, nil)
+	if why, cause := forceFullReason(alone, false); !strings.Contains(why, "gap fill") || cause != batch.Error() || alone.errMsg != batch.Error() {
+		t.Errorf("gap fill alone: reason = %q, error = %q, last_error = %q", why, cause, alone.errMsg)
+	}
+	if why, _ := forceFullReason(out, true); !strings.Contains(why, "GitLab host") {
+		t.Errorf("the host guard's reason = %q", why)
 	}
 }

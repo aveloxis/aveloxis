@@ -66,6 +66,9 @@ func (p *PublicInbox) archiveURL(inbox string) string {
 // ensureClone clones (once, cached) an inbox archive. --shallow-since bounds
 // the clone of a busy list to recent history.
 func (p *PublicInbox) ensureClone(ctx context.Context, inbox string) (string, error) {
+	if err := checkInboxName(inbox); err != nil {
+		return "", err
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if dir, ok := p.clones[inbox]; ok {
@@ -76,13 +79,46 @@ func (p *PublicInbox) ensureClone(ctx context.Context, inbox string) (string, er
 		if err := os.MkdirAll(p.cloneRoot, 0o755); err != nil {
 			return "", err
 		}
-		cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--bare", p.archiveURL(inbox), dir)
+		cmd := inboxCloneCommand(ctx, p.archiveURL(inbox), dir)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return "", fmt.Errorf("clone %s: %w: %w: %s", inbox, ErrTransient, ctxCause(ctx, err), strings.TrimSpace(string(out)))
 		}
 	}
 	p.clones[inbox] = dir
 	return dir, nil
+}
+
+// checkInboxName refuses an inbox name that is not one plain path segment.
+// The name is the local part of a stored list address, and it is joined
+// into both the archive URL and the clone directory: a separator or a dot
+// segment would move the clone outside cloneRoot, and a leading "-" or "."
+// has no honest use. Letters, digits, ".", "_", "+" and "-" are what
+// public-inbox names are made of.
+func checkInboxName(inbox string) error {
+	if inbox == "" || inbox[0] == '-' || inbox[0] == '.' {
+		return fmt.Errorf("invalid public-inbox name %q", inbox)
+	}
+	for _, c := range inbox {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '.', c == '_', c == '+', c == '-':
+		default:
+			return fmt.Errorf("invalid public-inbox name %q", inbox)
+		}
+	}
+	return nil
+}
+
+// inboxCloneCommand builds the archive clone with the care the collector's
+// clones take (0.29.339): "--" ends the options, so the URL can never be
+// read as one, and GIT_TERMINAL_PROMPT=0 makes a server that asks for a
+// credential an error instead of a prompt that holds the worker. The
+// outbound-address rule of the collector's clones is not applied here: the
+// base URL comes from the built-in system definitions, not from a
+// repository URL a user supplied.
+func inboxCloneCommand(ctx context.Context, url, dir string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", "clone", "--quiet", "--bare", "--", url, dir)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	return cmd
 }
 
 // FirstMonth returns the earliest commit month in the inbox archive.

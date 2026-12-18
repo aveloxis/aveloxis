@@ -29,7 +29,7 @@ the host. Binding it to another interface (`--monitor 0.0.0.0:5555`) publishes
 it to that network. Administrators of the web GUI have the same queue, with
 sign-in, at `/monitor` (see [Web GUI](web-gui.md), "Administration").
 
-The dashboard auto-refreshes every 10 seconds.
+The dashboard auto-refreshes every `monitor.refresh_seconds` (default 60).
 
 ---
 

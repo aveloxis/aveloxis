@@ -1268,9 +1268,11 @@ func runPrioritize(cfgPath, target string) error {
 //     URLs, each flipped to force_full_collect=TRUE. The flag is picked
 //     up on the repo's next scheduled DequeueNext and determineSince
 //     returns zero time for a full pass.
-//   - Automatic: the scheduler flips the flag itself when a job ends
-//     with a GraphQL-batch error (errors.Is(err, platform.ErrPRBatch) in
-//     internal/scheduler/scheduler.go's buildOutcome).
+//   - Automatic: the scheduler flips the flag itself when a FULL
+//     collection or gap fill ends with a GraphQL-batch error
+//     (errors.Is(err, platform.ErrPRBatch) in internal/scheduler's
+//     buildOutcome; an incremental job's held window covers it, 0.29.339),
+//     and on the GitLab host guard's refusal.
 //
 // The flag is cleared by CompleteJob on the next successful collection.
 // This command does NOT prioritize the repo — operators who want it

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Staged Pipeline Architecture &mdash; Aveloxis 0.29.338 documentation</title>
+  <title>Staged Pipeline Architecture &mdash; Aveloxis 0.29.339 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e3f0eb0e"></script>
+      <script src="../_static/documentation_options.js?v=47886f17"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -493,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -902,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1367,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1487,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1961,8 +1977,7 @@
 <h3>Batch flushing<a class="headerlink" href="#batch-flushing" title="Link to this heading"></a></h3>
 <p>The staging writer collects API responses in memory and flushes them to the <code class="docutils literal notranslate"><span class="pre">aveloxis_ops.staging</span></code> table in batches.</p>
 <ul class="simple">
-<li><p><strong>Default batch size:</strong> 1000 rows (configurable via <code class="docutils literal notranslate"><span class="pre">collection.batch_size</span></code>)</p></li>
-<li><p><strong>Actual flush size:</strong> 500 rows per batch during processing</p></li>
+<li><p><strong>Flush size:</strong> 500 rows per batch. This is a fixed value, not a setting.</p></li>
 <li><p><strong>Each row:</strong> One JSONB document containing a single entity or envelope</p></li>
 </ul>
 </section>
@@ -1974,15 +1989,17 @@
 <section id="the-staging-table">
 <h3>The staging table<a class="headerlink" href="#the-staging-table" title="Link to this heading"></a></h3>
 <div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">CREATE</span><span class="w"> </span><span class="k">TABLE</span><span class="w"> </span><span class="k">IF</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">EXISTS</span><span class="w"> </span><span class="n">aveloxis_ops</span><span class="mf">.</span><span class="n">staging</span><span class="w"> </span><span class="p">(</span>
-<span class="w">    </span><span class="n">staging_id</span><span class="w">  </span><span class="nb">BIGSERIAL</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
-<span class="w">    </span><span class="n">repo_id</span><span class="w">     </span><span class="nb">BIGINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
-<span class="w">    </span><span class="n">entity_type</span><span class="w"> </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
-<span class="w">    </span><span class="k">data</span><span class="w">        </span><span class="nb">JSONB</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
-<span class="w">    </span><span class="n">created_at</span><span class="w">  </span><span class="nb">TIMESTAMPTZ</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">NOW</span><span class="p">()</span>
+<span class="w">    </span><span class="n">staging_id</span><span class="w">   </span><span class="nb">BIGSERIAL</span><span class="w"> </span><span class="k">PRIMARY</span><span class="w"> </span><span class="k">KEY</span><span class="p">,</span>
+<span class="w">    </span><span class="n">repo_id</span><span class="w">      </span><span class="nb">BIGINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">repos</span><span class="p">(</span><span class="n">repo_id</span><span class="p">)</span><span class="w"> </span><span class="k">DEFERRABLE</span><span class="w"> </span><span class="k">INITIALLY</span><span class="w"> </span><span class="k">DEFERRED</span><span class="p">,</span>
+<span class="w">    </span><span class="n">platform_id</span><span class="w">  </span><span class="nb">SMALLINT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="w"> </span><span class="k">REFERENCES</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">platforms</span><span class="p">(</span><span class="n">platform_id</span><span class="p">)</span><span class="w"> </span><span class="k">DEFERRABLE</span><span class="w"> </span><span class="k">INITIALLY</span><span class="w"> </span><span class="k">DEFERRED</span><span class="p">,</span>
+<span class="w">    </span><span class="n">entity_type</span><span class="w">  </span><span class="nb">TEXT</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">payload</span><span class="w">      </span><span class="nb">JSONB</span><span class="w"> </span><span class="k">NOT</span><span class="w"> </span><span class="k">NULL</span><span class="p">,</span>
+<span class="w">    </span><span class="n">created_at</span><span class="w">   </span><span class="nb">TIMESTAMPTZ</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="n">NOW</span><span class="p">(),</span>
+<span class="w">    </span><span class="n">processed</span><span class="w">    </span><span class="nb">BOOLEAN</span><span class="w"> </span><span class="k">DEFAULT</span><span class="w"> </span><span class="k">FALSE</span>
 <span class="p">);</span>
 </pre></div>
 </div>
-<p>The <code class="docutils literal notranslate"><span class="pre">entity_type</span></code> column determines how the <code class="docutils literal notranslate"><span class="pre">data</span></code> JSONB is interpreted during processing.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">entity_type</span></code> column determines how the <code class="docutils literal notranslate"><span class="pre">payload</span></code> JSONB is interpreted during processing. <code class="docutils literal notranslate"><span class="pre">processed</span></code> marks a row the processor has already written to the relational tables.</p>
 </section>
 </section>
 <hr class="docutils" />
@@ -2136,35 +2153,48 @@
 </section>
 </section>
 <hr class="docutils" />
-<section id="comparison-with-the-direct-pipeline">
-<h2>Comparison with the direct pipeline<a class="headerlink" href="#comparison-with-the-direct-pipeline" title="Link to this heading"></a></h2>
+<section id="scheduled-and-one-shot-collection">
+<h2>Scheduled and one-shot collection<a class="headerlink" href="#scheduled-and-one-shot-collection" title="Link to this heading"></a></h2>
+<p>There is one collection pipeline. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> and the one-shot <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> both stage API data as JSONB and then process it into the relational tables. They differ in what runs around that pipeline:</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Aspect</p></th>
-<th class="head"><p>Staged Pipeline (<code class="docutils literal notranslate"><span class="pre">serve</span></code>)</p></th>
-<th class="head"><p>Direct Pipeline (<code class="docutils literal notranslate"><span class="pre">collect</span></code>)</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code></p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></p></th>
 </tr>
 </thead>
 <tbody>
-<tr class="row-even"><td><p>Write pattern</p></td>
-<td><p>JSONB staging -&gt; batch processing</p></td>
-<td><p>Direct upserts during collection</p></td>
+<tr class="row-even"><td><p>API data</p></td>
+<td><p>Staged, then processed</p></td>
+<td><p>Staged, then processed (the same code path)</p></td>
 </tr>
-<tr class="row-odd"><td><p>Contributor resolution</p></td>
-<td><p>Bulk, with in-memory cache</p></td>
-<td><p>Inline, per-entity</p></td>
+<tr class="row-odd"><td><p>Work source</p></td>
+<td><p>The collection queue</p></td>
+<td><p>The repository URLs on the command line</p></td>
 </tr>
 <tr class="row-even"><td><p>Concurrency</p></td>
-<td><p>Multiple workers, no contention</p></td>
-<td><p>Single-threaded</p></td>
+<td><p>Multiple workers</p></td>
+<td><p>One repository at a time</p></td>
 </tr>
-<tr class="row-odd"><td><p>Restart safety</p></td>
-<td><p>Staging data preserved</p></td>
-<td><p>Must re-collect from API</p></td>
+<tr class="row-odd"><td><p>Facade and commit resolution</p></td>
+<td><p>Yes</p></td>
+<td><p>Yes</p></td>
 </tr>
-<tr class="row-even"><td><p>Best for</p></td>
-<td><p>Production (400K+ repos)</p></td>
-<td><p>Ad-hoc testing (1-10 repos)</p></td>
+<tr class="row-even"><td><p>Dependency analysis, SBOMs, vulnerability scan</p></td>
+<td><p>Every job</p></td>
+<td><p>Only with <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>OpenSSF Scorecard</p></td>
+<td><p>Yes</p></td>
+<td><p>Not run</p></td>
+</tr>
+<tr class="row-even"><td><p>Repositories</p></td>
+<td><p>GitHub, GitLab and git-only</p></td>
+<td><p>GitHub and GitLab only</p></td>
+</tr>
+<tr class="row-odd"><td><p>Best for</p></td>
+<td><p>Production</p></td>
+<td><p>Ad-hoc runs on a few repositories</p></td>
 </tr>
 </tbody>
 </table>

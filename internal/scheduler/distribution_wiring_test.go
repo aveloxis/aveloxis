@@ -24,8 +24,12 @@ func TestSchedulerConfigHasDistributionFields(t *testing.T) {
 		"s.cfg.Collection.DistributionTrackingInterval()",
 		"s.cfg.Collection.DistributionTrackingWorkersOrDefault()",
 		"s.cfg.Collection.DistributionTrackingStartInterval()",
-		"s.cfg.Collection.DistributionTrackingPoliteEmail",
-		"s.cfg.Collection.DistributionTrackingUserAgent",
+		// 0.29.339: the two source clients are built by one function from
+		// the same settings (the User-Agent is asserted on the wire in
+		// TestDistributionSourcesSendTheVersionedUserAgent).
+		"distributionSourceClients(s.cfg.Collection,",
+		"c.DistributionTrackingPoliteEmail",
+		"c.DistributionTrackingUserAgent",
 		"s.cfg.Collection.DistributionTrackingCrossCheckSourcesValue()",
 		"s.cfg.Collection.DistributionTrackingImmediatePartialReclaimValue()",
 	} {

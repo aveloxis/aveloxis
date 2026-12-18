@@ -161,9 +161,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 	// Body-read retries (Fix C) have a tighter sub-budget than the outer
 	// retry loop. If three fresh streams in a row all abort mid-body, the
 	// query shape itself is probably the problem and further retries
-	// won't help — better to fail fast and let the scheduler flag the
-	// repo for a force-full-recollect (Fix D) on the next cycle than to
-	// burn a 10-minute backoff chain. The outer loop's maxRetries=10
+	// won't help — better to fail fast and let the job fail (its window
+	// is listed again; a full collection or gap fill also arms a full
+	// recollect) than to burn a 10-minute backoff chain. The outer loop's maxRetries=10
 	// budget still applies to status-code-driven retries (5xx, 403, etc.).
 	const maxReadRetries = 3
 	readRetries := 0
@@ -777,7 +777,12 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 		if len(e.Path) == 0 || e.Type == "RESOURCE_LIMITS_EXCEEDED" || isGraphQLRateLimitError(e) ||
 			isGraphQLExecutionTimeout(e) {
 			globalErrs = append(globalErrs, e)
-		} else if isRequiredRootPath(e.Path) {
+		} else if rule := requiredRootRule(e.Path); rule == rootOwnAnswer {
+			// 0.29.339: everything the query asked for is under this
+			// root, so its error is the query's answer and is classified
+			// as one (NOT_FOUND on `user`: the account is gone).
+			globalErrs = append(globalErrs, e)
+		} else if rule == rootUnanswered {
 			// 0.29.334: the query has no answer under a required root
 			// (graphqlRequiredRoots). Left in the partial arm, its null
 			// was decoded as an empty connection with no next page,
@@ -840,7 +845,7 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	if root, null := nullRequiredRoot(env.Data); null {
 		return &classifiedGraphQLError{
 			class:   ClassFatal,
-			message: fmt.Sprintf("graphql data.%s is null with no error naming it", root),
+			message: fmt.Sprintf("graphql data.%s is null with no error naming it (%d errors under other paths)", root, len(partialErrs)),
 			wrapped: ErrGraphQLRootUnanswered,
 		}
 	}
@@ -858,30 +863,54 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 // graphqlRequiredRoots are the root fields whose null is never a result.
 // Every repository-rooted query of the GitHub client (the issue and pull
 // request listings, the PR batch, the child-connection walks, repository
-// metadata, issue closers) selects everything UNDER `repository`, so a null
+// metadata, issue closers) selects everything UNDER `repository`, and the
+// two contributor-history queries select everything under `user`, so a null
 // there means the query answered nothing. An aliased batch's roots (u14,
 // i3) are its items, and one of those missing is the ordinary partial
 // answer, so no rule covers every root: the roots are named here, at the one
-// parser (SR-18), instead of as a pointer and a nil check in each of the
-// thirteen decode structs.
-var graphqlRequiredRoots = map[string]bool{"repository": true}
+// parser (SR-18), instead of as a pointer and a nil check in each decode
+// struct.
+//
+// The two roots differ in what the forge's reason is worth (rootRule).
+var graphqlRequiredRoots = map[string]rootRule{
+	"repository": rootUnanswered,
+	"user":       rootOwnAnswer,
+}
 
-// isRequiredRootPath reports whether an error's path is exactly one
-// required root. ["repository", "pr9"] is an item under an answered
-// repository and stays a partial error.
-func isRequiredRootPath(path []any) bool {
+// rootRule says how an error on a required root is classified.
+type rootRule int
+
+const (
+	// rootUnanswered: one class whatever reason the forge gives
+	// (ErrGraphQLRootUnanswered, ClassFatal). A repository the job is
+	// collecting exists; NOT_FOUND there is not an answer to act on, and
+	// the skip class dropped fetched batches (0.29.334, rounds 1 and 2).
+	rootUnanswered rootRule = iota + 1
+	// rootOwnAnswer: the error is the whole query's answer and keeps its
+	// own class (0.29.339). NOT_FOUND on `user` is how GitHub says an
+	// account is deleted or renamed, which the history sweep acts on
+	// (platform.IsDefinitiveAnswer; FORBIDDEN is in that class too, as it
+	// is for every caller); an error of any other class is a failed fetch.
+	// Left in the partial arm, both read as an account with no history.
+	rootOwnAnswer
+)
+
+// requiredRootRule returns the rule of an error whose path is exactly one
+// required root, or zero. ["repository", "pr9"] is an item under an
+// answered repository and stays a partial error.
+func requiredRootRule(path []any) rootRule {
 	if len(path) != 1 {
-		return false
+		return 0
 	}
-	name, ok := path[0].(string)
-	return ok && graphqlRequiredRoots[name]
+	name, _ := path[0].(string)
+	return graphqlRequiredRoots[name]
 }
 
 // nullRequiredRoot reports a required root that data carries as null. It
 // reads data's FIRST key only, through the decoder, so the cost does not
 // grow with the response (a PR batch is megabytes, and every response comes
-// through here): each repository-rooted query has `repository` as its first
-// root, and GitHub answers in the query's order. A later root is not looked
+// through here): each repository-rooted or user-rooted query has that root
+// first, and GitHub answers in the query's order. A later root is not looked
 // at; the error-path rule above covers a null wherever it stands.
 func nullRequiredRoot(data json.RawMessage) (string, bool) {
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -890,7 +919,7 @@ func nullRequiredRoot(data json.RawMessage) (string, bool) {
 	}
 	key, err := dec.Token()
 	name, ok := key.(string)
-	if err != nil || !ok || !graphqlRequiredRoots[name] {
+	if err != nil || !ok || graphqlRequiredRoots[name] == 0 {
 		return "", false
 	}
 	value, err := dec.Token()

@@ -154,8 +154,8 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 			"pr_number", numbers[0],
 			"rest_error", restErr, "original_graphql_error", err)
 		// Return whatever REST partial we got (may be empty),
-		// bubble the original GraphQL error so Fix A's
-		// outcome plumbing fires force_full_collect.
+		// bubble the original GraphQL error so the job fails (and a
+		// full collection or gap fill arms force_full_collect).
 		return restBatch, err
 	}
 
@@ -174,8 +174,8 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 
 	// If either half irrecoverably failed (sub-batch retry hit size 1
 	// or returned a non-transient class), bubble that error so the
-	// outer loop's force-full-recollect logic still fires for the
-	// repo. We do still return the partial successful results so
+	// job fails for the repo (and a full collection or gap fill arms
+	// its full recollect). We do still return the partial successful results so
 	// Fix B's "stage partials" plumbing can use them.
 	if leftErr != nil {
 		return out, leftErr
@@ -347,10 +347,11 @@ func (c *Client) fetchPRBatchOne(ctx context.Context, owner, repo string, number
 		// it does — a 500-file refactor PR cannot silently become a
 		// 100-file record.
 		if err := c.paginateOversizedChildren(ctx, owner, repo, n, raw, &staged); err != nil {
-			// platform.ErrPRBatch arms force_full (v0.18.24; typed since
-			// v0.29.71): without it a pagination-originated failure
-			// (pytorch shard 41, 2026-09-01) never armed force_full while
-			// its batch-fetch siblings did.
+			// platform.ErrPRBatch is the class the scheduler arms
+			// force_full on (v0.18.24; typed since v0.29.71; a full
+			// collection or gap fill only since 0.29.339): without it a
+			// pagination-originated failure (pytorch shard 41, 2026-09-01)
+			// never armed force_full while its batch-fetch siblings did.
 			return out, fmt.Errorf("%w: paginating children for PR #%d: %w", platform.ErrPRBatch, n, err)
 		}
 		out = append(out, staged)

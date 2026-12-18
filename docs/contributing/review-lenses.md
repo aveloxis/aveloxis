@@ -328,6 +328,64 @@ meter, one refusal body) replaced three hand-rolled window maps, a
 refusal log and a session threshold in the api, and the store's group
 links all go through one writer.
 
+## L19 — A prefix is not a set
+
+Added in 0.29.339, after one sweep found the same mistake under six rules:
+a rule the project had already decided at one site was missing at its
+siblings (L11), and every one of them was a place where part of an answer
+was treated as the whole of it.
+
+A read that fails part-way leaves a PREFIX: the items that arrived before
+the error. A read that the forge would not answer leaves NOTHING, which
+decodes exactly like "there are none". Neither is the set. The rule:
+
+- **A prefix may be stored.** Rows that arrived are real, and upserts are
+  idempotent. Staging them saves the next cycle the work.
+- **A prefix is never reported as complete.** The error reaches the
+  job's result, so the job fails, `last_collected` holds and the same
+  window is listed again. A marker, a checkpoint or a "listing completed"
+  flag is set only by the complete read (SR-3).
+- **A prefix is never used to delete.** "Replace the stored children with
+  the listed ones" removes everything past the error. A replace runs only
+  on a listing that ended without one; an incomplete listing leaves the
+  stored rows alone.
+- **A successful empty answer is evidence; a skipped, failed or null
+  answer is not.** Zero items from a request that completed means there
+  are none. Zero items because the request was skipped, errored, or came
+  back with a null where the connection should be means unknown.
+
+Ask of every loop in the diff that reads a list from outside the process:
+
+- **What does each exit leave behind?** For every `break`, `return` and
+  recovered panic: does the caller see an error, or a shorter list?
+- **What reads the list as complete?** A delete of absent rows, a
+  count written as a total, a stamp, a "nothing new" decision, a skipped
+  fallback because the slice is non-nil.
+- **Can "no answer" decode as "empty"?** A null GraphQL root, a 304, a
+  missing header, a malformed continuation, a lookup error read as "not
+  found" (L1).
+- **Does a worker that dies take its share with it?** A recovered panic
+  in a goroutine whose results are merged must add an error to the merged
+  result, not only a log line.
+
+The sites that taught it, as vocabulary for a finding:
+
+| The rule already decided | Applied at | Missed at |
+|---|---|---|
+| A truncated listing is an error | REST continuation refusals | the partial branch of the unified GraphQL listing |
+| A null GraphQL node is not "empty" | repository info; the activity sweep, for query-wide refusals | the issue and pull request listing decoders; the `user` root of the contributor history queries |
+| A lookup error is not "no" (L1) | most store probes | the three parent-row lookups of the staged processor |
+| A recovered panic reaches the result | three goroutines | the parallel collection and the shard workers |
+| A child list is replaced only by a complete listing | the inline GraphQL children | the per-item REST loops, which broke out silently |
+| A malformed continuation is not the last page | `Link` headers | a non-numeric next-page header; a next page equal to the current one |
+
+Three tests hold parts of this for every site: every GraphQL request's
+response root is required at the parser or reviewed
+(`TestEveryGraphQLRootIsRequiredOrReviewed`), every `nodes` list drops
+nulls (`TestEveryGraphQLNodeListDropsNulls`), and every `safego.Recover`
+site is reviewed for what a panic there loses
+(`TestEverySafegoRecoverSiteIsReviewed`). The rest is this lens.
+
 ## Running the pass
 
 The brief, the verification protocol and the pre-launch checklist are

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.29.338 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.29.339 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e3f0eb0e"></script>
+      <script src="../_static/documentation_options.js?v=47886f17"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -493,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -902,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1367,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1487,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1938,14 +1954,22 @@ does <strong>not</strong> do for you.</p>
 <p>Every upgrade is these four steps, in this order, on the primary host:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># The git checkout of this repository</span>
 <span class="nv">AVELOXIS_SRC</span><span class="o">=</span>/path/to/aveloxis
-<span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$AVELOXIS_SRC</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>aveloxis<span class="w"> </span>version<span class="w">   </span><span class="c1"># 1. the new binary (running processes keep the old one until restarted)</span>
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w">   </span><span class="c1">#    every step this database still needs, oldest first, and the migrate for step 3 — read it now, before step 3 moves the stamp</span>
-<span class="c1">#                                     #    …then the checks each block lists before its stop step, oldest first: they read the database of the running release</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>all<span class="w">                 </span><span class="c1"># 2. nothing runs against the schema while it changes</span>
-aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">     </span><span class="c1"># 3. the schema — a plain aveloxis migrate instead when the checklist asks for one (a release that changed a view definition)</span>
-<span class="c1">#                                 #    …then the checklist&#39;s checks, heals and audits, every block&#39;s, oldest first</span>
-aveloxis<span class="w"> </span>ack-deploy<span class="w">               </span><span class="c1">#    …then record that they ran</span>
-aveloxis<span class="w"> </span>start<span class="w"> </span>all<span class="w">                </span><span class="c1"># 4. serve, web and api; then any step the checklist says needs the running release</span>
+<span class="c1"># 1. The new binary. Running processes keep the old one until restarted.</span>
+<span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$AVELOXIS_SRC</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>aveloxis<span class="w"> </span>version
+<span class="c1"># Every step this database still needs, oldest first, and the migrate for step 3.</span>
+<span class="c1"># Read it now, before step 3 moves the stamp. Then run the checks each block lists</span>
+<span class="c1"># before its stop step, oldest first: they read the database of the running release.</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending
+<span class="c1"># 2. Nothing runs against the schema while it changes.</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>all
+<span class="c1"># 3. The schema. Run a plain aveloxis migrate instead when the checklist asks for one,</span>
+<span class="c1"># which it does for a release that changed a view definition.</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
+<span class="c1"># Then the checks, heals and audits of every block in the checklist, oldest first.</span>
+<span class="c1"># Then record that they ran.</span>
+aveloxis<span class="w"> </span>ack-deploy
+<span class="c1"># 4. Serve, web and api. Then any step the checklist says needs the running release.</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">deploy-checklist</span> <span class="pre">--pending</span></code> reads this database’s last <strong>acknowledged</strong>
@@ -2055,13 +2079,20 @@ binary that migrated the schema:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># The git checkout of this repository</span>
 <span class="nv">AVELOXIS_SRC</span><span class="o">=</span>/path/to/aveloxis
 <span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$AVELOXIS_SRC</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis
-aveloxis<span class="w"> </span>version<span class="w">                </span><span class="c1"># confirm the new binary</span>
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w">   </span><span class="c1"># the exact steps this database needs: follow them where they differ from these</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>all<span class="w">               </span><span class="c1"># serve, web, api (also cleans stale pidfiles)</span>
-aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">   </span><span class="c1"># schema + ledgered backfills; skips the materialized views</span>
+<span class="c1"># Confirm the new binary.</span>
+aveloxis<span class="w"> </span>version
+<span class="c1"># The exact steps this database needs: follow them where they differ from these.</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending
+<span class="c1"># Stops serve, web and api, and cleans stale pidfiles.</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>all
+<span class="c1"># Schema and ledgered backfills. Skips the materialized views.</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
 <span class="c1"># ... operator-run heals from the table below, in order ...</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w">          </span><span class="c1"># refresh the materialized views&#39; data (--set 8knot or supply-chain for one set; add --aggregates for the dm_ tables; slow)</span>
-aveloxis<span class="w"> </span>ack-deploy<span class="w">             </span><span class="c1"># record that the steps ran; a non-interactive start serve refuses without it</span>
+<span class="c1"># Refresh the data of the materialized views. Slow. Use --set 8knot or --set supply-chain</span>
+<span class="c1"># for one set, and add --aggregates for the dm_ tables.</span>
+aveloxis<span class="w"> </span>refresh-views
+<span class="c1"># Record that the steps ran. A non-interactive start serve refuses without it.</span>
+aveloxis<span class="w"> </span>ack-deploy
 aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
@@ -2090,6 +2121,15 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.29.339: one failed pull request batch no longer triggers a walk of the whole history, and a null answer is no longer read as “no contributor activity”. No schema change, no migrate step, no configuration change.</strong></p>
+<ul class="simple">
+<li><p><strong>Automatic full recollection is narrower.</strong> Since v0.18.24 a GraphQL pull request batch error made the next cycle collect the repository from the beginning. For an incremental collection that walk fetched nothing extra: the job fails, <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> does not advance, and the next cycle lists the same window and fetches the same pull requests and their children again. The flag is now set only where the next ordinary cycle would not return to the failed work: a full collection, gap fill, and a GitLab repository on a host that is not the configured instance. A repository whose flag is already set keeps it until its next successful collection.</p></li>
+<li><p><strong>Contributor history.</strong> GitHub can answer a history query with a null where the account or its contributions should be. That was read as “no activity” and the contributor was marked as done until the next re-audit (about 90 days by default, <code class="docutils literal notranslate"><span class="pre">collection.activity_history_cooldown_days</span></code>). Now only an answer GitHub gives about the account itself marks the contributor as done: <code class="docutils literal notranslate"><span class="pre">NOT_FOUND</span></code> for a deleted or renamed account, or <code class="docutils literal notranslate"><span class="pre">FORBIDDEN</span></code>. A wide window that comes back null with no error on the account itself is fetched again in halves, as a window that is too expensive already was. Any other null answer is a failed fetch: nothing is stored, and the contributor is tried again after the failure cooldown (24 hours). Contributors already marked this way are fetched again at their next re-audit.</p></li>
+<li><p><strong>Mailing lists (lore public-inbox).</strong> The archive clone refuses an inbox name that is not one plain path segment, cannot read its URL as an option, and fails instead of waiting at a credential prompt.</p></li>
+<li><p><strong>Welcome e-mail.</strong> With no <code class="docutils literal notranslate"><span class="pre">mail.site_url</span></code> the e-mail no longer prints “Sign in: (your Aveloxis site URL)”; the line is left out.</p></li>
+<li><p><strong>Documentation.</strong> Corrected: the staging flush size and table columns, what one-shot <code class="docutils literal notranslate"><span class="pre">collect</span></code> does, which commits get an author resolved (GitHub only), the restart procedure (it no longer suggests truncating staging, which discards fetched data), the breadth and dashboard intervals, the <code class="docutils literal notranslate"><span class="pre">--workers</span></code> default, and the wording on GitHub and GitLab parity and on repositories that are gone. New for contributors: a walkthrough of one issue from the forge to its rows, and a review lens on partial reads.</p></li>
+<li><p><strong>Nothing to run.</strong></p></li>
+</ul>
 <p><strong>0.29.338: GitLab’s limits of 100 requests a minute and 5,000 an hour are paced. No schema change, no migrate step. One new, optional configuration key.</strong></p>
 <ul class="simple">
 <li><p>GitLab: gitlab.com allows each user 100 requests a minute and 5,000 an hour (in force since 2026-10-19). Aveloxis already stopped a key at 15 requests remaining in the minute and waited for the reset, but it could lose count and run into the limit: one small project was refused 68 times in a 100-minute collection. gitlab.com’s counter lasts 60 seconds from the first request of its window, and its servers name two different reset times for it: most name the next clock minute, a few name the real end. The key pool treated a different reset as a different window and ignored or misread those answers.</p></li>

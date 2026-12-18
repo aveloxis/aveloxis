@@ -34,8 +34,7 @@ This design means that even with 24 workers collecting 24 repos simultaneously, 
 
 The staging writer collects API responses in memory and flushes them to the `aveloxis_ops.staging` table in batches.
 
-- **Default batch size:** 1000 rows (configurable via `collection.batch_size`)
-- **Actual flush size:** 500 rows per batch during processing
+- **Flush size:** 500 rows per batch. This is a fixed value, not a setting.
 - **Each row:** One JSONB document containing a single entity or envelope
 
 ### Callers MUST call `Flush(ctx)` before handing control to the processor
@@ -48,15 +47,17 @@ This bit `fillIssueGaps` / `fillPRGaps` / `refreshIssues` / `refreshPRs` before 
 
 ```sql
 CREATE TABLE IF NOT EXISTS aveloxis_ops.staging (
-    staging_id  BIGSERIAL PRIMARY KEY,
-    repo_id     BIGINT NOT NULL,
-    entity_type TEXT NOT NULL,
-    data        JSONB NOT NULL,
-    created_at  TIMESTAMPTZ DEFAULT NOW()
+    staging_id   BIGSERIAL PRIMARY KEY,
+    repo_id      BIGINT NOT NULL REFERENCES aveloxis_data.repos(repo_id) DEFERRABLE INITIALLY DEFERRED,
+    platform_id  SMALLINT NOT NULL REFERENCES aveloxis_data.platforms(platform_id) DEFERRABLE INITIALLY DEFERRED,
+    entity_type  TEXT NOT NULL,
+    payload      JSONB NOT NULL,
+    created_at   TIMESTAMPTZ DEFAULT NOW(),
+    processed    BOOLEAN DEFAULT FALSE
 );
 ```
 
-The `entity_type` column determines how the `data` JSONB is interpreted during processing.
+The `entity_type` column determines how the `payload` JSONB is interpreted during processing. `processed` marks a row the processor has already written to the relational tables.
 
 ---
 
@@ -210,15 +211,20 @@ On a cache hit, no database round-trip is needed. The cache is write-through: ne
 
 ---
 
-## Comparison with the direct pipeline
+## Scheduled and one-shot collection
 
-| Aspect | Staged Pipeline (`serve`) | Direct Pipeline (`collect`) |
+There is one collection pipeline. `aveloxis serve` and the one-shot `aveloxis collect` both stage API data as JSONB and then process it into the relational tables. They differ in what runs around that pipeline:
+
+| Aspect | `aveloxis serve` | `aveloxis collect` |
 |---|---|---|
-| Write pattern | JSONB staging -> batch processing | Direct upserts during collection |
-| Contributor resolution | Bulk, with in-memory cache | Inline, per-entity |
-| Concurrency | Multiple workers, no contention | Single-threaded |
-| Restart safety | Staging data preserved | Must re-collect from API |
-| Best for | Production (400K+ repos) | Ad-hoc testing (1-10 repos) |
+| API data | Staged, then processed | Staged, then processed (the same code path) |
+| Work source | The collection queue | The repository URLs on the command line |
+| Concurrency | Multiple workers | One repository at a time |
+| Facade and commit resolution | Yes | Yes |
+| Dependency analysis, SBOMs, vulnerability scan | Every job | Only with `--analysis` |
+| OpenSSF Scorecard | Yes | Not run |
+| Repositories | GitHub, GitLab and git-only | GitHub and GitLab only |
+| Best for | Production | Ad-hoc runs on a few repositories |
 
 ---
 

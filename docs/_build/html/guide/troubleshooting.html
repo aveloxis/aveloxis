@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.29.338 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.29.339 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=e3f0eb0e"></script>
+      <script src="../_static/documentation_options.js?v=47886f17"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -493,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -902,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1367,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1487,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -2134,20 +2150,15 @@ blocked or disabled repository was stored; the repository page shows it.</p></li
 </pre></div>
 </div>
 </li>
-<li><p>If staging is not empty, clear it:</p>
-<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">TRUNCATE</span><span class="w"> </span><span class="n">aveloxis_ops</span><span class="mf">.</span><span class="n">staging</span><span class="p">;</span>
-</pre></div>
-</div>
-</li>
-<li><p>Restart:</p>
+<li><p>Restart. Leftover staging data is processed on startup, in the background, so nothing needs clearing:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>serve<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span><span class="w"> </span>--monitor<span class="w"> </span><span class="m">127</span>.0.0.1:5555
 </pre></div>
 </div>
 </li>
 </ol>
-<div class="admonition note">
-<p class="admonition-title">Note</p>
-<p>Normally, leftover staging data is processed on startup. Clearing staging only loses data that was already fetched from the API but not yet processed into relational tables. The next collection cycle will re-fetch it.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p>Do not truncate <code class="docutils literal notranslate"><span class="pre">aveloxis_ops.staging</span></code> as a routine step. It holds data that was fetched from the API but not yet processed into the relational tables, and truncating it discards that data. As a last resort, when the same staged rows keep failing after a restart, <code class="docutils literal notranslate"><span class="pre">TRUNCATE</span> <span class="pre">aveloxis_ops.staging;</span></code> (with serve stopped) removes them. The next collection of each affected repository fetches the data again.</p>
 </div>
 </section>
 <hr class="docutils" />
@@ -2839,13 +2850,11 @@ subprocess, or on the network. Check the pool state in the
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Stop all running instances</span>
 aveloxis<span class="w"> </span>stop<span class="w"> </span>all
 
-<span class="c1"># 2. (Optional) Clear staging if you suspect corrupt staged data</span>
-psql<span class="w"> </span>-U<span class="w"> </span>aveloxis<span class="w"> </span>-d<span class="w"> </span>aveloxis<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;TRUNCATE aveloxis_ops.staging;&quot;</span>
-
-<span class="c1"># 3. Restart all components in the background</span>
+<span class="c1"># 2. Restart all components in the background</span>
 aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
+<p>Do not clear <code class="docutils literal notranslate"><span class="pre">aveloxis_ops.staging</span></code> as part of a restart. It holds data that was fetched but not yet processed, and serve processes it after it starts.</p>
 <p>On startup, Aveloxis automatically:</p>
 <ul class="simple">
 <li><p>Reclaims the locks a previous serve left behind, whatever their age (except a running <code class="docutils literal notranslate"><span class="pre">heal-collection-gaps</span></code>’ fresh <code class="docutils literal notranslate"><span class="pre">gap-heal:</span></code> rows), then any stale lock, then its own</p></li>
@@ -2898,7 +2907,7 @@ aveloxis<span class="w"> </span>start<span class="w"> </span>all
 <span class="k">GROUP</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">status</span><span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">n</span><span class="w"> </span><span class="k">DESC</span><span class="p">;</span>
 </pre></div>
 </div>
-<p>If <code class="docutils literal notranslate"><span class="pre">due_now</span></code> is tiny relative to <code class="docutils literal notranslate"><span class="pre">n</span></code> (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That’s working as designed; collection cadence is gated by <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> (default 21 days). Operators who want immediate recollection of specific repos should <code class="docutils literal notranslate"><span class="pre">UPDATE</span> <span class="pre">...</span> <span class="pre">SET</span> <span class="pre">due_at</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> on those rows.</p>
+<p>If <code class="docutils literal notranslate"><span class="pre">due_now</span></code> is tiny relative to <code class="docutils literal notranslate"><span class="pre">n</span></code> (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That’s working as designed; collection cadence is gated by <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> (default 1 day). Operators who want immediate recollection of specific repos should <code class="docutils literal notranslate"><span class="pre">UPDATE</span> <span class="pre">...</span> <span class="pre">SET</span> <span class="pre">due_at</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> on those rows.</p>
 </section>
 <section id="step-2-understand-the-priority-direction">
 <h3>Step 2 — understand the priority direction<a class="headerlink" href="#step-2-understand-the-priority-direction" title="Link to this heading"></a></h3>
@@ -3183,7 +3192,7 @@ change what is stored.</p>
 <li><p><strong>Fix A (v0.18.21).</strong> Shrunk each child connection page inside the batched PR fragment from <code class="docutils literal notranslate"><span class="pre">first:</span> <span class="pre">100</span></code> → <code class="docutils literal notranslate"><span class="pre">first:</span> <span class="pre">50</span></code> (<code class="docutils literal notranslate"><span class="pre">prNodeFragment</span></code> in <code class="docutils literal notranslate"><span class="pre">internal/platform/github/graphql_pr_batch.go</span></code>). Halves the worst-case per-PR payload. Oversized children (over 50 items of any type) are still fetched completely via the existing cursor-based <code class="docutils literal notranslate"><span class="pre">paginateOversizedChildren</span></code> path — no data loss.</p></li>
 <li><p><strong>Fix B (v0.18.22).</strong> Lowered <code class="docutils literal notranslate"><span class="pre">prBatchSize</span></code> from 25 → 10 PRs per GraphQL call. Proportionally smaller queries, lighter validation, shorter per-call wall clock. Roughly 2.5× more calls, still well under the 5,000 point/hour GraphQL budget per key.</p></li>
 <li><p><strong>Fix C (v0.18.23).</strong> Retries mid-body stream-CANCEL and unexpected-EOF errors. Previously a RST_STREAM during body read was treated as terminal; now classified transient and retried with bounded attempts.</p></li>
-<li><p><strong>Auto force-recollect (v0.18.24+).</strong> A repo whose collection ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. That catches whatever the failed batch missed without operator intervention. See below for manual triggering.</p></li>
+<li><p><strong>Auto force-recollect (v0.18.24+).</strong> A full collection, or gap fill, that ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. An incremental collection is not flagged (since 0.29.339): its job fails, <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> does not advance, and the next cycle lists the same window and fetches the same pull requests again. See below for manual triggering.</p></li>
 </ul>
 <p><strong>If you still see these errors:</strong></p>
 <ul class="simple">
@@ -3203,7 +3212,7 @@ change what is stored.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>recollect<span class="w"> </span>https://github.com/a/b<span class="w"> </span>https://github.com/c/d
 </pre></div>
 </div>
-<p>The scheduler also sets this flag automatically when a collection ends with an error class that indicates partial data (currently: GraphQL PR batch stream-CANCEL, validation timeout, or retry exhaustion).</p>
+<p>The scheduler also sets this flag automatically in the cases listed under <a class="reference internal" href="commands.html#automatic-triggering-v0-18-24"><span class="std std-ref">Automatic triggering</span></a>.</p>
 </section>
 <hr class="docutils" />
 <section id="dead-repo-sidelining-and-un-sidelining">

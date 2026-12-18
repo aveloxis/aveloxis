@@ -251,7 +251,7 @@ Run on the offline machine. Decrypts an export file with the private key
 
 ## `aveloxis collect`
 
-One-shot collection of specific repos without the scheduler. Uses the **direct collection pipeline** (bypasses staging, writes directly to relational tables). Best for testing or collecting a small number of repos.
+One-shot collection of specific repos without the scheduler. Runs the same staged pipeline as `serve`, outside the queue. Best for testing or collecting a small number of repos.
 
 Like every command but `serve` and `migrate`, it does not migrate: on a database whose schema stamp is behind the binary, a run that writes refuses before loading keys, with a message naming the deploy steps (0.29.140).
 
@@ -263,7 +263,7 @@ aveloxis collect [flags] <url> [<url> ...]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--full` | boolean | `false` | Full historical collection. Ignores the `days_until_recollect` window and fetches all data from the beginning. |
+| `--full` | boolean | `false` | Full historical collection. Ignores the stored `last_collected` of the repository and fetches all data from the beginning. |
 | `--augur-keys` | boolean | `false` | Also load API keys from Augur's `augur_operations.worker_oauth` table. |
 | `--analysis` | boolean | `false` | After each repository's collection (whether or not every part of it succeeded, as for a job of `serve`), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below. |
 
@@ -433,7 +433,15 @@ Use this command:
 
 ### Automatic triggering (v0.18.24+)
 
-The scheduler also sets this flag **automatically** when a collection ends with an error that indicates incomplete PR child data — specifically the GraphQL PR batch error classes (stream CANCEL mid-body, "Timeout on validation of query", or retry exhaustion). The next cycle then backfills whatever the failed batch missed. Operators see a `force_full_recollect set` WARN log line when auto-flagging fires.
+The scheduler also sets this flag **automatically** in three cases, each of which leaves data that the next ordinary cycle would not fetch:
+
+- A **full** collection (a first collection, or one already flagged) that ends with a GraphQL pull request batch error. The flag keeps the next cycle full even if `collection.force_full` is turned off in between.
+- **Gap fill** that ends with a GraphQL pull request batch error. Gap fill fetches pull requests by number from outside the cycle's window.
+- A GitLab repository on a host that is not the configured GitLab instance: no API collection ran at all.
+
+An **incremental** collection that ends with a pull request batch error does not set the flag (since 0.29.339). The job fails, so `last_collected` does not advance, and the next cycle lists the same window and fetches those pull requests and their children again. Before 0.29.339 one failed batch made the next cycle walk the repository's whole history.
+
+The flag clears on the next successful collection, so a flagged repository whose jobs keep failing collects in full each cycle until one succeeds. Operators see a `force_full_recollect set` WARN log line when auto-flagging fires.
 
 See the [troubleshooting guide](troubleshooting.md#graphql-pr-batch-errors-on-large-repos) for details on the error classes that trigger auto-flagging.
 
@@ -1618,7 +1626,7 @@ Probes repositories that have no collection-queue row against their
 forge and maintains the "gone" state (v0.28.1). Background: when a
 tracked repository is deleted — or its whole organization goes
 private, as the US Department of Veterans Affairs did in mid-2026 —
-the URL returns 404 and prelim sidelines it permanently (archives +
+the URL returns 404 and prelim sidelines it (archives +
 removes from the queue). All collected data is kept, but before
 v0.28.1 nothing distinguished that state from "never collected", so
 the GUI showed a false "queued for first collection" banner over
@@ -1786,8 +1794,10 @@ unchanged file counts; a source never loaded shows "never"), and whether
 removals are held.
 
 ```bash
-aveloxis advisory-sources               # the state of every source
-aveloxis advisory-sources confirm kev   # apply a source's current file, removals included
+# The state of every source.
+aveloxis advisory-sources
+# Apply the current file of one source, removals included.
+aveloxis advisory-sources confirm kev
 ```
 
 ### `aveloxis advisory-sources confirm`

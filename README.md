@@ -16,7 +16,7 @@
 
 <img width="1200" height="300" alt="aveloxis-banner-1200x300" src="https://github.com/user-attachments/assets/c3276b26-357d-404c-b6d9-d47a4778ca63" />
 
-Copyright © 2026 University of Missouri, Sean Goggins, and Derek Howard. This software is possible through the support of [The Sloan Foundation](sloan.org). Learn more in the [Detailed LCF](#detailed-lcf). $\color{red}{\text{Augur user?}}$ [Compare with Augur](#comparison-with-augur)
+Copyright © 2026 University of Missouri, Sean Goggins, and Derek Howard. This software is possible through the support of [The Sloan Foundation](https://sloan.org). Learn more in the [Detailed LCF](#detailed-lcf). $\color{red}{\text{Augur user?}}$ [Compare with Augur](#comparison-with-augur)
 
 ## Requirements
 **Note: RHEL/CentOS installations are based on internet searches, as we do not have access to a machine with those OS's**
@@ -116,7 +116,7 @@ You will need a github OAUTH application for login to work on the web view. And 
 **Example Values for GitLab OAuth:**
 - Callback URL: http://localhost:8082/auth/gitlab/callback 
 
-Put those into your `aveloxis.json` file as described in the [Configuration Section](# configuration)
+Put those into your `aveloxis.json` file as described in the [Configuration Section](#configuration)
 
 If you are running on bare metal, at this point you are ready to go!
 ```bash
@@ -430,10 +430,13 @@ Keys are loaded from three sources, merged together:
 Starts the long-running scheduler that continuously collects repos from the queue. Uses the **staged collection pipeline** (see Architecture). The monitor dashboard is integrated into `aveloxis web` at `/monitor`.
 
 ```bash
-aveloxis serve [flags]
+aveloxis serve
+```
 
+```text
 Flags:
-  --workers int      Concurrent collection workers (default 1)
+  --workers int      Concurrent collection workers. When the flag is not set,
+                     serve uses collection.workers from aveloxis.json (default 12).
   --augur-keys       Load API keys from Augur's worker_oauth table
 ```
 
@@ -471,10 +474,14 @@ aveloxis collect --full https://github.com/chaoss/augur
 aveloxis collect \
   https://github.com/torvalds/linux \
   https://gitlab.com/fdroid/fdroidclient
+```
 
+```text
 Flags:
-  --full             Full historical collection (ignore recollect window)
+  --full             Full historical collection (ignore the stored last_collected)
   --augur-keys       Load API keys from Augur's worker_oauth table
+  --analysis         After each repository's collection, also run dependency
+                     analysis, SBOMs and the vulnerability scan
 ```
 
 ### `aveloxis add-repo` — Add repos to the queue
@@ -535,7 +542,7 @@ aveloxis recollect https://github.com/a/b https://github.com/c/d   # batch
 
 Sets `force_full_collect` on the named repos' queue rows. On each repo's next scheduler cycle the collector ignores `last_collected` and re-collects from the beginning of time; the flag clears itself on successful completion. Use this after a bugfix that invalidates collected data, or when you want to make sure a specific repo is fully refreshed.
 
-The scheduler also sets this flag **automatically** when a collection ends with a GraphQL PR batch error class (stream CANCEL, validation timeout, retry exhaustion) so that next pass backfills whatever the failed batch missed. See [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md) for details.
+The scheduler also sets this flag **automatically** when a full collection or gap fill ends with a GraphQL PR batch error class (stream CANCEL, validation timeout, retry exhaustion), or for a GitLab repository on a host that is not the configured instance, so that the next pass backfills whatever the failed batch missed. An incremental collection is not flagged since 0.29.339: its job fails and the same window is listed again. See [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md) for details.
 
 Combine with `aveloxis prioritize <url>` if you want the re-collection to start immediately rather than on the repo's normal cycle.
 
@@ -741,9 +748,9 @@ Aveloxis can collect data from any git-hosted repository, not just GitHub and Gi
 
 **What's NOT collected** (requires a forge API):
 - Issues, pull requests, events, messages, releases, repo info metadata
-- Contributors (from API — git authors are still resolved via email)
+- Contributors (from API). Commit authors are stored with the name and email from the git log and are not linked to a forge account.
 
-**Commit author resolution for git-only repos:** Aveloxis attempts to resolve commit author emails against both the GitHub Search API and GitLab API to find platform identities. This means if a contributor uses the same email on GitHub and on a self-hosted Gitea instance, their identity can still be linked.
+**Commit author resolution for git-only repos:** The commit author resolution phase runs for GitHub repositories only. It is skipped for git-only repositories and for GitLab repositories, so their commits keep the author name and email from the git log and are not linked to a forge account.
 
 **In the web GUI:** Git-only repos are marked with a purple **Git-only** badge in the repository list.
 
@@ -911,9 +918,9 @@ All text fields (issue titles/bodies, PR titles/bodies, message text, release de
 When the prelim phase detects a repo that returns 404 or 410 (deleted or made private) or 451 (blocked for legal reasons — a DMCA takedown):
 
 - **Data is preserved** — all previously collected issues, PRs, commits, messages, etc. remain in the database
-- **Collection stops permanently** — the repo is marked `repo_archived = TRUE`, stamped with the distinct `repo_gone_at` marker (v0.28.1 — "no longer reachable" is a different fact from "forge says archived"), and removed from the queue
-- **No wasted API calls** — unlike Augur, which keeps retrying dead repos every cycle, Aveloxis permanently sidelines them
-- **Resurrection is automatic**: `aveloxis mark-gone-repos` re-probes the gone cohort — a definitive 200 (org re-publicized) atomically clears the stamp and re-enqueues; prelim's healthy path does the same on its next probe
+- **Collection stops** — the repo is marked `repo_archived = TRUE`, stamped with the distinct `repo_gone_at` marker (v0.28.1 — "no longer reachable" is a different fact from "forge says archived"), and removed from the queue
+- **No wasted API calls** — unlike Augur, which keeps retrying dead repos every cycle, Aveloxis sidelines them and re-checks each one only every `collection.gone_repo_recheck_days` (default 28) with one unauthenticated `HEAD` request (a GitHub repository that answers 451 costs one further API request for the notice)
+- **Resurrection is automatic**: the scheduler's periodic re-check, and `aveloxis mark-gone-repos` run by hand, re-probe the gone cohort — a definitive 200 (org re-publicized) atomically clears the stamp and re-enqueues; prelim's healthy path does the same on its next probe
 
 ### Error Handling
 
@@ -1153,7 +1160,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | Facade aggregates | Post-processing in Python | SQL-based aggregate refresh per repo after git log |
 | Affiliation resolution | Python domain matching | In-memory cached resolver with parent domain fallback |
 | Text sanitization | Python encode/decode with backslashreplace + null byte removal | Go sanitizer: null bytes, invalid UTF-8, control characters stripped at DB boundary |
-| Dead repo handling | Keeps retrying dead repos every cycle | Permanently sidelines (archived flag + dequeued), data preserved |
+| Dead repo handling | Keeps retrying dead repos every cycle | Sidelines them (archived flag + dequeued), data preserved; re-checks each every 28 days by default and resumes collection if the repository is reachable again |
 | Gateway error retry | Basic retry | Exponential backoff with jitter (1s-64s) for 502/503/504 |
 | User interface | CLI only, except for Admin. | Web GUI with OAuth, interactive Chart.js visualizations, cross-project comparison (raw or Z-Score), dependency license analysis, SBOM download |
 | Visualizations | Requires external tool (8Knot/Dash) | Still 8Knot compatible, 100%! And, built-in weekly time-series charts, comparison page for up to 5 repos with Z-score normalization |
@@ -1162,7 +1169,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | Distribution tracking | Not supported | "Where is this repo published?" — deps.dev, ecosyste.ms, release assets, GitHub Packages, in-repo manifests |
 | Public showcase | Not supported | Static, SEO-indexable collection + repo snapshot pages with charts, SBOM downloads, and redacted contributor previews (`aveloxis generate-showcase`) |
 | Fuzzing | Not supported | 7 native Go fuzz targets under ClusterFuzzLite |
-| Non-GitHub/GitLab repos | Not supported | Git-only mode: facade, analysis, scorecard, SBOM — email resolution against both platforms |
+| Non-GitHub/GitLab repos | Not supported | Git-only mode: facade, analysis, scorecard, SBOM. Commit authors are not resolved to forge accounts (GitHub repositories only) |
 | User org tracking | Static — orgs added once, never rescanned | Dynamic — `user_org_requests` tracked, new repos auto-discovered every 4h |
 | Error recovery | Manual restart | Automatic stale lock recovery + deadlock retry |
 | Mailing-list ingestion | Separate insight worker, GitHub-archive only | Decoupled `MailingListWorker`: Apache Pony Mail + lore.kernel.org public-inbox, email as a first-class `email_message` entity routed onto issues/PRs/reviews/`mailing_list_only`, Jira/Bugzilla `external_key` correlation. Platform `6` = Mailing List. Off by default; see [docs](docs/architecture/mailing-list.md) |
@@ -1296,4 +1303,4 @@ Full reference: docs/architecture/mailing-list.md.
 One reminder from this run: the cross-subsystem branches (bridge-to-issue, sender resolution, external_key) fill in best when a list's linked repo has its GitHub data collected first — otherwise they backfill over time rather than resolving inline.
 
 # Detailed LCF
-Aveloxis is free software: you can redistribute it and/or modify it under the terms of the MIT License as published by the Open Source Initiative. See the [LICENSE](LICENSE) file for more details. This work has been funded almost entirely through the Alfred P. Sloan Foundation. Mozilla, The Reynolds Journalism Institute, VMWare, Red Hat Software, Grace Hopper's Open Source Day, GitHub, Microsoft, Twitter, Adobe, the Gluster Project, Open Source Summit (NA/Europe), and the Linux Foundation Compliance Summit have made contributions to the code and in some cases financially supported the development of Aveloxis's predecessoar, Augur, from 2017 to 2026.  Aveloxis collects open source community health data from GitHub and GitLab with equal completeness, storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as an upgrade to the [Augur](https://github.com/chaoss/augur) collection pipeline. A feature and robustness comparison is available in the [Comparison with Augur section of this readme.](#comparison-with-augur)
+Aveloxis is free software: you can redistribute it and/or modify it under the terms of the MIT License as published by the Open Source Initiative. See the [LICENSE](LICENSE) file for more details. This work has been funded almost entirely through the Alfred P. Sloan Foundation. Mozilla, The Reynolds Journalism Institute, VMWare, Red Hat Software, Grace Hopper's Open Source Day, GitHub, Microsoft, Twitter, Adobe, the Gluster Project, Open Source Summit (NA/Europe), and the Linux Foundation Compliance Summit have made contributions to the code and in some cases financially supported the development of Aveloxis's predecessoar, Augur, from 2017 to 2026.  Aveloxis collects open source community health data from GitHub and GitLab, with parity wherever the forge APIs allow (see [Known Data Gaps](#github-vs-gitlab--known-data-gaps)), storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as an upgrade to the [Augur](https://github.com/chaoss/augur) collection pipeline. A feature and robustness comparison is available in the [Comparison with Augur section of this readme.](#comparison-with-augur)

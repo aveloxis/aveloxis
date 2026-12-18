@@ -16,7 +16,8 @@ If you're new to the codebase, read these in order before touching code:
 1. [`docs/architecture/overview.md`](../architecture/overview.md) — the architecture in one page
 2. [`docs/architecture/staged-pipeline.md`](../architecture/staged-pipeline.md) — how a single repo's data flows from API to database
 3. [`docs/architecture/platform-layer.md`](../architecture/platform-layer.md) — the GitHub/GitLab abstraction
-4. [`review-lenses.md`](review-lenses.md) — the review lenses (L1–L18) distilled from past incidents; with [`code-conventions.md`](code-conventions.md) they carry the "why" behind most rules you'll meet.
+4. [`one-issue-walkthrough.md`](one-issue-walkthrough.md) — one issue followed from the forge to its rows, and the three ids every table mixes
+5. [`review-lenses.md`](review-lenses.md) — the review lenses (L1–L19) distilled from past incidents; with [`code-conventions.md`](code-conventions.md) they carry the "why" behind most rules you'll meet.
 
 ## How the codebase is laid out
 

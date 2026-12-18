@@ -83,7 +83,10 @@ func TestBuildOutcomeForceFullIsTyped(t *testing.T) {
 		{name: "gap fill through errors.Join", fill: errors.Join(fmt.Errorf("PR gap fill: %w", fmt.Errorf("gap fill PR batch: %w", batch("stream error")))), want: true},
 		{name: "the text alone", collectionErr: errors.New("pull requests graphql batch: graphql PR batch: stream error"), want: false},
 		{name: "database error", collectionErr: errors.New("failed to connect to database: connection refused"), want: false},
-		{name: "gap fill ignored when collection failed otherwise", collectionErr: errors.New("issues: 500"), fill: batch("x"), want: false},
+		// 0.29.339: a gap-fill batch error arms whatever the main error
+		// was (its message is still not the recorded one). runJob does not
+		// run gap fill after a collection ERROR; the row pins the rule.
+		{name: "gap fill beside another collection error", collectionErr: errors.New("issues: 500"), fill: batch("x"), want: true},
 	} {
 		got := s.buildOutcome(false, tc.result, nil, nil, tc.collectionErr, tc.fill, nil)
 		if got.forceFull != tc.want {

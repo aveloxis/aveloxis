@@ -11,14 +11,22 @@ Every upgrade is these four steps, in this order, on the primary host:
 ```bash
 # The git checkout of this repository
 AVELOXIS_SRC=/path/to/aveloxis
-cd "$AVELOXIS_SRC" && go install ./cmd/aveloxis && aveloxis version   # 1. the new binary (running processes keep the old one until restarted)
-aveloxis deploy-checklist --pending   #    every step this database still needs, oldest first, and the migrate for step 3 — read it now, before step 3 moves the stamp
-#                                     #    …then the checks each block lists before its stop step, oldest first: they read the database of the running release
-aveloxis stop all                 # 2. nothing runs against the schema while it changes
-aveloxis migrate --skip-views     # 3. the schema — a plain aveloxis migrate instead when the checklist asks for one (a release that changed a view definition)
-#                                 #    …then the checklist's checks, heals and audits, every block's, oldest first
-aveloxis ack-deploy               #    …then record that they ran
-aveloxis start all                # 4. serve, web and api; then any step the checklist says needs the running release
+# 1. The new binary. Running processes keep the old one until restarted.
+cd "$AVELOXIS_SRC" && go install ./cmd/aveloxis && aveloxis version
+# Every step this database still needs, oldest first, and the migrate for step 3.
+# Read it now, before step 3 moves the stamp. Then run the checks each block lists
+# before its stop step, oldest first: they read the database of the running release.
+aveloxis deploy-checklist --pending
+# 2. Nothing runs against the schema while it changes.
+aveloxis stop all
+# 3. The schema. Run a plain aveloxis migrate instead when the checklist asks for one,
+# which it does for a release that changed a view definition.
+aveloxis migrate --skip-views
+# Then the checks, heals and audits of every block in the checklist, oldest first.
+# Then record that they ran.
+aveloxis ack-deploy
+# 4. Serve, web and api. Then any step the checklist says needs the running release.
+aveloxis start all
 ```
 
 `deploy-checklist --pending` reads this database's last **acknowledged**
@@ -137,13 +145,20 @@ LIMIT 1;
 # The git checkout of this repository
 AVELOXIS_SRC=/path/to/aveloxis
 cd "$AVELOXIS_SRC" && go install ./cmd/aveloxis
-aveloxis version                # confirm the new binary
-aveloxis deploy-checklist --pending   # the exact steps this database needs: follow them where they differ from these
-aveloxis stop all               # serve, web, api (also cleans stale pidfiles)
-aveloxis migrate --skip-views   # schema + ledgered backfills; skips the materialized views
+# Confirm the new binary.
+aveloxis version
+# The exact steps this database needs: follow them where they differ from these.
+aveloxis deploy-checklist --pending
+# Stops serve, web and api, and cleans stale pidfiles.
+aveloxis stop all
+# Schema and ledgered backfills. Skips the materialized views.
+aveloxis migrate --skip-views
 # ... operator-run heals from the table below, in order ...
-aveloxis refresh-views          # refresh the materialized views' data (--set 8knot or supply-chain for one set; add --aggregates for the dm_ tables; slow)
-aveloxis ack-deploy             # record that the steps ran; a non-interactive start serve refuses without it
+# Refresh the data of the materialized views. Slow. Use --set 8knot or --set supply-chain
+# for one set, and add --aggregates for the dm_ tables.
+aveloxis refresh-views
+# Record that the steps ran. A non-interactive start serve refuses without it.
+aveloxis ack-deploy
 aveloxis start all
 ```
 
@@ -173,6 +188,15 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 ```
 
 ## What to watch for in the migrate output
+
+**0.29.339: one failed pull request batch no longer triggers a walk of the whole history, and a null answer is no longer read as "no contributor activity". No schema change, no migrate step, no configuration change.**
+
+- **Automatic full recollection is narrower.** Since v0.18.24 a GraphQL pull request batch error made the next cycle collect the repository from the beginning. For an incremental collection that walk fetched nothing extra: the job fails, `last_collected` does not advance, and the next cycle lists the same window and fetches the same pull requests and their children again. The flag is now set only where the next ordinary cycle would not return to the failed work: a full collection, gap fill, and a GitLab repository on a host that is not the configured instance. A repository whose flag is already set keeps it until its next successful collection.
+- **Contributor history.** GitHub can answer a history query with a null where the account or its contributions should be. That was read as "no activity" and the contributor was marked as done until the next re-audit (about 90 days by default, `collection.activity_history_cooldown_days`). Now only an answer GitHub gives about the account itself marks the contributor as done: `NOT_FOUND` for a deleted or renamed account, or `FORBIDDEN`. A wide window that comes back null with no error on the account itself is fetched again in halves, as a window that is too expensive already was. Any other null answer is a failed fetch: nothing is stored, and the contributor is tried again after the failure cooldown (24 hours). Contributors already marked this way are fetched again at their next re-audit.
+- **Mailing lists (lore public-inbox).** The archive clone refuses an inbox name that is not one plain path segment, cannot read its URL as an option, and fails instead of waiting at a credential prompt.
+- **Welcome e-mail.** With no `mail.site_url` the e-mail no longer prints "Sign in: (your Aveloxis site URL)"; the line is left out.
+- **Documentation.** Corrected: the staging flush size and table columns, what one-shot `collect` does, which commits get an author resolved (GitHub only), the restart procedure (it no longer suggests truncating staging, which discards fetched data), the breadth and dashboard intervals, the `--workers` default, and the wording on GitHub and GitLab parity and on repositories that are gone. New for contributors: a walkthrough of one issue from the forge to its rows, and a review lens on partial reads.
+- **Nothing to run.**
 
 **0.29.338: GitLab's limits of 100 requests a minute and 5,000 an hour are paced. No schema change, no migrate step. One new, optional configuration key.**
 

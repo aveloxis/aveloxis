@@ -127,6 +127,17 @@ func graphQLResponseRoots(fn *ast.FuncDecl, named map[string]*ast.StructType) (s
 	return sites
 }
 
+// requiredRootIsAlone reports whether a response's roots, when they include
+// a required root, include nothing else.
+func requiredRootIsAlone(roots []string, required map[string]bool) bool {
+	for _, r := range roots {
+		if required[r] {
+			return len(roots) == 1
+		}
+	}
+	return true
+}
+
 // packageStructTypes returns the package-level struct types of a parsed
 // package, so a response declared as a named type is read too.
 func packageStructTypes(files map[string]*ast.File) map[string]*ast.StructType {
@@ -164,6 +175,12 @@ func TestEveryGraphQLRootIsRequiredOrReviewed(t *testing.T) {
 				}
 				for _, roots := range graphQLResponseRoots(fn, named) {
 					examined++
+					// The parser stops at the first required root that
+					// answered (unansweredData, 0.30.2), so a second root
+					// beside a required one would go unread.
+					if !requiredRootIsAlone(roots, required) {
+						t.Errorf("%s %s: response roots %v hold a required root beside another; the parser reads no further than a required root that answered, so it must be the response's only root", file, fn.Name.Name, roots)
+					}
 					for _, root := range roots {
 						if required[root] {
 							continue
@@ -219,6 +236,31 @@ func TestEveryGraphQLRootIsRequiredOrReviewed(t *testing.T) {
 	for key := range graphQLRootsReviewed {
 		if !seen[key] {
 			t.Errorf("graphQLRootsReviewed lists %q, which no request matches any more: remove it (the list only shrinks)", key)
+		}
+	}
+}
+
+// The one-root pin's own table: a response that has a required root has no
+// other root (stricter than "at most one required root": a `rateLimit`
+// beside `repository` also fails, and would need the parser to read past an
+// answered root first).
+func TestRequiredRootIsAlone(t *testing.T) {
+	required := map[string]bool{"repository": true, "user": true}
+	for _, tc := range []struct {
+		roots []string
+		want  bool
+	}{
+		{[]string{"repository"}, true},
+		{[]string{"user"}, true},
+		{[]string{"project"}, true},
+		{[]string{"u0", "u1"}, true},
+		{[]string{"?"}, true},
+		{[]string{"rateLimit", "repository"}, false},
+		{[]string{"repository", "rateLimit"}, false},
+		{[]string{"repository", "user"}, false},
+	} {
+		if got := requiredRootIsAlone(tc.roots, required); got != tc.want {
+			t.Errorf("requiredRootIsAlone(%v) = %v, want %v", tc.roots, got, tc.want)
 		}
 	}
 }

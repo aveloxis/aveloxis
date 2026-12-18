@@ -90,7 +90,9 @@ func TestGraphQL_WithVariables(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotBody, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"data":{}}`))
+		// The query selects x; an empty data object answers nothing and is
+		// an error since 0.30.2.
+		_, _ = w.Write([]byte(`{"data":{"x":1}}`))
 	}))
 	defer server.Close()
 

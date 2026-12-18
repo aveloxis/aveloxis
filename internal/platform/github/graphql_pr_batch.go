@@ -327,10 +327,11 @@ func (c *Client) fetchPRBatchOne(ctx context.Context, owner, repo string, number
 	out := make([]StagedPR, 0, len(numbers))
 	repoData := resp.Repository
 	if repoData == nil {
-		// Not reached for a null in the response: the parser returns
-		// platform.ErrGraphQLRootUnanswered for it (0.29.334). Still
-		// reached for a response with no repository key at all, and for
-		// `data: null` with no errors, which stay an empty batch.
+		// Not reached for a null repository, a null or absent data, or an
+		// empty data object: the parser returns
+		// platform.ErrGraphQLRootUnanswered for each (0.29.334, 0.30.2).
+		// Reached only for a data object that holds other keys and no
+		// repository key, which no answer to this query has.
 		return out, nil
 	}
 	for i, n := range numbers {

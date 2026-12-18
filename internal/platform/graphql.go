@@ -841,11 +841,12 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	}
 	// The same with no error entry naming the root (GraphQL's own rule is
 	// that a null from a failure carries one; this is the response that
-	// breaks it), or with data itself null beside such an entry (above).
-	if root, null := nullRequiredRoot(env.Data); null {
+	// breaks it), with data itself null beside such an entry (above), and
+	// with a data that answers nothing at all (unansweredData).
+	if what, unanswered := unansweredData(env.Data); unanswered {
 		return &classifiedGraphQLError{
 			class:   ClassFatal,
-			message: fmt.Sprintf("graphql data.%s is null with no error naming it (%d errors under other paths)", root, len(partialErrs)),
+			message: fmt.Sprintf("graphql %s (%d errors under other paths)", what, len(partialErrs)),
 			wrapped: ErrGraphQLRootUnanswered,
 		}
 	}
@@ -906,24 +907,72 @@ func requiredRootRule(path []any) rootRule {
 	return graphqlRequiredRoots[name]
 }
 
-// nullRequiredRoot reports a required root that data carries as null. It
-// reads data's FIRST key only, through the decoder, so the cost does not
-// grow with the response (a PR batch is megabytes, and every response comes
-// through here): each repository-rooted or user-rooted query has that root
-// first, and GitHub answers in the query's order. A later root is not looked
-// at; the error-path rule above covers a null wherever it stands.
-func nullRequiredRoot(data json.RawMessage) (string, bool) {
-	dec := json.NewDecoder(bytes.NewReader(data))
+// unansweredData reports a `data` that answers nothing, and says how
+// (0.30.2; Copilot's review of PR #270). Every query this client sends
+// selects at least one field, so none of these is a result, and each one
+// decoded into the caller's zero value: a listing read "nothing, and no
+// next page", and the activity sweep read every account as absent.
+//
+//   - data absent or null. With a global or root error that error is
+//     returned above; with none, or with per-path errors only, the query
+//     still answered nothing.
+//   - data an empty object.
+//   - a required root (graphqlRequiredRoots) that is null, wherever it
+//     stands among the top-level keys. Before 0.30.2 only the FIRST key was
+//     read, so another root ahead of it hid the null.
+//
+// Cost: the top-level keys are read in order and the value of a key that
+// is not a required root is read past (one reused buffer). The scan stops
+// at the first required root that answered: every query that has one has
+// it as its only root, and its value is the response (a PR batch is
+// megabytes), so it is never read past. Only a response with no required
+// root is scanned to its end: the aliased activity batch and GitLab's
+// counts, both small.
+//
+// Not detected: a required root that is ABSENT while other keys are
+// present. The parser does not know which root a query asked for, and a
+// server that answers a root nobody asked for breaks the GraphQL spec in a
+// way no answer seen so far has.
+func unansweredData(data json.RawMessage) (string, bool) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "data is null or absent: the query answered nothing", true
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	if open, err := dec.Token(); err != nil || open != json.Delim('{') {
-		return "", false // null, or not an object: the decode below judges it
+		return "", false // not an object: the decode below judges it
 	}
-	key, err := dec.Token()
-	name, ok := key.(string)
-	if err != nil || !ok || graphqlRequiredRoots[name] == 0 {
-		return "", false
+	var skip json.RawMessage // reused: a value read past is never kept
+	keys := 0
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok {
+			return "", false // malformed: the decode below judges it
+		}
+		keys++
+		if graphqlRequiredRoots[name] != 0 {
+			value, err := dec.Token()
+			if err != nil {
+				return "", false
+			}
+			if value == nil {
+				return "data." + name + " is null with no error naming it", true
+			}
+			return "", false // the root answered: nothing after it is read
+		}
+		// Cannot fail today: the envelope decode has already checked that
+		// data is valid JSON (a mutant that ignores this error survives for
+		// that reason). Kept so a malformed value is left to the decode
+		// below, as every other parse error here is.
+		if err := dec.Decode(&skip); err != nil {
+			return "", false
+		}
 	}
-	value, err := dec.Token()
-	return name, err == nil && value == nil
+	if keys == 0 {
+		return "data is an empty object: the query answered nothing", true
+	}
+	return "", false
 }
 
 // isGraphQLRateLimitError is THE rate-limit recognizer (SR-17): one

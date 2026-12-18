@@ -189,6 +189,13 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.30.2: a GraphQL answer with no data is an error, not an empty result. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- **What changed.** A GitHub GraphQL answer that carries no data at all (`data` null or absent), an empty `data` object, or a null `repository` or `user` that another key comes before, is now one failed request (the log says `graphql data is null or absent`, `graphql data is an empty object`, `graphql data.repository is null` or `graphql data.user is null`), as a null `repository` first in the answer already was since 0.29.334. Before, such an answer was read as an empty result: a listing read it as complete, and the contributor activity sweep read every account of the chunk as having no activity. The parser now reads the top-level keys of the answer up to the first `repository` or `user` that answered, instead of only the first key.
+- **How often.** One case is ordinary: GitHub answers with errors and no data when it rejects a query before running it, for example one that names a field GitHub has since removed. The `graphql per-path errors` warning just before carries GitHub's message. The other shapes break the GraphQL specification and have not been seen.
+- **GitLab's events feed is unchanged.** It still stops at its offset limit and warns, by decision: failing the job there would fail every full collection of a large project on every cycle.
+- **Nothing to run by hand** beyond the usual four steps.
+
 **0.30.1: built with Go 1.27.5. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
 
 - The binary is built with Go 1.27.5 (`go.mod`'s `toolchain` line). Go 1.27.0 to 1.27.4 carry six published vulnerabilities in the standard library that Aveloxis reaches (`net/http` and HTTP/2, `mime/multipart`, `encoding/json`: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052), all fixed in 1.27.5. The Go 1.26.12 that 0.30.0 was built with is not affected; the move puts CI, the container build and developer machines on one fixed release.

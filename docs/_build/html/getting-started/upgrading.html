@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.30.1 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.30.2 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=0392d96e"></script>
+      <script src="../_static/documentation_options.js?v=346a5304"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2121,6 +2121,13 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.30.2: a GraphQL answer with no data is an error, not an empty result. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
+<ul class="simple">
+<li><p><strong>What changed.</strong> A GitHub GraphQL answer that carries no data at all (<code class="docutils literal notranslate"><span class="pre">data</span></code> null or absent), an empty <code class="docutils literal notranslate"><span class="pre">data</span></code> object, or a null <code class="docutils literal notranslate"><span class="pre">repository</span></code> or <code class="docutils literal notranslate"><span class="pre">user</span></code> that another key comes before, is now one failed request (the log says <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data</span> <span class="pre">is</span> <span class="pre">null</span> <span class="pre">or</span> <span class="pre">absent</span></code>, <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data</span> <span class="pre">is</span> <span class="pre">an</span> <span class="pre">empty</span> <span class="pre">object</span></code>, <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data.repository</span> <span class="pre">is</span> <span class="pre">null</span></code> or <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data.user</span> <span class="pre">is</span> <span class="pre">null</span></code>), as a null <code class="docutils literal notranslate"><span class="pre">repository</span></code> first in the answer already was since 0.29.334. Before, such an answer was read as an empty result: a listing read it as complete, and the contributor activity sweep read every account of the chunk as having no activity. The parser now reads the top-level keys of the answer up to the first <code class="docutils literal notranslate"><span class="pre">repository</span></code> or <code class="docutils literal notranslate"><span class="pre">user</span></code> that answered, instead of only the first key.</p></li>
+<li><p><strong>How often.</strong> One case is ordinary: GitHub answers with errors and no data when it rejects a query before running it, for example one that names a field GitHub has since removed. The <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">per-path</span> <span class="pre">errors</span></code> warning just before carries GitHub’s message. The other shapes break the GraphQL specification and have not been seen.</p></li>
+<li><p><strong>GitLab’s events feed is unchanged.</strong> It still stops at its offset limit and warns, by decision: failing the job there would fail every full collection of a large project on every cycle.</p></li>
+<li><p><strong>Nothing to run by hand</strong> beyond the usual four steps.</p></li>
+</ul>
 <p><strong>0.30.1: built with Go 1.27.5. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
 <ul class="simple">
 <li><p>The binary is built with Go 1.27.5 (<code class="docutils literal notranslate"><span class="pre">go.mod</span></code>’s <code class="docutils literal notranslate"><span class="pre">toolchain</span></code> line). Go 1.27.0 to 1.27.4 carry six published vulnerabilities in the standard library that Aveloxis reaches (<code class="docutils literal notranslate"><span class="pre">net/http</span></code> and HTTP/2, <code class="docutils literal notranslate"><span class="pre">mime/multipart</span></code>, <code class="docutils literal notranslate"><span class="pre">encoding/json</span></code>: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052), all fixed in 1.27.5. The Go 1.26.12 that 0.30.0 was built with is not affected; the move puts CI, the container build and developer machines on one fixed release.</p></li>

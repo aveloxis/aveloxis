@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.30.1 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.30.2 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=0392d96e"></script>
+      <script src="../_static/documentation_options.js?v=346a5304"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -3100,8 +3100,8 @@ repository fails the same way cycle after cycle.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unified</span> <span class="pre">listing</span> <span class="pre">incomplete</span> <span class="pre">after</span> <span class="pre">N</span> <span class="pre">issues</span> <span class="pre">and</span> <span class="pre">M</span> <span class="pre">pull</span> <span class="pre">requests</span></code></p></td>
 <td><p>GitHub’s combined issue and pull request listing returned an error after some pages. Before 0.29.334 the job succeeded and the items past the error were not listed again by an incremental collection.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">…</span> <span class="pre">on</span> <span class="pre">[repository],</span> <span class="pre">which</span> <span class="pre">the</span> <span class="pre">query</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">answer</span> <span class="pre">without</span></code>, or <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data.repository</span> <span class="pre">is</span> <span class="pre">null</span></code></p></td>
-<td><p>GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error). This was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts.</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">…</span> <span class="pre">on</span> <span class="pre">[repository],</span> <span class="pre">which</span> <span class="pre">the</span> <span class="pre">query</span> <span class="pre">has</span> <span class="pre">no</span> <span class="pre">answer</span> <span class="pre">without</span></code>, <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data.repository</span> <span class="pre">is</span> <span class="pre">null</span></code>, <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data</span> <span class="pre">is</span> <span class="pre">null</span> <span class="pre">or</span> <span class="pre">absent</span></code> or <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">data</span> <span class="pre">is</span> <span class="pre">an</span> <span class="pre">empty</span> <span class="pre">object</span></code></p></td>
+<td><p>GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error), or answered with no data at all. GitHub answers with no data when it rejects a query before running it, for example one that names a field GitHub no longer has; the <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">per-path</span> <span class="pre">errors</span></code> warning just before carries GitHub’s own message. Until 0.30.2 an answer with no data was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">listing</span> <span class="pre">cursor</span> <span class="pre">did</span> <span class="pre">not</span> <span class="pre">advance</span></code></p></td>
 <td><p>A page said more pages follow and gave no cursor, or repeated the cursor it was asked with.</p></td>

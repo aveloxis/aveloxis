@@ -748,6 +748,14 @@ const projectEventsOffsetLimit = 10000
 // loses entries only when more than the limit arrived since two days
 // before the last one.
 //
+// Decided (operator, 2026-12-17, after three review rounds of the date
+// windows): stop and warn. Failing the listing at the limit instead
+// (Copilot's review of PR #270) is not chosen: the limit is structural, so
+// a first or full collection of a project with more entries than it would
+// fail on every cycle, never advance last_collected, and keep the job's
+// other data from counting as collected; the warning names the repository
+// and the oldest entry reached.
+//
 // The feed carries what GitLab records as project activity: opened (a
 // reopen is named "opened" too), closed, a merge (named "accepted"),
 // approved, comments, pushes. Label, assignee and milestone changes are

@@ -189,6 +189,13 @@ SELECT schema_version FROM aveloxis_ops.schema_meta;   -- equals `aveloxis versi
 
 ## What to watch for in the migrate output
 
+**0.30.1: built with Go 1.27.5. No schema change, no configuration change; `aveloxis migrate --skip-views`.**
+
+- The binary is built with Go 1.27.5 (`go.mod`'s `toolchain` line). Go 1.27.0 to 1.27.4 carry six published vulnerabilities in the standard library that Aveloxis reaches (`net/http` and HTTP/2, `mime/multipart`, `encoding/json`: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052), all fixed in 1.27.5. The Go 1.26.12 that 0.30.0 was built with is not affected; the move puts CI, the container build and developer machines on one fixed release.
+- The minimum Go is unchanged (1.26, `go.mod`'s `go` line). `go install ./cmd/aveloxis` with an older Go downloads the 1.27.5 toolchain by itself. With `GOTOOLCHAIN=local` the local Go builds the binary: on a host that builds this way with Go 1.27, install 1.27.5 or later first (`go version`).
+- `govulncheck ./...` reports nothing for a build with Go 1.26.12, and nothing for a build with Go 1.27.5.
+- Nothing to run by hand beyond the usual four steps.
+
 **0.30.0: collection integrity. The user release of 0.29.334 to 0.29.339; no step of its own beyond theirs.**
 
 - **What this release is.** Six parts were built and are released together as 0.30.0. Their entries below, 0.29.334 to 0.29.339, hold the detail and the steps; `aveloxis deploy-checklist --pending` prints the steps your database still needs, oldest first.

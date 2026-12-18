@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.30.0 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.30.1 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=a7ea5d77"></script>
+      <script src="../_static/documentation_options.js?v=0392d96e"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2121,6 +2121,13 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.30.1: built with Go 1.27.5. No schema change, no configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>.</strong></p>
+<ul class="simple">
+<li><p>The binary is built with Go 1.27.5 (<code class="docutils literal notranslate"><span class="pre">go.mod</span></code>’s <code class="docutils literal notranslate"><span class="pre">toolchain</span></code> line). Go 1.27.0 to 1.27.4 carry six published vulnerabilities in the standard library that Aveloxis reaches (<code class="docutils literal notranslate"><span class="pre">net/http</span></code> and HTTP/2, <code class="docutils literal notranslate"><span class="pre">mime/multipart</span></code>, <code class="docutils literal notranslate"><span class="pre">encoding/json</span></code>: GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, GO-2026-7052), all fixed in 1.27.5. The Go 1.26.12 that 0.30.0 was built with is not affected; the move puts CI, the container build and developer machines on one fixed release.</p></li>
+<li><p>The minimum Go is unchanged (1.26, <code class="docutils literal notranslate"><span class="pre">go.mod</span></code>’s <code class="docutils literal notranslate"><span class="pre">go</span></code> line). <code class="docutils literal notranslate"><span class="pre">go</span> <span class="pre">install</span> <span class="pre">./cmd/aveloxis</span></code> with an older Go downloads the 1.27.5 toolchain by itself. With <code class="docutils literal notranslate"><span class="pre">GOTOOLCHAIN=local</span></code> the local Go builds the binary: on a host that builds this way with Go 1.27, install 1.27.5 or later first (<code class="docutils literal notranslate"><span class="pre">go</span> <span class="pre">version</span></code>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">govulncheck</span> <span class="pre">./...</span></code> reports nothing for a build with Go 1.26.12, and nothing for a build with Go 1.27.5.</p></li>
+<li><p>Nothing to run by hand beyond the usual four steps.</p></li>
+</ul>
 <p><strong>0.30.0: collection integrity. The user release of 0.29.334 to 0.29.339; no step of its own beyond theirs.</strong></p>
 <ul class="simple">
 <li><p><strong>What this release is.</strong> Six parts were built and are released together as 0.30.0. Their entries below, 0.29.334 to 0.29.339, hold the detail and the steps; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">deploy-checklist</span> <span class="pre">--pending</span></code> prints the steps your database still needs, oldest first.</p></li>

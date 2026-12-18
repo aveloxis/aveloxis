@@ -130,7 +130,11 @@ func stagedPRFromBatch(s platform.StagedPR) stagedPR {
 // GitLab). The set is taken only when the request succeeded: a failure is
 // counted with the other child listings and leaves the stored approvals as
 // they are, and a definitive 404 or 403 is the forge's answer that there
-// are none to read here (not counted, nothing replaced).
+// are none to read here (not counted, nothing replaced). An answer naming
+// an approver with no user id is not the set (platform.ErrIncompleteChildSet,
+// 0.30.3): nothing replaced, and not counted, because the client warned
+// once already and GitLab may answer so on every cycle. It is checked
+// before any class.
 func readPRApprovals(ctx context.Context, client platform.Client, fails *childListingFailures, owner, repo string, number int, envelope *stagedPR) {
 	lister, ok := client.(platform.PRApprovalLister)
 	if !ok {
@@ -138,6 +142,9 @@ func readPRApprovals(ctx context.Context, client platform.Client, fails *childLi
 	}
 	approvals, err := lister.ListPRApprovals(ctx, owner, repo, number)
 	if err != nil {
+		if errors.Is(err, platform.ErrIncompleteChildSet) {
+			return
+		}
 		if errors.Is(err, context.Canceled) || ctx.Err() != nil || isOptionalEndpointSkip(err) {
 			return
 		}

@@ -353,7 +353,7 @@ pull requests: forbidden: https://gitlab.com/api/v4/projects/group%2Fname/merge_
 - GitLab project is private and the token lacks access (`403 Forbidden` on `/merge_requests`).
 - GitHub token doesn't have `repo` scope for a private repo (403 on `/contributors`).
 
-**Fix (v0.16.8+):** `collector.isOptionalEndpointSkip(err)` checks `errors.Is(err, platform.ErrNotFound)` and `errors.Is(err, platform.ErrForbidden)`. Every phase in the staged collector now routes through it. A 404 or 403 logs one info line (`skipping <phase> endpoint owner=... repo=... reason=...`) and breaks out of that phase cleanly — the rest of the collection proceeds. The job is only marked failed on *other* errors (rate-limit exhaustion, auth failure, network problems, DB errors).
+**Fix (v0.16.8+):** `collector.isOptionalEndpointSkip(err)` checks `errors.Is(err, platform.ErrNotFound)` and `errors.Is(err, platform.ErrForbidden)`. Every phase in the staged collector now routes through it. A 404 or 403 on the FIRST page logs one info line (`skipping <phase> endpoint owner=... repo=... reason=...`) and breaks out of that phase cleanly — the rest of the collection proceeds. The job is only marked failed on *other* errors (rate-limit exhaustion, auth failure, network problems, DB errors). Since 0.30.3 a 404, 410, 409 or 451 on the second or a later page is one of those: the listing is incomplete (`listing truncated`), not an endpoint the repository lacks. A 403 on a later page still ends that listing as a first-page 403 does (the same `skipping <phase> endpoint` line, though that phase was partly listed), and also logs a WARN whose error names the key (`a later page of a listing answered 403`).
 
 If you see these repos repeatedly skipping an endpoint, check:
 
@@ -548,7 +548,7 @@ level=WARN msg="unexpected status" ... attempt=10
   ```
   level=INFO msg="following redirect" from=... to=... status=301 hop=1
   ```
-- If `Location` is empty, one `WARN` is logged and the error wraps `platform.ErrGone` — `isOptionalEndpointSkip` treats it the same as 404/403 so the single endpoint is skipped and the rest of the collection proceeds.
+- If `Location` is empty, one `WARN` is logged and the error wraps `platform.ErrGone` — `isOptionalEndpointSkip` treats it the same as 404/403 so the single endpoint is skipped and the rest of the collection proceeds. On the second or a later page of a listing it is an incomplete listing instead (since 0.30.3, as a later-page 404 is): see `listing truncated` in the table of errors below.
 - If the chain exceeds 5 hops (pathological loop), same `ErrGone` treatment.
 - **Since v0.29.12 no request that carries an API key leaves the client's own API scheme and host** (`https://api.github.com`, or the scheme and host of `gitlab.base_url`). That covers a redirect's `Location`, a pagination `Link: <…>; rel="next"` continuation, and a GraphQL endpoint: a target on another host, a subdomain, plain `http`, or one carrying userinfo is refused rather than sent the key. Each refusal is logged at ERROR and the endpoint is skipped — the error wraps `platform.ErrOffHostRefused`, classified like 404/403 — with two exceptions since v0.29.55: a GitHub distribution scan that hits a refusal fails as a whole (a strike toward the distribution sideline; nothing stored is replaced), and a contributor-enrichment, search-resolution or mailing-list sender lookup that hits one is not stamped and is retried on the next tick, because a refusal is not the forge's answer about that item:
   ```
@@ -632,7 +632,9 @@ The GitHub path is unaffected: GitHub's REST `commit_count` is computed on-deman
 **Fix (v0.16.4):**
 
 - `model.NormalizeRepoName()` is now called in `db.UpsertRepo` and `db.UpdateRepoURL`, and a one-time `cleanupRepoNameGitSuffix` migration strips `.git` from existing rows. Clean slugs hit the database on every write path.
-- `platform.ErrNotFound` wraps 404 responses. The staged collector and legacy collector both `errors.Is(err, platform.ErrNotFound)` around `ListReleases` — a 404 now logs `no releases endpoint (404) — treating as zero releases` and moves on.
+- `platform.ErrNotFound` wraps 404 responses. A 404 on the first page of `ListReleases` is a skip (`isOptionalEndpointSkip`): it logs `skipping releases endpoint` at INFO and the collection moves on with zero releases.
+
+**Since 0.30.3** a 404 (or 410, 409, 451) on the second or a later page of `/releases` is an incomplete listing and does fail the job: the error reads `releases: listing truncated: its continuation could not be followed: a later page of the listing answered: not found: …/releases?per_page=30&page=N` on GitHub (on GitLab the URL carries `per_page=100`). That is not this section's `.git` cause (page 1 was read); it is a repository deleted or made private while it was being listed, and the next cycle lists it again or finds it gone.
 
 **Verifying the fix on an existing database:**
 
@@ -1319,7 +1321,7 @@ repository fails the same way cycle after cycle.
 | `unified listing incomplete after N issues and M pull requests` | GitHub's combined issue and pull request listing returned an error after some pages. Before 0.29.334 the job succeeded and the items past the error were not listed again by an incremental collection. |
 | `graphql … on [repository], which the query has no answer without`, `graphql data.repository is null`, `graphql data is null or absent` or `graphql data is an empty object` | GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error), or answered with no data at all. GitHub answers with no data when it rejects a query before running it, for example one that names a field GitHub no longer has; the `graphql per-path errors` warning just before carries GitHub's own message. Until 0.30.2 an answer with no data was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts. |
 | `listing cursor did not advance` | A page said more pages follow and gave no cursor, or repeated the cursor it was asked with. |
-| `listing truncated: its continuation could not be followed` | The next-page link could not be used: it left the API host, GitLab's `X-Next-Page` was not a page number, or it named the page just read. |
+| `listing truncated: its continuation could not be followed` | The next-page link could not be used: it left the API host, GitLab's `X-Next-Page` was not a page number, or it named the page just read. With `a later page of the listing answered: not found` (or `gone`, `conflict`), the second or a later page of a repository-wide listing answered 404, 410, 409 or 451 (since 0.30.3); with `off-host request refused`, the client refused a later page's link or redirect because it left the API host (since 0.29.12): the pages before it were read, the job fails, and the same window is listed again at the next cycle. A repository deleted or made private while it was being listed does this once; the next cycle finds it gone. |
 | `collection worker panicked` | One of the parallel listing workers of a large repository hit a programming error. The panic and its stack are in the log at ERROR under `goroutine panic recovered`; please report it. |
 
 Four lines do not fail the job. The first three are warnings; the last is
@@ -1329,8 +1331,10 @@ INFO for the first wait a host asks for and a warning for each longer one:
   a count): the labels, assignees or reviewers of some items could not be
   listed in full, so those items keep the rows already stored. These
   per-item listings run in the `"rest"` modes, for every GitLab issue, and
-  in the open-item refresh and the gap fill of issues. A 404 or 403 on such
-  a listing is the forge's answer and is not counted.
+  in the open-item refresh and the gap fill of issues. A 404 or 403 on the
+  first page of such a listing is the forge's answer and is not counted; a
+  404 or 410 on a later page (the item went away between its pages, since
+  0.30.3) is counted here and keeps the stored rows like any other.
 - `unified listing: the pull request half failed after the issues were
   listed in full`: the pull requests are then listed on their own,
   and nothing is missing. `the unified listing did not deliver this

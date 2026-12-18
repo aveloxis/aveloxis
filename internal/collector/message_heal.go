@@ -247,10 +247,12 @@ func runMessageHealPass(ctx context.Context, store *db.PostgresStore, client pla
 			fetchErr := healFetchParent(ctx, client, sw, rinfo.owner, rinfo.name, k, &staged)
 			res.ParentsFetched++
 			if fetchErr != nil {
-				if isOptionalEndpointSkip(fetchErr) {
+				if isOptionalEndpointSkip(fetchErr) || platform.ItemGoneMidListing(fetchErr) {
 					// Parent gone upstream (404/410) — nothing to
 					// refetch; the stale-link cleanup below is still
-					// the right outcome for its messages.
+					// the right outcome for its messages. A later page
+					// that says so truncates the parent's listing
+					// (0.30.3) and is the same case (round 3, 3A-1).
 					logger.Info("message heal: parent gone upstream — healing by cleanup only",
 						"repo_id", k.repoID, "number", k.number, "side", k.side)
 					continue

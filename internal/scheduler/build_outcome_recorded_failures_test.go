@@ -171,4 +171,22 @@ func TestForceFullLogLineNamesTheErrorThatArmedIt(t *testing.T) {
 	if why, _ := forceFullReason(out, true); !strings.Contains(why, "GitLab host") {
 		t.Errorf("the host guard's reason = %q", why)
 	}
+
+	// 0.30.3 (external review of PR #270, finding 4): a full job whose batch
+	// error is NOT the first collected error. The line showed the first
+	// error (the listing's), which armed nothing.
+	listing := errors.New("unified listing incomplete: page 3: 502")
+	second := s.buildOutcome(false, &collector.CollectResult{Issues: 1, Errors: []error{listing, batch}}, nil, nil, nil, nil, nil)
+	if !second.forceFull || second.errMsg != listing.Error() {
+		t.Fatalf("forceFull = %v, last_error = %q; want armed, with the first error recorded", second.forceFull, second.errMsg)
+	}
+	if why, cause := forceFullReason(second, false); strings.Contains(why, "gap fill") || cause != batch.Error() {
+		t.Errorf("a batch error behind a listing error: reason = %q, error = %q; want the batch error %q", why, cause, batch.Error())
+	}
+	// And a main collection error that armed it.
+	mainErr := fmt.Errorf("collect: %w: boom", platform.ErrPRBatch)
+	failed := s.buildOutcome(false, nil, nil, nil, mainErr, nil, nil)
+	if why, cause := forceFullReason(failed, false); strings.Contains(why, "gap fill") || cause != mainErr.Error() {
+		t.Errorf("a main error: reason = %q, error = %q", why, cause)
+	}
 }

@@ -186,7 +186,12 @@ type PRApprovalLister interface {
 	// ListPRApprovals returns the WHOLE current set of approvals of one
 	// merge request. An empty list with a nil error is a complete answer
 	// (no approval stands); any failure is an error, never an empty list,
-	// because the caller replaces the stored set with the answer.
+	// because the caller replaces the stored set with the answer. An answer
+	// that names an approver it cannot identify is not the set: the error
+	// wraps ErrIncompleteChildSet (0.30.3), which ClassifyError reads as
+	// ClassFatal, so a caller checks it with errors.Is BEFORE any class
+	// check, leaves the stored set alone and goes on (the client has
+	// already logged it).
 	ListPRApprovals(ctx context.Context, owner, repo string, prNumber int) ([]model.PullRequestApproval, error)
 }
 
@@ -218,8 +223,9 @@ type StagedPR struct {
 	// and ApprovalsRead says it was read in full (0.29.337). The store
 	// REPLACES the stored set from it, so the two travel together: a set
 	// that was not read (a failed or skipped request, a forge with no
-	// approvals) leaves ApprovalsRead false and the stored set alone; an
-	// empty set that WAS read clears it.
+	// approvals, an answer naming an approver with no user id:
+	// ErrIncompleteChildSet) leaves ApprovalsRead false and the stored set
+	// alone; an empty set that WAS read clears it.
 	Approvals     []model.PullRequestApproval
 	ApprovalsRead bool
 

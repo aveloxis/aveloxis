@@ -36,6 +36,19 @@ var ErrOffHostRefused = errors.New("off-host request refused")
 // next cycle.
 var ErrListingTruncated = errors.New("listing truncated: its continuation could not be followed")
 
+// ItemGoneMidListing reports a listing truncated because a later page
+// answered that the resource is gone (ErrNotFound or ErrGone: a 404, a 410,
+// a 451, a transfer to another repository, or a redirect that cannot be
+// followed; 0.30.3). For a repository-wide listing that is a truncation like any
+// other. For ONE item's child listing (an issue's notes, a merge request's
+// commits) it means the item itself went away between its pages, and the
+// caller skips that item, as it skips one whose first page is a 404: failing
+// there dropped every later item's children (round 2, 2B-2). A 409, a 403
+// (which never truncates: paginate) or an off-host refusal is not this.
+func ItemGoneMidListing(err error) bool {
+	return errors.Is(err, ErrListingTruncated) && (errors.Is(err, ErrNotFound) || errors.Is(err, ErrGone))
+}
+
 // ErrGraphQLRootUnanswered is a GraphQL response whose required root (the
 // `repository` of a repository-rooted query; graphqlRequiredRoots) is null:
 // the forge answered nothing, whatever reason it gave (0.29.334). It is in

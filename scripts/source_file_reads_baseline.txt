@@ -200,7 +200,6 @@ internal/collector/analysis_no_scancode_test.go internal/collector/scancode.go
 internal/collector/analysis_scc_process_test.go internal/collector/analysis.go
 internal/collector/analysis_scc_stream_test.go internal/collector/analysis.go
 internal/collector/api_nonfatal_test.go internal/collector/staged.go
-internal/collector/api_nonfatal_test.go internal/platform/httpclient.go
 internal/collector/automation_email_test.go internal/collector/commit_resolver.go
 internal/collector/automation_email_test.go internal/collector/email_identity_resolver.go
 internal/collector/breadth_circuit_breaker_test.go internal/collector/breadth.go

@@ -68,6 +68,25 @@ type graphqlError struct {
 	Path    []any  `json:"path,omitempty"`
 }
 
+// GraphQLPathError is one per-path error the parser tolerated: the data
+// around it was decoded and the request succeeded. Path is the error's path
+// as the forge sent it (field names and list indexes).
+type GraphQLPathError struct {
+	Type    string
+	Message string
+	Path    []any
+}
+
+// PathErrorReceiver is implemented by a destination that must judge the
+// tolerated per-path errors itself (0.30.3). The parser cannot: a null
+// alias in an aliased batch is a deleted item when the forge said NOT_FOUND
+// for it, and a lost item when it said anything else, and only the caller
+// knows which keys are its items. The parser calls ReceivePathErrors once,
+// after the data was decoded, with every tolerated error (none: not called).
+type PathErrorReceiver interface {
+	ReceivePathErrors([]GraphQLPathError)
+}
+
 // classifiedGraphQLError implements platform.ClassifiedError so that
 // platform.ClassifyError(err) returns the right class without the caller
 // having to inspect err.Error() string tokens. Wraps the existing
@@ -413,6 +432,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 					// stream CANCELs are not a "server is overloaded"
 					// signal and we don't want to compound latency on
 					// the happy-path-after-abort recovery.
+					if err := stoppedBeforeRetry(ctx); err != nil {
+						return err
+					}
 					wait := time.Duration(readRetries) * time.Second
 					c.logger.Warn("graphql body read error, retrying",
 						"url", RedactURLUserinfo(url), "error", readErr, "query", query,
@@ -466,6 +488,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 				// budget); an exhausted budget returns the timeout itself,
 				// which classifies ClassTransient for subdivision callers.
 				noteCause(parsed, attempt)
+				if err := stoppedBeforeRetry(ctx); err != nil {
+					return err
+				}
 				wait := jitteredBackoff(attempt)
 				c.logger.Warn("graphql execution timeout, retrying with backoff",
 					"url", RedactURLUserinfo(url), "query", query, "wait", wait, "attempt", attempt+1, "error", parsed)
@@ -484,6 +509,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			_ = resp.Body.Close()
 			// The strike was recorded by UpdateFromResponse under the
 			// lease (Copilot review round 2 on PR #203).
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return err
+			}
 			c.logger.Warn("graphql 401 — auth failure recorded (quarantined only after repeated 401s)", "url", RedactURLUserinfo(url))
 			continue
 
@@ -494,6 +522,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			// key; a rate-limit body is a secondary limit without the header
 			// (PR #218 review E3); anything else is a permission error.
 			if resp.Header.Get("Retry-After") != "" {
+				if err := stoppedBeforeRetry(ctx); err != nil {
+					return err
+				}
 				wait := c.notedRetryAfter(resp, url, key)
 				c.logger.Info("graphql secondary rate limit", "url", RedactURLUserinfo(url), "query", query, "wait", wait,
 					"token_hash", TokenHash(key.Token), "key", key.Ref())
@@ -560,10 +591,19 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 					"url", RedactURLUserinfo(url), "error", readErr)
 			}
 			if readErr == nil && isRateLimitBody(respBody) {
+				// The unauthenticated-body ERROR reports a request that left
+				// without a key: a bug a stop does not make untrue, so it is
+				// logged before the stop check (REST's arm does the same).
+				// Only the retry line is a stop's to suppress.
 				if isAnonymousRateLimitBody(respBody) {
 					c.logger.Error("graphql 403 with unauthenticated rate-limit body — possible key-leak or unauthenticated request bug",
 						"url", RedactURLUserinfo(url), "token_hash", TokenHash(key.Token), "key", key.Ref(),
 						"attempt", attempt+1, "body_snippet", truncateBody(string(respBody), 240))
+					if err := stoppedBeforeRetry(ctx); err != nil {
+						return err
+					}
+				} else if err := stoppedBeforeRetry(ctx); err != nil {
+					return err
 				} else {
 					c.logger.Warn("graphql 403 with rate-limit body but no rate-limit headers — key rested, retrying",
 						"url", RedactURLUserinfo(url), "token_hash", TokenHash(key.Token), "key", key.Ref(),
@@ -595,6 +635,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 
 		case resp.StatusCode == http.StatusTooManyRequests:
 			_ = resp.Body.Close()
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return err
+			}
 			wait := c.notedRetryAfter(resp, url, key)
 			c.logger.Info("graphql 429 rate limited", append([]any{"url", RedactURLUserinfo(url), "wait", wait,
 				"token_hash", TokenHash(key.Token), "key", key.Ref()}, refusalLimiterAttrs(resp)...)...)
@@ -617,6 +660,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			// v0.27.34: feed the fleet-level API-outage breaker (the
 			// 2026-07-21 storm was 1,044/1,045 GraphQL 502s).
 			c.keys.NoteServerError()
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return err
+			}
 			wait := jitteredBackoff(attempt)
 			c.logger.Warn("graphql server error, retrying with backoff",
 				"url", RedactURLUserinfo(url), "query", query, "status", resp.StatusCode, "wait", wait, "attempt", attempt+1)
@@ -628,6 +674,9 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 		default:
 			respBody, _ := ReadErrorBody(resp.Body)
 			_ = resp.Body.Close()
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return err
+			}
 			c.logger.Warn("graphql unexpected status",
 				"url", RedactURLUserinfo(url), "status", resp.StatusCode,
 				"body_snippet", truncateBody(string(respBody), 200),
@@ -638,6 +687,15 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 		}
 	}
 
+	// A stop is a stop at the loop's exit too (0.30.3 round 2, R2A-1): on
+	// the last attempt an arm that rotates or skips its wait falls out of
+	// the loop with the context done, and the exhausted error below would
+	// report a rate limit or a transient for it. One check here covers
+	// every arm, present and future (SR-18); stoppedBeforeRetry is the same
+	// rule inside the arms, where it also keeps their retry lines quiet.
+	if err := stoppedBeforeRetry(ctx); err != nil {
+		return err
+	}
 	// v0.20.19 (Fix J): wrap with ErrTransient so
 	// platform.ClassifyError returns ClassTransient. The
 	// v0.20.8 fetchPRBatchWithSubdivide path keys off this
@@ -760,6 +818,7 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	// alias errored this way and the tolerance path swallowed it.
 	var globalErrs []graphqlError
 	var rootErrs []graphqlError
+	var ownErrs []graphqlError
 	var partialErrs []graphqlError
 	for _, e := range env.Errors {
 		// Rate limits hoist like RESOURCE_LIMITS_EXCEEDED (review F1,
@@ -780,8 +839,11 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 		} else if rule := requiredRootRule(e.Path); rule == rootOwnAnswer {
 			// 0.29.339: everything the query asked for is under this
 			// root, so its error is the query's answer and is classified
-			// as one (NOT_FOUND on `user`: the account is gone).
-			globalErrs = append(globalErrs, e)
+			// as one (NOT_FOUND on `user`: the account is gone). 0.30.3:
+			// kept apart, not among the global errors, where the FIRST
+			// error decided and a NOT_FOUND before a pathless INTERNAL
+			// read as "account gone" (ownRootAnswer).
+			ownErrs = append(ownErrs, e)
 		} else if rule == rootUnanswered {
 			// 0.29.334: the query has no answer under a required root
 			// (graphqlRequiredRoots). Left in the partial arm, its null
@@ -816,6 +878,11 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 	// Global errors fail the whole query.
 	if len(globalErrs) > 0 {
 		return classifyGraphQLErrors(globalErrs)
+	}
+	if len(ownErrs) > 0 {
+		// Every other error counts against it, an unanswered required
+		// root's included (no query has both kinds of root today).
+		return ownRootAnswer(ownErrs, len(partialErrs)+len(rootErrs))
 	}
 
 	// A required root the forge would not answer: ONE class whatever reason
@@ -857,6 +924,13 @@ func parseGraphQLResponse(body []byte, dest any, logger interface {
 			return fmt.Errorf("decode graphql data: %w", err)
 		}
 	}
+	if r, ok := dest.(PathErrorReceiver); ok && len(partialErrs) > 0 {
+		pe := make([]GraphQLPathError, len(partialErrs))
+		for i, e := range partialErrs {
+			pe[i] = GraphQLPathError(e)
+		}
+		r.ReceivePathErrors(pe)
+	}
 
 	return nil
 }
@@ -895,6 +969,37 @@ const (
 	// Left in the partial arm, both read as an account with no history.
 	rootOwnAnswer
 )
+
+// ownRootAnswer classifies the errors on a rootOwnAnswer root (0.30.3). They
+// are the account's answer only when nothing else went wrong: every error is
+// on the root and all of them are of one class. Then that class decides, as
+// in 0.29.339 (NOT_FOUND alone: the account is gone). Any other error with
+// them (a global one is handled before this; one under the root; one on the
+// root of another class) means the query failed, and its NOT_FOUND is no
+// evidence: ClassFatal, which the history sweep records as a failed fetch,
+// not as "no history" (external review of PR #270, finding 1). It does NOT
+// wrap ErrGraphQLRootUnanswered: the history window halves on that, and an
+// answer with an error on exactly the account is not cured by a narrower
+// range (round 1, A2: it cost eight requests a window). others counts every
+// error that is not on this root.
+func ownRootAnswer(own []graphqlError, others int) error {
+	class := ClassifyError(classifyGraphQLErrors(own[:1]))
+	mixed := others > 0
+	for _, e := range own[1:] {
+		if ClassifyError(classifyGraphQLErrors([]graphqlError{e})) != class {
+			mixed = true
+		}
+	}
+	if !mixed {
+		return classifyGraphQLErrors(own)
+	}
+	e := own[0]
+	return &classifiedGraphQLError{
+		class: ClassFatal,
+		message: fmt.Sprintf("graphql %s on %v beside %d other errors: the query failed, so it is no answer about the account: %s",
+			e.Type, e.Path, len(own)-1+others, e.Message),
+	}
+}
 
 // requiredRootRule returns the rule of an error whose path is exactly one
 // required root, or zero. ["repository", "pr9"] is an item under an

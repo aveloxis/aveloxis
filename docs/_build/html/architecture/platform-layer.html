@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Platform Abstraction Layer &mdash; Aveloxis 0.30.2 documentation</title>
+  <title>Platform Abstraction Layer &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=346a5304"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -2111,7 +2111,7 @@ differs:</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NOT_FOUND</span></code> / <code class="docutils literal notranslate"><span class="pre">FORBIDDEN</span></code> per path</p></td>
 <td><p>skip</p></td>
-<td><p>the other aliases’ data is kept; the missing node is absent, never zero</p></td>
+<td><p>the other aliases’ data is kept; the missing node is absent, never zero. In the pull request batch this holds for an error on the alias itself; an error below a null alias (<code class="docutils literal notranslate"><span class="pre">[&quot;repository&quot;,&quot;pr3&quot;,&quot;commits&quot;]</span></code>) is a lost pull request, fetched again in a smaller batch and then through REST (0.30.3)</p></td>
 </tr>
 <tr class="row-even"><td><p>a body that ends inside a JSON value</p></td>
 <td><p>transient</p></td>
@@ -2149,6 +2149,7 @@ the first response.</p>
 </tbody>
 </table>
 <p>The pagination functions (<code class="docutils literal notranslate"><span class="pre">PaginateGitHub</span></code>, <code class="docutils literal notranslate"><span class="pre">PaginateGitLab</span></code>) are generic and work with any JSON-decodable type.</p>
+<p><strong>How a listing ends.</strong> A page with no next link ends it, and so do a 304 (an incremental listing with nothing new), a 204 and GitHub’s pagination cap (a 422 “Only the first 1000 …”). A skip-class answer on the FIRST page (404, 403, 410, 409, 451) is the forge saying the repository has no such list, and the caller skips it. On the second or a later page the same answer means the listing is incomplete, and since 0.30.3 it is <code class="docutils literal notranslate"><span class="pre">ErrListingTruncated</span></code> (classified fatal: the job fails and the window is listed again), as an off-host continuation has been since 0.29.12. Two exceptions: a 403 on a later page ends the listing as a skip with a WARN whose error names the key, because every page leases its own key and a key the forge refuses answers 403 where the others can read; and a list of ONE item’s children (an issue’s notes, a merge request’s commits) whose later page says the item is gone (404, 410 or 451, a transfer to another repository, or a redirect that cannot be followed) means that item went away (<code class="docutils literal notranslate"><span class="pre">platform.ItemGoneMidListing</span></code>): the GitLab note walks, a GitLab merge request’s commits and files in the batch, and the message heal skip it; the open-item refresh and the gap fill (both forges) count it in their end-of-pass WARN and keep the stored rows.</p>
 <section id="page-size-step-down-v0-29-72">
 <h3>Page-size step-down (v0.29.72)<a class="headerlink" href="#page-size-step-down-v0-29-72" title="Link to this heading"></a></h3>
 <p>A forge answers each request within a fixed time budget (GitHub’s is about 10 seconds), and a page costs the sum of its items. Old review comments are expensive for GitHub to render: on the largest repositories a page of 100 from <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls/comments</span></code> returns 502 after about 10 seconds on every attempt, while the same items at 50 or 25 per page return in 3–8 seconds. Retrying the same URL cannot succeed.</p>

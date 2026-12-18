@@ -104,10 +104,20 @@ func graphQLResponseRoots(fn *ast.FuncDecl, named map[string]*ast.StructType) (s
 							roots = append(roots, "?")
 						}
 						for _, name := range f.Names {
+							// encoding/json's own rules: an unexported field
+							// and a tag of exactly "-" are not decoded, so
+							// they are no root ("-," is a key named "-").
+							if !ast.IsExported(name.Name) {
+								continue
+							}
 							root := strings.ToLower(name.Name[:1]) + name.Name[1:]
 							if f.Tag != nil {
 								if tag, err := strconv.Unquote(f.Tag.Value); err == nil {
-									if j := strings.Split(reflect.StructTag(tag).Get("json"), ",")[0]; j != "" {
+									jt := reflect.StructTag(tag).Get("json")
+									if jt == "-" {
+										continue
+									}
+									if j := strings.Split(jt, ",")[0]; j != "" {
 										root = j
 									}
 								}
@@ -280,6 +290,7 @@ func h() {
 	{ var r struct{ Search struct{} }; _ = c.http.GraphQL(ctx, q, nil, &r) }
 }
 func d() { m := map[string]any{}; _ = c.http.GraphQL(ctx, q, nil, &m); _ = c.http.Get(ctx, &m) }
+func j() { var r struct { Repository struct{}; pathErrors []int; Skipped int ` + "`json:\"-\"`" + `; Dash int ` + "`json:\"-,\"`" + ` }; _ = c.http.GraphQL(ctx, q, nil, &r) }
 `
 	f, err := parser.ParseFile(token.NewFileSet(), "x.go", src, 0)
 	if err != nil {
@@ -292,7 +303,7 @@ func d() { m := map[string]any{}; _ = c.http.GraphQL(ctx, q, nil, &m); _ = c.htt
 			got[fn.Name.Name] = graphQLResponseRoots(fn, named)
 		}
 	}
-	want := map[string][][]string{"a": {{"repository", "search"}}, "b": {{"user"}}, "d": {{"?"}}, "e": {{"?"}}, "g": {{"?"}}, "h": {{"?"}, {"?"}}, "i": {{"?", "repository"}}}
+	want := map[string][][]string{"a": {{"repository", "search"}}, "b": {{"user"}}, "d": {{"?"}}, "e": {{"?"}}, "g": {{"?"}}, "h": {{"?"}, {"?"}}, "i": {{"?", "repository"}}, "j": {{"repository", "-"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("roots = %v, want %v", got, want)
 	}

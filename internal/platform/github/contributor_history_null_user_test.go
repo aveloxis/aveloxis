@@ -34,6 +34,13 @@ func TestHistoryMetaTellsADeletedAccountFromAnUnansweredQuery(t *testing.T) {
 			`{"data":{"user":null}}`, false},
 		"null contributions collection": {
 			`{"data":{"user":{"createdAt":"2010-08-29T16:25:48Z","contributionsCollection":null}},"errors":[{"type":"INTERNAL","path":["user","contributionsCollection"],"message":"Something broke"}]}`, false},
+		// 0.30.3 (external review of PR #270, finding 1): NOT_FOUND on the
+		// account decides only alone. Beside another error the query
+		// failed, and the sweep must not stamp the account done.
+		"NOT_FOUND, then a pathless INTERNAL": {
+			`{"data":{"user":null},"errors":[{"type":"NOT_FOUND","path":["user"],"message":"Could not resolve"},{"type":"INTERNAL","message":"Something went wrong."}]}`, false},
+		"NOT_FOUND beside an error under the account": {
+			`{"data":{"user":null},"errors":[{"type":"NOT_FOUND","path":["user"],"message":"Could not resolve"},{"type":"INTERNAL","path":["user","contributionsCollection"],"message":"x"}]}`, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			client, _ := newHistoryTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -147,6 +154,29 @@ func TestHistoryWindowWithAnErrorOnTheUserItselfIsNotHalved(t *testing.T) {
 			}
 			if queries.Load() != 1 {
 				t.Errorf("%d queries, want 1", queries.Load())
+			}
+		})
+	}
+	// 0.30.3 round 1 (A2): the account's own error beside another error is
+	// a failed fetch (never "gone"), and it is not halved either: there is
+	// an error on exactly the user.
+	for name, errs := range map[string]string{
+		"NOT_FOUND and an INTERNAL on the user":    `[{"type":"NOT_FOUND","path":["user"],"message":"no"},{"type":"INTERNAL","path":["user"],"message":"x"}]`,
+		"NOT_FOUND on the user, an INTERNAL under": `[{"type":"NOT_FOUND","path":["user"],"message":"no"},{"type":"INTERNAL","path":["user","contributionsCollection"],"message":"x"}]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var queries atomic.Int64
+			client, _ := newHistoryTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				queries.Add(1)
+				fmt.Fprintf(w, `{"data":{"user":null},"errors":%s}`, errs)
+			})
+			wins := []HistoryWindow{{From: day("2026-01-01"), To: day("2026-06-30")}}
+			_, _, err := client.FetchContributorDailyHistory(t.Context(), "gone", wins)
+			if err == nil || platform.IsDefinitiveAnswer(err) {
+				t.Fatalf("err = %v; want a failed fetch that is no answer about the account", err)
+			}
+			if queries.Load() != 1 {
+				t.Errorf("%d queries, want 1: a mixed answer on the account is not halved", queries.Load())
 			}
 		})
 	}

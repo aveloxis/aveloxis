@@ -1628,13 +1628,53 @@ func (s *PostgresStore) UpsertPRAssignees(ctx context.Context, prID, repoID int6
 // Call it only with a set that was read in FULL, an empty one included
 // (every approval withdrawn): a partial set would delete approvals that
 // still stand. An approver named twice in one answer is written once.
+//
+// A set naming an approver with no positive user id is refused before
+// anything is touched (0.30.3, SR-18: the client already refuses such an
+// answer, and this layer holds the rule for every caller, an envelope
+// staged by an older release included). The approver cannot be written
+// (SR-6), and replacing the stored set without it would delete its row on
+// no evidence of a withdrawal. The error wraps
+// platform.ErrIncompleteChildSet; nothing for the merge request changes.
+//
+// The merge request's row is locked (FOR NO KEY UPDATE, its own
+// statement) before the DELETE, so two replaces of one merge request (a
+// one-shot collect beside serve) run one after the other: the second's
+// DELETE starts after the first committed and sees its rows. Without it,
+// the second skipped the rows the first deleted, never saw the one it
+// inserted, and committed a set neither answer had. The lock is on
+// pull_request_id alone, the key the DELETE uses. A merge request row that
+// does not exist takes no lock and the replace goes on as before: the
+// DELETE finds nothing, and an approval written for it fails at COMMIT on
+// the deferred foreign key.
 func (s *PostgresStore) ReplacePRApprovals(ctx context.Context, prID, repoID int64, approvals []model.PullRequestApproval) error {
+	unidentified := 0
+	for _, a := range approvals {
+		if a.ApproverPlatformUserID <= 0 {
+			unidentified++
+		}
+	}
+	if unidentified > 0 {
+		return fmt.Errorf("%w: %d of the %d approvals given for pull request %d name no approver user id; the stored approvals were left as they are",
+			platform.ErrIncompleteChildSet, unidentified, len(approvals), prID)
+	}
 	return s.withRetry(ctx, func(ctx context.Context) error {
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return err
 		}
 		defer tx.Rollback(ctx)
+
+		var locked int
+		switch err := tx.QueryRow(ctx, `
+			SELECT 1 FROM aveloxis_data.pull_requests
+			WHERE pull_request_id = $1
+			FOR NO KEY UPDATE`, prID).Scan(&locked); {
+		case errors.Is(err, pgx.ErrNoRows):
+			// No such merge request: nothing to lock (see above).
+		case err != nil:
+			return fmt.Errorf("locking the merge request before replacing its approvals: %w", err)
+		}
 
 		// The rows removed hand back the contributor each approver was
 		// stored with: the last of the three sources below.
@@ -1677,11 +1717,11 @@ func (s *PostgresStore) ReplacePRApprovals(ctx context.Context, prID, repoID int
 		seen := make(map[int64]bool, len(approvals))
 		batch := &pgx.Batch{}
 		for _, a := range approvals {
-			// The approver's user id is the row's identity: an entry
-			// without one names nobody (SR-6), and one named twice in an
+			// The approver's user id is the row's identity (an entry
+			// without one was refused above), and one named twice in an
 			// answer is one approval (the unique key cannot arbitrate a
 			// NULL approved_at).
-			if a.ApproverPlatformUserID <= 0 || seen[a.ApproverPlatformUserID] {
+			if seen[a.ApproverPlatformUserID] {
 				continue
 			}
 			seen[a.ApproverPlatformUserID] = true

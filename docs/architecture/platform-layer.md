@@ -151,7 +151,7 @@ differs:
 | `RATE_LIMITED` (any spelling) | rate limit | benches the key's GraphQL budget and rotates to another key |
 | `RESOURCE_LIMITS_EXCEEDED` | transient, `ErrResourceLimits` | the caller halves the batch — the one condition where a smaller query provably helps |
 | `Something went wrong while executing your query …` (no type) | transient, `ErrGraphQLExecutionTimeout` | retried with backoff like a 5xx; an exhausted budget leaves a transient error, so batching callers subdivide (v0.29.56) |
-| `NOT_FOUND` / `FORBIDDEN` per path | skip | the other aliases' data is kept; the missing node is absent, never zero |
+| `NOT_FOUND` / `FORBIDDEN` per path | skip | the other aliases' data is kept; the missing node is absent, never zero. In the pull request batch this holds for an error on the alias itself; an error below a null alias (`["repository","pr3","commits"]`) is a lost pull request, fetched again in a smaller batch and then through REST (0.30.3) |
 | a body that ends inside a JSON value | transient | read again on a fresh request like an empty body; an exhausted read budget leaves a transient error (`ErrTransient`), so batching callers subdivide. A body that is complete but malformed fails at decode, and a cut-off body carrying a `RESOURCE_LIMITS_EXCEEDED` errors entry is GitHub's answer, not a stream abort: it is not re-read, and it is classified like the complete `RESOURCE_LIMITS_EXCEEDED` answer above (transient, `ErrResourceLimits`), so the PR batch and the contributor-history sweep both subdivide on it (v0.29.69) |
 
 The execution timeout is GitHub's answer for a query its resolver could not
@@ -171,6 +171,8 @@ Both GitHub and GitLab use 100-item pages. The pagination engine is shared, with
 | GitLab | `X-Next-Page` header | `Link` header `rel="next"` |
 
 The pagination functions (`PaginateGitHub`, `PaginateGitLab`) are generic and work with any JSON-decodable type.
+
+**How a listing ends.** A page with no next link ends it, and so do a 304 (an incremental listing with nothing new), a 204 and GitHub's pagination cap (a 422 "Only the first 1000 …"). A skip-class answer on the FIRST page (404, 403, 410, 409, 451) is the forge saying the repository has no such list, and the caller skips it. On the second or a later page the same answer means the listing is incomplete, and since 0.30.3 it is `ErrListingTruncated` (classified fatal: the job fails and the window is listed again), as an off-host continuation has been since 0.29.12. Two exceptions: a 403 on a later page ends the listing as a skip with a WARN whose error names the key, because every page leases its own key and a key the forge refuses answers 403 where the others can read; and a list of ONE item's children (an issue's notes, a merge request's commits) whose later page says the item is gone (404, 410 or 451, a transfer to another repository, or a redirect that cannot be followed) means that item went away (`platform.ItemGoneMidListing`): the GitLab note walks, a GitLab merge request's commits and files in the batch, and the message heal skip it; the open-item refresh and the gap fill (both forges) count it in their end-of-pass WARN and keep the stored rows.
 
 ### Page-size step-down (v0.29.72)
 

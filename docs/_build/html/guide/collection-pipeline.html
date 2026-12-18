@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.30.2 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=346a5304"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -1981,7 +1981,7 @@ Phase 2: Issues | PRs | Events (3 parallel goroutines)
 Phase 3: Messages (sequential, after parallel phase)
 </pre></div>
 </div>
-<p>A 404 from <code class="docutils literal notranslate"><span class="pre">/releases</span></code> is treated as <em>zero releases</em> (non-fatal). Not every repo has cut a release, and legacy rows with a stray <code class="docutils literal notranslate"><span class="pre">.git</span></code> in their slug — though now prevented at write time by <code class="docutils literal notranslate"><span class="pre">model.NormalizeRepoName()</span></code> in <code class="docutils literal notranslate"><span class="pre">db.UpsertRepo</span></code> — used to cause this 404. The staged collector logs <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">releases</span> <span class="pre">endpoint</span> <span class="pre">(404)</span> <span class="pre">—</span> <span class="pre">treating</span> <span class="pre">as</span> <span class="pre">zero</span> <span class="pre">releases</span></code> and continues. See the troubleshooting guide for the underlying fix.</p>
+<p>A 404 from <code class="docutils literal notranslate"><span class="pre">/releases</span></code> (on its first page) is treated as <em>zero releases</em> (non-fatal); since 0.30.3 a 404 on a later page of it is an incomplete listing and fails the job, which lists releases again at the next cycle. Not every repo has cut a release, and legacy rows with a stray <code class="docutils literal notranslate"><span class="pre">.git</span></code> in their slug — though now prevented at write time by <code class="docutils literal notranslate"><span class="pre">model.NormalizeRepoName()</span></code> in <code class="docutils literal notranslate"><span class="pre">db.UpsertRepo</span></code> — used to cause this 404. The staged collector logs <code class="docutils literal notranslate"><span class="pre">skipping</span> <span class="pre">releases</span> <span class="pre">endpoint</span></code> at INFO and continues. See the troubleshooting guide for the underlying fix.</p>
 <p>GitHub traffic (v0.29.118) is read after the releases. The daily clones read (<code class="docutils literal notranslate"><span class="pre">/traffic/clones</span></code>) comes first; unless it was skipped, five more reads follow: <code class="docutils literal notranslate"><span class="pre">/traffic/views?per=day</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/views?per=week</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/clones?per=week</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/popular/paths</span></code> and <code class="docutils literal notranslate"><span class="pre">/traffic/popular/referrers</span></code>. GitHub serves traffic only to a key with push access to the repository (classic token) or with the “Administration” repository permission set to read (fine-grained token):</p>
 <ul class="simple">
 <li><p>A <code class="docutils literal notranslate"><span class="pre">403</span></code> from a key without access, or any other routine skip such as a <code class="docutils literal notranslate"><span class="pre">404</span></code>, is skipped as for releases: one Info line <code class="docutils literal notranslate"><span class="pre">skipping</span> <span class="pre">traffic</span> <span class="pre">endpoints</span></code> with the owner, repository and reason, nothing recorded and no further traffic request, so a key without access spends one request per collection.</p></li>

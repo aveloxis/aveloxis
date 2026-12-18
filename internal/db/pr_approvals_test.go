@@ -105,8 +105,8 @@ func TestReplacePRApprovalsKeepsEveryApproverAndFollowsTheForge(t *testing.T) {
 	// The approver's contributor is resolved by the collector before the
 	// write, and a resolve that fails for a passing reason hands over none.
 	// The replace must not forget a contributor it already knew for the
-	// same approver; and an entry with no user id names nobody and is not
-	// stored (the key is the user id).
+	// same approver. (A set naming an approver with no user id is refused
+	// whole since 0.30.3: TestReplacePRApprovalsRefusesASetWithAnUnidentifiedApprover.)
 	var known string
 	if err := store.pool.QueryRow(ctx, `INSERT INTO aveloxis_data.contributors (cntrb_login, gl_username)
 		VALUES ($1, $1) RETURNING cntrb_id::text`, fmt.Sprintf("_avx_approver_%d", time.Now().UnixNano())).Scan(&known); err != nil {
@@ -117,7 +117,10 @@ func TestReplacePRApprovalsKeepsEveryApproverAndFollowsTheForge(t *testing.T) {
 	if err := store.ReplacePRApprovals(ctx, prID, repoID, []model.PullRequestApproval{resolved}); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.ReplacePRApprovals(ctx, prID, repoID, []model.PullRequestApproval{approval(55, &t1), approval(0, &t2), approval(-3, &t2)}); err != nil {
+	// 0.30.3: a set naming an approver with no user id is refused whole
+	// (TestReplacePRApprovalsRefusesASetWithAnUnidentifiedApprover); this
+	// case is about the contributor kept across a read that resolved nobody.
+	if err := store.ReplacePRApprovals(ctx, prID, repoID, []model.PullRequestApproval{approval(55, &t1)}); err != nil {
 		t.Fatal(err)
 	}
 	var kept *string
@@ -129,7 +132,7 @@ func TestReplacePRApprovalsKeepsEveryApproverAndFollowsTheForge(t *testing.T) {
 		t.Errorf("the approver's contributor after a read that resolved nobody = %v, want %s kept", kept, known)
 	}
 	if got := current(); len(got) != 1 || !got[55] {
-		t.Errorf("current approvers %v; want 55 alone: an entry with no user id is not stored", got)
+		t.Errorf("current approvers %v; want 55 alone", got)
 	}
 	// A contributor the caller gives replaces the one stored: the stored
 	// one only fills a gap.

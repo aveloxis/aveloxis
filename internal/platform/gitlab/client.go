@@ -358,6 +358,17 @@ func (c *Client) ListPRReviews(ctx context.Context, owner, repo string, prNumber
 // approvals (platform.PRApprovalLister). The endpoint answers every
 // approver in one response, so there is no paging: an empty `approved_by`
 // is a complete answer, and a failed request is the error.
+//
+// An answer that names a member with no positive user id (a null entry, a
+// null user, an id of 0) is NOT the set (0.30.3): the store cannot write
+// that member (SR-6), and replacing the stored set with the members that
+// could be read would delete the unreadable one's stored row on no
+// evidence that anyone withdrew. It returns no approvals and an error
+// wrapping platform.ErrIncompleteChildSet, after one WARN with the
+// project, the merge request and the two counts; the callers leave the
+// stored set as it is and go on. Not a transient error: GitLab answering
+// this way on every cycle must not fail the merge request's batch on every
+// cycle.
 func (c *Client) ListPRApprovals(ctx context.Context, owner, repo string, prNumber int) ([]model.PullRequestApproval, error) {
 	// A per-item child read as a truth set: never conditional (pass 31,
 	// v0.28.18).
@@ -377,7 +388,12 @@ func (c *Client) ListPRApprovals(ctx context.Context, owner, repo string, prNumb
 		return nil, fmt.Errorf("%w: the approvals answer of merge request %d carries no approved_by list", platform.ErrTransient, prNumber)
 	}
 	out := make([]model.PullRequestApproval, 0, len(*resp.ApprovedBy))
+	unidentified := 0
 	for _, a := range *resp.ApprovedBy {
+		if a.User.ID <= 0 {
+			unidentified++
+			continue
+		}
 		out = append(out, model.PullRequestApproval{
 			PlatformID:             c.Platform(),
 			ApproverPlatformUserID: a.User.ID,
@@ -385,6 +401,11 @@ func (c *Client) ListPRApprovals(ctx context.Context, owner, repo string, prNumb
 			ApprovedAt:             a.ApprovedAt,
 			Origin:                 model.DataOrigin{ToolSource: "aveloxis", DataSource: "GitLab API (approvals)"},
 		})
+	}
+	if unidentified > 0 {
+		c.logger.Warn("merge request approvals not replaced: GitLab's answer names approvers with no user id, so it is not the whole set; the stored approvals stay as they are",
+			"project", owner+"/"+repo, "merge_request", prNumber, "unidentified", unidentified, "identified", len(out))
+		return nil, fmt.Errorf("%w: the approvals answer of merge request %d names %d approver(s) with no user id", platform.ErrIncompleteChildSet, prNumber, unidentified)
 	}
 	return out, nil
 }
@@ -859,7 +880,9 @@ func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, sinc
 					// hidden between the driver page and this read); ending the
 					// whole walk here would drop every LATER item's notes this
 					// cycle, and updated_after never lists them again (pass 32).
-					if platform.ClassifyError(err) == platform.ClassSkip {
+					// A later page that says the item is gone truncates its
+					// listing (0.30.3) and is the same case (ItemGoneMidListing).
+					if platform.ClassifyError(err) == platform.ClassSkip || platform.ItemGoneMidListing(err) {
 						c.logger.Info("skipping one item's notes — gone or forbidden", "owner", owner, "repo", repo, "error", err)
 						break
 					}
@@ -935,7 +958,9 @@ func (c *Client) ListPRComments(ctx context.Context, owner, repo string, since t
 					// hidden between the driver page and this read); ending the
 					// whole walk here would drop every LATER item's notes this
 					// cycle, and updated_after never lists them again (pass 32).
-					if platform.ClassifyError(err) == platform.ClassSkip {
+					// A later page that says the item is gone truncates its
+					// listing (0.30.3) and is the same case (ItemGoneMidListing).
+					if platform.ClassifyError(err) == platform.ClassSkip || platform.ItemGoneMidListing(err) {
 						c.logger.Info("skipping one item's notes — gone or forbidden", "owner", owner, "repo", repo, "error", err)
 						break
 					}
@@ -1009,7 +1034,9 @@ func (c *Client) ListReviewComments(ctx context.Context, owner, repo string, sin
 					// hidden between the driver page and this read); ending the
 					// whole walk here would drop every LATER item's notes this
 					// cycle, and updated_after never lists them again (pass 32).
-					if platform.ClassifyError(err) == platform.ClassSkip {
+					// A later page that says the item is gone truncates its
+					// listing (0.30.3) and is the same case (ItemGoneMidListing).
+					if platform.ClassifyError(err) == platform.ClassSkip || platform.ItemGoneMidListing(err) {
 						c.logger.Info("skipping one item's notes — gone or forbidden", "owner", owner, "repo", repo, "error", err)
 						break
 					}

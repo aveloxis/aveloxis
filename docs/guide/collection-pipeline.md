@@ -41,7 +41,7 @@ Phase 2: Issues | PRs | Events (3 parallel goroutines)
 Phase 3: Messages (sequential, after parallel phase)
 ```
 
-A 404 from `/releases` is treated as *zero releases* (non-fatal). Not every repo has cut a release, and legacy rows with a stray `.git` in their slug — though now prevented at write time by `model.NormalizeRepoName()` in `db.UpsertRepo` — used to cause this 404. The staged collector logs `no releases endpoint (404) — treating as zero releases` and continues. See the troubleshooting guide for the underlying fix.
+A 404 from `/releases` (on its first page) is treated as *zero releases* (non-fatal); since 0.30.3 a 404 on a later page of it is an incomplete listing and fails the job, which lists releases again at the next cycle. Not every repo has cut a release, and legacy rows with a stray `.git` in their slug — though now prevented at write time by `model.NormalizeRepoName()` in `db.UpsertRepo` — used to cause this 404. The staged collector logs `skipping releases endpoint` at INFO and continues. See the troubleshooting guide for the underlying fix.
 
 GitHub traffic (v0.29.118) is read after the releases. The daily clones read (`/traffic/clones`) comes first; unless it was skipped, five more reads follow: `/traffic/views?per=day`, `/traffic/views?per=week`, `/traffic/clones?per=week`, `/traffic/popular/paths` and `/traffic/popular/referrers`. GitHub serves traffic only to a key with push access to the repository (classic token) or with the "Administration" repository permission set to read (fine-grained token):
 

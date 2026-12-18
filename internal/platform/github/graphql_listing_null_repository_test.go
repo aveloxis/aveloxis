@@ -144,3 +144,73 @@ func TestPRBatchFailsOnceOnAnUnansweredRepository(t *testing.T) {
 		})
 	}
 }
+
+// A null CONNECTION under an answered repository (0.30.3 round 1, A1): the
+// issues or pullRequests connection of page 2 comes back null beside the
+// per-path error the parser tolerates. Decoded into a value struct it was
+// zero nodes and no next page, so the listing ended there as complete: the
+// job was green and last_collected moved past the items never listed. It is
+// an error now, with page 1 kept; on the pull request half it carries the
+// marker that sends pull requests to REST.
+func TestListingStopsWithAnErrorOnANullConnection(t *testing.T) {
+	const issuePage1 = `{"data":{"repository":{"issues":{"nodes":[{"databaseId":11,"number":1,"title":"one"}],"pageInfo":{"hasNextPage":true,"endCursor":"c1"}}}}}`
+	const issuesDone = `{"data":{"repository":{"issues":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}`
+	const prPage1 = `{"data":{"repository":{"pullRequests":{"nodes":[{"databaseId":21,"number":2,"title":"two","updatedAt":"2026-12-01T00:00:00Z"}],"pageInfo":{"hasNextPage":true,"endCursor":"p1"}}}}}`
+	for name, tc := range map[string]struct {
+		issues, prs []string // the pages each listing is answered with, in order
+		wantIssues  int
+		wantPRMark  bool
+	}{
+		"issues null on page 2": {
+			issues:     []string{issuePage1, `{"data":{"repository":{"issues":null}},"errors":[{"type":"INTERNAL","path":["repository","issues"],"message":"Something went wrong."}]}`},
+			wantIssues: 1,
+		},
+		"issues null on page 2 with no error": {
+			issues:     []string{issuePage1, `{"data":{"repository":{"issues":null}}}`},
+			wantIssues: 1,
+		},
+		"pull requests null on page 2": {
+			issues:     []string{issuesDone},
+			prs:        []string{prPage1, `{"data":{"repository":{"pullRequests":null}},"errors":[{"type":"INTERNAL","path":["repository","pullRequests"],"message":"Something went wrong."}]}`},
+			wantPRMark: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Cleanup(platform.SetServerErrorSleepForTest(func(ctx context.Context, _ time.Duration) error { return ctx.Err() }))
+			var issuePages, prPages atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				w.Header().Set("Content-Type", "application/json")
+				var pages []string
+				var n int32
+				switch {
+				case strings.Contains(string(raw), "IssuesList"):
+					pages, n = tc.issues, issuePages.Add(1)
+				case strings.Contains(string(raw), "PRList"):
+					pages, n = tc.prs, prPages.Add(1)
+				}
+				if int(n) < 1 || int(n) > len(pages) {
+					t.Errorf("an unexpected query (page %d): %.80s", n, raw)
+					_, _ = w.Write([]byte(`{"errors":[{"type":"INTERNAL","message":"unexpected"}]}`))
+					return
+				}
+				_, _ = w.Write([]byte(pages[n-1]))
+			}))
+			defer server.Close()
+
+			batch, err := newTestGraphQLClient(t, server.URL).ListIssuesAndPRs(context.Background(), "o", "r", time.Time{})
+			if err == nil {
+				t.Fatalf("the listing ended as complete on a null connection (%d issues, %d pull requests)", len(batch.Issues), len(batch.PullRequests))
+			}
+			if batch == nil || len(batch.Issues) != tc.wantIssues {
+				t.Errorf("issues kept with the error: %+v; want %d", batch, tc.wantIssues)
+			}
+			if got := errors.Is(err, platform.ErrPullRequestsNotListed); got != tc.wantPRMark {
+				t.Errorf("pull-request marker = %v, want %v (%v)", got, tc.wantPRMark, err)
+			}
+			if platform.ClassifyError(err) == platform.ClassSkip {
+				t.Errorf("a null connection classified as a skip: %v", err)
+			}
+		})
+	}
+}

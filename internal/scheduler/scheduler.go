@@ -1555,10 +1555,13 @@ type jobOutcome struct {
 	// whose held window covers it (prBatchErrorNeedsFullWalk).
 	forceFull bool
 	// gapFillArmed: it was the gap-fill error that armed forceFull.
-	// gapFillErrMsg is that error; errMsg can be the main collection's,
-	// and the flag's log line must name the error that set it.
-	gapFillArmed  bool
-	gapFillErrMsg string
+	gapFillArmed bool
+	// forceFullCause is the error that armed forceFull, recorded where it
+	// armed (0.30.3). errMsg is the FIRST error, which can be one that armed
+	// nothing (a listing error ahead of a batch error, or the main error
+	// beside a gap-fill one), and the flag's log line must name the error
+	// that set it.
+	forceFullCause string
 }
 
 func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
@@ -2497,13 +2500,16 @@ func prBatchErrorNeedsFullWalk(incremental bool, err error) bool {
 // collection's while the gap-fill error armed it (0.29.339), so the line
 // names the gap-fill error then, not an error that armed nothing.
 func forceFullReason(outcome jobOutcome, hostGuard bool) (why, cause string) {
+	// Every site that arms forceFull records its cause (buildOutcome is the
+	// only one), so there is no fallback to the first error to drift into.
+	cause = outcome.forceFullCause
 	switch {
 	case hostGuard:
-		return "the repository is on a GitLab host that is not the configured instance", outcome.errMsg
+		return "the repository is on a GitLab host that is not the configured instance", cause
 	case outcome.gapFillArmed:
-		return "gap fill ended with a GraphQL PR batch error", outcome.gapFillErrMsg
+		return "gap fill ended with a GraphQL PR batch error", cause
 	default:
-		return "GraphQL PR batch error class", outcome.errMsg
+		return "GraphQL PR batch error class", cause
 	}
 }
 
@@ -2534,12 +2540,18 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 		// API collection once the server is configured must walk its whole
 		// history.
 		out.forceFull = prBatchErrorNeedsFullWalk(incremental, collectionErr) || errors.Is(collectionErr, platform.ErrGitLabHostNotConfigured)
+		if out.forceFull {
+			out.forceFullCause = out.errMsg
+		}
 	} else if result != nil && len(result.Errors) > 0 {
 		out.success = false
 		out.errMsg = result.Errors[0].Error()
 		// ANY collected error, not the first alone (0.29.335): a batch
 		// error behind a listing error armed nothing.
-		out.forceFull = slices.ContainsFunc(result.Errors, func(e error) bool { return prBatchErrorNeedsFullWalk(incremental, e) })
+		if i := slices.IndexFunc(result.Errors, func(e error) bool { return prBatchErrorNeedsFullWalk(incremental, e) }); i >= 0 {
+			out.forceFull = true
+			out.forceFullCause = result.Errors[i].Error()
+		}
 	}
 
 	// A gap-fill error is RECORDED only when the main collection left no
@@ -2558,7 +2570,7 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 		if errors.Is(gapFillErr, platform.ErrPRBatch) {
 			out.forceFull = true
 			out.gapFillArmed = true
-			out.gapFillErrMsg = gapFillErr.Error()
+			out.forceFullCause = gapFillErr.Error()
 		}
 	}
 

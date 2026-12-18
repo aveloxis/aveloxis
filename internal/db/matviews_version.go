@@ -19,7 +19,7 @@ import (
 // to matviews.sql fails TestMatviewsDefinitionDigestTracksTheFile until this
 // constant and the digest below are moved to the release that ships it.
 // v0.29.57 changed explorer_libyear_summary's ordering (NULLS LAST).
-const MatviewsDefinitionVersion = "0.29.337"
+const MatviewsDefinitionVersion = "0.30.3"
 
 // MatviewsDefinitionDigest is the sha256 of matviews.sql as shipped by
 // MatviewsDefinitionVersion (updated alone for a removal-only change, or one
@@ -30,8 +30,9 @@ const MatviewsDefinitionVersion = "0.29.337"
 // contributor display login (contributor_display_login.go). 0.29.337 added
 // GitLab's merge request approvals as approving reviews to
 // explorer_contributor_actions, explorer_contributor_recent_actions and
-// explorer_cntrb_per_file.
-const MatviewsDefinitionDigest = "27b6e5db1607726ffda61e88b485f85f2c5a426c46421c225f47b0690025de12"
+// explorer_cntrb_per_file. 0.30.3 counts explorer_pr_response_times' events
+// apart from its messages (each event once, not once per message).
+const MatviewsDefinitionDigest = "03dd790a1fcbbc74f527da60a7a9c17bf847d89ab321a3471593ac8d2d64f829"
 
 // MatviewsSQLDigest is the sha256 of the embedded matviews.sql, hex-encoded,
 // with CRLF line endings folded to LF so a core.autocrlf checkout hashes the

@@ -51,6 +51,22 @@ const plainMigrateCmd = "aveloxis migrate"
 type plainMigrate struct {
 	note  string
 	check deployStep
+	// more holds further checks, placed after check: the checks of the
+	// older plain migrates of an accumulated range that this one is carried
+	// together with (composePlainMigrates). A release's own plain migrate
+	// has none.
+	more []deployStep
+}
+
+// composePlainMigrates is the plain migrate a range carries when it holds
+// two releases that each need one: the newer release's note ahead of the
+// older's on the one migrate step, and the newer's check ahead of the
+// older's after it.
+func composePlainMigrates(newer, older plainMigrate) plainMigrate {
+	more := append([]deployStep{}, newer.more...)
+	more = append(more, older.check)
+	more = append(more, older.more...)
+	return plainMigrate{note: newer.note + older.note, check: newer.check, more: more}
 }
 
 // withPlainMigrate is prev with its one skip-views migrate step turned into a
@@ -77,6 +93,7 @@ func applyPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool)
 	for _, st := range steps {
 		if st.cmd == skipViewsMigrate {
 			out = append(out, deployStep{plainMigrateCmd, pm.note + st.desc}, pm.check)
+			out = append(out, pm.more...)
 			continue
 		}
 		out = append(out, st)
@@ -84,7 +101,9 @@ func applyPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool)
 	return out, true
 }
 
-// lowerPlainMigrate undoes applyPlainMigrate: the ladder pm was applied to.
+// lowerPlainMigrate undoes applyPlainMigrate for a release's OWN plain
+// migrate (one check; a composed one, with more, is never lowered): the
+// ladder pm was applied to.
 // False when steps are not of that shape (exactly one plain migrate step
 // whose note starts with pm.note, followed by pm.check).
 func lowerPlainMigrate(steps []deployStep, pm plainMigrate) ([]deployStep, bool) {
@@ -1025,6 +1044,16 @@ var deployChecklists = map[string][]deployStep{
 	"0.29.331": v029331DeployChecklist,
 	"0.29.332": v029332DeployChecklist,
 	"0.29.333": v029333DeployChecklist,
+	"0.29.334": v029334DeployChecklist,
+	"0.29.335": v029335DeployChecklist,
+	"0.29.336": v029336DeployChecklist,
+	"0.29.337": v029337DeployChecklist,
+	"0.29.338": v029338DeployChecklist,
+	"0.29.339": v029339DeployChecklist,
+	"0.30.0":   v030000DeployChecklist,
+	"0.30.1":   v030001DeployChecklist,
+	"0.30.2":   v030002DeployChecklist,
+	"0.30.3":   v030003DeployChecklist,
 	"0.29.229": v029229DeployChecklist,
 	"0.29.228": v029228DeployChecklist,
 	"0.29.227": v029227DeployChecklist,
@@ -1518,6 +1547,8 @@ var stepSupersededBy = map[string]string{
 // instruction. TestEveryPlainMigrateIsCarried keeps this complete.
 var carriedPlainMigrates = map[string]plainMigrate{
 	"0.29.291": v029291PlainMigrate,
+	"0.29.337": v029337PlainMigrate,
+	"0.30.3":   v030003PlainMigrate,
 }
 
 // deployChecklistFor returns the steps for a version, if any.
@@ -1841,18 +1872,34 @@ func collapseIdenticalChecklists(list []versionSteps) []versionSteps {
 				}
 			}
 		}
-		steps := vs.steps
+		steps, rawNext := vs.steps, vs.steps
 		if merges && pm != nil {
-			// A carry lands on the one skip-views migrate step; a later
-			// ladder without one starts a block of its own.
-			steps, merges = applyPlainMigrate(vs.steps, *pm)
+			if own, plain := carriedPlainMigrates[vs.version]; plain && !lifted[vs.version] {
+				// This release has a plain migrate of its own: the carried
+				// one has no skip-views step to land on. Both are carried
+				// from here on, composed onto this release's skip-views
+				// base, which is also what the next release builds on.
+				base, ok := lowerPlainMigrate(vs.steps, own)
+				merges = ok
+				if ok {
+					both := composePlainMigrates(own, *pm)
+					if steps, merges = applyPlainMigrate(base, both); merges {
+						pm, rawNext = &both, base
+						carriedFrom[n-1] += "'s and " + vs.version
+					}
+				}
+			} else {
+				// A carry lands on the one skip-views migrate step; a later
+				// ladder without one starts a block of its own.
+				steps, merges = applyPlainMigrate(vs.steps, *pm)
+			}
 		}
 		if !merges {
 			out, raw, carried, carriedFrom = append(out, vs), append(raw, vs.steps), append(carried, nil), append(carriedFrom, "")
 			runStart, runPrev, contained = "", vs.version, false
 			continue
 		}
-		if !sameSteps(raw[n-1], vs.steps) {
+		if !sameSteps(raw[n-1], rawNext) {
 			contained = true
 		}
 		// The block is labelled by its LATEST version — the header a
@@ -1871,10 +1918,14 @@ func collapseIdenticalChecklists(list []versionSteps) []versionSteps {
 		}
 		if pm != nil {
 			how += "; its plain migrate and the check after it are " + carriedFrom[n-1] + "'s, carried onto this release's ladder"
+			if len(pm.more) > 0 {
+				how = strings.Replace(how, "the check after it are", "the checks after it are", 1)
+				how = strings.Replace(how, "carried onto this release's ladder", "on one step", 1)
+			}
 		}
 		out[n-1].version = vs.version + " (also " + covers + ", " + how + ")"
 		out[n-1].steps = steps
-		raw[n-1], carried[n-1] = vs.steps, pm
+		raw[n-1], carried[n-1] = rawNext, pm
 		runPrev = vs.version
 	}
 	return out
@@ -2564,6 +2615,69 @@ var v029142DeployChecklist = withStartNote(v029141DeployChecklist, "0.29.142: no
 // upgrade and the monthly update; repo_labor rows record their scc version;
 // data-verify's INVALID-index advice holds for indexes the migrate does not own.
 var v029144DeployChecklist = withStartNote(v029143DeployChecklist, "0.29.144: no schema change and no configuration change. scc is pinned: install-tools, upgrade-tools and the monthly tool update install `go install github.com/boyter/scc/v4@v4.1.1-0.20261108043418-62ac0b03d79a` (scc's master at commit 62ac0b03, which reports `scc version 4.2.0 (beta)`), the one version Aveloxis validates; until now they installed scc/v3@latest, which can never be newer than 3.7.0, so the monthly update would have replaced a newer scc in the Go bin directory with 3.7.0. Before this start, while the processes are stopped, run `aveloxis upgrade-tools` (install-tools leaves an installed scc alone). It now fails, naming the paths, when another scc comes first on PATH (a Homebrew copy ahead of the Go bin directory, which serve would keep running) or when the installed scc does not report 4.2.0 (beta); an scc scan that an upgrade overlaps records its rows as `scc` (version unknown). The host's Go must build scc's go line (1.26.4), or the go command's default GOTOOLCHAIN=auto downloads that toolchain. scc 4.x counts lines differently from 3.x: it fixed quote handling (a backtick rune in Go, an apostrophe in a Python docstring, a quote inside a JavaScript regex literal) that made 3.x count the comments and blank lines after it as code, so as each repository is re-analyzed its repo_labor code lines fall and its comment lines, blank lines and complexity rise, most in Python and JavaScript, and estimates from code lines (the COCOMO labor investment) fall with them; total lines per file are unchanged. Every repo_labor row now records the scc that produced it in data_source (`scc 4.2.0 (beta)`; rows written earlier keep `scc`, version unknown), and repo_labor_history keeps each snapshot's, so a history query can separate the two countings. `aveloxis data-verify`'s INVALID-index check no longer says the migrate rebuilds every INVALID index (it rebuilds only the indexes it builds itself; a hand-run build such as idx_contributor_repo_repo_git is never touched): it says to confirm in pg_stat_progress_create_index that no build of it is running, then drop it with DROP INDEX CONCURRENTLY; a concurrent build still running is a WARN under the new `index builds in progress` check instead of a FAIL. A fleet already running 0.29.143 needs the stop, the migrate (a version stamp), `aveloxis upgrade-tools` while the processes are stopped, and this start; a fleet on an older release takes the notes below in the same one migrate. ")
+
+// v030003DeployChecklist — 0.30.3: fixes from an outside review of the 0.30 work, and a quiet stop. One 8Knot view definition changes (explorer_pr_response_times counts each event once), so the ladder migrates WITHOUT --skip-views where the 8Knot views are read (v030003PlainMigrate). The rest is code: a GraphQL error on the account decides the contributor history only alone; a null page of a GitHub child walk is a failed request, and a pull request nulled in a batch by any error but NOT_FOUND or FORBIDDEN on it is fetched again through REST; GitLab approvals that name an approver with no user id leave the stored set alone, and two replaces of one merge request's approvals run one after the other; a skip-class answer other than a 403 on a later page of a REST listing truncates it (a 403 there stays a skip and names its key); a retry arm that holds an answer at shutdown returns before logging a retry; the force_full_recollect line names the error that set the flag. No schema change, no configuration change.
+var v030003SkipViewsBase = withStartNote(v030002DeployChecklist, "0.30.3: no schema change and no configuration change. One 8Knot view changes: explorer_pr_response_times counted every pull request event once per message on that pull request (one merge on a pull request with three comments read merged_count 3) and counted nothing for a pull request with events and no messages, or messages and no events; it now counts events and messages apart (see the plain migrate step). GitHub: an answer about an account whose error comes with an error of another kind (on the account, under it, or with no path after it) is a failed fetch, so the contributor history sweep no longer marks such an account as gone; a later page of a pull request's or an issue's labels, assignees, reviewers, commits, files, reviews or comments that comes back null is a failed request (a pull request is then fetched through REST; an issue listing fails its job, which is retried), so it no longer replaces the stored labels, assignees or reviewers with the first pages; a later page of the issue listing whose list comes back null fails the job with the pages read kept (a first page falls back to REST), and a page of the pull request listing that does hands the pull requests to REST, instead of ending the listing as complete; a pull request missing from a batch answer because of any error other than GitHub's NOT_FOUND or FORBIDDEN for it is fetched again through REST instead of being skipped as deleted. GitLab: an approvals answer that names an approver with no user id leaves the stored approvals of that merge request as they are and logs `merge request approvals not replaced`; two collections writing one merge request's approvals at the same time now run one after the other. Both forges: a repository-wide REST listing whose later page answers 404, 410, 409 or 451 now fails its job (the same window is listed again at the next cycle) instead of ending green with the pages read so far; on the first page such an answer is still the skip it was, and one item's own list (notes, commits) whose later page says the item is gone still skips that item. A 403 on a later page still ends the listing quietly, as before, now with the WARN `a later page of a listing answered 403` whose error names the key: if it repeats for repositories the other keys read, that key is one the forge refuses; remove or replace it. A request that holds a retryable answer when serve stops no longer logs a retry it will not make. The `force_full_recollect set` line names the error that set the flag. Nothing to run by hand.")
+
+// v030003PlainMigrate is what 0.30.3's ladder adds to its skip-views base:
+// one 8Knot view definition changed (explorer_pr_response_times counts each
+// event once), and only a plain migrate applies a changed definition.
+var v030003PlainMigrate = plainMigrate{
+	note:  "0.30.3: NOT --skip-views where the 8Knot views are read. This release changes the definition of one of the 20 8Knot materialized views (explorer_pr_response_times): it counted every pull request event once per message on that pull request, and it now counts each event once. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild (hours on a large database), so allow that time. Column names, types and order are unchanged. A deployment where nothing reads those views (8Knot is not connected) loses nothing else of THIS release by running `aveloxis migrate --skip-views` here instead: the view keeps its old definition until a later plain migrate, and this release's check then prints 0. That choice is for this release's change alone: if this step also carries an earlier release's plain migrate (its note follows), the earlier note decides. ",
+	check: deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname = 'explorer_pr_response_times' AND definition LIKE '%event_counts%'"`, "0.30.3's check: prints 1 after the plain migrate: the view counts each event once. It prints 0 if you migrated with --skip-views because nothing reads the 8Knot views, and on a deployment that builds no 8Knot views (collection.materialized_views false); that is a choice, not a failure. Run it on each database you migrate. 0 after a PLAIN migrate on a deployment that builds the views means the view batch failed (it is one batch: all of it or none): read the migrate's log and run the plain migrate again before starting"},
+}
+
+// v030003DeployChecklist is the base with a PLAIN migrate and a check
+// (v030003PlainMigrate). The NEXT release builds on v030003SkipViewsBase,
+// not on this, so it does not inherit the rebuild (carriedPlainMigrates).
+var v030003DeployChecklist = withPlainMigrate(v030003SkipViewsBase, v030003PlainMigrate)
+
+// v030002DeployChecklist — 0.30.2: Copilot's review of PR #270. A GraphQL answer with no data (null or absent), an empty data object, or a required root that is null behind another root is an error (ErrGraphQLRootUnanswered), not an empty result; the parser reads every top-level key instead of the first. The GitLab events feed's offset limit stays stop-and-warn (operator, 2026-12-17), with the reason not to fail the job written at the site. No schema change.
+var v030002DeployChecklist = withStartNote(v030001DeployChecklist, "0.30.2: no schema change and no configuration change; the migrate is the usual one. A GitHub GraphQL answer that carries no data (null or absent), an empty data object, or a null repository or user behind another root is now one failed request, as a null repository already was: before, it was read as an empty result, so a listing read it as complete and the contributor activity sweep read every account of the chunk as absent. The log says `graphql data is null or absent` or `graphql data is an empty object`. GitHub answers with no data when it rejects a query before running it (for example one naming a field it has removed); the `graphql per-path errors` warning just before carries GitHub's message. Nothing to run by hand.")
+
+// v030001DeployChecklist — 0.30.1: the build moves to Go 1.27.5 (go.mod's toolchain line; every CI job and the container build read it). Go 1.27.0 to 1.27.4 carry six published standard-library vulnerabilities that this code reaches (net/http, HTTP/2, mime/multipart, encoding/json; GO-2026-7037, 7038, 7039, 7049, 7051, 7052), fixed in 1.27.5; the 1.26.12 the build was pinned to was not affected, and the move is so that developer machines on Go 1.27 and CI build with the same, fixed release. No code change, no schema change.
+var v030001DeployChecklist = withStartNote(v030000DeployChecklist, "0.30.1: no schema change and no configuration change; the migrate is the usual one. The binary is built with Go 1.27.5 (go.mod's toolchain line): a `go install` with an older Go downloads that toolchain by itself unless GOTOOLCHAIN=local is set, in which case the local Go builds it. Go 1.27.0 to 1.27.4 carry six published standard-library vulnerabilities that Aveloxis reaches (net/http, HTTP/2, mime/multipart, encoding/json), so a host that builds with a local Go 1.27 should have 1.27.5 or later. Nothing to run by hand.")
+
+// v030000DeployChecklist — 0.30.0: the user release of the collection-integrity work built as 0.29.334 to 0.29.339 (a listing that stops part-way fails its job; what was collected and not written is recorded; `collect` exits non-zero on failure; GitLab events and approvals; GitLab's per-minute and hourly limits; the narrower automatic full recollect and the contributor-history null answers). Its own change is one log attribute: the contributor-history line for a halved window says why it was halved. No schema change of its own.
+var v030000DeployChecklist = withStartNote(v029339DeployChecklist, "0.30.0: this is the release name for the work of 0.29.334 to 0.29.339; it adds no schema change or data step of its own, and the migrate is the usual one (it moves the version stamp, which the start checks). A deployment upgrading from before 0.29.334 follows the steps this checklist prints for those releases (0.29.337 is the one with a new table and two data steps that run once). The contributor-history log line for a halved window now gives its reason (too_expensive, unanswered or transient) and the error. The hourly GitLab request count of 0.29.338 now applies by default only when gitlab.base_url is gitlab.com: another GitLab server gets no hourly count unless collection.gitlab_max_requests_per_hour is set to its limit.")
+
+// v029339DeployChecklist — 0.29.339: guard rails and documentation (collection integrity, the last part). Behaviour changes: a GraphQL pull request batch error in an INCREMENTAL collection no longer arms force_full_collect, because the failed job's held window is listed again and covers the failed pull requests; a full collection, gap fill and the GitLab host guard still arm it. The mailing-list public-inbox clone refuses an inbox name that is not one path segment, ends its options with "--" and never prompts. The welcome e-mail leaves its sign-in line out when mail.site_url is empty. The deps.dev and ecosyste.ms clients take their User-Agent from the scheduler (the header is unchanged). The contributor history queries treat a null user or a null contributions collection as a failed fetch (a wide window with no error on the user itself is halved first) unless the error on the user is GitHub's answer about the account, NOT_FOUND or FORBIDDEN. The rest is tests and documentation. No schema change.
+var v029339DeployChecklist = withStartNote(v029338DeployChecklist, "0.29.339: no schema change and no configuration change; the migrate is the usual one. A GraphQL pull request batch error in an incremental collection no longer makes the next cycle walk the repository's whole history: the job fails as before, last_collected does not advance, and the next cycle lists the same window and fetches the same pull requests again. A full collection, gap fill and a GitLab repository off the configured instance still set force_full_collect. Repositories whose flag is already set keep it until their next successful collection. The contributor history sweep no longer reads a null answer from GitHub as an account with no activity: an account GitHub reports as gone (NOT_FOUND) or refuses (FORBIDDEN) is still marked as done, a wide window that comes back null with no error on the account itself is fetched again in halves, and any other null answer is a failed fetch that is tried again after the failure cooldown. Nothing to run by hand.")
+
+// v029338DeployChecklist — 0.29.338: GitLab's per-minute and hourly limits (collection integrity, the GitLab part). gitlab.com allows each user 100 requests a minute and 5,000 an hour (from 2026-10-19). The key pool read a different reset time on a GitLab answer as a different window and lost count; inside a live window a GitLab key's balance now only goes down, a key is read by one request after its reset has passed, a GitLab key carries a per-key in-flight ceiling equal to the pool's buffer, and the pool counts each key's requests over 60 minutes against collection.gitlab_max_requests_per_hour. A 429's log line names the limiter that refused.
+var v029338DeployChecklist = withStartNote(v029337SkipViewsBase, "0.29.338: no schema change, and the migrate is the usual one; one new, optional configuration key. GitLab collection only. gitlab.com allows each user 100 requests a minute and 5,000 an hour (in force since 2026-10-19). Aveloxis stopped a GitLab key at 15 requests remaining in the minute and waited for the reset, but it could lose count: gitlab.com's servers name two different reset times inside one minute, and the pool misread the answers that named the other one. A collection then ran into the limit and waited out each refusal (one small project: 68 refusals in 100 minutes). The pool now lowers a key's balance from every answer until the reset it waits for has passed, then sends one request to read the key before it sends more, and keeps no more requests than its buffer (15) in flight on one GitLab key at a time (on any GitLab instance, a self-hosted one included). The hourly limit is in no response header, so the pool also counts the requests it sends on each GitLab key over the last 60 minutes and stops the key at collection.gitlab_max_requests_per_hour less 15 (when gitlab.base_url is gitlab.com the default is 5000, its limit; for any other GitLab server there is no hourly count unless you set this key to that server's limit; a negative value turns the count off everywhere). The start-up line `API key pool admission` shows gitlab_max_inflight_per_key (15; it was 0, meaning none) and gitlab_max_requests_per_hour (0 there means no hourly count). Refusals are now rare, not impossible: just after a restart, when requests fail in transport, when an answer arrives very late or carries no rate-limit headers, or when something else uses the same token or the same GitLab user, gitlab.com can still refuse a few requests. A refusal is obeyed as before: the key rests and the request waits for as long as Retry-After says, then is sent again. Its log line (`rate limited`, and `graphql 429 rate limited`) now also carries limiter, limit, remaining, observed, reset and retry_after, as the forge sent them. Expect 85 to 99 GitLab requests for each key in each window (a little over a minute when they go out in a few seconds; about two minutes when a collector takes about a minute to send them, and a wait of that kind every few windows when it takes 30 to 50 seconds) and, on gitlab.com or with the hourly key set, no more than 4,985 in any 60 minutes, so a key that never pauses otherwise is held by the hourly count for up to about ten minutes in each hour; the log then says `API keys are held by the hourly request cap` with the time waited for, and again each time that wait has moved by a minute or more. The hourly count is kept for each key: with two tokens of one GitLab user, set the key to half that user's limit.")
+
+// v029337DeployChecklist — 0.29.337: GitLab events and approvals (collection integrity, the GitLab part). Project events are decoded from the feed's own fields (action_name, author, target_iid): none was ever stored. Approvals are their own table, pull_request_approvals, every approver with a time: they were reviews with id 0, one kept per merge request. The events filter no longer skips the rest of the last collection's day. Approvals count as reviews in contributions, retention and three of the 20 8Knot materialized views: a PLAIN migrate where those views are read.
+// One new table; two recorded data steps.
+var v029337SkipViewsBase = withStartNote(v029336DeployChecklist, "0.29.337: one new table (aveloxis_data.pull_request_approvals) and two data steps that run once; no configuration change. GitLab only, with one exception for both forges: a staged review that carries no platform id is not stored, and is counted in the collection's completion line (reviews_without_id). An approval is attributed to its contributor as it is written, and `aveloxis backfill-identities` covers the approvals table. GitLab issue and merge request events are stored for the first time (none ever was: the decoder read fields the response does not have), an incremental collection no longer skips the events of the rest of its last collection's day, and a merge (which GitLab's feed names `accepted`) is stored as `merged`. One new warning: gitlab.com serves about 10,000 entries of that feed in one listing (comments and pushes count); a collection that reaches the limit stops there and logs `GitLab's events feed serves no more than its offset limit in one listing, and this walk ended at it` with the repository and the oldest entry reached, so a very active project keeps only its most recent events and the older ones are not asked for again. GitLab approvals are stored in the new table, one row per approver with the time; they were stored as reviews with a platform id of 0, which kept one per merge request. The migrate removes those review rows, and the all-empty reviews a null GraphQL node left before 0.29.334, once. With or without the plain migrate, the 8Knot views that list actions gain GitLab rows from the newly stored events at their next refresh. The migrate also flags every GitLab repository that has been collected for one full collection, so its approvals and events are read: nothing to run, provided the migrate runs with every process stopped as these steps have it (a serve left running clears the flag of each repository it was collecting when it finishes it, and an older serve would collect the rest with the old code). A full collection reads every issue, merge request, comment and per-merge-request child again through the API; the other phases of a collection (the clone update, the analysis, the SBOM and the vulnerability scan) run as on any collection, and the flag adds nothing to them. Each repository takes it at its next scheduled collection: within one recollection interval, or that interval times collection.archived_recollect_multiplier for an archived repository; `aveloxis prioritize` with a URL brings one forward. These full collections share each GitLab key's limits (on gitlab.com 100 requests a minute and 5,000 an hour), and a GitLab collection that is waiting for its key holds its worker: on a deployment with many GitLab repositories and few GitLab keys, expect collection of every forge to be slower until they are through; more GitLab keys shorten it. To repeat one later, `aveloxis recollect` with the URL while that repository is not being collected. Until a repository has been collected again it shows no reviews. A repository that is no longer collected (gone and sidelined) is not flagged and keeps none. ")
+
+// v029337PlainMigrate is what 0.29.337's ladder adds to its skip-views base:
+// three 8Knot view definitions changed (a GitLab approval counts as an
+// approving review in them), and only a plain migrate applies a changed
+// definition.
+var v029337PlainMigrate = plainMigrate{
+	note:  "0.29.337: NOT --skip-views where the 8Knot views are read. This release changes the definition of three of the 20 8Knot materialized views (explorer_contributor_actions with its alias augur_new_contributors, explorer_contributor_recent_actions, explorer_cntrb_per_file): a GitLab approval counts in them as an approving review. Only a plain migrate applies a changed definition; it drops and re-creates the whole 8Knot view set, the same work as the weekly rebuild (hours on a large database), so allow that time. Column names, types and order are unchanged. A deployment where nothing reads those views (8Knot is not connected) loses nothing else of THIS release by running `aveloxis migrate --skip-views` here instead: the three views keep their old definitions until a later plain migrate, and this release's check then prints 0. That choice is for this release's change alone: if this step also carries an earlier release's plain migrate (its note follows), the earlier note decides. ",
+	check: deployStep{readOnlyTimeout + `psql -h "${PGHOST:?}" -p "${PGPORT:?}" -U "${PGUSER:?}" -d "${PGDATABASE:?}" -Atc "SELECT count(*) FROM pg_matviews WHERE schemaname = 'aveloxis_data' AND matviewname IN ('explorer_contributor_actions', 'explorer_contributor_recent_actions', 'explorer_cntrb_per_file') AND definition LIKE '%pull_request_approvals%'"`, "0.29.337's check: prints 3 after the plain migrate: the three views count GitLab approvals. It prints 0 if you migrated with --skip-views because nothing reads the 8Knot views, and on a deployment that builds no 8Knot views (collection.materialized_views false); that is a choice, not a failure. Run it on each database you migrate. 0 after a PLAIN migrate on a deployment that builds the views means the view batch failed (it is one batch: all of it or none): read the migrate's log and run the plain migrate again before starting"},
+}
+
+// v029337DeployChecklist is the base with a PLAIN migrate and a check
+// (v029337PlainMigrate). The NEXT release builds on v029337SkipViewsBase,
+// not on this, so it does not inherit the rebuild; an accumulated range that
+// holds this release and later ones carries the plain migrate and its check
+// onto the later block (carriedPlainMigrates).
+var v029337DeployChecklist = withPlainMigrate(v029337SkipViewsBase, v029337PlainMigrate)
+
+// v029336DeployChecklist — 0.29.336: `aveloxis collect` exits 3 when a target failed (it returned nil whatever happened; 1 still means it could not run); the data test records a side whose collect exits 3 in its work dir and its report and goes on to the diff, and stops on any other failure as before; the dependency name inventory says, once per repository, how many manifests it could not read or parse.
+// No schema change; --skip-views.
+var v029336DeployChecklist = withStartNote(v029335DeployChecklist, "0.29.336: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. `aveloxis collect` now exits with status 3 when any repository it was given failed (not stored, a collection error, or errors recorded during collection); it still works through every URL first, and status 1 still means it could not run at all. A script that runs `collect` and reads its exit code will see failures it did not see before. `aveloxis data-test` records a side whose collect exits 3 (`collect-exits.json`, and a **Collect exits** line in the report) and still writes its diff; any other failure of collect stops it, as before. One new warning: `dependency name inventory: some manifests could not be read or parsed and contributed nothing`, at most once per repository and analysis run, with counts and one example.")
+
+// v029335DeployChecklist — 0.29.335: collection integrity, the outcome side. A failed parent lookup makes its row a counted, logged failed row instead of a silent drop (the three Find*DBID lookups returned "not stored" for every error); a review comment whose review cannot be looked up is still stored, and the missing link is counted; failed staged rows, failed child writes and commit rows that could not be written are recorded in the job's last_error without failing it; any pull request batch error among a job's errors arms the full recollect, not only the first; prioritize leaves a collecting row to its worker and says so (409); the size-1 REST rescue no longer stages a partial set of labels, assignees or reviewers; four dropped errors are returned or logged.
+// No schema change; --skip-views.
+var v029335DeployChecklist = withStartNote(v029334DeployChecklist, "0.29.335: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. A successful job's `last_error` may now begin `collected but not written`, with counts of staged rows, child writes and commit rows the collection fetched and could not store; the job still succeeded, and these were counted only in the log before. Both monitors mark a row that has a `last_error`, so such a row shows the error mark while its job succeeded. `aveloxis prioritize`, the monitor's `POST /api/prioritize/{repoID}`, the API's prioritize route and the web monitor's Boost button no longer take a repository away from the worker that holds its queue row (status `collecting`): nothing is changed, the command prints `boost failed. repository already collecting data` and exits 0, the two JSON endpoints answer 409 with `repository already collecting data`, and the web page returns to the monitor; boost it again when that collection has finished. A row held by a worker that has died is released by the stale-lock recovery (an hour after its last heartbeat, checked every five minutes, and at a restart), not by prioritize. The `processing complete` log line gains `failed_child_writes` and `absent_parents`.")
+
+// v029334DeployChecklist — 0.29.334: collection integrity, the fetch side. A listing that stops part-way fails its job (the unified GraphQL listing after partial results, a null repository in a GraphQL answer, a cursor that does not advance, a GitLab X-Next-Page that is not a page number, a next page that is the page just read) instead of succeeding on what was read; a null connection node is dropped at the decode instead of stored as a zero row; a panic in a parallel listing worker reaches the job's errors; a per-item child listing that errors part-way no longer deletes labels, assignees or reviewers; every since is sent in UTC; Retry-After keeps unbounded and its largest value per host is logged.
+// No schema change; --skip-views.
+var v029334DeployChecklist = withStartNote(v029333DeployChecklist, "0.29.334: NO SCHEMA CHANGE and no configuration change; the migrate is the usual one. Expect some jobs that succeeded before to fail and be collected again on their next cycle: a listing that stops part-way (`unified listing incomplete`, `listing cursor did not advance`, `listing truncated`) now fails its job with the rows read so far kept, where it used to succeed and leave the rest unlisted, and so does a GitHub answer with no repository under it (`which the query has no answer without`, or `data.repository is null`) on a later page of the issue listing or in a pull request batch; on the first page of the issue listing, and anywhere in the pull request listing, the collector lists through REST instead. Four new log lines fail nothing: `per-item child listings did not complete`, `the pull request half failed after the issues were listed in full`, `the unified listing did not deliver this window's issues` (warnings), and `Retry-After high-water mark` (the first wait a host asks for at INFO, each longer one at WARN; the wait is still obeyed in full). GitHub reviews stored with a platform id of 0 and no author by earlier releases are not removed by this release.")
 
 // v029333DeployChecklist — 0.29.333: tests and docs only. TestSenderResolvePassCoolsDownANoIdentitySender's cleanup deletes the linked contributor's contributor_identities row before the contributor (ON DELETE RESTRICT) and reports a refused delete; the Nightly race-stress run of 2026-12-15 failed it on every -count repeat after the first. testing.md states the rule.
 // No schema change; --skip-views.

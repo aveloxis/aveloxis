@@ -29,15 +29,27 @@ import (
 	"strings"
 )
 
-// assignmentBackfillTables enumerates the three assignment-class
-// tables whose cntrb_id derives from (platform_id, platform user id)
-// via contributor_identities.
+// assignmentBackfillTables enumerates the assignment-class tables whose
+// cntrb_id derives from (platform_id, platform user id) via
+// contributor_identities: the three of v0.26.5 and, since 0.29.337,
+// GitLab's merge request approvals (ReplacePRApprovals applies the same
+// rule as it writes; this fills a row whose identity arrived later).
+//
+// pull_request_approvals is read by cached API answers (the contributors of
+// a window, the retention series); the other three are not. This fill does
+// not stamp the repositories it touches: identity filled across the fleet
+// shows in a repository's cached answers at its next collection, as the
+// issue closers BackfillClosedByFromEvents fills do. The cache-writer
+// census (TestPageCacheTableWritersAreCovered) cannot hold that decision:
+// it reads table names next to the verb, and these statements name their
+// table through a format verb, so it sees no writer here at all.
 var assignmentBackfillTables = []struct {
 	table, pk, platCol string
 }{
 	{"issue_assignees", "issue_assignee_id", "platform_assignee_id"},
 	{"pull_request_assignees", "pr_assignee_id", "platform_assignee_id"},
 	{"pull_request_reviewers", "pr_reviewer_id", "platform_reviewer_id"},
+	{"pull_request_approvals", "pr_approval_id", "approver_platform_user_id"},
 }
 
 // The three statements of BackfillAssignmentIdentities for the i-th of
@@ -72,8 +84,8 @@ func assignmentBackfillUpdateSQL(i int) string {
 				  AND a.%[2]s > $1 AND a.%[2]s <= $2`, t.table, t.pk, t.platCol)
 }
 
-// BackfillAssignmentIdentities fills cntrb_id on the three
-// assignment-class tables by joining the stored platform user id
+// BackfillAssignmentIdentities fills cntrb_id on the assignment-class
+// tables (assignmentBackfillTables) by joining the stored platform user id
 // against contributor_identities. Returns rows updated. dryRun
 // reports the candidate count without writing. limit (0 = unbounded)
 // caps updated rows per table.

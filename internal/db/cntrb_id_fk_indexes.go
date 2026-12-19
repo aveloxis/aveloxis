@@ -48,6 +48,7 @@ var cntrbIDFKIndexes = []cntrbIDFKIndex{
 	{"pull_request_events", "cntrb_id", "idx_pull_request_events_cntrb_id"},
 	{"pull_request_meta", "cntrb_id", "idx_pull_request_meta_cntrb_id"},
 	{"pull_request_repo", "pr_cntrb_id", "idx_pull_request_repo_pr_cntrb_id"},
+	{"pull_request_approvals", "cntrb_id", "idx_pull_request_approvals_cntrb_id"},
 	{"pull_request_reviewers", "cntrb_id", "idx_pull_request_reviewers_cntrb_id"},
 	{"pull_request_reviews", "cntrb_id", "idx_pull_request_reviews_cntrb_id"},
 	{"pull_requests", "author_id", "idx_pull_requests_author_id"},

@@ -96,6 +96,14 @@ contributors_in_window AS (
     WHERE prr.repo_id = $1 AND prr.cntrb_id IS NOT NULL
       AND prr.submitted_at >= $2 AND prr.submitted_at < $3
 
+    -- 0.29.337: a GitLab approval is a review for this count. GitLab has
+    -- no review object; its approvals are their own table.
+    UNION
+    SELECT DISTINCT pa.cntrb_id
+    FROM aveloxis_data.pull_request_approvals pa
+    WHERE pa.repo_id = $1 AND pa.cntrb_id IS NOT NULL AND pa.revoked_at IS NULL
+      AND pa.approved_at >= $2 AND pa.approved_at < $3
+
     UNION
     SELECT DISTINCT pe.cntrb_id
     FROM aveloxis_data.pull_request_events pe
@@ -382,6 +390,14 @@ WITH per_kind AS (` + commitsArm + `
       AND prr.submitted_at >= $2 AND prr.submitted_at < $3
     GROUP BY 1
 
+    -- 0.29.337: GitLab approvals, counted in the reviews column.
+    UNION ALL
+    SELECT pa.cntrb_id, 0, 0, 0, COUNT(*), 0
+    FROM aveloxis_data.pull_request_approvals pa
+    WHERE pa.repo_id = $1 AND pa.cntrb_id IS NOT NULL AND pa.revoked_at IS NULL
+      AND pa.approved_at >= $2 AND pa.approved_at < $3
+    GROUP BY 1
+
     UNION ALL
     SELECT m.cntrb_id, 0, 0, 0, 0, COUNT(*)
     FROM aveloxis_data.messages m
@@ -450,7 +466,8 @@ LIMIT $4`
 //     cmt_author_date is TEXT and unsafe to range-filter.
 //   - issues:   issues OPENED (reporter_id / created_at).
 //   - prs:      pull requests OPENED (author_id / created_at).
-//   - reviews:  PR reviews SUBMITTED (cntrb_id / submitted_at) — the
+//   - reviews:  PR reviews SUBMITTED (cntrb_id / submitted_at), and on
+//     GitLab the merge request approvals that still stand (approved_at) — the
 //     arm that makes maintainer review load visible; it is invisible
 //     in commit/PR counts alone.
 //   - comments: unified messages (issue comments + PR conversation +

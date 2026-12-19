@@ -44,13 +44,13 @@ func (c *Client) FetchIssueClosers(ctx context.Context, owner, repo string, numb
 	if err := c.http.GraphQL(ctx, b.String(), map[string]any{"owner": owner, "repo": repo}, &resp); err != nil {
 		return nil, fmt.Errorf("issue closers batch: %w", err)
 	}
-	if resp.Repository == nil {
+	if resp.Repository == nil { // no repository key; a null one is an error above (0.29.334)
 		return out, nil
 	}
 
 	type timeline struct {
 		TimelineItems struct {
-			Nodes []struct {
+			Nodes nodes[struct {
 				Actor *struct {
 					Typename   string `json:"__typename"`
 					ID         string `json:"id"`
@@ -61,7 +61,7 @@ func (c *Client) FetchIssueClosers(ctx context.Context, owner, repo string, numb
 					Name       string `json:"name"`
 					Email      string `json:"email"`
 				} `json:"actor"`
-			} `json:"nodes"`
+			}] `json:"nodes"`
 		} `json:"timelineItems"`
 	}
 	for i, n := range numbers {

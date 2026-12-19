@@ -343,9 +343,12 @@ hides upstream headers (`proxy_hide_header`) must add its own.
 ## 10. Verify
 
 ```bash
-curl -s http://127.0.0.1:8383/api/v1/health                 # {"status":"ok","version":"…"} — the binary's version
-curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8383/api/v1/authz/repos/1   # 204 from loopback
-journalctl -u aveloxis@api -n 20 | grep 'API repository page cache'   # the values in effect: max_bytes, rewarm_interval, front_end_secret_set
+# Prints a status of ok and the version of the running binary.
+curl -s http://127.0.0.1:8383/api/v1/health
+# Prints 204 from loopback.
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8383/api/v1/authz/repos/1
+# The values in effect: max_bytes, rewarm_interval, front_end_secret_set.
+journalctl -u aveloxis@api -n 20 | grep 'API repository page cache'
 ```
 
 With `api.response_cache_mb` set, two requests show the cache working once
@@ -355,8 +358,10 @@ one repository has been collected (its id from the monitor, or
 ```bash
 R=1
 E=$(curl -s -D - -o /dev/null "http://127.0.0.1:8383/api/v1/repos/$R/licenses" | awk 'tolower($1)=="etag:" {print $2}' | tr -d '\r')
-curl -s -o /dev/null -w '%{http_code}\n' -H "If-None-Match: $E" "http://127.0.0.1:8383/api/v1/repos/$R/licenses"   # 304
-curl -s -D - -o /dev/null "http://127.0.0.1:8383/api/v1/repos/$R/licenses" | grep -i '^x-cache'                     # X-Cache: hit
+# Prints 304.
+curl -s -o /dev/null -w '%{http_code}\n' -H "If-None-Match: $E" "http://127.0.0.1:8383/api/v1/repos/$R/licenses"
+# Prints X-Cache: hit.
+curl -s -D - -o /dev/null "http://127.0.0.1:8383/api/v1/repos/$R/licenses" | grep -i '^x-cache'
 ```
 
 The 304 holds whether or not the cache is on (the ETag comes from the

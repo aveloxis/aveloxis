@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#id4">Examples</a></li>
 </ul>
@@ -356,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -491,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -752,6 +754,9 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -834,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -897,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1362,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1482,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1668,6 +1689,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -2290,7 +2312,7 @@ records and the file); keep it with the request record.</p>
 </section>
 <section id="aveloxis-collect">
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code><a class="headerlink" href="#aveloxis-collect" title="Link to this heading"></a></h2>
-<p>One-shot collection of specific repos without the scheduler. Uses the <strong>direct collection pipeline</strong> (bypasses staging, writes directly to relational tables). Best for testing or collecting a small number of repos.</p>
+<p>One-shot collection of specific repos without the scheduler. Runs the same staged pipeline as <code class="docutils literal notranslate"><span class="pre">serve</span></code>, outside the queue. Best for testing or collecting a small number of repos.</p>
 <p>Like every command but <code class="docutils literal notranslate"><span class="pre">serve</span></code> and <code class="docutils literal notranslate"><span class="pre">migrate</span></code>, it does not migrate: on a database whose schema stamp is behind the binary, a run that writes refuses before loading keys, with a message naming the deploy steps (0.29.140).</p>
 <div class="highlight-text notranslate"><div class="highlight"><pre><span></span>aveloxis collect [flags] &lt;url&gt; [&lt;url&gt; ...]
 </pre></div>
@@ -2309,7 +2331,7 @@ records and the file); keep it with the request record.</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">--full</span></code></p></td>
 <td><p>boolean</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">false</span></code></p></td>
-<td><p>Full historical collection. Ignores the <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> window and fetches all data from the beginning.</p></td>
+<td><p>Full historical collection. Ignores the stored <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> of the repository and fetches all data from the beginning.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">--augur-keys</span></code></p></td>
 <td><p>boolean</p></td>
@@ -2323,6 +2345,10 @@ records and the file); keep it with the request record.</p>
 </tr>
 </tbody>
 </table>
+</section>
+<section id="exit-code">
+<h3>Exit code<a class="headerlink" href="#exit-code" title="Link to this heading"></a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">collect</span></code> works through every URL it is given and then exits with status <strong>3</strong> if any of them failed (since 0.29.336; before, it exited 0 for these). A target failed when it could not be stored, when its collection returned an error, or when its collection recorded errors (a listing that stopped part-way, a pull request batch that failed, and so on). The error it prints names each failed URL with its reason. Status <strong>1</strong> means <code class="docutils literal notranslate"><span class="pre">collect</span></code> could not run at all: no API keys, an unreachable database, a schema behind the binary, an invalid configuration. Rows that were collected and could not be written are logged and are not a failure, as for a scheduler job.</p>
 </section>
 <section id="what-collect-runs-and-analysis">
 <h3>What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code><a class="headerlink" href="#what-collect-runs-and-analysis" title="Link to this heading"></a></h3>
@@ -2404,7 +2430,7 @@ aveloxis<span class="w"> </span>add-repo<span class="w"> </span>https://github.c
 <span class="c1"># Multiple repos at once</span>
 aveloxis<span class="w"> </span>add-repo<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>https://github.com/torvalds/linux<span class="w"> </span><span class="se">\</span>
-<span class="w">  </span>https://github.com/chaoss/grimoirelab
+<span class="w">  </span>https://github.com/curl/curl
 
 <span class="c1"># High priority</span>
 aveloxis<span class="w"> </span>add-repo<span class="w"> </span>--priority<span class="w"> </span><span class="m">10</span><span class="w"> </span>https://github.com/kubernetes/kubernetes
@@ -2419,7 +2445,7 @@ aveloxis<span class="w"> </span>add-repo<span class="w"> </span>--from-augur
 <ul class="simple">
 <li><p>URLs on <code class="docutils literal notranslate"><span class="pre">github.com</span></code> are treated as GitHub</p></li>
 <li><p>A URL under the configured GitLab instance’s web URL (<code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> without its <code class="docutils literal notranslate"><span class="pre">/api/v4</span></code>, an install under a sub-path included; <code class="docutils literal notranslate"><span class="pre">https://gitlab.com</span></code> by default) is treated as GitLab, whatever its host name says; the <code class="docutils literal notranslate"><span class="pre">gitlab_hosts</span></code> key of releases before 0.29.100 was never read and is reported as ignored at start</p></li>
-<li><p>A GitLab URL on any <strong>other</strong> host (one whose host name contains <code class="docutils literal notranslate"><span class="pre">gitlab</span></code>, such as <code class="docutils literal notranslate"><span class="pre">gitlab.example.org</span></code> while the configured instance is gitlab.com, or <code class="docutils literal notranslate"><span class="pre">gitlab.com</span></code> while the configured instance is self-hosted) is stored as a <strong>generic git</strong> repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server’s. Host names are compared without letter case, a leading <code class="docutils literal notranslate"><span class="pre">www.</span></code>, a trailing dot (<code class="docutils literal notranslate"><span class="pre">gitlab.example.org.</span></code>) or the scheme’s default port (443 for <code class="docutils literal notranslate"><span class="pre">https</span></code>, 80 for <code class="docutils literal notranslate"><span class="pre">http</span></code>); another port is another server, the scheme itself is not compared, and a URL must also be under the instance’s path prefix when it is installed under one. This is the same rule on every add path (<code class="docutils literal notranslate"><span class="pre">add-repo</span></code>, <code class="docutils literal notranslate"><span class="pre">add-repo</span> <span class="pre">--from-augur</span></code>, <code class="docutils literal notranslate"><span class="pre">import-foundations</span></code>, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in <code class="docutils literal notranslate"><span class="pre">last_error</span></code> (see <a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance"><span class="std std-ref">collection pipeline</span></a>). An organization scan stores each project under the <code class="docutils literal notranslate"><span class="pre">web_url</span></code> GitLab reports, so <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0’s <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code></p></li>
+<li><p>A GitLab URL on any <strong>other</strong> host (one whose host name contains <code class="docutils literal notranslate"><span class="pre">gitlab</span></code>, such as <code class="docutils literal notranslate"><span class="pre">gitlab.example.org</span></code> while the configured instance is gitlab.com, or <code class="docutils literal notranslate"><span class="pre">gitlab.com</span></code> while the configured instance is self-hosted) is stored as a <strong>generic git</strong> repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server’s. Host names are compared without letter case, a leading <code class="docutils literal notranslate"><span class="pre">www.</span></code>, a trailing dot (<code class="docutils literal notranslate"><span class="pre">gitlab.example.org.</span></code>) or the scheme’s default port (443 for <code class="docutils literal notranslate"><span class="pre">https</span></code>, 80 for <code class="docutils literal notranslate"><span class="pre">http</span></code>); another port is another server, the scheme itself is not compared, and a URL must also be under the instance’s path prefix when it is installed under one. This is the same rule on every add path (<code class="docutils literal notranslate"><span class="pre">add-repo</span></code>, <code class="docutils literal notranslate"><span class="pre">add-repo</span> <span class="pre">--from-augur</span></code>, <code class="docutils literal notranslate"><span class="pre">import-foundations</span></code>, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in <code class="docutils literal notranslate"><span class="pre">last_error</span></code> (see <a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance"><span class="std std-ref">collection pipeline</span></a>). An organization scan stores each project under the <code class="docutils literal notranslate"><span class="pre">web_url</span></code> GitLab reports, so <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives in a later release, with <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code></p></li>
 </ul>
 </section>
 </section>
@@ -2476,6 +2502,7 @@ aveloxis<span class="w"> </span>add-key<span class="w"> </span>--from-augur
 </pre></div>
 </div>
 <p>Sets the repo’s priority to 0 and due time to now. The scheduler will collect it next. The repository must already be tracked: a URL Aveloxis does not know (a typo, or a repository never added) is refused with a message to add it first with <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-repo</span></code>, and nothing is created (since 0.29.93).</p>
+<p>A repository whose queue row a worker holds (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>) is left exactly as it is: nothing is restarted and its priority is not changed, because the priority and the due time are set again when that collection ends. Prioritize it again after the collection has finished. The command prints <code class="docutils literal notranslate"><span class="pre">boost</span> <span class="pre">failed.</span> <span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> and exits 0, and the monitor and API endpoints answer <code class="docutils literal notranslate"><span class="pre">409</span></code> with <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> (since 0.29.335; before, the row was set back to <code class="docutils literal notranslate"><span class="pre">queued</span></code> with no lock, and a second worker could start on the same repository while the first was still writing). A row held by a worker that has died is released by the scheduler’s stale-lock recovery (an hour after its last heartbeat, checked every five minutes, and at a restart), not by <code class="docutils literal notranslate"><span class="pre">prioritize</span></code>; the troubleshooting guide’s stuck-lock steps cover a faster manual release.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>prioritize<span class="w"> </span>https://github.com/chaoss/augur
 </pre></div>
 </div>
@@ -2505,7 +2532,14 @@ aveloxis<span class="w"> </span>recollect<span class="w"> </span>https://github.
 </ul>
 <section id="automatic-triggering-v0-18-24">
 <h3>Automatic triggering (v0.18.24+)<a class="headerlink" href="#automatic-triggering-v0-18-24" title="Link to this heading"></a></h3>
-<p>The scheduler also sets this flag <strong>automatically</strong> when a collection ends with an error that indicates incomplete PR child data — specifically the GraphQL PR batch error classes (stream CANCEL mid-body, “Timeout on validation of query”, or retry exhaustion). The next cycle then backfills whatever the failed batch missed. Operators see a <code class="docutils literal notranslate"><span class="pre">force_full_recollect</span> <span class="pre">set</span></code> WARN log line when auto-flagging fires.</p>
+<p>The scheduler also sets this flag <strong>automatically</strong> in three cases, each of which leaves data that the next ordinary cycle would not fetch:</p>
+<ul class="simple">
+<li><p>A <strong>full</strong> collection (a first collection, or one already flagged) that ends with a GraphQL pull request batch error. The flag keeps the next cycle full even if <code class="docutils literal notranslate"><span class="pre">collection.force_full</span></code> is turned off in between.</p></li>
+<li><p><strong>Gap fill</strong> that ends with a GraphQL pull request batch error. Gap fill fetches pull requests by number from outside the cycle’s window.</p></li>
+<li><p>A GitLab repository on a host that is not the configured GitLab instance: no API collection ran at all.</p></li>
+</ul>
+<p>An <strong>incremental</strong> collection that ends with a pull request batch error does not set the flag (since 0.29.339). The job fails, so <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> does not advance, and the next cycle lists the same window and fetches those pull requests and their children again. Before 0.29.339 one failed batch made the next cycle walk the repository’s whole history.</p>
+<p>The flag clears on the next successful collection, so a flagged repository whose jobs keep failing collects in full each cycle until one succeeds. Operators see a <code class="docutils literal notranslate"><span class="pre">force_full_recollect</span> <span class="pre">set</span></code> WARN log line when auto-flagging fires.</p>
 <p>See the <a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos"><span class="std std-ref">troubleshooting guide</span></a> for details on the error classes that trigger auto-flagging.</p>
 </section>
 </section>
@@ -2519,9 +2553,9 @@ are left as they are.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate
 </pre></div>
 </div>
-<p>Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the three supply-chain views:</p>
+<p>Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when <code class="docutils literal notranslate"><span class="pre">collection.materialized_views</span></code> is enabled (the default) and, always, the three supply-chain views:</p>
 <ul class="simple">
-<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (120 tables + 23 materialized views) – all collected data</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code></strong> (121 tables + 23 materialized views) – all collected data</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code></strong> (62 tables) – operational state</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code></strong> (4 tables) – scancode per-file license/copyright results</p></li>
 </ul>
@@ -2550,6 +2584,13 @@ audit found <code class="docutils literal notranslate"><span class="pre">cntrb_i
 <code class="docutils literal notranslate"><span class="pre">pull_request_assignees</span></code>, <code class="docutils literal notranslate"><span class="pre">pull_request_reviewers</span></code>, and
 <code class="docutils literal notranslate"><span class="pre">pull_request_meta</span></code>, and <code class="docutils literal notranslate"><span class="pre">issues.closed_by_id</span></code> at 0.015% — while the
 raw identity material (platform user ids) was stored at ~100%.</p>
+<p>Since 0.29.337 the first phase also covers GitLab’s merge request approvals
+(<code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code>). An approval is attributed as it is written: by the
+contributor the collection resolved, else by the forge identity of the
+approver’s numeric user id on the repository’s platform
+(<code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code>), else by the contributor the row already had for
+that approver. This command fills an approval whose identity
+arrived only afterwards.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--dry-run<span class="w">          </span><span class="c1"># candidate counts, no writes</span>
 aveloxis<span class="w"> </span>backfill-identities<span class="w">                    </span><span class="c1"># all phases</span>
 aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">1</span><span class="w">          </span><span class="c1"># assignment joins + pr_meta owners + pr_repo owners (SQL only)</span>
@@ -3187,7 +3228,7 @@ the two collections run against a live repo minutes apart.</p></li>
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">shadow-diff</span></code><a class="headerlink" href="#aveloxis-shadow-diff" title="Link to this heading"></a></h2>
 <p>Semantic equivalence diff of issue/PR collection between two databases
 (the harness behind the REST → GraphQL refactor’s per-phase validation).
-Compares issues, PRs, labels, assignees, reviewers, reviews, commits,
+Compares issues, PRs, labels, assignees, reviewers, reviews, approvals, commits,
 files, messages, and bridge tables by platform-stable keys.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>shadow-diff<span class="w"> </span>--rest-dsn<span class="w"> </span>postgres://.../aveloxis_shadow_rest<span class="w"> </span><span class="se">\</span>
 <span class="w">                     </span>--graphql-dsn<span class="w"> </span>postgres://.../aveloxis_shadow_graphql
@@ -3658,7 +3699,7 @@ cycle re-scans it.</p>
 forge and maintains the “gone” state (v0.28.1). Background: when a
 tracked repository is deleted — or its whole organization goes
 private, as the US Department of Veterans Affairs did in mid-2026 —
-the URL returns 404 and prelim sidelines it permanently (archives +
+the URL returns 404 and prelim sidelines it (archives +
 removes from the queue). All collected data is kept, but before
 v0.28.1 nothing distinguished that state from “never collected”, so
 the GUI showed a false “queued for first collection” banner over
@@ -3816,8 +3857,10 @@ CVE records (<code class="docutils literal notranslate"><span class="pre">cve</s
 the file last read, when it was last read successfully (a look at an
 unchanged file counts; a source never loaded shows “never”), and whether
 removals are held.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>advisory-sources<span class="w">               </span><span class="c1"># the state of every source</span>
-aveloxis<span class="w"> </span>advisory-sources<span class="w"> </span>confirm<span class="w"> </span>kev<span class="w">   </span><span class="c1"># apply a source&#39;s current file, removals included</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># The state of every source.</span>
+aveloxis<span class="w"> </span>advisory-sources
+<span class="c1"># Apply the current file of one source, removals included.</span>
+aveloxis<span class="w"> </span>advisory-sources<span class="w"> </span>confirm<span class="w"> </span>kev
 </pre></div>
 </div>
 <section id="aveloxis-advisory-sources-confirm">
@@ -4049,7 +4092,7 @@ says everything the one before it does: since 0.29.207 a release that only prepe
 to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
 plain one, or replaces a step it supersedes. A block lists the checks to run before
 the stop step first, and a plain migrate an earlier release needs is carried onto the
-later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+later block with its check, unless a later release in the range lifts it (two releases in a range that each need a plain migrate share the one migrate step, the newer release’s note and check first). When more than one release has steps, a
 header comes first: run the checks each block lists before its stop step (they read
 the running release’s database), then <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span> <span class="pre">all</span></code>, the migrate and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span> <span class="pre">all</span></code> <strong>once</strong>, not once per block — the migrate is the strongest any block
 asks for (a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> if any block needs one and no later
@@ -4398,6 +4441,9 @@ aveloxis<span class="w"> </span>load-numfocus-orgs
 </tr>
 <tr class="row-odd"><td><p>1</p></td>
 <td><p>General error (invalid arguments, config not found, database connection failed)</p></td>
+</tr>
+<tr class="row-even"><td><p>3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> only: it ran, and one or more of the repositories it was given failed (since 0.29.336)</p></td>
 </tr>
 </tbody>
 </table>

@@ -34,7 +34,9 @@ func TestFetchPRBatchSubdividesOnTruncatedResourceLimit(t *testing.T) {
 			_, _ = w.Write([]byte(`{"data":{"repository":null},"errors":[{"type":"RESOURCE_LIMITS_EXCEEDED","path":["repository","pr0",`))
 			return
 		}
-		_, _ = w.Write([]byte(`{"data":{"repository":null}}`))
+		// An answered repository with nothing under it. A NULL repository
+		// is not an answer since 0.29.334 (platform.graphqlRequiredRoots).
+		_, _ = w.Write([]byte(`{"data":{"repository":{}}}`))
 	}))
 	defer server.Close()
 

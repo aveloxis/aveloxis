@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="commands.html#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#id4">Examples</a></li>
 </ul>
@@ -356,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -491,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#envelope-processing">Envelope processing</a></li>
@@ -752,6 +754,9 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -834,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -897,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1362,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1482,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1668,6 +1689,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -1924,7 +1946,7 @@
              
   <section id="collection-pipeline">
 <h1>Collection Pipeline<a class="headerlink" href="#collection-pipeline" title="Link to this heading"></a></h1>
-<p>Aveloxis has two collection pipelines: the <strong>staged pipeline</strong> (used by <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code>) for production workloads, and the <strong>direct pipeline</strong> (used by <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code>) for ad-hoc runs. Both pipelines collect the same data through the same phases, but differ in how they write to the database.</p>
+<p>Aveloxis has one collection pipeline, the <strong>staged pipeline</strong>. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> runs it from the queue for production workloads, and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> runs it once for the repositories named on the command line. Both stage API data as JSONB and then process it into the relational tables.</p>
 <hr class="docutils" />
 <section id="overview">
 <h2>Overview<a class="headerlink" href="#overview" title="Link to this heading"></a></h2>
@@ -1959,7 +1981,7 @@ Phase 2: Issues | PRs | Events (3 parallel goroutines)
 Phase 3: Messages (sequential, after parallel phase)
 </pre></div>
 </div>
-<p>A 404 from <code class="docutils literal notranslate"><span class="pre">/releases</span></code> is treated as <em>zero releases</em> (non-fatal). Not every repo has cut a release, and legacy rows with a stray <code class="docutils literal notranslate"><span class="pre">.git</span></code> in their slug — though now prevented at write time by <code class="docutils literal notranslate"><span class="pre">model.NormalizeRepoName()</span></code> in <code class="docutils literal notranslate"><span class="pre">db.UpsertRepo</span></code> — used to cause this 404. The staged collector logs <code class="docutils literal notranslate"><span class="pre">no</span> <span class="pre">releases</span> <span class="pre">endpoint</span> <span class="pre">(404)</span> <span class="pre">—</span> <span class="pre">treating</span> <span class="pre">as</span> <span class="pre">zero</span> <span class="pre">releases</span></code> and continues. See the troubleshooting guide for the underlying fix.</p>
+<p>A 404 from <code class="docutils literal notranslate"><span class="pre">/releases</span></code> (on its first page) is treated as <em>zero releases</em> (non-fatal); since 0.30.3 a 404 on a later page of it is an incomplete listing and fails the job, which lists releases again at the next cycle. Not every repo has cut a release, and legacy rows with a stray <code class="docutils literal notranslate"><span class="pre">.git</span></code> in their slug — though now prevented at write time by <code class="docutils literal notranslate"><span class="pre">model.NormalizeRepoName()</span></code> in <code class="docutils literal notranslate"><span class="pre">db.UpsertRepo</span></code> — used to cause this 404. The staged collector logs <code class="docutils literal notranslate"><span class="pre">skipping</span> <span class="pre">releases</span> <span class="pre">endpoint</span></code> at INFO and continues. See the troubleshooting guide for the underlying fix.</p>
 <p>GitHub traffic (v0.29.118) is read after the releases. The daily clones read (<code class="docutils literal notranslate"><span class="pre">/traffic/clones</span></code>) comes first; unless it was skipped, five more reads follow: <code class="docutils literal notranslate"><span class="pre">/traffic/views?per=day</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/views?per=week</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/clones?per=week</span></code>, <code class="docutils literal notranslate"><span class="pre">/traffic/popular/paths</span></code> and <code class="docutils literal notranslate"><span class="pre">/traffic/popular/referrers</span></code>. GitHub serves traffic only to a key with push access to the repository (classic token) or with the “Administration” repository permission set to read (fine-grained token):</p>
 <ul class="simple">
 <li><p>A <code class="docutils literal notranslate"><span class="pre">403</span></code> from a key without access, or any other routine skip such as a <code class="docutils literal notranslate"><span class="pre">404</span></code>, is skipped as for releases: one Info line <code class="docutils literal notranslate"><span class="pre">skipping</span> <span class="pre">traffic</span> <span class="pre">endpoints</span></code> with the owner, repository and reason, nothing recorded and no further traffic request, so a key without access spends one request per collection.</p></li>
@@ -1968,7 +1990,7 @@ Phase 3: Messages (sequential, after parallel phase)
 </ul>
 <p>A successful read is staged as one row (beside the daily clones rows) and written in one transaction: the daily views (<code class="docutils literal notranslate"><span class="pre">repo_views</span></code>), one 14-day window per kind with GitHub’s unique visitors or cloners (<code class="docutils literal notranslate"><span class="pre">repo_traffic_windows</span></code>), the complete Monday-to-Sunday weeks inside that window (<code class="docutils literal notranslate"><span class="pre">repo_traffic_weeks</span></code>), and the top paths and referrers (<code class="docutils literal notranslate"><span class="pre">repo_traffic_paths</span></code>, <code class="docutils literal notranslate"><span class="pre">repo_traffic_referrers</span></code>) as the snapshot of the UTC collection date, which replaces any earlier snapshot of that date. A week is stored only when its seven days lie inside the window and it has ended by the snapshot date: a zero-traffic read includes the collection day, so on a Sunday the current Monday-to-Sunday bucket is still counting and is not stored as a complete week. Days, windows and weeks take the latest read’s figures. Zeros are stored, never skipped, so a stored day was read even when nobody visited; no totals are stored, a period’s views or clones being the sum of its daily rows. The writer refuses a read without a snapshot date. See <a class="reference internal" href="../schema.html#repo-views"><span class="std std-ref">the schema</span></a> and <a class="reference internal" href="api.html#traffic-v0-29-118"><span class="std std-ref">the API</span></a>.</p>
 <p>The 3 extra goroutines claim parallel slots tracked by an atomic counter. The scheduler’s <code class="docutils literal notranslate"><span class="pre">fillWorkerSlots</span></code> pauses new job starts while the total active count (semaphore + parallel slots) exceeds the configured worker limit.</p>
-<p>The direct pipeline is simpler – it writes directly to relational tables with inline contributor resolution. Best for testing or collecting a small number of repos.</p>
+<p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> uses the same staged path for one repository at a time, outside the queue. It is best for testing or collecting a small number of repos. See <a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection"><span class="std std-ref">the comparison</span></a>.</p>
 </section>
 </section>
 <hr class="docutils" />
@@ -2013,12 +2035,12 @@ restored repository is re-enqueued on its own</p></li>
 <li><p>The repository is never marked gone, and its stored platform is not changed.</p></li>
 </ul>
 <p>The periodic metadata backfill, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code>, <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">backfill-repo-metadata</span></code> and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">heal-collection-gaps</span></code> refuse such a repository the same way, with the same reason, each saying what it does: <code class="docutils literal notranslate"><span class="pre">collect</span></code> stores and collects nothing for it, the backfills skip it, and <code class="docutils literal notranslate"><span class="pre">heal-collection-gaps</span></code> skips it with one ERROR line per run, counts it as <code class="docutils literal notranslate"><span class="pre">skipped_off_instance</span></code> (not as a failure, so a run that heals everything else exits 0), and says in <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (<code class="docutils literal notranslate"><span class="pre">GitLab</span> <span class="pre">host</span> <span class="pre">guard</span> <span class="pre">…</span> <span class="pre">gitlab_instance=…</span></code>).</p>
-<p>To collect it over the API, point <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> at that server’s API URL (one GitLab server per deployment until 0.30.0’s <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code>), or remove the repository.</p>
+<p>To collect it over the API, point <code class="docutils literal notranslate"><span class="pre">gitlab.base_url</span></code> at that server’s API URL (one GitLab server per deployment until a later release adds <code class="docutils literal notranslate"><span class="pre">gitlab.instances</span></code>), or remove the repository.</p>
 </section>
 </section>
 <hr class="docutils" />
-<section id="phase-1-staging-staged-pipeline-only">
-<h2>Phase 1: Staging (staged pipeline only)<a class="headerlink" href="#phase-1-staging-staged-pipeline-only" title="Link to this heading"></a></h2>
+<section id="phase-1-staging">
+<h2>Phase 1: Staging<a class="headerlink" href="#phase-1-staging" title="Link to this heading"></a></h2>
 <p>Raw API responses are written to a JSONB staging table (<code class="docutils literal notranslate"><span class="pre">aveloxis_ops.staging</span></code>). No FK lookups, no contributor resolution. Multiple workers can write concurrently with zero contention on any relational table.</p>
 <section id="staging-order">
 <h3>Staging order<a class="headerlink" href="#staging-order" title="Link to this heading"></a></h3>
@@ -2043,12 +2065,12 @@ restored repository is re-enqueued on its own</p></li>
 </section>
 <section id="batch-flushing">
 <h3>Batch flushing<a class="headerlink" href="#batch-flushing" title="Link to this heading"></a></h3>
-<p>Data is flushed to the staging table in batches (default: 1000 rows per batch, configurable via <code class="docutils literal notranslate"><span class="pre">collection.batch_size</span></code>). Each batch is a single <code class="docutils literal notranslate"><span class="pre">INSERT</span></code> with multiple values.</p>
+<p>Data is flushed to the staging table in batches (500 rows per batch, a fixed value). Each batch is sent in one round trip.</p>
 </section>
 </section>
 <hr class="docutils" />
-<section id="phase-2-processing-staged-pipeline-only">
-<h2>Phase 2: Processing (staged pipeline only)<a class="headerlink" href="#phase-2-processing-staged-pipeline-only" title="Link to this heading"></a></h2>
+<section id="phase-2-processing">
+<h2>Phase 2: Processing<a class="headerlink" href="#phase-2-processing" title="Link to this heading"></a></h2>
 <p>Staged data is drained in 500-row batches by entity type, in dependency order.</p>
 <section id="processing-order">
 <h3>Processing order<a class="headerlink" href="#processing-order" title="Link to this heading"></a></h3>

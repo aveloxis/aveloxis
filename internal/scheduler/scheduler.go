@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -313,7 +314,11 @@ func NewWithKeys(store *db.PostgresStore, ghClient, glClient platform.Client, gh
 		ghKeys.RecordResetAgreement()
 	}
 
-	hostname, _ := os.Hostname()
+	hostname, hostErr := os.Hostname()
+	if hostErr != nil {
+		// 0.29.335: said, not dropped. The worker id is then "-HHMMSS".
+		logger.Warn("the host name could not be read — this scheduler's worker id carries none", "error", hostErr)
+	}
 	workerID := hostname + "-" + time.Now().Format("150405")
 
 	s := &Scheduler{
@@ -1544,9 +1549,19 @@ type jobOutcome struct {
 	commits      int
 	success      bool
 	errMsg       string
-	// forceFull: the recorded error wraps platform.ErrPRBatch, so PR child
-	// data is incomplete and the next cycle re-collects from since=zero.
+	// forceFull: the next cycle must walk from since=zero. Armed by a pull
+	// request batch error in a FULL collection or in gap fill, and by the
+	// host guard's refusal; not by a batch error in an incremental job,
+	// whose held window covers it (prBatchErrorNeedsFullWalk).
 	forceFull bool
+	// gapFillArmed: it was the gap-fill error that armed forceFull.
+	gapFillArmed bool
+	// forceFullCause is the error that armed forceFull, recorded where it
+	// armed (0.30.3). errMsg is the FIRST error, which can be one that armed
+	// nothing (a listing error ahead of a batch error, or the main error
+	// beside a gap-fill one), and the flag's log line must name the error
+	// that set it.
+	forceFullCause string
 }
 
 func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
@@ -1628,7 +1643,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		return
 	}
 
-	// The host guard (summary/77 §1 item 1; 0.30.0's decision of
+	// The host guard (summary/77 §1 item 1; 0.31.0's decision of
 	// 2026-09-14): a GitLab repository whose host is not the configured
 	// GitLab instance is another server's, and its users' numbers must not
 	// be read as the configured server's (SR-6). Its git-only phases run;
@@ -1675,7 +1690,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// is asked again of the URL prelim left (a pure check; nil when nothing
 	// moved), and its refusal is the one above: no API phase, the git-only
 	// phases, not successful, force_full_collect, never gone (prelim has
-	// run; a 404 would have skipped the job before here). 0.30.0 chooses its
+	// run; a 404 would have skipped the job before here). 0.31.0 chooses its
 	// client after prelim (clientForRepo) for the same reason.
 	if hostErr == nil {
 		if hostErr = s.gitLabHostCheck(repo); hostErr != nil {
@@ -1686,8 +1701,8 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	}
 
 	// Generic git repos skip API collection — they only get facade, analysis,
-	// scorecard, and SBOM. Commit authors are resolved against both GitHub and
-	// GitLab Search APIs to find platform identities.
+	// scorecard, and SBOM. Their commit authors are not resolved to a
+	// forge account: runCommitResolution runs for GitHub repositories only.
 	var result *collector.CollectResult
 	// gapFillErr is hoisted to runJob scope (v0.20.5) so the value
 	// produced inside the `if err == nil` gap-fill block survives long
@@ -1801,8 +1816,8 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	}
 
 	// Phase 5: commit resolution.
-	// For generic git repos, attempt resolution on both GitHub and GitLab
-	// since we don't know where the contributor identities live.
+	// GitHub repositories only: runCommitResolution returns for any other
+	// platform, so GitLab and git-only commits keep their git name and email.
 	s.slots.setPhase(job.RepoID, "commit resolution")
 	s.runCommitResolution(ctx, job.RepoID, repo)
 	if ctx.Err() != nil {
@@ -1890,17 +1905,14 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		}
 		// The class that armed it, said as it is (L9): a GraphQL PR batch
 		// error, or the host guard's refusal (summary/77).
-		why := "GraphQL PR batch error class"
-		if hostErr != nil {
-			why = "the repository is on a GitLab host that is not the configured instance"
-		}
+		why, cause := forceFullReason(outcome, hostErr != nil)
 		if err != nil {
 			s.logger.Warn("failed to set force_full_collect flag", "repo_id", job.RepoID, "reason", why, "error", err)
 		} else {
 			s.logger.Warn("force_full_recollect set — "+why+", next API collection will re-collect from since=zero",
 				"repo_id", job.RepoID,
 				"owner", repo.Owner, "repo", repo.Name,
-				"error", outcome.errMsg)
+				"error", cause)
 		}
 	}
 
@@ -2113,9 +2125,10 @@ func (s *Scheduler) selectClient(p model.Platform) (platform.Client, error) {
 //   - cfg.ForceFullCollection: fleet-wide toggle in aveloxis.json. Used
 //     after a systemic bug fix that invalidates collected data.
 //   - job.ForceFullCollect: per-repo flag on the queue row. Set
-//     automatically by the scheduler when a collection ended with a
-//     GraphQL-batch error class that leaves PR child data incomplete
-//     (v0.18.24), or manually via `aveloxis recollect <url>`.
+//     automatically by the scheduler when a full collection or gap fill
+//     ended with a GraphQL-batch error class that leaves PR child data
+//     incomplete (v0.18.24; prBatchErrorNeedsFullWalk), or manually via
+//     `aveloxis recollect <url>`.
 func (s *Scheduler) determineSince(job *db.QueueJob) time.Time {
 	if s.cfg.Collection.ForceFullCollection {
 		return time.Time{} // force full re-collection (fleet-wide)
@@ -2142,6 +2155,10 @@ func (s *Scheduler) collectAndProcess(ctx context.Context, repoID int64, repo *m
 		proc := collector.NewProcessor(s.store, s.logger)
 		if procErr := proc.ProcessRepo(ctx, repoID, int16(repo.Platform)); procErr != nil {
 			err = procErr
+		}
+		if result != nil {
+			result.FailedRows += proc.FailedRows()
+			result.FailedChildWrites += proc.FailedChildWrites()
 		}
 	}
 	return result, err
@@ -2454,6 +2471,48 @@ func (s *Scheduler) runCommitResolution(ctx context.Context, repoID int64, repo 
 	// it manually — but the hot-path call site is gone.
 }
 
+// prBatchErrorNeedsFullWalk says whether a pull request batch error in the
+// main collection arms force_full_collect (v0.18.24).
+//
+// In an INCREMENTAL job it does not (0.29.339). The job fails, so
+// last_collected holds and the listing ETags are forgotten: the next cycle
+// lists the same window, which still contains every pull request of the
+// failed batch (a forge's updated_at only moves forward), and fetches each
+// one with its children. A walk from since=zero fetched nothing more, at
+// the cost of the repository's whole history
+// (TestAPRBatchErrorInAnIncrementalJobListsTheSameWindowAgain).
+//
+// A FULL collection still arms. Its window is held only while what made it
+// full stays true: a walk under the fleet-wide collection.force_full that
+// the operator then turns off would fall back to the stored last_collected
+// and never return to the failed batch.
+//
+// Gap fill is not decided here and still arms, whatever the main collection
+// recorded (buildOutcome): it fetches pull requests by number from OUTSIDE
+// the window, and after a partial fill the count gap can be under the
+// threshold that starts the next one.
+func prBatchErrorNeedsFullWalk(incremental bool, err error) bool {
+	return !incremental && errors.Is(err, platform.ErrPRBatch)
+}
+
+// forceFullReason is what the force_full log line says armed the flag, and
+// the error that did. The job's recorded error (errMsg) can be the main
+// collection's while the gap-fill error armed it (0.29.339), so the line
+// names the gap-fill error then, not an error that armed nothing.
+func forceFullReason(outcome jobOutcome, hostGuard bool) (why, cause string) {
+	// Every site that arms forceFull records its cause (buildOutcome is the
+	// only one), so there is no fallback to the first error to drift into.
+	cause = outcome.forceFullCause
+	switch {
+	case hostGuard:
+		return "the repository is on a GitLab host that is not the configured instance", cause
+	case outcome.gapFillArmed:
+		return "gap fill ended with a GraphQL PR batch error", cause
+	default:
+		return "GraphQL PR batch error class", cause
+	}
+}
+
 // buildOutcome evaluates the collection and facade results to determine
 // success/failure and extract counts for the job completion record.
 //
@@ -2480,23 +2539,39 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 		// cycles advance nothing (the job is not successful), and the first
 		// API collection once the server is configured must walk its whole
 		// history.
-		out.forceFull = errors.Is(collectionErr, platform.ErrPRBatch) || errors.Is(collectionErr, platform.ErrGitLabHostNotConfigured)
+		out.forceFull = prBatchErrorNeedsFullWalk(incremental, collectionErr) || errors.Is(collectionErr, platform.ErrGitLabHostNotConfigured)
+		if out.forceFull {
+			out.forceFullCause = out.errMsg
+		}
 	} else if result != nil && len(result.Errors) > 0 {
 		out.success = false
 		out.errMsg = result.Errors[0].Error()
-		out.forceFull = errors.Is(result.Errors[0], platform.ErrPRBatch)
+		// ANY collected error, not the first alone (0.29.335): a batch
+		// error behind a listing error armed nothing.
+		if i := slices.IndexFunc(result.Errors, func(e error) bool { return prBatchErrorNeedsFullWalk(incremental, e) }); i >= 0 {
+			out.forceFull = true
+			out.forceFullCause = result.Errors[i].Error()
+		}
 	}
 
-	// Gap-fill error takes effect only when the main collection
-	// succeeded (otherwise the main error message is the more
-	// informative one to record). A gap-fill error wrapping
-	// platform.ErrPRBatch arms force_full, so the next cycle re-collects
-	// with since=zero and the main collection picks up the historical PRs
-	// that gap fill could not.
-	if gapFillErr != nil && out.errMsg == "" {
-		out.success = false
-		out.errMsg = gapFillErr.Error()
-		out.forceFull = errors.Is(gapFillErr, platform.ErrPRBatch)
+	// A gap-fill error is RECORDED only when the main collection left no
+	// message (the main error is the more informative one). Whether it ARMS
+	// force_full does not depend on that (0.29.339): gap fill runs whenever
+	// the collection returned no error, so it can fail beside an error the
+	// collection only collected, and the pull requests it could not fetch
+	// are outside the window whatever else went wrong. Tying the arming to
+	// the message let a main batch error in an incremental job hide a
+	// gap-fill batch error.
+	if gapFillErr != nil {
+		if out.errMsg == "" {
+			out.success = false
+			out.errMsg = gapFillErr.Error()
+		}
+		if errors.Is(gapFillErr, platform.ErrPRBatch) {
+			out.forceFull = true
+			out.gapFillArmed = true
+			out.forceFullCause = gapFillErr.Error()
+		}
 	}
 
 	// Item 83 (2026-10-06): the facade's own error is RECORDED. A clone or
@@ -2579,12 +2654,51 @@ func (s *Scheduler) buildOutcome(incremental bool, result *collector.CollectResu
 		}
 	}
 
+	// 0.29.335: what was collected and could not be WRITTEN is recorded.
+	// The processor counted failed rows and logged them, the facade counted
+	// commit rows it could not persist, and neither reached the job's row:
+	// success, no last_error. They are recorded and do NOT fail the job
+	// (operator, 2026-12-16): a row that fails every time would fail its
+	// repository every cycle, with a growing window, and whether such rows
+	// exist is not known. One cycle of these counts decides. The commit
+	// walk covers the whole branch on every run, so its rows are written
+	// again next cycle either way. Only on a job that is otherwise clean:
+	// an error already recorded is the more useful line.
+	if out.success && out.errMsg == "" {
+		out.errMsg = recordedWriteFailures(result, facadeResult)
+	}
+
 	// v0.25.38's git-only rule (a failed facade on a generic-git repository
 	// reported SUCCESS with no last_error, every cycle) is the result == nil
 	// arm of the facade branch above: the facade's error is handed over as
 	// a value now, so the nil-facadeResult shape no longer carries it.
 
 	return out
+}
+
+// recordedWriteFailures is the last_error line of a job that collected and
+// could not write everything, or "" when everything was written.
+func recordedWriteFailures(result *collector.CollectResult, facadeResult *collector.FacadeResult) string {
+	var parts []string
+	plural := func(n int, one, many string) string {
+		if n == 1 {
+			return fmt.Sprintf("1 %s", one)
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	if result != nil && result.FailedRows > 0 {
+		parts = append(parts, plural(result.FailedRows, "staged row", "staged rows"))
+	}
+	if result != nil && result.FailedChildWrites > 0 {
+		parts = append(parts, plural(result.FailedChildWrites, "child write", "child writes"))
+	}
+	if facadeResult != nil && facadeResult.CommitWriteFailures > 0 {
+		parts = append(parts, plural(facadeResult.CommitWriteFailures, "commit row", "commit rows"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "collected but not written (the job is recorded as successful; the log names each): " + strings.Join(parts, ", ")
 }
 
 // scorecardRepoURL is the URL the scorecard phase hands the subprocess: the
@@ -2618,9 +2732,12 @@ func (s *Scheduler) identifyLeftoverDrainSet(ctx context.Context) ([]int64, erro
 	var repoIDs []int64
 	for rows.Next() {
 		var id int64
-		if err := rows.Scan(&id); err == nil {
-			repoIDs = append(repoIDs, id)
+		if err := rows.Scan(&id); err != nil {
+			// 0.29.335: a row that could not be read was left out of
+			// the set without a word, so its repository was not drained.
+			return nil, fmt.Errorf("leftover staging repositories: %w", err)
 		}
+		repoIDs = append(repoIDs, id)
 	}
 	return repoIDs, rows.Err()
 }
@@ -3227,7 +3344,7 @@ func (s *Scheduler) refreshUserOrgs(ctx context.Context, onlyNeverScanned bool) 
 
 		// The listing and the ingest run together: what the forge lists is
 		// recorded as it arrives (the one lister per forge, the one ingest —
-		// stage 1 of summary/59). The error contract is v0.30's: a
+		// stage 1 of summary/59). The error contract is v0.31's: a
 		// cancellation stamps nothing; a pool emptied mid-listing
 		// (ErrNoKeys) leaves the rows unstamped so they retry when keys exist
 		// (N8; the demand probe skips while the pool is empty, so this cannot

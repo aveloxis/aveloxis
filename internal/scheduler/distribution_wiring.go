@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/collector/distribution"
+	"github.com/aveloxis/aveloxis/internal/config"
+	"github.com/aveloxis/aveloxis/internal/db"
 	gh "github.com/aveloxis/aveloxis/internal/platform/github"
 
 	"github.com/aveloxis/aveloxis/internal/platform/depsdev"
@@ -89,6 +91,28 @@ var newDistributionWorker = func(o distribution.WorkerOptions) distributionRunne
 // needs (the platform interface does not expose the distribution methods).
 var errDistributionGitHubClient = errors.New("ghClient is not a *github.Client")
 
+// distributionSourceClients builds the deps.dev and ecosyste.ms clients
+// from the collection settings. The base URLs are empty in production (each
+// client's public endpoint) and a test server's in tests. The User-Agent is
+// decided here: the clients sit below internal/db and cannot read the
+// version (TestPlatformPackagesDoNotImportTheStore).
+func distributionSourceClients(c *config.CollectionConfig, httpClient *http.Client, depsBaseURL, ecoBaseURL string) (*depsdev.Client, *ecosystems.Client) {
+	userAgent := c.DistributionTrackingUserAgent
+	if userAgent == "" {
+		userAgent = "aveloxis/" + db.ToolVersion
+	}
+	return depsdev.New(depsdev.Options{
+			BaseURL:    depsBaseURL,
+			UserAgent:  userAgent,
+			HTTPClient: httpClient,
+		}), ecosystems.New(ecosystems.Options{
+			BaseURL:     ecoBaseURL,
+			UserAgent:   userAgent,
+			PoliteEmail: c.DistributionTrackingPoliteEmail,
+			HTTPClient:  httpClient,
+		})
+}
+
 // distributionWorkerOptions builds everything the distribution worker runs
 // with: the scanner — the unauthenticated deps.dev and ecosyste.ms clients,
 // and the scheduler's own GitHub client, always, whatever the key pool
@@ -120,15 +144,7 @@ func (s *Scheduler) distributionWorkerOptions() (distribution.WorkerOptions, err
 		cadence = 180 * 24 * time.Hour
 	}
 	httpClient := &http.Client{Timeout: 30 * time.Second}
-	depsDevClient := depsdev.New(depsdev.Options{
-		UserAgent:  s.cfg.Collection.DistributionTrackingUserAgent,
-		HTTPClient: httpClient,
-	})
-	ecoClient := ecosystems.New(ecosystems.Options{
-		UserAgent:   s.cfg.Collection.DistributionTrackingUserAgent,
-		PoliteEmail: s.cfg.Collection.DistributionTrackingPoliteEmail,
-		HTTPClient:  httpClient,
-	})
+	depsDevClient, ecoClient := distributionSourceClients(s.cfg.Collection, httpClient, "", "")
 	scanner := distribution.NewCompositeScanner(depsDevClient, ecoClient, ghClient, s.logger)
 	// v0.25.0: honor the operator's cross-check setting.
 	// NewCompositeScanner defaults to true; we only override when

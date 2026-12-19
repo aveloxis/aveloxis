@@ -98,6 +98,60 @@ type stagedPR struct {
 	MetaBase  *model.PullRequestMeta      `json:"meta_base,omitempty"`
 	RepoHead  *model.PullRequestRepo      `json:"repo_head,omitempty"`
 	RepoBase  *model.PullRequestRepo      `json:"repo_base,omitempty"`
+	// Approvals and ApprovalsRead travel together (platform.StagedPR): the
+	// processor replaces the stored approvals only when the set was read.
+	Approvals     []model.PullRequestApproval `json:"approvals,omitempty"`
+	ApprovalsRead bool                        `json:"approvals_read,omitempty"`
+}
+
+// stagedPRFromBatch is the staged envelope of one pull request a forge's
+// batch returned: the one spelling of that copy (three sites had their
+// own, and a field added to the envelope had to be added to each).
+func stagedPRFromBatch(s platform.StagedPR) stagedPR {
+	return stagedPR{
+		PR:            s.PR,
+		Labels:        s.Labels,
+		Assignees:     s.Assignees,
+		Reviewers:     s.Reviewers,
+		Reviews:       s.Reviews,
+		Commits:       s.Commits,
+		Files:         s.Files,
+		MetaHead:      s.MetaHead,
+		MetaBase:      s.MetaBase,
+		RepoHead:      s.RepoHead,
+		RepoBase:      s.RepoBase,
+		Approvals:     s.Approvals,
+		ApprovalsRead: s.ApprovalsRead,
+	}
+}
+
+// readPRApprovals reads a merge request's approvals into a REST-path
+// envelope, on a forge whose client lists them (platform.PRApprovalLister;
+// GitLab). The set is taken only when the request succeeded: a failure is
+// counted with the other child listings and leaves the stored approvals as
+// they are, and a definitive 404 or 403 is the forge's answer that there
+// are none to read here (not counted, nothing replaced). An answer naming
+// an approver with no user id is not the set (platform.ErrIncompleteChildSet,
+// 0.30.3): nothing replaced, and not counted, because the client warned
+// once already and GitLab may answer so on every cycle. It is checked
+// before any class.
+func readPRApprovals(ctx context.Context, client platform.Client, fails *childListingFailures, owner, repo string, number int, envelope *stagedPR) {
+	lister, ok := client.(platform.PRApprovalLister)
+	if !ok {
+		return
+	}
+	approvals, err := lister.ListPRApprovals(ctx, owner, repo, number)
+	if err != nil {
+		if errors.Is(err, platform.ErrIncompleteChildSet) {
+			return
+		}
+		if errors.Is(err, context.Canceled) || ctx.Err() != nil || isOptionalEndpointSkip(err) {
+			return
+		}
+		fails.add("pr approvals", err)
+		return
+	}
+	envelope.Approvals, envelope.ApprovalsRead = approvals, true
 }
 
 // StagedCollector writes raw API data to the staging table instead of directly
@@ -336,6 +390,9 @@ func (sc *StagedCollector) CollectRepo(ctx context.Context, repoID int64, owner,
 			result.Errors = append(result.Errors, fmt.Errorf("process staged %s: %w", et, err))
 		}
 	}
+	// The early processor's failed rows count with the main one's (0.29.335).
+	result.FailedRows += proc.FailedRows()
+	result.FailedChildWrites += proc.FailedChildWrites()
 	sc.logger.Info("metadata processed", "commit_count", result.CommitCount, "releases", result.Releases)
 
 	// Phase 1: Contributors.
@@ -463,11 +520,18 @@ type preEnumerateBatch struct {
 // it returns an empty batch — the legacy per-path iterators in
 // collectIssues and collectPRs remain in charge.
 //
-// Non-fatal errors from the unified listing are logged and the function
-// returns an empty batch so collection falls through to the legacy
-// iterators. This way a transient GraphQL problem doesn't take down the
-// entire repo's collection — we just lose the speedup for this cycle.
-func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, repo string, since time.Time, _ *CollectResult) preEnumerateBatch {
+// A listing that failed BEFORE it returned anything is logged and answered
+// with an empty batch, so collectIssues and collectPRs run the REST
+// listings, which are complete. A listing that failed AFTER it returned
+// some items hands back that prefix, and the two callers take a non-nil
+// slice as the whole window: no REST listing runs for it. So the error is
+// appended to result.Errors (0.29.334): the prefix is staged, the job
+// fails, last_collected holds and the next cycle lists the window again.
+// Before that the job succeeded on the prefix and the items past the error
+// were never listed by an incremental run. It is the rule the REST listing
+// has had since 0.29.12 (platform.ErrListingTruncated). A shutdown records
+// nothing.
+func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, repo string, since time.Time, result *CollectResult) preEnumerateBatch {
 	if sc.listingMode != "graphql" {
 		return preEnumerateBatch{}
 	}
@@ -478,15 +542,36 @@ func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, rep
 		// fallback fails fast and the job ends unrecorded (pass 36).
 		return preEnumerateBatch{}
 	}
+	if err != nil && errors.Is(err, platform.ErrPullRequestsNotListed) && batch != nil && len(batch.PullRequests) == 0 {
+		// The issue half is complete; only the pull request half failed,
+		// and it returned nothing. collectPRs lists them through REST (a
+		// nil slice), so nothing is missing and the job goes on, as it did
+		// before 0.29.334 (review round 1, A-1).
+		sc.logger.Warn("unified listing: the pull request half failed after the issues were listed in full — listing pull requests on their own",
+			"owner", owner, "repo", repo, "error", err, "issues", len(batch.Issues))
+		issues := batch.Issues
+		if issues == nil {
+			issues = []model.Issue{}
+		}
+		result.issueCommentsInline = true
+		return preEnumerateBatch{
+			issues:         issues,
+			issueComments:  batch.IssueComments,
+			issueLabels:    batch.IssueLabels,
+			issueAssignees: batch.IssueAssignees,
+		}
+	}
 	if err != nil {
-		// Surface partial results even on error: ListIssuesAndPRs (phase 5)
-		// returns the batch with whatever issues/labels/assignees made it
-		// before the error, so we still stage them rather than discarding
-		// all the work done so far.
+		// Partial results are staged (ListIssuesAndPRs returns what it
+		// listed before the error; 0.20.9 keeps that work), and the error
+		// goes to the job's result: see the function comment.
 		if batch != nil && (len(batch.Issues) > 0 || len(batch.PullRequests) > 0) {
-			sc.logger.Warn("unified GraphQL listing errored after partial results — staging what we got, then falling back to REST iterators for the rest",
+			sc.logger.Warn("unified GraphQL listing errored after partial results — staging what was listed and failing the job, so the next cycle lists this window again",
 				"owner", owner, "repo", repo, "error", err,
 				"partial_issues", len(batch.Issues), "partial_prs", len(batch.PullRequests))
+			result.Errors = append(result.Errors, fmt.Errorf("unified listing incomplete after %d issues and %d pull requests: %w",
+				len(batch.Issues), len(batch.PullRequests), err))
+			result.issueCommentsInline = true // what was listed came with its comments; the job fails and lists again
 			return preEnumerateBatch{
 				issues:         batch.Issues,
 				prs:            batch.PullRequests,
@@ -504,6 +589,7 @@ func (sc *StagedCollector) preEnumerateIfGraphQL(ctx context.Context, owner, rep
 			"owner", owner, "repo", repo, "error", err)
 		return preEnumerateBatch{}
 	}
+	result.issueCommentsInline = true
 	sc.logger.Info("unified listing complete",
 		"owner", owner, "repo", repo,
 		"issues", len(batch.Issues), "prs", len(batch.PullRequests),
@@ -562,6 +648,35 @@ func (sc *StagedCollector) fullGraphQLMode() bool {
 		sc.platID == int16(model.PlatformGitHub)
 }
 
+// errWorkerPanicked marks the job error a recovered worker panic leaves.
+var errWorkerPanicked = errors.New("collection worker panicked")
+
+// workerPanicInto is the onPanic of a listing or shard worker whose results
+// the parent merges after a Wait: it records the panic among the job's
+// errors under the workers' mutex, so the job fails (0.29.334). A bare
+// safego.Recover logged the panic and left the result without it, and the
+// job succeeded with that worker's whole share missing. Defer it AFTER
+// `defer wg.Done()`, so it runs BEFORE Done and the parent cannot read the
+// result ahead of the append.
+func workerPanicInto(mu *sync.Mutex, result *CollectResult, name string) func(any) {
+	return func(r any) {
+		mu.Lock()
+		defer mu.Unlock()
+		result.Errors = append(result.Errors, fmt.Errorf("%s: %w: %v", name, errWorkerPanicked, r))
+	}
+}
+
+// issueCommentsArrivedInline reports whether collectMessages may skip the
+// repo-wide /issues/comments listing: the collector is in full GraphQL mode
+// AND the unified listing delivered this window's issues (with their
+// comments inline). Deciding it from the mode alone skipped the listing
+// when the unified listing had failed and the issues came from REST, which
+// carries no comments: that window's issue comments were never fetched and
+// the job succeeded (0.29.334, review round 1, A-2).
+func (sc *StagedCollector) issueCommentsArrivedInline(result *CollectResult) bool {
+	return sc.fullGraphQLMode() && result.issueCommentsInline
+}
+
 // collectParallel runs issues, PRs, and events concurrently in 3 goroutines,
 // each with its own StagingWriter for thread safety. The parent waits for all
 // three to complete before collecting messages. Claims ParallelSlots so
@@ -588,8 +703,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 1: Issues + inline issue comments from the unified listing.
 	go func() {
-		defer safego.Recover(sc.logger, "collect-issues")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-issues", workerPanicInto(&mu, result, "collect-issues"))
 		issueSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectIssues(ctx, issueSW, owner, repo, since, localResult, pre.issues, pre.issueLabels, pre.issueAssignees)
@@ -611,8 +726,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 2: Pull Requests + inline PR / review comments (phase 4).
 	go func() {
-		defer safego.Recover(sc.logger, "collect-prs")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-prs", workerPanicInto(&mu, result, "collect-prs"))
 		prSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectPRs(ctx, prSW, owner, repo, since, localResult, pre.prs)
@@ -629,8 +744,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 
 	// Goroutine 3: Events
 	go func() {
-		defer safego.Recover(sc.logger, "collect-messages")
 		defer wg.Done()
+		defer safego.RecoverWith(sc.logger, "collect-messages", workerPanicInto(&mu, result, "collect-events"))
 		eventSW := db.NewStagingWriter(sc.store, repoID, sc.platID, sc.logger)
 		localResult := &CollectResult{}
 		sc.collectEvents(ctx, eventSW, owner, repo, since, localResult)
@@ -671,6 +786,8 @@ func (sc *StagedCollector) collectParallel(ctx context.Context, repoID int64, ow
 // REST composition, GraphQL listing fell back) the legacy per-issue
 // REST iterators run as before.
 func (sc *StagedCollector) collectIssues(ctx context.Context, sw *db.StagingWriter, owner, repo string, since time.Time, result *CollectResult, preEnumerated []model.Issue, preLabels map[int][]model.IssueLabel, preAssignees map[int][]model.IssueAssignee) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, sc.logger, owner, repo) }()
 	mode := sc.listingMode
 	if preEnumerated == nil && mode == "graphql" {
 		// Pre-enumeration failed or wasn't done. Fall back to REST.
@@ -714,17 +831,11 @@ func (sc *StagedCollector) collectIssues(ctx context.Context, sw *db.StagingWrit
 			envelope.Assignees = preAssignees[issue.Number]
 		} else {
 			// Legacy REST path: two per-issue iterators.
-			for label, err := range sc.client.ListIssueLabels(ctx, owner, repo, issue.Number) {
-				if err != nil {
-					break
-				}
-				envelope.Labels = append(envelope.Labels, label)
+			if listed, complete := drainChildren(ctx, &childFails, "issue labels", sc.client.ListIssueLabels(ctx, owner, repo, issue.Number)); complete {
+				envelope.Labels = listed
 			}
-			for assignee, err := range sc.client.ListIssueAssignees(ctx, owner, repo, issue.Number) {
-				if err != nil {
-					break
-				}
-				envelope.Assignees = append(envelope.Assignees, assignee)
+			if listed, complete := drainChildren(ctx, &childFails, "issue assignees", sc.client.ListIssueAssignees(ctx, owner, repo, issue.Number)); complete {
+				envelope.Assignees = listed
 			}
 		}
 		if err := sw.Stage(ctx, EntityIssue, envelope); err != nil {
@@ -784,44 +895,23 @@ func (sc *StagedCollector) collectPRs(ctx context.Context, sw *db.StagingWriter,
 // HTTP calls per PR. The pre-v0.18.1 behavior, preserved as the default
 // until the GraphQL path is validated in production.
 func (sc *StagedCollector) collectPRsREST(ctx context.Context, sw *db.StagingWriter, owner, repo string, prs []model.PullRequest, result *CollectResult) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, sc.logger, owner, repo) }()
 	for _, pr := range prs {
 		envelope := stagedPR{PR: pr}
-		for label, err := range sc.client.ListPRLabels(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "pr labels", sc.client.ListPRLabels(ctx, owner, repo, pr.Number)); complete {
+			envelope.Labels = listed
 		}
-		for a, err := range sc.client.ListPRAssignees(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, a)
+		if listed, complete := drainChildren(ctx, &childFails, "pr assignees", sc.client.ListPRAssignees(ctx, owner, repo, pr.Number)); complete {
+			envelope.Assignees = listed
 		}
-		for r, err := range sc.client.ListPRReviewers(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, r)
+		if listed, complete := drainChildren(ctx, &childFails, "pr reviewers", sc.client.ListPRReviewers(ctx, owner, repo, pr.Number)); complete {
+			envelope.Reviewers = listed
 		}
-		for review, err := range sc.client.ListPRReviews(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
-		}
-		for commit, err := range sc.client.ListPRCommits(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
-		}
-		for file, err := range sc.client.ListPRFiles(ctx, owner, repo, pr.Number) {
-			if err != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
-		}
+		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", sc.client.ListPRReviews(ctx, owner, repo, pr.Number))
+		readPRApprovals(ctx, sc.client, &childFails, owner, repo, pr.Number, &envelope)
+		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", sc.client.ListPRCommits(ctx, owner, repo, pr.Number))
+		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", sc.client.ListPRFiles(ctx, owner, repo, pr.Number))
 		head, base, err := sc.client.FetchPRMeta(ctx, owner, repo, pr.Number)
 		if err == nil {
 			envelope.MetaHead = head
@@ -934,8 +1024,8 @@ func (sc *StagedCollector) runPRBatchSharded(ctx context.Context, sw *db.Staging
 	wg.Add(shardCount)
 	for shardIdx, shardPRs := range partitions {
 		go func(idx int, prs []model.PullRequest) {
-			defer safego.Recover(sc.logger, "pr-shard")
 			defer wg.Done()
+			defer safego.RecoverWith(sc.logger, "pr-shard", workerPanicInto(&mu, result, fmt.Sprintf("pr-shard %d", idx)))
 			if len(prs) == 0 {
 				return
 			}
@@ -1024,19 +1114,7 @@ func sampleInts(v []int, n int) []int {
 // progress. Caller owns any locking around result / sw.
 func stagePRBatch(ctx context.Context, sw *db.StagingWriter, batch []platform.StagedPR, result *CollectResult, logger *slog.Logger, owner, repo string) {
 	for _, s := range batch {
-		envelope := stagedPR{
-			PR:        s.PR,
-			Labels:    s.Labels,
-			Assignees: s.Assignees,
-			Reviewers: s.Reviewers,
-			Reviews:   s.Reviews,
-			Commits:   s.Commits,
-			Files:     s.Files,
-			MetaHead:  s.MetaHead,
-			MetaBase:  s.MetaBase,
-			RepoHead:  s.RepoHead,
-			RepoBase:  s.RepoBase,
-		}
+		envelope := stagedPRFromBatch(s)
 		if err := sw.Stage(ctx, EntityPullRequest, envelope); err != nil {
 			result.Errors = append(result.Errors, err)
 		}
@@ -1118,7 +1196,11 @@ func (sc *StagedCollector) collectEvents(ctx context.Context, sw *db.StagingWrit
 // returns far fewer rows than /issues/comments so the net phase-4
 // speedup is preserved.
 func (sc *StagedCollector) collectMessages(ctx context.Context, sw *db.StagingWriter, owner, repo string, since time.Time, result *CollectResult) {
-	full := sc.fullGraphQLMode()
+	full := sc.issueCommentsArrivedInline(result)
+	if !full && sc.fullGraphQLMode() && ctx.Err() == nil { // a shutdown is not this (it lists nothing below either)
+		sc.logger.Warn("the unified listing did not deliver this window's issues, so their comments did not arrive inline — running the repo-wide /issues/comments listing",
+			"owner", owner, "repo", repo)
+	}
 	if full {
 		sc.logger.Info("collectMessages phase plan: issue + PR conversation comments arrived inline via GraphQL listing; "+
 			"repo-wide /issues/comments REST iterator intentionally skipped to avoid duplicate work; "+
@@ -1206,7 +1288,53 @@ type Processor struct {
 	// the client never set the parent number — one aggregate WARN per
 	// repo makes the class impossible to lose silently again.
 	unresolvableRefs int
+	// absentParents counts events and messages skipped because the parent
+	// lookup ANSWERED and found no issue or pull request under that number
+	// (0.29.335). They were skipped silently; the repository's closing
+	// line now says how many. A lookup that FAILED is errParentLookup, not this.
+	absentParents int
+	// reviewsWithoutID counts staged reviews not stored because they carry
+	// no platform review id (processStagedPR has the reason).
+	reviewsWithoutID int
+	// childErrors counts child writes of an issue or pull request that
+	// failed while the parent row was written (0.29.335): one per SET for
+	// labels, assignees and reviewers, one per ROW for reviews, commits,
+	// files and branch data; and a review comment stored without its
+	// review link because the review could not be looked up. Each was a WARN and nothing else; errors
+	// (failed ROWS) decides the repository's core status as before, and
+	// this does not.
+	childErrors int
 }
+
+// FailedRows is the number of staged rows this processor could not write.
+// Most were marked processed all the same; a contributor batch that failed
+// is counted here and its rows stay unprocessed.
+func (p *Processor) FailedRows() int { return p.errors }
+
+// FailedChildWrites is the number of child writes that failed under a
+// parent that was written (see childErrors for the unit of each kind).
+func (p *Processor) FailedChildWrites() int { return p.childErrors }
+
+// errParentLookup marks a staged event or message whose parent (the issue
+// or pull request it belongs to) could not be LOOKED UP: the lookup failed, which
+// is not the parent being absent (SR-5; 0.29.335). The row is a FAILED ROW
+// like any other: processBatch logs it, counts it, and the count reaches
+// the job's last_error; before, it was dropped as "parent not stored" with
+// no log line and no count.
+//
+// It does not fail its batch. The first cut of 0.29.335 did, so the batch
+// would replay, and that was wrong in a job (review round 1): the error
+// aborted the repository's processing and failed the job, the next job's
+// purge deleted the unprocessed staged rows, and one transient lookup
+// failure cost a whole collection, a first collection of a large
+// repository included. A number the column cannot hold would have failed
+// every cycle. A parent that is really absent is a nil lookup error and is
+// counted in Processor.absentParents, not this.
+//
+// A review comment is different: it can be stored without its review, so a
+// failed review lookup stores it unlinked and counts a failed child write
+// (processStagedReviewComment).
+var errParentLookup = errors.New("parent lookup failed")
 
 // NewProcessor creates a staging processor.
 func NewProcessor(store *db.PostgresStore, logger *slog.Logger) *Processor {
@@ -1342,7 +1470,11 @@ func (p *Processor) ProcessRepo(ctx context.Context, repoID int64, platID int16)
 		p.logger.Warn("messages skipped: parent reference unresolvable (no number, no id) — a platform client is emitting refs the processor cannot link",
 			"repo_id", repoID, "skipped", p.unresolvableRefs)
 	}
-	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors)
+	// absent_parents rides the closing line and is not a WARN of its own:
+	// how often a parent is legitimately absent (an event for an item
+	// outside this window) is not measured yet, and a WARN per repository
+	// could be most of the log. One cycle of this attribute decides.
+	p.logger.Info("processing complete", "repo_id", repoID, "errors", p.errors, "failed_child_writes", p.childErrors, "absent_parents", p.absentParents, "reviews_without_id", p.reviewsWithoutID)
 	return nil
 }
 
@@ -1380,8 +1512,16 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				p.logger.Warn("failed to store git authors as contributors", "count", len(gitAuthors), "error", err)
 				p.errors += len(gitAuthors)
 				// Returned for the reason given below for the batch
-				// upsert: the staged rows stay unprocessed and the next
-				// drain replays them. Every statement of the call is
+				// upsert: the staged rows stay unprocessed. WHAT REPLAYS
+				// THEM depends on where this runs (corrected 0.30.0; the
+				// three comments here said "the next drain" for both).
+				// In a drain after a restart, the next drain does. Inside
+				// a collection job the error fails the job, and the next
+				// job starts by purging the repository's unprocessed
+				// staged rows (PurgeStagedForRepo), so it is the next
+				// COLLECTION of the same window that fetches and writes
+				// them again: one failed batch costs that collection.
+				// Every statement of the call is
 				// idempotent, so the replay converges; an address that
 				// PostgreSQL could not store is left out before any
 				// statement (db.EnsureGitAuthorContributors).
@@ -1419,7 +1559,8 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				// is captured through captureErr and skipped, so a
 				// batch-level error can only come from the savepoint
 				// machinery, the COMMIT, or the connection — all
-				// transient, so the replay converges. A future change
+				// transient, so the replay converges (by the next drain,
+				// or inside a job by the next collection: see above). A future change
 				// that lets a single poison payload fail the batch
 				// would turn this into a permanent per-repo block and
 				// needs to defer the row instead (the
@@ -1454,7 +1595,9 @@ func (p *Processor) processBatch(ctx context.Context, repoID int64, platID int16
 				return err
 			}
 			// Returned, not swallowed: the staged rows stay unprocessed
-			// and the next drain writes the whole batch again.
+			// and are written again by the next drain, or inside a job
+			// fetched and written again by the next collection (the
+			// note at the git-author arm above).
 			return fmt.Errorf("upserting %d clone days: %w", len(clones), err)
 		}
 		return nil
@@ -1586,6 +1729,7 @@ func (p *Processor) processStagedIssue(ctx context.Context, repoID int64, platID
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert issue labels", "issue_id", issueID, "error", err)
 		}
 	}
@@ -1600,6 +1744,7 @@ func (p *Processor) processStagedIssue(ctx context.Context, repoID int64, platID
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert issue assignees", "issue_id", issueID, "error", err)
 		}
 	}
@@ -1628,6 +1773,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR labels", "pr_id", prID, "error", err)
 		}
 	}
@@ -1639,6 +1785,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR assignees", "pr_id", prID, "error", err)
 		}
 	}
@@ -1650,10 +1797,36 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR reviewers", "pr_id", prID, "error", err)
 		}
 	}
+	if env.ApprovalsRead {
+		// The whole current set, an empty one included (every approval
+		// withdrawn). The approver is resolved as a review's author is.
+		for i := range env.Approvals {
+			env.Approvals[i].ContributorID = p.resolveUser(ctx, platID, env.Approvals[i].ApproverRef)
+		}
+		if err := p.store.ReplacePRApprovals(ctx, prID, repoID, env.Approvals); err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return err
+			}
+			p.childErrors++
+			p.logger.Warn("failed to replace PR approvals", "pr_id", prID, "error", err)
+		}
+	}
 	for _, review := range env.Reviews {
+		if review.PlatformReviewID == 0 {
+			// No identity: the reviews key is (pull request, platform
+			// review id), so every id-less review of a pull request would
+			// land on one row. GitLab's approvals were staged this way
+			// until 0.29.337 and an envelope staged by the older binary
+			// may still be waiting; a null GraphQL node was the other
+			// source (dropped at the client since 0.29.334). Counted in
+			// the completion line, not stored.
+			p.reviewsWithoutID++
+			continue
+		}
 		review.PRID = prID
 		review.RepoID = repoID
 		review.ContributorID = p.resolveUser(ctx, platID, review.AuthorRef)
@@ -1661,6 +1834,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR review", "pr_id", prID, "error", err)
 		}
 	}
@@ -1672,6 +1846,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR commit", "pr_id", prID, "error", err)
 		}
 	}
@@ -1682,6 +1857,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR file", "pr_id", prID, "error", err)
 		}
 	}
@@ -1696,6 +1872,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(metaErr, context.Canceled) || ctx.Err() != nil {
 				return metaErr
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR meta (head)", "pr_id", prID, "error", metaErr)
 		}
 	}
@@ -1709,6 +1886,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(metaErr, context.Canceled) || ctx.Err() != nil {
 				return metaErr
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR meta (base)", "pr_id", prID, "error", metaErr)
 		}
 	}
@@ -1743,6 +1921,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR repo (head)", "pr_id", prID, "error", err)
 		}
 	}
@@ -1753,6 +1932,7 @@ func (p *Processor) processStagedPR(ctx context.Context, repoID int64, platID in
 			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
 				return err
 			}
+			p.childErrors++
 			p.logger.Warn("failed to upsert PR repo (base)", "pr_id", prID, "error", err)
 		}
 	}
@@ -1770,13 +1950,18 @@ func (p *Processor) processStagedIssueEvent(ctx context.Context, repoID int64, p
 	// Resolve platform issue number to DB issue_id.
 	if event.PlatformIssueID != 0 {
 		dbID, err := p.store.FindIssueDBID(ctx, repoID, event.PlatformIssueID)
-		if err != nil || dbID == 0 {
-			return nil // parent issue not in DB — skip silently
+		if err != nil {
+			return fmt.Errorf("%w: issue #%d of an issue event: %w", errParentLookup, event.PlatformIssueID, err)
+		}
+		if dbID == 0 {
+			p.absentParents++
+			return nil // parent issue not stored: skipped, counted
 		}
 		event.IssueID = dbID
 	}
 	if event.IssueID == 0 {
-		return nil // no parent issue — skip
+		p.absentParents++
+		return nil // the event names no issue: skipped, counted
 	}
 	event.ContributorID = p.resolveUser(ctx, platID, event.ActorRef)
 	return p.store.UpsertIssueEvent(ctx, &event)
@@ -1793,13 +1978,18 @@ func (p *Processor) processStagedPREvent(ctx context.Context, repoID int64, plat
 	// Resolve platform PR number to DB pull_request_id.
 	if event.PlatformPRID != 0 {
 		dbID, err := p.store.FindPRDBID(ctx, repoID, event.PlatformPRID)
-		if err != nil || dbID == 0 {
-			return nil // parent PR not in DB — skip silently
+		if err != nil {
+			return fmt.Errorf("%w: pull request #%d of a pull request event: %w", errParentLookup, event.PlatformPRID, err)
+		}
+		if dbID == 0 {
+			p.absentParents++
+			return nil // parent PR not stored: skipped, counted
 		}
 		event.PRID = dbID
 	}
 	if event.PRID == 0 {
-		return nil // no parent PR — skip
+		p.absentParents++
+		return nil // the event names no pull request: skipped, counted
 	}
 	event.ContributorID = p.resolveUser(ctx, platID, event.ActorRef)
 	return p.store.UpsertPREvent(ctx, &event)
@@ -1823,8 +2013,12 @@ func (p *Processor) processStagedMessage(ctx context.Context, repoID int64, plat
 		}
 		if num != 0 {
 			dbID, err := p.store.FindIssueDBID(ctx, repoID, num)
-			if err != nil || dbID == 0 {
-				return nil // parent issue not in DB — skip
+			if err != nil {
+				return fmt.Errorf("%w: issue #%d of a message: %w", errParentLookup, num, err)
+			}
+			if dbID == 0 {
+				p.absentParents++
+				return nil // parent issue not stored: skipped, counted
 			}
 			msg.IssueRef.IssueID = dbID
 		} else {
@@ -1840,8 +2034,12 @@ func (p *Processor) processStagedMessage(ctx context.Context, repoID int64, plat
 		}
 		if num != 0 {
 			dbID, err := p.store.FindPRDBID(ctx, repoID, num)
-			if err != nil || dbID == 0 {
-				return nil // parent PR not in DB — skip
+			if err != nil {
+				return fmt.Errorf("%w: pull request #%d of a message: %w", errParentLookup, num, err)
+			}
+			if dbID == 0 {
+				p.absentParents++
+				return nil // parent PR not stored: skipped, counted
 			}
 			msg.PRRef.PRID = dbID
 		} else {
@@ -1865,13 +2063,36 @@ func (p *Processor) processStagedReviewComment(ctx context.Context, repoID int64
 	// Resolve platform review ID to DB pr_review_id — repo-scoped
 	// (v0.25.33): the parent review must belong to this repo, or a
 	// case-variant duplicate pair gets cross-linked bridge rows.
+	var linkErr error
 	if rc.Comment.PlatformReviewID != 0 {
 		dbID, err := p.store.FindReviewDBID(ctx, repoID, rc.Comment.PlatformReviewID)
-		if err == nil && dbID != 0 {
+		if err != nil {
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return err
+			}
+			// The comment is still stored, without its review link, as
+			// before 0.29.335: dropping it would lose a comment the
+			// previous release kept, and the upsert sets the link if a
+			// later collection lists the comment again. What is new is
+			// that the missing link is said and counted, below, once the
+			// comment itself is written.
+			linkErr = err
+		}
+		// A review that is not stored (dbID 0) leaves the comment without
+		// its link, as before; it is stored, so it is not an absent parent.
+		if dbID != 0 {
 			rc.Comment.ReviewID = dbID
 		}
 	}
-	return p.store.UpsertReviewCommentBatch(ctx, []platform.ReviewCommentWithRef{rc})
+	if err := p.store.UpsertReviewCommentBatch(ctx, []platform.ReviewCommentWithRef{rc}); err != nil {
+		return err // the row failed: one failed staged row, and no claim that it was stored
+	}
+	if linkErr != nil {
+		p.childErrors++
+		p.logger.Warn("review comment stored without its review link: the review could not be looked up",
+			"repo_id", repoID, "platform_review_id", rc.Comment.PlatformReviewID, "error", linkErr)
+	}
+	return nil
 }
 
 // processStagedRelease handles one staged EntityRelease row (v0.27.42 — extracted from

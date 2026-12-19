@@ -24,8 +24,8 @@ import (
 // Phases:
 //
 //	1 — assignment identity joins (issue_assignees,
-//	    pull_request_assignees, pull_request_reviewers) + pr_meta
-//	    owners. Pure SQL, no API calls. Measured production coverage
+//	    pull_request_assignees, pull_request_reviewers and, since
+//	    0.29.337, pull_request_approvals) + pr_meta owners. Pure SQL, no API calls. Measured production coverage
 //	    99.87–99.98%.
 //	2 — issues.closed_by_id from each issue's latest 'closed' event.
 //	    Pure SQL. Run after the v0.26.3 event-healing cohort for best
@@ -43,7 +43,7 @@ func backfillIdentitiesCmd(cfgPath *string) *cobra.Command {
 	)
 	cmd := &cobra.Command{
 		Use:   "backfill-identities",
-		Short: "Backfill missing cntrb_id attribution (assignees, reviewers, meta owners, issue closers)",
+		Short: "Backfill missing cntrb_id attribution (assignees, reviewers, approvers, meta owners, issue closers)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bootLog := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			cfg := loadConfig(*cfgPath, bootLog)

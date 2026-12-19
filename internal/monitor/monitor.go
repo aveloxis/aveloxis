@@ -352,6 +352,12 @@ func (s *Server) handlePrioritize(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "repo not found in queue", http.StatusNotFound)
 			return
 		}
+		if errors.Is(err, db.ErrRepoCollecting) {
+			// 0.29.335: the row was left to the worker that holds it. The
+			// operator's wording; aveloxis-gui shows it after "Boost failed: ".
+			http.Error(w, "repository already collecting data", http.StatusConflict)
+			return
+		}
 		// A store failure is not "not found" (SR-5, follow-up 12).
 		s.serverError(w, r, "handlePrioritize", fmt.Errorf("prioritize repo %d: %w", repoID, err))
 		return

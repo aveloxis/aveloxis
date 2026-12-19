@@ -23,7 +23,7 @@ import (
 )
 
 // Stage 1 of summary/59 (eval-3 target 2, the error contract copied from
-// v0.30; N8, N16), through the real store and a fake forge:
+// v0.31; N8, N16), through the real store and a fake forge:
 //   - a listing that fails (not a 404) is logged, what was listed is
 //     linked, and the registration rows are stamped — retries fall to the
 //     4h cadence, never the 10s demand probe;

@@ -138,3 +138,24 @@ func TestMonitorAbandonedRequestIsNotAnError(t *testing.T) {
 		t.Errorf("a canceled request logged at ERROR:\n%s", logs.String())
 	}
 }
+
+// collectingStore answers every prioritize with db.ErrRepoCollecting.
+type collectingStore struct{ faultStore }
+
+func (collectingStore) PrioritizeRepo(context.Context, int64) error { return db.ErrRepoCollecting }
+
+// A repository a worker is collecting is not restarted by a prioritize
+// (0.29.335): the endpoint says so with a 409, not a 200 that reads as "it
+// starts now" and not a logged 500.
+func TestMonitorPrioritizeOfACollectingRepositoryIsAConflict(t *testing.T) {
+	var logs bytes.Buffer
+	s := newServer(collectingStore{}, slog.New(slog.NewTextHandler(&logs, nil)), Options{})
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/api/prioritize/7", nil))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("status %d %q; want 409", w.Code, w.Body.String())
+	}
+	if strings.Contains(logs.String(), "level=ERROR") {
+		t.Errorf("a refused prioritize was logged as a server error:\n%s", logs.String())
+	}
+}

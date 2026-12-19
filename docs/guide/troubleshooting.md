@@ -230,18 +230,13 @@ These only report; nothing acts on them.
    GROUP BY entity_type;
    ```
 
-3. If staging is not empty, clear it:
-   ```sql
-   TRUNCATE aveloxis_ops.staging;
-   ```
-
-4. Restart:
+3. Restart. Leftover staging data is processed on startup, in the background, so nothing needs clearing:
    ```bash
    aveloxis serve --workers 4 --monitor 127.0.0.1:5555
    ```
 
-```{note}
-Normally, leftover staging data is processed on startup. Clearing staging only loses data that was already fetched from the API but not yet processed into relational tables. The next collection cycle will re-fetch it.
+```{warning}
+Do not truncate `aveloxis_ops.staging` as a routine step. It holds data that was fetched from the API but not yet processed into the relational tables, and truncating it discards that data. As a last resort, when the same staged rows keep failing after a restart, `TRUNCATE aveloxis_ops.staging;` (with serve stopped) removes them. The next collection of each affected repository fetches the data again.
 ```
 
 ---
@@ -358,7 +353,7 @@ pull requests: forbidden: https://gitlab.com/api/v4/projects/group%2Fname/merge_
 - GitLab project is private and the token lacks access (`403 Forbidden` on `/merge_requests`).
 - GitHub token doesn't have `repo` scope for a private repo (403 on `/contributors`).
 
-**Fix (v0.16.8+):** `collector.isOptionalEndpointSkip(err)` checks `errors.Is(err, platform.ErrNotFound)` and `errors.Is(err, platform.ErrForbidden)`. Every phase in the staged collector now routes through it. A 404 or 403 logs one info line (`skipping <phase> endpoint owner=... repo=... reason=...`) and breaks out of that phase cleanly — the rest of the collection proceeds. The job is only marked failed on *other* errors (rate-limit exhaustion, auth failure, network problems, DB errors).
+**Fix (v0.16.8+):** `collector.isOptionalEndpointSkip(err)` checks `errors.Is(err, platform.ErrNotFound)` and `errors.Is(err, platform.ErrForbidden)`. Every phase in the staged collector now routes through it. A 404 or 403 on the FIRST page logs one info line (`skipping <phase> endpoint owner=... repo=... reason=...`) and breaks out of that phase cleanly — the rest of the collection proceeds. The job is only marked failed on *other* errors (rate-limit exhaustion, auth failure, network problems, DB errors). Since 0.30.3 a 404, 410, 409 or 451 on the second or a later page is one of those: the listing is incomplete (`listing truncated`), not an endpoint the repository lacks. A 403 on a later page still ends that listing as a first-page 403 does (the same `skipping <phase> endpoint` line, though that phase was partly listed), and also logs a WARN whose error names the key (`a later page of a listing answered 403`).
 
 If you see these repos repeatedly skipping an endpoint, check:
 
@@ -553,7 +548,7 @@ level=WARN msg="unexpected status" ... attempt=10
   ```
   level=INFO msg="following redirect" from=... to=... status=301 hop=1
   ```
-- If `Location` is empty, one `WARN` is logged and the error wraps `platform.ErrGone` — `isOptionalEndpointSkip` treats it the same as 404/403 so the single endpoint is skipped and the rest of the collection proceeds.
+- If `Location` is empty, one `WARN` is logged and the error wraps `platform.ErrGone` — `isOptionalEndpointSkip` treats it the same as 404/403 so the single endpoint is skipped and the rest of the collection proceeds. On the second or a later page of a listing it is an incomplete listing instead (since 0.30.3, as a later-page 404 is): see `listing truncated` in the table of errors below.
 - If the chain exceeds 5 hops (pathological loop), same `ErrGone` treatment.
 - **Since v0.29.12 no request that carries an API key leaves the client's own API scheme and host** (`https://api.github.com`, or the scheme and host of `gitlab.base_url`). That covers a redirect's `Location`, a pagination `Link: <…>; rel="next"` continuation, and a GraphQL endpoint: a target on another host, a subdomain, plain `http`, or one carrying userinfo is refused rather than sent the key. Each refusal is logged at ERROR and the endpoint is skipped — the error wraps `platform.ErrOffHostRefused`, classified like 404/403 — with two exceptions since v0.29.55: a GitHub distribution scan that hits a refusal fails as a whole (a strike toward the distribution sideline; nothing stored is replaced), and a contributor-enrichment, search-resolution or mailing-list sender lookup that hits one is not stamped and is retried on the next tick, because a refusal is not the forge's answer about that item:
   ```
@@ -637,7 +632,9 @@ The GitHub path is unaffected: GitHub's REST `commit_count` is computed on-deman
 **Fix (v0.16.4):**
 
 - `model.NormalizeRepoName()` is now called in `db.UpsertRepo` and `db.UpdateRepoURL`, and a one-time `cleanupRepoNameGitSuffix` migration strips `.git` from existing rows. Clean slugs hit the database on every write path.
-- `platform.ErrNotFound` wraps 404 responses. The staged collector and legacy collector both `errors.Is(err, platform.ErrNotFound)` around `ListReleases` — a 404 now logs `no releases endpoint (404) — treating as zero releases` and moves on.
+- `platform.ErrNotFound` wraps 404 responses. A 404 on the first page of `ListReleases` is a skip (`isOptionalEndpointSkip`): it logs `skipping releases endpoint` at INFO and the collection moves on with zero releases.
+
+**Since 0.30.3** a 404 (or 410, 409, 451) on the second or a later page of `/releases` is an incomplete listing and does fail the job: the error reads `releases: listing truncated: its continuation could not be followed: a later page of the listing answered: not found: …/releases?per_page=30&page=N` on GitHub (on GitLab the URL carries `per_page=100`). That is not this section's `.git` cause (page 1 was read); it is a repository deleted or made private while it was being listed, and the next cycle lists it again or finds it gone.
 
 **Verifying the fix on an existing database:**
 
@@ -1039,12 +1036,11 @@ The standard restart procedure for any issue:
 # 1. Stop all running instances
 aveloxis stop all
 
-# 2. (Optional) Clear staging if you suspect corrupt staged data
-psql -U aveloxis -d aveloxis -c "TRUNCATE aveloxis_ops.staging;"
-
-# 3. Restart all components in the background
+# 2. Restart all components in the background
 aveloxis start all
 ```
+
+Do not clear `aveloxis_ops.staging` as part of a restart. It holds data that was fetched but not yet processed, and serve processes it after it starts.
 
 On startup, Aveloxis automatically:
 
@@ -1102,7 +1098,7 @@ FROM aveloxis_ops.collection_queue
 GROUP BY status ORDER BY n DESC;
 ```
 
-If `due_now` is tiny relative to `n` (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That's working as designed; collection cadence is gated by `days_until_recollect` (default 21 days). Operators who want immediate recollection of specific repos should `UPDATE ... SET due_at = NOW()` on those rows.
+If `due_now` is tiny relative to `n` (e.g., 3 due-now / 51,728 due-future), the scheduler has almost nothing to claim — workers will appear idle even when the queue is huge. That's working as designed; collection cadence is gated by `days_until_recollect` (default 1 day). Operators who want immediate recollection of specific repos should `UPDATE ... SET due_at = NOW()` on those rows.
 
 ### Step 2 — understand the priority direction
 
@@ -1312,6 +1308,92 @@ aveloxis collect --full https://github.com/owner/repo
 
 ---
 
+## A job fails with an incomplete listing (0.29.334)
+
+Since 0.29.334 a listing that stops part-way fails its job instead of
+letting it succeed on what was read. The rows read before the stop are
+kept. `last_collected` does not advance, so the next collection of the
+repository lists the same window again. Nothing needs doing unless the same
+repository fails the same way cycle after cycle.
+
+| `last_error` or log line | What happened |
+|---|---|
+| `unified listing incomplete after N issues and M pull requests` | GitHub's combined issue and pull request listing returned an error after some pages. Before 0.29.334 the job succeeded and the items past the error were not listed again by an incremental collection. |
+| `graphql … on [repository], which the query has no answer without`, `graphql data.repository is null`, `graphql data is null or absent` or `graphql data is an empty object` | GitHub answered a query with no repository under it, whatever reason it gave (not found, forbidden for this key, an internal error), or answered with no data at all. GitHub answers with no data when it rejects a query before running it, for example one that names a field GitHub no longer has; the `graphql per-path errors` warning just before carries GitHub's own message. Until 0.30.2 an answer with no data was read as an empty result. It is one failed request, not retried: on the first page of the issue listing, and on any page of the pull request listing, the collector lists through REST instead; on a later page of the issue listing, or in a pull request batch, the job fails. A repository that is really gone is sidelined when its next job starts. |
+| `listing cursor did not advance` | A page said more pages follow and gave no cursor, or repeated the cursor it was asked with. |
+| `listing truncated: its continuation could not be followed` | The next-page link could not be used: it left the API host, GitLab's `X-Next-Page` was not a page number, or it named the page just read. With `a later page of the listing answered: not found` (or `gone`, `conflict`), the second or a later page of a repository-wide listing answered 404, 410, 409 or 451 (since 0.30.3); with `off-host request refused`, the client refused a later page's link or redirect because it left the API host (since 0.29.12): the pages before it were read, the job fails, and the same window is listed again at the next cycle. A repository deleted or made private while it was being listed does this once; the next cycle finds it gone. |
+| `collection worker panicked` | One of the parallel listing workers of a large repository hit a programming error. The panic and its stack are in the log at ERROR under `goroutine panic recovered`; please report it. |
+
+Four lines do not fail the job. The first three are warnings; the last is
+INFO for the first wait a host asks for and a warning for each longer one:
+
+- `per-item child listings did not complete` (one line per repository, with
+  a count): the labels, assignees or reviewers of some items could not be
+  listed in full, so those items keep the rows already stored. These
+  per-item listings run in the `"rest"` modes, for every GitLab issue, and
+  in the open-item refresh and the gap fill of issues. A 404 or 403 on the
+  first page of such a listing is the forge's answer and is not counted; a
+  404 or 410 on a later page (the item went away between its pages, since
+  0.30.3) is counted here and keeps the stored rows like any other.
+- `unified listing: the pull request half failed after the issues were
+  listed in full`: the pull requests are then listed on their own,
+  and nothing is missing. `the unified listing did not deliver this
+  window's issues` means the issue comments are fetched by the repo-wide
+  comment listing for the same reason.
+- `Retry-After high-water mark`: a host asked, in a `Retry-After` header,
+  for a longer wait than any before it since the process started. The wait is obeyed in full and is
+  not bounded; the line makes an unusual value visible. The first wait from
+  each host is logged once at INFO as the baseline.
+
+## `last_error` says "collected but not written" on a successful job (0.29.335)
+
+A job whose `last_error` begins `collected but not written` succeeded: its
+listings completed and `last_collected` advanced. The line counts what the
+collection fetched and could not store:
+
+- **staged rows**: rows the processor could not write. For most the log has
+  one `failed to process staged row` line each, with the staging id and the
+  error; a contributor or clone-statistics row that could not be decoded
+  has a line of its own. An event or comment whose parent issue or pull
+  request could not be looked up (`parent lookup failed`: a lost
+  connection, a timeout) is one of these; before 0.29.335 it was dropped
+  with no log line.
+- **child writes**: a write under an issue or pull request that failed
+  while the parent was written (`failed to upsert …` in the log). Labels,
+  assignees and reviewers count once per set; reviews, commits, files,
+  branch data and the head and base repositories once per row. A review
+  comment stored without its review link, because the review could not be
+  looked up, counts here too.
+- **commit rows**: commit rows the git phase could not write. The git phase
+  walks the whole default branch on every run, so they are written again on
+  the next collection.
+
+Before 0.29.335 these were counted in the log only and the job row showed
+nothing. They are recorded and do not fail the job. Both monitors mark any
+row that has a `last_error`, so such a row carries the error mark although
+its job succeeded. If the same repository shows the line cycle after cycle,
+the log lines name the row and the cause.
+
+The `processing complete` line also carries `absent_parents`: events and
+comments skipped because their issue or pull request is not stored.
+
+## "some manifests could not be read or parsed" (0.29.336)
+
+The WARN `dependency name inventory: some manifests could not be read or
+parsed and contributed nothing` appears at most once per repository and
+analysis run. `could_not_be_parsed` counts manifest files of a kind
+Aveloxis reads (a `package.json`, a `pom.xml`, …) that it could not parse;
+`unreadable_entries` counts entries of the clone the walk could not list or
+inspect (a directory it could not enter, for example); a manifest file that
+exists and cannot be opened is counted with the unparsable ones. `first_file` and `first_error` give one example.
+
+The names those files declare are missing from the repository's dependency
+name counts. A file that cannot be parsed already has its own warning from
+the pass that reads versions (`failed to parse package.json versions`, for
+example); this line is the name inventory's summary of the same files, and
+the only place an entry the walk could not list is reported. It reports; it does not
+change what is stored.
+
 ## GraphQL PR batch errors on large repos
 
 **Symptoms:**
@@ -1327,7 +1409,7 @@ aveloxis collect --full https://github.com/owner/repo
 - **Fix A (v0.18.21).** Shrunk each child connection page inside the batched PR fragment from `first: 100` → `first: 50` (`prNodeFragment` in `internal/platform/github/graphql_pr_batch.go`). Halves the worst-case per-PR payload. Oversized children (over 50 items of any type) are still fetched completely via the existing cursor-based `paginateOversizedChildren` path — no data loss.
 - **Fix B (v0.18.22).** Lowered `prBatchSize` from 25 → 10 PRs per GraphQL call. Proportionally smaller queries, lighter validation, shorter per-call wall clock. Roughly 2.5× more calls, still well under the 5,000 point/hour GraphQL budget per key.
 - **Fix C (v0.18.23).** Retries mid-body stream-CANCEL and unexpected-EOF errors. Previously a RST_STREAM during body read was treated as terminal; now classified transient and retried with bounded attempts.
-- **Auto force-recollect (v0.18.24+).** A repo whose collection ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. That catches whatever the failed batch missed without operator intervention. See below for manual triggering.
+- **Auto force-recollect (v0.18.24+).** A full collection, or gap fill, that ends with a GraphQL-batch error class is automatically flagged for a full (since=zero) recollection on its next cycle. An incremental collection is not flagged (since 0.29.339): its job fails, `last_collected` does not advance, and the next cycle lists the same window and fetches the same pull requests again. See below for manual triggering.
 
 **If you still see these errors:**
 
@@ -1352,7 +1434,7 @@ Batch form (multiple repos at once):
 aveloxis recollect https://github.com/a/b https://github.com/c/d
 ```
 
-The scheduler also sets this flag automatically when a collection ends with an error class that indicates partial data (currently: GraphQL PR batch stream-CANCEL, validation timeout, or retry exhaustion).
+The scheduler also sets this flag automatically in the cases listed under [Automatic triggering](commands.md#automatic-triggering-v01824).
 
 ---
 

@@ -493,13 +493,13 @@ Timeline events on issues (labeled, closed, assigned, referenced, etc.).
 | `issue_event_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
 | `issue_id` | BIGINT NOT NULL (FK -> issues) | Computed | The issue this event occurred on. |
 | `repo_id` | BIGINT NOT NULL (FK -> repos) | Computed | Repository for denormalized querying. |
-| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/issues` | The contributor who triggered the event. |
+| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | The contributor who triggered the event. |
 | `platform_id` | SMALLINT NOT NULL (FK -> platforms) | Computed | Platform where the event occurred. |
-| `platform_event_id` | BIGINT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/issues` | Platform's numeric event ID. |
+| `platform_event_id` | BIGINT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | Platform's numeric event ID. |
 | `node_id` | TEXT | GitHub REST: `/issues/events` | GitHub GraphQL node ID. |
-| `action` | TEXT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/issues` | Event type (e.g., `"closed"`, `"labeled"`, `"assigned"`). |
+| `action` | TEXT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | Event type (e.g., `"closed"`, `"labeled"`, `"assigned"`). |
 | `action_commit_hash` | TEXT | GitHub REST: `/issues/events` | Commit SHA if the event references a commit. |
-| `created_at` | TIMESTAMPTZ | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/issues` | When the event occurred. |
+| `created_at` | TIMESTAMPTZ | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | When the event occurred. |
 | | | | *Standard metadata columns* |
 
 **Unique constraint:** `(repo_id, platform_event_id)`
@@ -597,6 +597,26 @@ Users assigned to a pull request.
 
 ---
 
+#### pull_request_approvals
+
+Approvals of a merge request, on a forge where approving is its own act and not a review (since 0.29.337). GitLab's approvals are stored here; GitHub's approvals are reviews and stay in `pull_request_reviews`. A current approval has `revoked_at` NULL. Each collection replaces a merge request's current approvals with the forge's answer, and only when that answer was read in full.
+
+| Column | Type | Source | Description |
+|--------|------|--------|-------------|
+| `pr_approval_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
+| `pull_request_id` | BIGINT NOT NULL (FK -> pull_requests) | Computed | The merge request. |
+| `repo_id` | BIGINT NOT NULL (FK -> repos) | Computed | Repository. |
+| `cntrb_id` | UUID (FK -> contributors) | Computed from the approver's forge user id | The approver. Set as the row is written: the contributor the collection resolved, else the one the forge identity of that user id names (`contributor_identities`), else the one the row already had for that approver. NULL while none of the three knows the approver; `aveloxis backfill-identities` fills it once an identity exists. |
+| `platform_id` | SMALLINT NOT NULL (FK -> platforms) | Computed | The forge. |
+| `approver_platform_user_id` | BIGINT NOT NULL | GitLab: `/merge_requests/{n}/approvals` (`approved_by[].user.id`) | The approver's numeric user id on the forge. |
+| `approved_at` | TIMESTAMPTZ | GitLab: `/merge_requests/{n}/approvals` (`approved_by[].approved_at`) | When the approval was given; NULL when the forge gives no time. |
+| `revoked_at` | TIMESTAMPTZ | Not written yet | NULL for a current approval. Reserved for keeping withdrawn approvals as history. |
+| | | | *Standard metadata columns* |
+
+**Unique constraint:** `(pull_request_id, approver_platform_user_id, approved_at)`
+
+---
+
 #### pull_request_reviewers
 
 Requested reviewers on a pull request.
@@ -606,8 +626,8 @@ Requested reviewers on a pull request.
 | `pr_reviewer_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
 | `pull_request_id` | BIGINT NOT NULL (FK -> pull_requests) | Computed | The PR. |
 | `repo_id` | BIGINT NOT NULL (FK -> repos) | Computed | Repository. |
-| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/repos/{o}/{r}/pulls`, GitLab: `/merge_requests/{n}/approvals` | The reviewer. |
-| `platform_reviewer_id` | BIGINT | GitHub REST: `/repos/{o}/{r}/pulls`, GitLab: `/merge_requests/{n}/approvals` | Platform's reviewer ID. |
+| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/repos/{o}/{r}/pulls`, GitLab: the merge request's own `reviewers` | The reviewer. |
+| `platform_reviewer_id` | BIGINT | GitHub REST: `/repos/{o}/{r}/pulls`, GitLab: the merge request's own `reviewers` | Platform's reviewer ID. |
 | | | | *Standard metadata columns* |
 
 **Unique constraint:** `(pull_request_id, platform_reviewer_id)`
@@ -616,20 +636,20 @@ Requested reviewers on a pull request.
 
 #### pull_request_reviews
 
-Submitted reviews on a pull request (approved, changes requested, commented).
+Submitted reviews on a pull request (approved, changes requested, commented). GitHub only: GitLab has no review object, and its approvals are stored in `pull_request_approvals` (since 0.29.337).
 
 | Column | Type | Source | Description |
 |--------|------|--------|-------------|
 | `pr_review_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
 | `pull_request_id` | BIGINT NOT NULL (FK -> pull_requests) | Computed | The PR being reviewed. |
 | `repo_id` | BIGINT NOT NULL (FK -> repos) | Computed | Repository. |
-| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/pulls/{n}/reviews`, GitLab: `/merge_requests/{n}/notes` | The reviewer. |
+| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/pulls/{n}/reviews` | The reviewer. |
 | `platform_id` | SMALLINT NOT NULL (FK -> platforms) | Computed | Platform. |
-| `platform_review_id` | BIGINT NOT NULL | GitHub REST: `/pulls/{n}/reviews`, GitLab: `/merge_requests/{n}/notes` | Platform's review ID. |
+| `platform_review_id` | BIGINT NOT NULL | GitHub REST: `/pulls/{n}/reviews` | Platform's review ID. |
 | `node_id` | TEXT | GitHub REST: `/pulls/{n}/reviews` | GitHub GraphQL node ID. |
-| `review_state` | TEXT | GitHub REST: `/pulls/{n}/reviews`, GitLab: `/merge_requests/{n}/notes` | State: `"APPROVED"`, `"CHANGES_REQUESTED"`, `"COMMENTED"`, `"DISMISSED"`. |
-| `review_body` | TEXT | GitHub REST: `/pulls/{n}/reviews`, GitLab: `/merge_requests/{n}/notes` | Review body text. |
-| `submitted_at` | TIMESTAMPTZ | GitHub REST: `/pulls/{n}/reviews`, GitLab: `/merge_requests/{n}/notes` | When the review was submitted. |
+| `review_state` | TEXT | GitHub REST: `/pulls/{n}/reviews` | State: `"APPROVED"`, `"CHANGES_REQUESTED"`, `"COMMENTED"`, `"DISMISSED"`. |
+| `review_body` | TEXT | GitHub REST: `/pulls/{n}/reviews` | Review body text. |
+| `submitted_at` | TIMESTAMPTZ | GitHub REST: `/pulls/{n}/reviews` | When the review was submitted. |
 | `author_association` | TEXT | GitHub REST: `/pulls/{n}/reviews` | Reviewer's association to the repo. |
 | `commit_id` | TEXT | GitHub REST: `/pulls/{n}/reviews` | SHA of the commit the review was made against. |
 | `html_url` | TEXT | GitHub REST: `/pulls/{n}/reviews` | Web URL of the review. |
@@ -707,13 +727,13 @@ Timeline events on pull requests (labeled, closed, merged, review_requested, etc
 | `pr_event_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
 | `pull_request_id` | BIGINT NOT NULL (FK -> pull_requests) | Computed | The PR. |
 | `repo_id` | BIGINT NOT NULL (FK -> repos) | Computed | Repository. |
-| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/merge_requests` | Contributor who triggered the event. |
+| `cntrb_id` | UUID (FK -> contributors) | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | Contributor who triggered the event. |
 | `platform_id` | SMALLINT NOT NULL (FK -> platforms) | Computed | Platform. |
-| `platform_event_id` | BIGINT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/merge_requests` | Platform's event ID. |
+| `platform_event_id` | BIGINT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | Platform's event ID. |
 | `node_id` | TEXT | GitHub REST: `/issues/events` | GitHub GraphQL node ID. |
-| `action` | TEXT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/merge_requests` | Event type (e.g., `"merged"`, `"closed"`, `"review_requested"`). |
+| `action` | TEXT NOT NULL | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | Event type (e.g., `"merged"`, `"closed"`, `"review_requested"`). |
 | `action_commit_hash` | TEXT | GitHub REST: `/issues/events` | Commit SHA if the event references a commit. |
-| `created_at` | TIMESTAMPTZ | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/merge_requests` | When the event occurred. |
+| `created_at` | TIMESTAMPTZ | GitHub REST: `/issues/events`, GitLab: `/projects/{id}/events` | When the event occurred. |
 | | | | *Standard metadata columns* |
 
 **Unique constraint:** `(repo_id, platform_event_id)`

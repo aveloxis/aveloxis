@@ -151,7 +151,7 @@ func TestDataTestCmdWiresTheProbeIntoEachSidesCollect(t *testing.T) {
 	if !strings.Contains(run, "exec.CommandContext(ctx, binary, dtCollectArgs(cfgPath, repoURL, analysis)...)") {
 		t.Error("dtRunCollect must build its arguments through dtCollectArgs")
 	}
-	if n := strings.Count(body, "writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, \", \"), analysis)"); n != 2 {
+	if n := strings.Count(body, "writeReport(reportPath, report, colReport, releasedTag, strings.Join(repoURLs, \", \"), analysis, collectExits)"); n != 2 {
 		t.Errorf("both reports (the run's and --diff-only's) must carry the sides' analysis record; found %d", n)
 	}
 }
@@ -187,7 +187,7 @@ func TestDataTestAnalysisRecordRoundTrips(t *testing.T) {
 func TestDataTestReportSaysWhenASideRanWithoutAnalysis(t *testing.T) {
 	render := func(a dataTestAnalysis) string {
 		path := filepath.Join(t.TempDir(), "report.md")
-		if err := writeReport(path, &db.RowCountDiffReport{}, &db.ColumnFillDiffReport{}, "v0.0.0", "https://github.com/o/r", a); err != nil {
+		if err := writeReport(path, &db.RowCountDiffReport{}, &db.ColumnFillDiffReport{}, "v0.0.0", "https://github.com/o/r", a, nil); err != nil {
 			t.Fatal(err)
 		}
 		b, err := os.ReadFile(path)

@@ -81,7 +81,7 @@ func TestCollectStoresEventsEndToEnd(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"id": 555, "full_name": owner + "/" + repo})
 	})
 	mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `{"data":{"repository":null}}`)
+		fmt.Fprint(w, `{"data":{"repository":{}}}`)
 	})
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, "[]")

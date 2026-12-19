@@ -5,7 +5,7 @@ package model
 
 import "testing"
 
-// v0.30.0 (multi-instance GitLab): every GitLab instance has its own
+// v0.31.0 (multi-instance GitLab): every GitLab instance has its own
 // platform_id — 2 for the historical instance, GitLabInstanceIDMin..Max for
 // the others. Code that means "any GitLab" asks IsGitLab; code that means
 // "a forge with an API identity namespace" asks IsForge.

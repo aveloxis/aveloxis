@@ -38,7 +38,7 @@ var loginKeySites = []struct {
 // holds every one of them to the owner's rendering.
 const (
 	matviewsFile       = "internal/db/matviews.sql"
-	matviewsLoginSites = 24
+	matviewsLoginSites = 26
 )
 
 var (

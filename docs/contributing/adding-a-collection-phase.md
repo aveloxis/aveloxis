@@ -25,7 +25,7 @@ Per repo, the scheduler runs phases roughly in this order:
 3. Facade         — bare git clone + git log walk (collector/facade.go)
 4. Analysis       — dependency scan, libyear, scc complexity (collector/analysis.go)
 4b. Scorecard     — OpenSSF Scorecard (collector/scorecard.go)
-5. Commit Resolution — resolve git authors to platform users (collector/commit_resolver.go)
+5. Commit Resolution — resolve git authors to GitHub users, for GitHub repositories only (collector/commit_resolver.go)
 6. SBOM           — CycloneDX + SPDX generation (collector/sbom.go)
 7. Vulnerability  — OSV.dev batch API (collector/vulnerability.go)
 ```

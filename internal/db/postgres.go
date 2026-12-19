@@ -621,7 +621,7 @@ func (s *PostgresStore) UpsertRepo(ctx context.Context, r *model.Repo) (int64, e
 		}
 	}
 
-	// The host guard (summary/77 §1 item 1; 0.30.0's classifyRepoPlatform,
+	// The host guard (summary/77 §1 item 1; 0.31.0's classifyRepoPlatform,
 	// with gitlab.base_url as its registry): a GitLab repository off the
 	// configured instance is generic git, whatever its caller parsed. Its
 	// users are numbered by another server, and a platform-2 row would have
@@ -962,8 +962,14 @@ func (s *PostgresStore) FindReviewDBID(ctx context.Context, repoID, platformRevi
 		`SELECT pr_review_id FROM aveloxis_data.pull_request_reviews
 		 WHERE platform_review_id = $1 AND repo_id = $2`,
 		platformReviewID, repoID).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindReviewDBID: %w", err)
 	}
 	return id, nil
 }
@@ -974,8 +980,14 @@ func (s *PostgresStore) FindIssueDBID(ctx context.Context, repoID, issueNumber i
 	err := s.pool.QueryRow(ctx,
 		`SELECT issue_id FROM aveloxis_data.issues WHERE repo_id = $1 AND issue_number = $2`,
 		repoID, issueNumber).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindIssueDBID: %w", err)
 	}
 	return id, nil
 }
@@ -986,8 +998,14 @@ func (s *PostgresStore) FindPRDBID(ctx context.Context, repoID, prNumber int64) 
 	err := s.pool.QueryRow(ctx,
 		`SELECT pull_request_id FROM aveloxis_data.pull_requests WHERE repo_id = $1 AND pr_number = $2`,
 		repoID, prNumber).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // not stored
+	}
 	if err != nil {
-		return 0, nil
+		// 0.29.335 (SR-5): any other failure is not "not stored". This
+		// answered (0, nil) for it, and the staged processor dropped the
+		// row whose parent it could not look up.
+		return 0, fmt.Errorf("FindPRDBID: %w", err)
 	}
 	return id, nil
 }
@@ -1597,6 +1615,139 @@ func (s *PostgresStore) UpsertPRAssignees(ctx context.Context, prID, repoID int6
 			DELETE FROM aveloxis_data.pull_request_assignees
 			WHERE pull_request_id = $1 AND NOT (platform_assignee_id = ANY($2::bigint[]))`, prID, ids)
 		return err
+	})
+}
+
+// ReplacePRApprovals replaces a merge request's CURRENT approvals with the
+// set the forge answered, in one transaction (0.29.337). The approvals
+// endpoint returns the whole current set, so an approval that is no longer
+// in it was withdrawn: the current rows are deleted and the answered ones
+// written. Withdrawn approvals are not kept as history yet; revoked_at and
+// the three-column key are there for when they are.
+//
+// Call it only with a set that was read in FULL, an empty one included
+// (every approval withdrawn): a partial set would delete approvals that
+// still stand. An approver named twice in one answer is written once.
+//
+// A set naming an approver with no positive user id is refused before
+// anything is touched (0.30.3, SR-18: the client already refuses such an
+// answer, and this layer holds the rule for every caller, an envelope
+// staged by an older release included). The approver cannot be written
+// (SR-6), and replacing the stored set without it would delete its row on
+// no evidence of a withdrawal. The error wraps
+// platform.ErrIncompleteChildSet; nothing for the merge request changes.
+//
+// The merge request's row is locked (FOR NO KEY UPDATE, its own
+// statement) before the DELETE, so two replaces of one merge request (a
+// one-shot collect beside serve) run one after the other: the second's
+// DELETE starts after the first committed and sees its rows. Without it,
+// the second skipped the rows the first deleted, never saw the one it
+// inserted, and committed a set neither answer had. The lock is on
+// pull_request_id alone, the key the DELETE uses. A merge request row that
+// does not exist takes no lock and the replace goes on as before: the
+// DELETE finds nothing, and an approval written for it fails at COMMIT on
+// the deferred foreign key.
+func (s *PostgresStore) ReplacePRApprovals(ctx context.Context, prID, repoID int64, approvals []model.PullRequestApproval) error {
+	unidentified := 0
+	for _, a := range approvals {
+		if a.ApproverPlatformUserID <= 0 {
+			unidentified++
+		}
+	}
+	if unidentified > 0 {
+		return fmt.Errorf("%w: %d of the %d approvals given for pull request %d name no approver user id; the stored approvals were left as they are",
+			platform.ErrIncompleteChildSet, unidentified, len(approvals), prID)
+	}
+	return s.withRetry(ctx, func(ctx context.Context) error {
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback(ctx)
+
+		var locked int
+		switch err := tx.QueryRow(ctx, `
+			SELECT 1 FROM aveloxis_data.pull_requests
+			WHERE pull_request_id = $1
+			FOR NO KEY UPDATE`, prID).Scan(&locked); {
+		case errors.Is(err, pgx.ErrNoRows):
+			// No such merge request: nothing to lock (see above).
+		case err != nil:
+			return fmt.Errorf("locking the merge request before replacing its approvals: %w", err)
+		}
+
+		// The rows removed hand back the contributor each approver was
+		// stored with: the last of the three sources below.
+		removed, err := tx.Query(ctx, `
+			DELETE FROM aveloxis_data.pull_request_approvals
+			WHERE pull_request_id = $1 AND revoked_at IS NULL
+			RETURNING approver_platform_user_id, cntrb_id::text`, prID)
+		if err != nil {
+			return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+		}
+		known := map[int64]string{}
+		for removed.Next() {
+			var user int64
+			var cntrb *string
+			if err := removed.Scan(&user, &cntrb); err != nil {
+				removed.Close()
+				return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+			}
+			if cntrb != nil {
+				known[user] = *cntrb
+			}
+		}
+		removed.Close()
+		if err := removed.Err(); err != nil {
+			return fmt.Errorf("clearing the merge request's current approvals: %w", err)
+		}
+		// Attribution is done as the row is written. The contributor is, in
+		// order: the one the caller resolved; the one the forge identity
+		// names (contributor_identities, unique on the repository's
+		// platform and the approver's numeric user id: the rule
+		// backfill-identities applies, assignmentBackfillUpdateSQL, spelled
+		// here as a scalar subquery because an INSERT has no join; the two
+		// are held together by TestApprovalsTakeTheirContributorFromTheForgeIdentity);
+		// the one this table already held for the same approver of the
+		// same merge request. The held one comes last because it is the
+		// stalest: a merge of two contributor rows moves the identity to
+		// the winner and leaves this row on the loser. An approver none of
+		// the three knows stays unattributed, and backfill-identities
+		// fills the row once an identity exists.
+		seen := make(map[int64]bool, len(approvals))
+		batch := &pgx.Batch{}
+		for _, a := range approvals {
+			// The approver's user id is the row's identity (an entry
+			// without one was refused above), and one named twice in an
+			// answer is one approval (the unique key cannot arbitrate a
+			// NULL approved_at).
+			if seen[a.ApproverPlatformUserID] {
+				continue
+			}
+			seen[a.ApproverPlatformUserID] = true
+			var held *string
+			if id, ok := known[a.ApproverPlatformUserID]; ok {
+				held = &id
+			}
+			batch.Queue(`
+				INSERT INTO aveloxis_data.pull_request_approvals
+					(pull_request_id, repo_id, cntrb_id, platform_id, approver_platform_user_id, approved_at, data_source)
+				VALUES ($1,$2,
+					COALESCE($3::uuid, (SELECT ci.cntrb_id
+					   FROM aveloxis_data.contributor_identities ci
+					   JOIN aveloxis_data.repos r ON r.platform_id = ci.platform_id
+					  WHERE r.repo_id = $2 AND ci.platform_user_id = $5),
+					  $8::uuid),
+					$4,$5,$6,$7)
+				ON CONFLICT (pull_request_id, approver_platform_user_id, approved_at) DO NOTHING`,
+				prID, repoID, a.ContributorID, int16(a.PlatformID), a.ApproverPlatformUserID, a.ApprovedAt, a.Origin.DataSource, held)
+		}
+		if batch.Len() > 0 {
+			if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+				return fmt.Errorf("writing the merge request's approvals: %w", err)
+			}
+		}
+		return tx.Commit(ctx)
 	})
 }
 
@@ -3406,7 +3557,7 @@ func backfillDenormalizedIdentity(ctx context.Context, tx pgx.Tx, cntrbID string
 		// glUser.State / glMember.State but never plumbed
 		// through to contributors.gl_state.
 		//
-		// 0.30.0's mirror rule (summary/77, the operator's choice of
+		// 0.31.0's mirror rule (summary/77, the operator's choice of
 		// 2026-12-02): every GitLab server fills gl_username, gl_web_url,
 		// gl_avatar_url, gl_full_name and gl_state, but gl_id only server
 		// 2: a numeric user id identifies nobody without its server, and

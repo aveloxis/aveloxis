@@ -39,6 +39,10 @@ import (
 // Adding a new FK to one of these 5 parent tables requires
 // extending BOTH this list AND fkExtraConstraints AND schema.sql.
 // Tests in fk_extra_test.go pin all three sources in lockstep.
+// The exception is a table that did not exist before the release that
+// adds it (pull_request_approvals, 0.29.337): it is born empty on every
+// database, so schema.sql declares its FK clauses and builds its indexes
+// outright, and it belongs in neither list.
 type fkExtraIndex struct {
 	table     string
 	column    string

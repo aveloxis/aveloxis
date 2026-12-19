@@ -29,7 +29,7 @@ the host. Binding it to another interface (`--monitor 0.0.0.0:5555`) publishes
 it to that network. Administrators of the web GUI have the same queue, with
 sign-in, at `/monitor` (see [Web GUI](web-gui.md), "Administration").
 
-The dashboard auto-refreshes every 10 seconds.
+The dashboard auto-refreshes every `monitor.refresh_seconds` (default 60).
 
 ---
 
@@ -158,7 +158,7 @@ Pushes a repo to the top of the queue by its `repo_id`.
 curl -X POST http://localhost:5555/api/prioritize/42
 ```
 
-Returns 200 on success. A request from another site — an `Origin` or
+Returns 200 on success, `404` when the repository has no queue row, and `409` with the text `repository already collecting data` when a worker holds its queue row (status `collecting`): nothing is changed, and the request is to be made again when that collection has finished (since 0.29.335). A request from another site — an `Origin` or
 `Referer` on a different host, or a browser's `Sec-Fetch-Site: cross-site`
 — is refused with 403 and logged (0.29.125): the monitor has no sign-in,
 so a page elsewhere must not be able to post this from an operator's

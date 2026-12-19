@@ -296,6 +296,23 @@ SELECT a.id AS cntrb_id,
 
         UNION ALL
 
+        -- merge request approvals, on a forge where approving is its own
+        -- act and not a review (GitLab; 0.29.337). Counted as an approving
+        -- review, so a GitLab project's reviewers are not missing here.
+        SELECT pull_request_approvals.cntrb_id AS id,
+               pull_request_approvals.approved_at AS created_at,
+               pull_requests.repo_id,
+               'pull_request_review_APPROVED'::text AS action,
+               CASE WHEN contributors.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(contributors.cntrb_login, ''), NULLIF(contributors.gh_login, ''), NULLIF(contributors.gl_username, ''), '') END AS login
+          FROM aveloxis_data.pull_requests,
+               (aveloxis_data.pull_request_approvals
+                LEFT JOIN aveloxis_data.contributors
+                  ON contributors.cntrb_id = pull_request_approvals.cntrb_id)
+         WHERE pull_requests.pull_request_id = pull_request_approvals.pull_request_id
+           AND pull_request_approvals.revoked_at IS NULL
+
+        UNION ALL
+
         -- pull requests opened
         SELECT pull_requests.author_id AS id,
                pull_requests.created_at AS created_at,
@@ -682,7 +699,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_explorer_user_repos
 
 -- ---------------------------------------------------------------------------
 -- 15. explorer_pr_response_times  --  comprehensive PR metrics
---     Faithful translation from Augur migration 26
+--     Translated from Augur migration 26, except the event counts (0.30.3):
+--     counted apart from the messages, see response_times below
 -- ---------------------------------------------------------------------------
 DROP MATERIALIZED VIEW IF EXISTS aveloxis_data.explorer_pr_response_times CASCADE;
 
@@ -732,33 +750,59 @@ SELECT repos.repo_id,
        aveloxis_data.repo_groups,
        ((((aveloxis_data.pull_requests
        LEFT JOIN (
-           SELECT pull_requests_1.pull_request_id,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'assigned'::text) AS assigned_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'review_requested'::text) AS review_requested_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'labeled'::text) AS labeled_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'unlabeled'::text) AS unlabeled_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'subscribed'::text) AS subscribed_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'mentioned'::text) AS mentioned_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'referenced'::text) AS referenced_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'closed'::text) AS closed_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'head_ref_force_pushed'::text) AS head_ref_force_pushed_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'head_ref_deleted'::text) AS head_ref_deleted_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'milestoned'::text) AS milestoned_count,
-                  count(*) FILTER (WHERE (pull_request_events.action)::text = 'merged'::text) AS merged_count,
-                  min(messages.msg_timestamp) AS first_response_time,
-                  count(DISTINCT messages.msg_timestamp) AS comment_count,
-                  max(messages.msg_timestamp) AS last_response_time,
-                  ((max(messages.msg_timestamp) - min(messages.msg_timestamp)) / (count(DISTINCT messages.msg_timestamp))::double precision) AS average_time_between_responses
-             FROM aveloxis_data.pull_request_events,
-                  aveloxis_data.pull_requests pull_requests_1,
-                  aveloxis_data.repos repos_1,
-                  aveloxis_data.pull_request_message_ref,
-                  aveloxis_data.messages
-            WHERE repos_1.repo_id = pull_requests_1.repo_id
-              AND pull_requests_1.pull_request_id = pull_request_events.pull_request_id
-              AND pull_requests_1.pull_request_id = pull_request_message_ref.pull_request_id
-              AND pull_request_message_ref.msg_id = messages.msg_id
-            GROUP BY pull_requests_1.pull_request_id
+           -- 0.30.3: events and messages are counted APART, then joined by
+           -- pull request. Augur's migration 26 joined every event to every
+           -- message before counting, so each event count was multiplied by
+           -- the message count (one merge with three messages: merged_count
+           -- 3), and a pull request with events and no message, or messages
+           -- and no event, had NULL for both. An event count is 0 for a kind
+           -- the pull request has none of, and NULL when it has no event at
+           -- all; the message columns keep Augur's formulas, NULL with no
+           -- message.
+           SELECT COALESCE(event_counts.pull_request_id, message_times.pull_request_id) AS pull_request_id,
+                  event_counts.assigned_count,
+                  event_counts.review_requested_count,
+                  event_counts.labeled_count,
+                  event_counts.unlabeled_count,
+                  event_counts.subscribed_count,
+                  event_counts.mentioned_count,
+                  event_counts.referenced_count,
+                  event_counts.closed_count,
+                  event_counts.head_ref_force_pushed_count,
+                  event_counts.head_ref_deleted_count,
+                  event_counts.milestoned_count,
+                  event_counts.merged_count,
+                  message_times.first_response_time,
+                  message_times.comment_count,
+                  message_times.last_response_time,
+                  message_times.average_time_between_responses
+             FROM (
+                   SELECT pull_request_events.pull_request_id,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'assigned'::text) AS assigned_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'review_requested'::text) AS review_requested_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'labeled'::text) AS labeled_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'unlabeled'::text) AS unlabeled_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'subscribed'::text) AS subscribed_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'mentioned'::text) AS mentioned_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'referenced'::text) AS referenced_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'closed'::text) AS closed_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'head_ref_force_pushed'::text) AS head_ref_force_pushed_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'head_ref_deleted'::text) AS head_ref_deleted_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'milestoned'::text) AS milestoned_count,
+                          count(*) FILTER (WHERE (pull_request_events.action)::text = 'merged'::text) AS merged_count
+                     FROM aveloxis_data.pull_request_events
+                    GROUP BY pull_request_events.pull_request_id
+                  ) event_counts
+             FULL JOIN (
+                   SELECT pull_request_message_ref.pull_request_id,
+                          min(messages.msg_timestamp) AS first_response_time,
+                          count(DISTINCT messages.msg_timestamp) AS comment_count,
+                          max(messages.msg_timestamp) AS last_response_time,
+                          ((max(messages.msg_timestamp) - min(messages.msg_timestamp)) / (count(DISTINCT messages.msg_timestamp))::double precision) AS average_time_between_responses
+                     FROM aveloxis_data.pull_request_message_ref
+                     JOIN aveloxis_data.messages ON pull_request_message_ref.msg_id = messages.msg_id
+                    GROUP BY pull_request_message_ref.pull_request_id
+                  ) message_times ON message_times.pull_request_id = event_counts.pull_request_id
        ) response_times ON pull_requests.pull_request_id = response_times.pull_request_id)
        LEFT JOIN (
            SELECT pull_request_commits.pull_request_id,
@@ -1022,6 +1066,21 @@ SELECT a.id AS cntrb_id,
 
         UNION ALL
 
+        -- merge request approvals (recent 13 months): GitLab's approvals,
+        -- counted as approving reviews (0.29.337)
+        SELECT pa.cntrb_id AS id,
+               pa.approved_at AS created_at,
+               pr.repo_id,
+               'pull_request_review_APPROVED'::text AS action,
+               CASE WHEN c.cntrb_id IS NOT NULL THEN COALESCE(NULLIF(c.cntrb_login, ''), NULLIF(c.gh_login, ''), NULLIF(c.gl_username, ''), '') END AS login
+          FROM aveloxis_data.pull_requests pr
+          JOIN aveloxis_data.pull_request_approvals pa ON pa.pull_request_id = pr.pull_request_id
+          LEFT JOIN aveloxis_data.contributors c ON c.cntrb_id = pa.cntrb_id
+         WHERE pa.revoked_at IS NULL
+           AND pa.approved_at >= now() - interval '13 months'
+
+        UNION ALL
+
         -- pull requests opened (recent 13 months)
         SELECT pr.author_id AS id,
                pr.created_at AS created_at,
@@ -1114,7 +1173,12 @@ INNER JOIN
 ON
     pr.pull_request_id = prf.pull_request_id
 LEFT OUTER JOIN
-    aveloxis_data.pull_request_reviews prr
+    -- reviewers: review authors, and (0.29.337) the approvers of a forge
+    -- where approving is its own act (GitLab). One derived table, so the
+    -- join does not multiply reviews by approvals.
+    (SELECT pull_request_id, cntrb_id FROM aveloxis_data.pull_request_reviews
+     UNION
+     SELECT pull_request_id, cntrb_id FROM aveloxis_data.pull_request_approvals WHERE revoked_at IS NULL) prr
 ON
     pr.pull_request_id = prr.pull_request_id
 GROUP BY prf.pr_file_path, pr.repo_id;

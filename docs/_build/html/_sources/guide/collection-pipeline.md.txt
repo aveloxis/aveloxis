@@ -1,6 +1,6 @@
 # Collection Pipeline
 
-Aveloxis has two collection pipelines: the **staged pipeline** (used by `aveloxis serve`) for production workloads, and the **direct pipeline** (used by `aveloxis collect`) for ad-hoc runs. Both pipelines collect the same data through the same phases, but differ in how they write to the database.
+Aveloxis has one collection pipeline, the **staged pipeline**. `aveloxis serve` runs it from the queue for production workloads, and `aveloxis collect` runs it once for the repositories named on the command line. Both stage API data as JSONB and then process it into the relational tables.
 
 ---
 
@@ -41,7 +41,7 @@ Phase 2: Issues | PRs | Events (3 parallel goroutines)
 Phase 3: Messages (sequential, after parallel phase)
 ```
 
-A 404 from `/releases` is treated as *zero releases* (non-fatal). Not every repo has cut a release, and legacy rows with a stray `.git` in their slug — though now prevented at write time by `model.NormalizeRepoName()` in `db.UpsertRepo` — used to cause this 404. The staged collector logs `no releases endpoint (404) — treating as zero releases` and continues. See the troubleshooting guide for the underlying fix.
+A 404 from `/releases` (on its first page) is treated as *zero releases* (non-fatal); since 0.30.3 a 404 on a later page of it is an incomplete listing and fails the job, which lists releases again at the next cycle. Not every repo has cut a release, and legacy rows with a stray `.git` in their slug — though now prevented at write time by `model.NormalizeRepoName()` in `db.UpsertRepo` — used to cause this 404. The staged collector logs `skipping releases endpoint` at INFO and continues. See the troubleshooting guide for the underlying fix.
 
 GitHub traffic (v0.29.118) is read after the releases. The daily clones read (`/traffic/clones`) comes first; unless it was skipped, five more reads follow: `/traffic/views?per=day`, `/traffic/views?per=week`, `/traffic/clones?per=week`, `/traffic/popular/paths` and `/traffic/popular/referrers`. GitHub serves traffic only to a key with push access to the repository (classic token) or with the "Administration" repository permission set to read (fine-grained token):
 
@@ -53,7 +53,7 @@ A successful read is staged as one row (beside the daily clones rows) and writte
 
 The 3 extra goroutines claim parallel slots tracked by an atomic counter. The scheduler's `fillWorkerSlots` pauses new job starts while the total active count (semaphore + parallel slots) exceeds the configured worker limit.
 
-The direct pipeline is simpler -- it writes directly to relational tables with inline contributor resolution. Best for testing or collecting a small number of repos.
+`aveloxis collect` uses the same staged path for one repository at a time, outside the queue. It is best for testing or collecting a small number of repos. See [the comparison](../architecture/staged-pipeline.md#scheduled-and-one-shot-collection).
 
 ---
 
@@ -98,11 +98,11 @@ A forge numbers its users per server, so a GitLab repository is collected over t
 
 The periodic metadata backfill, `aveloxis collect`, `aveloxis backfill-repo-metadata` and `aveloxis heal-collection-gaps` refuse such a repository the same way, with the same reason, each saying what it does: `collect` stores and collects nothing for it, the backfills skip it, and `heal-collection-gaps` skips it with one ERROR line per run, counts it as `skipped_off_instance` (not as a failure, so a run that heals everything else exits 0), and says in `--dry-run` that a real run would skip it. Every process that adds or collects repositories logs, at start, the GitLab instance the guard compares against (`GitLab host guard … gitlab_instance=…`).
 
-To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until 0.30.0's `gitlab.instances`), or remove the repository.
+To collect it over the API, point `gitlab.base_url` at that server's API URL (one GitLab server per deployment until a later release adds `gitlab.instances`), or remove the repository.
 
 ---
 
-## Phase 1: Staging (staged pipeline only)
+## Phase 1: Staging
 
 Raw API responses are written to a JSONB staging table (`aveloxis_ops.staging`). No FK lookups, no contributor resolution. Multiple workers can write concurrently with zero contention on any relational table.
 
@@ -128,11 +128,11 @@ This bundling means that when a PR is processed, all its children can be inserte
 
 ### Batch flushing
 
-Data is flushed to the staging table in batches (default: 1000 rows per batch, configurable via `collection.batch_size`). Each batch is a single `INSERT` with multiple values.
+Data is flushed to the staging table in batches (500 rows per batch, a fixed value). Each batch is sent in one round trip.
 
 ---
 
-## Phase 2: Processing (staged pipeline only)
+## Phase 2: Processing
 
 Staged data is drained in 500-row batches by entity type, in dependency order.
 

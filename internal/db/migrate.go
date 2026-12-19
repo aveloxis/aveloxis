@@ -2985,6 +2985,77 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// the next load's claim moves it on. No index: four rows. The end of
 	// stage 10: it depends on no other step.
 	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_ops.advisory_source_state", "load_generation", "BIGINT NOT NULL DEFAULT 0")
+	// 0.29.337: the reviews that were never reviews. Two kinds, both with a
+	// platform review id of 0:
+	//   - every review of a GitLab repository. GitLab has no review object;
+	//     its approvals were stored as reviews, and an approval has no id,
+	//     so the unique key (pull_request_id, platform_review_id) kept ONE
+	//     per merge request, the last approver collected, with no time.
+	//     They cannot be migrated to pull_request_approvals faithfully; a
+	//     full collection of the repository fills that table.
+	//   - a review with every field empty: a null GraphQL node decoded as a
+	//     zero value before 0.29.334 (43 rows on one production database).
+	// An id-0 review with any content is kept: what it is cannot be told
+	// here. None is written again (the processor stores no review without
+	// a platform id since this release).
+	// A review comment linked to such a row loses the link (it was a link
+	// to "whichever row has id 0", not to its review), a review-body ref to
+	// one is removed, and a mailing-list message linked to one is unlinked.
+	// It must stay ONE statement: two of the three foreign keys are ON
+	// DELETE RESTRICT, which PostgreSQL never defers, and the check passes
+	// only because it runs at the end of the statement, after every arm.
+	// Split in two, the delete fails (23503). The repositories touched are
+	// stamped, so cached API answers follow. Once.
+	// The end of stage 10: it depends on no other step.
+	runOnceStep(ctx, pg, logger, errs,
+		"v0.29.337 remove the reviews stored with platform id 0 that were approvals or empty nodes",
+		`WITH doomed AS (
+		 SELECT v.pr_review_id, v.repo_id
+		   FROM aveloxis_data.pull_request_reviews v
+		   JOIN aveloxis_data.repos r ON r.repo_id = v.repo_id
+		  WHERE v.platform_review_id = 0
+		    AND (r.platform_id = 2
+		         OR (v.cntrb_id IS NULL AND v.submitted_at IS NULL
+		             AND COALESCE(v.node_id, '') = '' AND COALESCE(v.review_state, '') = ''
+		             AND COALESCE(v.review_body, '') = '' AND COALESCE(v.html_url, '') = ''))),
+		 unlinked_comments AS (
+		 UPDATE aveloxis_data.review_comments SET pr_review_id = NULL
+		  WHERE pr_review_id IN (SELECT pr_review_id FROM doomed)),
+		 removed_refs AS (
+		 DELETE FROM aveloxis_data.pull_request_review_message_ref
+		  WHERE pr_review_id IN (SELECT pr_review_id FROM doomed)),
+		 unlinked_mail AS (
+		 UPDATE aveloxis_data.email_message SET linked_pr_review_id = NULL
+		  WHERE linked_pr_review_id IN (SELECT pr_review_id FROM doomed)),
+		 stamped AS (
+		 UPDATE aveloxis_data.repos SET data_changed_at = NOW()
+		  WHERE repo_id IN (SELECT repo_id FROM doomed))
+		 DELETE FROM aveloxis_data.pull_request_reviews
+		  WHERE pr_review_id IN (SELECT pr_review_id FROM doomed)`)
+	// 0.29.337: the step above removed the GitLab reviews that were
+	// approvals; only a full collection reads the approvals (and the issue
+	// and merge request events, stored from this release) of a merge
+	// request that has not changed since the last collection. So every
+	// collected GitLab repository is flagged for one, here, whatever its
+	// queue status: the deploy steps run the migrate with every process
+	// stopped (and a serve that migrates at startup has no worker yet), and
+	// a flag set on a repository that is being collected is cleared when
+	// that collection completes (the job reads the flag when it claims the
+	// repository; CompleteJob clears it on success). That is assumed, not
+	// enforced: a migrate run beside a live serve loses the flag of every
+	// repository that serve has in flight, and the notes say so. A repository never collected gets a full collection
+	// anyway. Once, by the ledger: the predicate matches again as soon as
+	// a collection clears the flag (the v0.27.37 step's lesson). After the
+	// removal it follows, so it depends on that step and on no other.
+	runOnceStep(ctx, pg, logger, errs,
+		"v0.29.337 flag every collected GitLab repository for one full collection",
+		`UPDATE aveloxis_ops.collection_queue q
+		    SET force_full_collect = TRUE
+		   FROM aveloxis_data.repos r
+		  WHERE r.repo_id = q.repo_id
+		    AND r.platform_id = 2
+		    AND q.last_collected IS NOT NULL
+		    AND q.force_full_collect = FALSE`)
 }
 
 // migrateAdvisoryStore runs the advisory store's migrate steps

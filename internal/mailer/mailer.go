@@ -498,9 +498,11 @@ func (m *Mailer) SiteURL() string {
 // verified the email before handing it to us.
 func (m *Mailer) SendWelcome(toEmail, login, provider string) error {
 	subject := "Welcome to Aveloxis"
-	siteURL := m.cfg.SiteURL
-	if siteURL == "" {
-		siteURL = "(your Aveloxis site URL)"
+	// Without mail.site_url there is no address to give, so the line is
+	// left out (0.29.339: it read "Sign in: (your Aveloxis site URL)").
+	signIn := ""
+	if m.cfg.SiteURL != "" {
+		signIn = "Sign in: " + m.cfg.SiteURL + "\n\n"
 	}
 	body := fmt.Sprintf(`Hello %s,
 
@@ -513,10 +515,8 @@ for an administrator to approve the addition before collection starts
 (this site can approve small additions of repositories automatically).
 You'll get an email when an addition is decided.
 
-Sign in: %s
-
-— Aveloxis
-`, sanitizeBodyValue(login), sanitizeBodyValue(provider), siteURL)
+%s— Aveloxis
+`, sanitizeBodyValue(login), sanitizeBodyValue(provider), signIn)
 	return m.Send(toEmail, subject, body)
 }
 

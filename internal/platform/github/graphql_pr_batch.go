@@ -6,6 +6,7 @@ package github
 import (
 	"context"
 	"fmt"
+	"iter"
 	"strconv"
 	"strings"
 	"time"
@@ -50,7 +51,9 @@ const prBatchSize = 10
 // Returns an error classified via platform.ClassifyError so callers in
 // staged.go / refresh_open.go / gap_fill.go apply the right retry/skip
 // semantics (ClassSkip for NOT_FOUND, ClassRateLimit for RATE_LIMITED,
-// etc.).
+// etc.). A response with no repository under it is
+// platform.ErrGraphQLRootUnanswered (ClassFatal, 0.29.334): the batches
+// fetched before it are returned beside the error.
 func (c *Client) FetchPRBatch(ctx context.Context, owner, repo string, numbers []int) ([]StagedPR, error) {
 	if len(numbers) == 0 {
 		return nil, nil
@@ -151,8 +154,8 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 			"pr_number", numbers[0],
 			"rest_error", restErr, "original_graphql_error", err)
 		// Return whatever REST partial we got (may be empty),
-		// bubble the original GraphQL error so Fix A's
-		// outcome plumbing fires force_full_collect.
+		// bubble the original GraphQL error so the job fails (and a
+		// full collection or gap fill arms force_full_collect).
 		return restBatch, err
 	}
 
@@ -171,8 +174,8 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 
 	// If either half irrecoverably failed (sub-batch retry hit size 1
 	// or returned a non-transient class), bubble that error so the
-	// outer loop's force-full-recollect logic still fires for the
-	// repo. We do still return the partial successful results so
+	// job fails for the repo (and a full collection or gap fill arms
+	// its full recollect). We do still return the partial successful results so
 	// Fix B's "stage partials" plumbing can use them.
 	if leftErr != nil {
 		return out, leftErr
@@ -181,6 +184,23 @@ func (c *Client) fetchPRBatchWithSubdivide(ctx context.Context, owner, repo stri
 		return out, rightErr
 	}
 	return out, nil
+}
+
+// restChildren reads one per-item REST child listing to its end; complete
+// is false when it errored part-way, and out then holds the prefix read.
+//
+// The collector's drainChildren does the same with a per-repository failure
+// counter. This package cannot import the collector, and the rescue names
+// its unread parts in one WARN per pull request instead of counting them,
+// so the two stay apart (recorded for L18).
+func restChildren[T any](seq iter.Seq2[T, error]) (out []T, complete bool) {
+	for item, err := range seq {
+		if err != nil {
+			return out, false
+		}
+		out = append(out, item)
+	}
+	return out, true
 }
 
 // fetchPRBatchOneREST is the v0.20.20 (Fix L) REST fallback
@@ -228,65 +248,62 @@ func (c *Client) fetchPRBatchOneREST(ctx context.Context, owner, repo string, nu
 		}
 		envelope := StagedPR{PR: *pr}
 
-		// Children — each iterator is per-PR and bounded.
-		// On per-page error inside an iterator, the loop
-		// breaks (matches the gap-fill REST branch's existing
-		// pattern). Partial children are preferable to losing
-		// the whole rescued PR.
-		for label, lerr := range c.ListPRLabels(ctx, owner, repo, num) {
-			if lerr != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		// Children. A listing that errors part-way is told apart by kind
+		// (0.29.335, the 0.29.334 rule of the collector's drainChildren,
+		// which this function was not swept for): labels, assignees and
+		// reviewers are REPLACED from the staged set by the store, so a
+		// prefix would delete stored rows, and they are staged only from
+		// a complete listing; reviews, commits and files are only added
+		// to, so their prefix is kept, which is still better than losing
+		// the rescued PR.
+		var incomplete []string
+		if labels, ok := restChildren(c.ListPRLabels(ctx, owner, repo, num)); ok {
+			envelope.Labels = labels
+		} else {
+			incomplete = append(incomplete, "labels")
 		}
-		for assignee, aerr := range c.ListPRAssignees(ctx, owner, repo, num) {
-			if aerr != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if assignees, ok := restChildren(c.ListPRAssignees(ctx, owner, repo, num)); ok {
+			envelope.Assignees = assignees
+		} else {
+			incomplete = append(incomplete, "assignees")
 		}
-		for reviewer, rerr := range c.ListPRReviewers(ctx, owner, repo, num) {
-			if rerr != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, reviewer)
+		if reviewers, ok := restChildren(c.ListPRReviewers(ctx, owner, repo, num)); ok {
+			envelope.Reviewers = reviewers
+		} else {
+			incomplete = append(incomplete, "reviewers")
 		}
-		for review, rerr := range c.ListPRReviews(ctx, owner, repo, num) {
-			if rerr != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
+		var ok bool
+		if envelope.Reviews, ok = restChildren(c.ListPRReviews(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "reviews")
 		}
-		for commit, cerr := range c.ListPRCommits(ctx, owner, repo, num) {
-			if cerr != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
+		if envelope.Commits, ok = restChildren(c.ListPRCommits(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "commits")
 		}
-		for file, ferr := range c.ListPRFiles(ctx, owner, repo, num) {
-			if ferr != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
+		if envelope.Files, ok = restChildren(c.ListPRFiles(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "files")
 		}
 		if head, base, merr := c.FetchPRMeta(ctx, owner, repo, num); merr == nil {
 			envelope.MetaHead = head
 			envelope.MetaBase = base
+		} else {
+			incomplete = append(incomplete, "branch data")
 		}
 		if headRepo, baseRepo, rerr := c.FetchPRRepos(ctx, owner, repo, num); rerr == nil {
 			envelope.RepoHead = headRepo
 			envelope.RepoBase = baseRepo
+		} else {
+			incomplete = append(incomplete, "head and base repositories")
 		}
 
-		// Conversation comments — see function docstring for
-		// why this is required in full-GraphQL mode. The
-		// per-page error semantics match the children: break
-		// and keep what we have.
-		for cref, cerr := range c.ListCommentsForPR(ctx, owner, repo, num) {
-			if cerr != nil {
-				break
-			}
-			envelope.Comments = append(envelope.Comments, cref)
+		// Conversation comments — see function docstring for why this is
+		// required in full-GraphQL mode. Only added to, so a prefix is
+		// kept.
+		if envelope.Comments, ok = restChildren(c.ListCommentsForPR(ctx, owner, repo, num)); !ok {
+			incomplete = append(incomplete, "comments")
+		}
+		if len(incomplete) > 0 && ctx.Err() == nil {
+			c.logger.Warn("REST rescue of a pull request: some of its parts could not be read in full — labels, assignees and reviewers among them are left as stored, the others keep what was read",
+				"owner", owner, "repo", repo, "pr_number", num, "incomplete", strings.Join(incomplete, ","))
 		}
 
 		out = append(out, envelope)
@@ -310,17 +327,41 @@ func (c *Client) fetchPRBatchOne(ctx context.Context, owner, repo string, number
 	out := make([]StagedPR, 0, len(numbers))
 	repoData := resp.Repository
 	if repoData == nil {
-		// Whole repository field came back null — unusual, typically means
-		// the repository was deleted mid-collection. Treat as empty batch;
-		// the collector will log and move on.
+		// Not reached for a null repository, a null or absent data, or an
+		// empty data object: the parser returns
+		// platform.ErrGraphQLRootUnanswered for each (0.29.334, 0.30.2).
+		// Reached only for a data object that holds other keys and no
+		// repository key, which no answer to this query has.
 		return out, nil
+	}
+	// A null alias is a deleted pull request only when nothing but the
+	// forge's NOT_FOUND for it names it (aliasLoss). One nulled by any other
+	// error is a pull request this batch lost (0.30.3): the error is
+	// transient, so fetchPRBatchWithSubdivide retries smaller and at size 1
+	// rescues the pull request through REST, whose own 404 is the deleted
+	// case. Judged before any child walk, which the retry would repeat.
+	for i, n := range numbers {
+		alias := fmt.Sprintf("pr%d", i)
+		if raw := repoData[alias]; raw != nil {
+			continue
+		}
+		if e := aliasLoss(resp.pathErrors, alias); e != nil {
+			kind := e.Type
+			if kind == "" {
+				kind = "untyped"
+			}
+			return out, fmt.Errorf("%w: pull request #%d came back null beside a %s error on %v (%s), which is not the forge saying it is gone: %w",
+				platform.ErrPRBatch, n, kind, e.Path, e.Message, platform.ErrTransient)
+		}
 	}
 	for i, n := range numbers {
 		raw, ok := repoData[fmt.Sprintf("pr%d", i)]
 		if !ok || raw == nil {
-			// Alias missing or PR was null (deleted / inaccessible mid-query).
-			// Skip cleanly — the enumerator will catch truly missing items
-			// on its next pass.
+			// Alias missing, or null with no error naming it but the forge's
+			// NOT_FOUND (the loop above returned for any other): the pull
+			// request was deleted between the listing and this query. Skip
+			// it; the enumerator will catch truly missing items on its next
+			// pass.
 			continue
 		}
 		staged := mapPRNodeToStagedPR(raw, n)
@@ -329,15 +370,51 @@ func (c *Client) fetchPRBatchOne(ctx context.Context, owner, repo string, number
 		// it does — a 500-file refactor PR cannot silently become a
 		// 100-file record.
 		if err := c.paginateOversizedChildren(ctx, owner, repo, n, raw, &staged); err != nil {
-			// platform.ErrPRBatch arms force_full (v0.18.24; typed since
-			// v0.29.71): without it a pagination-originated failure
-			// (pytorch shard 41, 2026-09-01) never armed force_full while
-			// its batch-fetch siblings did.
+			// platform.ErrPRBatch is the class the scheduler arms
+			// force_full on (v0.18.24; typed since v0.29.71; a full
+			// collection or gap fill only since 0.29.339): without it a
+			// pagination-originated failure (pytorch shard 41, 2026-09-01)
+			// never armed force_full while its batch-fetch siblings did.
 			return out, fmt.Errorf("%w: paginating children for PR #%d: %w", platform.ErrPRBatch, n, err)
 		}
 		out = append(out, staged)
 	}
 	return out, nil
+}
+
+// aliasLoss returns the per-path error that nulled a batch alias, or nil
+// when the null is a deleted pull request: no error names the alias, or the
+// only ones naming it are the forge's NOT_FOUND on the alias itself
+// (0.30.3). An error names the alias when its path is "repository", alias,
+// and anything below; the alias is compared whole, so pr1 is not pr10.
+// NOT_FOUND counts as deleted only on the alias itself. Below it
+// (["repository","pr1","commits"]) the pull request exists and a child's
+// failure nulled it, which is a loss like any other error. FORBIDDEN on the
+// alias itself is skipped as NOT_FOUND is (round 1, A4): it is the forge's
+// answer about the KEY (a token without pull-request read), and in a pool
+// whose keys have the same permissions the REST rescue's own 403 is a skip
+// too, so treating it as a loss changed no outcome and cost a subdivision
+// cascade plus one REST request per pull request (19 GraphQL and 10 REST for
+// a batch of 10). In a pool of mixed permissions another key might have read
+// it; that case is on the worklist (§17 item 19), to be measured first.
+func aliasLoss(errs []platform.GraphQLPathError, alias string) *platform.GraphQLPathError {
+	for i := range errs {
+		p := errs[i].Path
+		if len(p) < 2 {
+			continue
+		}
+		if root, _ := p[0].(string); root != "repository" {
+			continue
+		}
+		if name, _ := p[1].(string); name != alias {
+			continue
+		}
+		if len(p) == 2 && (errs[i].Type == "NOT_FOUND" || errs[i].Type == "FORBIDDEN") {
+			continue
+		}
+		return &errs[i]
+	}
+	return nil
 }
 
 // buildPRBatchQuery generates the aliased GraphQL query for N PRs.
@@ -463,8 +540,21 @@ const prNodeFragment = `
 // prBatchResponse is the top-level decoded response. The repository field
 // is a map so we can pluck aliases by name (pr0, pr1, ...); null values
 // decode to nil.
+//
+// pathErrors holds the per-path errors the parser tolerated
+// (platform.PathErrorReceiver, 0.30.3): a null alias is told apart from a
+// deleted pull request by them (aliasLoss). It is not part of the answer,
+// and json never decodes it.
 type prBatchResponse struct {
-	Repository map[string]*prBatchPRNode `json:"repository"`
+	Repository map[string]*prBatchPRNode   `json:"repository"`
+	pathErrors []platform.GraphQLPathError `json:"-"`
+}
+
+var _ platform.PathErrorReceiver = (*prBatchResponse)(nil)
+
+// ReceivePathErrors keeps the per-path errors the parser tolerated.
+func (r *prBatchResponse) ReceivePathErrors(errs []platform.GraphQLPathError) {
+	r.pathErrors = errs
 }
 
 type prBatchPRNode struct {
@@ -527,6 +617,25 @@ type prBatchPageInfo struct {
 	EndCursor   string `json:"endCursor"`
 }
 
+// stalled reports a page that cannot be advanced from: it has a next page
+// and its cursor is empty or is sent, the cursor this page was asked with.
+// Every cursor loop calls it before taking EndCursor
+// (TestEveryCursorAdvanceChecksForAStall): an empty cursor restarts the
+// listing at its first page and a repeated one asks for the same page, both
+// without end.
+func (pi prBatchPageInfo) stalled(sent string) error {
+	if !pi.HasNextPage {
+		return nil
+	}
+	if pi.EndCursor == "" {
+		return fmt.Errorf("%w: hasNextPage with an empty endCursor", platform.ErrCursorStalled)
+	}
+	if pi.EndCursor == sent {
+		return fmt.Errorf("%w: hasNextPage with the cursor that was sent", platform.ErrCursorStalled)
+	}
+	return nil
+}
+
 // prBatchLabels deliberately omits databaseId. GitHub's GraphQL Label
 // type exposes only the global node ID — there's no databaseId field
 // (REST returns one, but it's a backwards-compat REST-only artifact).
@@ -535,31 +644,31 @@ type prBatchPageInfo struct {
 // mismatch on aveloxis_data.pull_request_labels.platform_label_id;
 // it's a known parity gap, not a regression.
 type prBatchLabels struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		ID          string `json:"id"`
 		Name        string `json:"name"`
 		Color       string `json:"color"`
 		Description string `json:"description"`
 		IsDefault   bool   `json:"isDefault"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchUserConn struct {
-	Nodes    []prBatchUser   `json:"nodes"`
-	PageInfo prBatchPageInfo `json:"pageInfo"`
+	Nodes    nodes[prBatchUser] `json:"nodes"`
+	PageInfo prBatchPageInfo    `json:"pageInfo"`
 }
 
 type prBatchReviewReqs struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		RequestedReviewer *prBatchUser `json:"requestedReviewer"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchReviews struct {
-	Nodes    []prBatchReviewNode `json:"nodes"`
-	PageInfo prBatchPageInfo     `json:"pageInfo"`
+	Nodes    nodes[prBatchReviewNode] `json:"nodes"`
+	PageInfo prBatchPageInfo          `json:"pageInfo"`
 }
 
 // prBatchReviewNode carries everything we need from a PullRequestReview
@@ -590,7 +699,7 @@ type prBatchReviewNode struct {
 // nodes, identical in shape to Issue.comments. Mapped to MessageWithRef
 // with a PRRef so the staged collector writes to pull_request_message_ref.
 type prBatchComments struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		DatabaseID        int64        `json:"databaseId"`
 		ID                string       `json:"id"`
 		Body              string       `json:"body"`
@@ -599,12 +708,12 @@ type prBatchComments struct {
 		URL               string       `json:"url"`
 		AuthorAssociation string       `json:"authorAssociation"`
 		Author            *prBatchUser `json:"author"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchCommits struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		Commit struct {
 			ID            string    `json:"id"`
 			OID           string    `json:"oid"`
@@ -617,16 +726,16 @@ type prBatchCommits struct {
 				User  *prBatchUser `json:"user"`
 			} `json:"author"`
 		} `json:"commit"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
 type prBatchFiles struct {
-	Nodes []struct {
+	Nodes nodes[struct {
 		Path      string `json:"path"`
 		Additions int    `json:"additions"`
 		Deletions int    `json:"deletions"`
-	} `json:"nodes"`
+	}] `json:"nodes"`
 	PageInfo prBatchPageInfo `json:"pageInfo"`
 }
 
@@ -994,6 +1103,13 @@ func metaOwnerRefFromGraphQL(r *prBatchRepo, owner string) model.UserRef {
 // because (a) the common case is zero oversized connections — a nop; and
 // (b) when it does fire, each follow-up is cheap (~2 points) so the
 // overhead of a separate query is negligible.
+//
+// Every child walk (the seven here and the issue listing's three) returns
+// its items only when it walked every page to hasNextPage false. On any
+// error it returns none: its callers discard them, and a prefix is not the
+// set (L19). It does not prove each page whole: a null element of a page's
+// nodes is dropped (hidden nodes, by design) and a page whose nodes are null
+// beside a per-path error reads as empty (worklist §17 item 16).
 func (c *Client) paginateOversizedChildren(ctx context.Context, owner, repo string, number int, n *prBatchPRNode, staged *StagedPR) error {
 	if n.Commits.PageInfo.HasNextPage {
 		extra, err := c.paginatePRCommits(ctx, owner, repo, number, n.Commits.PageInfo.EndCursor, staged.PR.Origin)
@@ -1047,6 +1163,39 @@ func (c *Client) paginateOversizedChildren(ctx context.Context, owner, repo stri
 	return nil
 }
 
+// nullWalkPage is the error of a child walk whose page came back with a null
+// where the item (pullRequest, issue) or its connection should be, most
+// often beside a per-path error the parser logged and tolerated (0.30.3).
+// Decoded into value structs, that null was zero nodes and no next page, so
+// the walk returned the pages it had read as the whole connection, and for
+// labels, assignees and reviewers the store replaced the stored set with
+// them. It wraps platform.ErrTransient: the PR batch's subdivision then
+// retries smaller and at size 1 rescues the pull request through REST
+// (fetchPRBatchOneREST); the issue listing fails and its window is listed
+// again. The one spelling for all ten walks (SR-17).
+func nullWalkPage(item string, number int, conn string, itemNull bool) error {
+	part := conn
+	if itemNull {
+		part = item
+	}
+	return fmt.Errorf("%w: graphql %s walk of %s #%d: a page came back with %s null, so the pages read are not the whole connection",
+		platform.ErrTransient, conn, item, number, part)
+}
+
+// nullListingPage is nullWalkPage for the repository-wide listings
+// (0.30.3 round 1, A1): a page whose issues or pullRequests connection came
+// back null under an answered repository. Decoded into a value struct it
+// ended the listing there as complete. The same wrap. On the issue half the
+// staged collector stages the pages read and fails the job (the window is
+// listed again), or, with none read, falls back to REST. On the pull request
+// half the error carries ErrPullRequestsNotListed (ListIssuesAndPRs): the
+// pages read are dropped and the pull requests are listed through REST, and
+// the job goes on.
+func nullListingPage(conn string) error {
+	return fmt.Errorf("%w: graphql %s listing: a page came back with repository.%s null, so the pages read are not the listing",
+		platform.ErrTransient, conn, conn)
+}
+
 // paginatePRCommits follows the commits connection cursor until exhausted,
 // accumulating every page into one slice. The returned slice is appended
 // to whatever the initial batch query produced.
@@ -1069,15 +1218,19 @@ func (c *Client) paginatePRCommits(ctx context.Context, owner, repo string, numb
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Commits prBatchCommits `json:"commits"`
+				PullRequest *struct {
+					Commits *prBatchCommits `json:"commits"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, c := range resp.Repository.PullRequest.Commits.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Commits == nil {
+			return nil, nullWalkPage("pullRequest", number, "commits", pr == nil)
+		}
+		for _, c := range pr.Commits.Nodes {
 			cm := model.PullRequestCommit{
 				SHA:         c.Commit.OID,
 				NodeID:      c.Commit.ID,
@@ -1097,9 +1250,12 @@ func (c *Client) paginatePRCommits(ctx context.Context, owner, repo string, numb
 			}
 			out = append(out, cm)
 		}
-		pi := resp.Repository.PullRequest.Commits.PageInfo
+		pi := pr.Commits.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1121,15 +1277,19 @@ func (c *Client) paginatePRFiles(ctx context.Context, owner, repo string, number
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Files prBatchFiles `json:"files"`
+				PullRequest *struct {
+					Files *prBatchFiles `json:"files"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, f := range resp.Repository.PullRequest.Files.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Files == nil {
+			return nil, nullWalkPage("pullRequest", number, "files", pr == nil)
+		}
+		for _, f := range pr.Files.Nodes {
 			out = append(out, model.PullRequestFile{
 				Path:      f.Path,
 				Additions: f.Additions,
@@ -1137,9 +1297,12 @@ func (c *Client) paginatePRFiles(ctx context.Context, owner, repo string, number
 				Origin:    origin,
 			})
 		}
-		pi := resp.Repository.PullRequest.Files.PageInfo
+		pi := pr.Files.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1165,15 +1328,19 @@ func (c *Client) paginatePRReviews(ctx context.Context, owner, repo string, numb
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Reviews prBatchReviews `json:"reviews"`
+				PullRequest *struct {
+					Reviews *prBatchReviews `json:"reviews"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, rv := range resp.Repository.PullRequest.Reviews.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Reviews == nil {
+			return nil, nullWalkPage("pullRequest", number, "reviews", pr == nil)
+		}
+		for _, rv := range pr.Reviews.Nodes {
 			r := model.PullRequestReview{
 				PlatformID:        model.PlatformGitHub, // FK to platforms — see mapPRNodeToStagedPR for why required
 				PlatformReviewID:  rv.DatabaseID,
@@ -1193,9 +1360,12 @@ func (c *Client) paginatePRReviews(ctx context.Context, owner, repo string, numb
 			}
 			out = append(out, r)
 		}
-		pi := resp.Repository.PullRequest.Reviews.PageInfo
+		pi := pr.Reviews.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1217,15 +1387,19 @@ func (c *Client) paginatePRLabels(ctx context.Context, owner, repo string, numbe
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Labels prBatchLabels `json:"labels"`
+				PullRequest *struct {
+					Labels *prBatchLabels `json:"labels"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, l := range resp.Repository.PullRequest.Labels.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Labels == nil {
+			return nil, nullWalkPage("pullRequest", number, "labels", pr == nil)
+		}
+		for _, l := range pr.Labels.Nodes {
 			// PlatformID stays 0 — see prBatchLabels comment.
 			out = append(out, model.PullRequestLabel{
 				NodeID:      l.ID,
@@ -1236,9 +1410,12 @@ func (c *Client) paginatePRLabels(ctx context.Context, owner, repo string, numbe
 				Origin:      origin,
 			})
 		}
-		pi := resp.Repository.PullRequest.Labels.PageInfo
+		pi := pr.Labels.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1260,24 +1437,31 @@ func (c *Client) paginatePRAssignees(ctx context.Context, owner, repo string, nu
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Assignees prBatchUserConn `json:"assignees"`
+				PullRequest *struct {
+					Assignees *prBatchUserConn `json:"assignees"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, a := range resp.Repository.PullRequest.Assignees.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Assignees == nil {
+			return nil, nullWalkPage("pullRequest", number, "assignees", pr == nil)
+		}
+		for _, a := range pr.Assignees.Nodes {
 			out = append(out, model.PullRequestAssignee{
 				PlatformSrcID: a.DatabaseID,
 				UserRef:       userRefFromGraphQL(&a),
 				Origin:        origin,
 			})
 		}
-		pi := resp.Repository.PullRequest.Assignees.PageInfo
+		pi := pr.Assignees.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1299,15 +1483,19 @@ func (c *Client) paginatePRReviewers(ctx context.Context, owner, repo string, nu
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					ReviewRequests prBatchReviewReqs `json:"reviewRequests"`
+				PullRequest *struct {
+					ReviewRequests *prBatchReviewReqs `json:"reviewRequests"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, r := range resp.Repository.PullRequest.ReviewRequests.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.ReviewRequests == nil {
+			return nil, nullWalkPage("pullRequest", number, "reviewRequests", pr == nil)
+		}
+		for _, r := range pr.ReviewRequests.Nodes {
 			if r.RequestedReviewer == nil {
 				continue
 			}
@@ -1321,9 +1509,12 @@ func (c *Client) paginatePRReviewers(ctx context.Context, owner, repo string, nu
 				Origin:  origin,
 			})
 		}
-		pi := resp.Repository.PullRequest.ReviewRequests.PageInfo
+		pi := pr.ReviewRequests.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}
@@ -1352,15 +1543,19 @@ func (c *Client) paginatePRComments(ctx context.Context, owner, repo string, num
 		vars := map[string]any{"owner": owner, "repo": repo, "number": number, "after": cursor}
 		var resp struct {
 			Repository struct {
-				PullRequest struct {
-					Comments prBatchComments `json:"comments"`
+				PullRequest *struct {
+					Comments *prBatchComments `json:"comments"`
 				} `json:"pullRequest"`
 			} `json:"repository"`
 		}
 		if err := c.http.GraphQL(ctx, query, vars, &resp); err != nil {
-			return out, err
+			return nil, err
 		}
-		for _, cm := range resp.Repository.PullRequest.Comments.Nodes {
+		pr := resp.Repository.PullRequest
+		if pr == nil || pr.Comments == nil {
+			return nil, nullWalkPage("pullRequest", number, "comments", pr == nil)
+		}
+		for _, cm := range pr.Comments.Nodes {
 			msg := model.Message{
 				PlatformMsgID: cm.DatabaseID,
 				PlatformID:    model.PlatformGitHub,
@@ -1381,9 +1576,12 @@ func (c *Client) paginatePRComments(ctx context.Context, owner, repo string, num
 				},
 			})
 		}
-		pi := resp.Repository.PullRequest.Comments.PageInfo
+		pi := pr.Comments.PageInfo
 		if !pi.HasNextPage {
 			return out, nil
+		}
+		if err := pi.stalled(cursor); err != nil {
+			return nil, err
 		}
 		cursor = pi.EndCursor
 	}

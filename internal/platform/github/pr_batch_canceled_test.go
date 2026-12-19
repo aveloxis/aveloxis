@@ -34,7 +34,7 @@ func TestFetchPRBatchCancellationBubblesWithoutFightingShutdown(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		serverHits.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"data":{"repository":null}}`))
+		w.Write([]byte(`{"data":{"repository":{}}}`))
 	}))
 	defer server.Close()
 

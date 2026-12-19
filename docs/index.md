@@ -1,10 +1,10 @@
 # Aveloxis Documentation
 
-Aveloxis is a high-performance open source community health data collection platform written in Go. It collects data from GitHub and GitLab with equal completeness, storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as a companion to (and eventual replacement for) the [Augur](https://github.com/augurlabs/augur) collection pipeline.
+Aveloxis is a high-performance open source community health data collection platform written in Go. It collects data from GitHub and GitLab, with parity wherever the forge APIs allow, storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as a companion to (and eventual replacement for) the [Augur](https://github.com/augurlabs/augur) collection pipeline.
 
 ## Key Features
 
-- **Full GitHub + GitLab parity** — same data types collected from both platforms, including MR discussion review comments
+- **GitHub + GitLab parity where the forge APIs allow** — the same data types are collected from both platforms, including MR discussion review comments. The known gaps are listed in [GitHub vs GitLab data gaps](architecture/platform-layer.md#github-vs-gitlab-data-gaps)
 - **Staged collection pipeline** — JSONB staging decouples API speed from DB write contention at 400K+ repos
 - **Postgres-backed queue** — no Redis, RabbitMQ, or Celery. Multiple instances share the same queue via `SKIP LOCKED`
 - **Git commit analysis** — bare clones + `git log --numstat` for per-file commit data, parent tracking, and Facade aggregates
@@ -18,7 +18,7 @@ Aveloxis is a high-performance open source community health data collection plat
 - **Mailing-list ingestion** — Apache Pony Mail + lore public-inbox archives, email as a first-class entity
 - **Distribution tracking** — "where is this repo published?" across deps.dev, ecosyste.ms, release assets, and GitHub Packages
 - **Public showcase** — static, SEO-indexable collection + repo snapshot pages (`aveloxis generate-showcase`)
-- **Dead repo sidelining** — permanently archives 404'd repos while preserving data
+- **Dead repo sidelining** — archives 404'd repos while preserving data, and re-checks each one every `collection.gone_repo_recheck_days`
 - **Deterministic contributor IDs** — Augur-compatible GithubUUID scheme
 
 ```{toctree}
@@ -86,6 +86,7 @@ architecture/db-package
 :caption: Contributing
 
 contributing/README
+contributing/one-issue-walkthrough
 contributing/development-setup
 contributing/code-conventions
 contributing/testing

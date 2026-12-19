@@ -618,7 +618,15 @@ func (s *Server) handleRepoSearch(w http.ResponseWriter, r *http.Request) {
 	// v0.27.4: annotate star state when the caller presented a Bearer
 	// identity, so the GUI renders the correct toggle on search rows.
 	if info, ok := callerIdentity(w, r); ok {
-		if starred, serr := s.store.GetUserStarredRepoIDs(r.Context(), info.UserID); serr == nil {
+		starred, serr := s.store.GetUserStarredRepoIDs(r.Context(), info.UserID)
+		if serr != nil {
+			// 0.29.335: the rows are still answered, without their stars,
+			// and the failure is said (it was dropped).
+			httpserver.LogFailure(r.Context(), s.logger, slog.LevelWarn, serr,
+				"repository search: the caller's stars could not be read — results are shown without them",
+				"user_id", info.UserID, "error", serr)
+		}
+		if serr == nil {
 			for i := range repos {
 				repos[i].Starred = starred[repos[i].ID]
 			}

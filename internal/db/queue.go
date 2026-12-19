@@ -69,20 +69,42 @@ func (s *PostgresStore) EnqueueRepo(ctx context.Context, repoID int64, priority 
 // and a store failure as the 500 it is (worklist follow-up 12).
 var ErrRepoNotInQueue = errors.New("repo not found in queue")
 
+// ErrRepoCollecting is PrioritizeRepo's answer for a repository whose queue
+// row a worker holds (status 'collecting'): nothing was changed.
+var ErrRepoCollecting = errors.New("repo's queue row is held by a worker (status collecting)")
+
 // PrioritizeRepo pushes a repo to priority 0 (top of queue) and makes it
 // immediately due. This is the "push to top of stack" operation.
+//
+// A row whose status is 'collecting' is left exactly as it is (0.29.335,
+// EnqueueRepo's rule): setting it back to 'queued' with no lock let a
+// second worker claim the repository while the first still wrote. Its
+// priority is not raised either: CompleteJob sets the priority and the due
+// time when that job ends, so a raise would be erased and saying it was
+// made would be untrue. ErrRepoCollecting tells the caller, who prioritizes
+// again once the collection has finished. A row held by a worker that died
+// stays 'collecting' until RecoverStaleLocks releases it.
 func (s *PostgresStore) PrioritizeRepo(ctx context.Context, repoID int64) error {
 	return s.withRetry(ctx, func(ctx context.Context) error {
-		tag, err := s.pool.Exec(ctx, `
+		var collecting bool
+		err := s.pool.QueryRow(ctx, `
 			UPDATE aveloxis_ops.collection_queue
-			SET priority = 0, due_at = NOW(), status = 'queued',
-				locked_by = NULL, locked_at = NULL, updated_at = NOW()
-			WHERE repo_id = $1`, repoID)
+			SET priority = CASE WHEN status = 'collecting' THEN priority ELSE 0 END,
+				due_at = CASE WHEN status = 'collecting' THEN due_at ELSE NOW() END,
+				locked_by = CASE WHEN status = 'collecting' THEN locked_by ELSE NULL END,
+				locked_at = CASE WHEN status = 'collecting' THEN locked_at ELSE NULL END,
+				updated_at = CASE WHEN status = 'collecting' THEN updated_at ELSE NOW() END,
+				status = CASE WHEN status = 'collecting' THEN status ELSE 'queued' END
+			WHERE repo_id = $1
+			RETURNING status = 'collecting'`, repoID).Scan(&collecting)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRepoNotInQueue
+		}
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
-			return ErrRepoNotInQueue
+		if collecting {
+			return ErrRepoCollecting
 		}
 		return nil
 	})
@@ -136,9 +158,11 @@ func (s *PostgresStore) DequeueNext(ctx context.Context, workerID string, exclud
 // Successful completions clear the force_full_collect flag so a repo that
 // was previously auto/manually flagged returns to normal incremental
 // collection after a good pass. Failed completions leave the flag as-is
-// — the scheduler decides separately, with errors.Is(err,
-// platform.ErrPRBatch) on the recorded error, whether to set it via
-// SetForceFullCollect.
+// — the scheduler decides separately whether to set it via
+// SetForceFullCollect (buildOutcome: a pull request batch error in a full
+// collection or in gap fill, and the GitLab host guard). A job that
+// succeeded "with losses" (rows collected and not written, recorded in
+// last_error) and a skipped job both count as a success here and clear it.
 // v0.27.139 — last_collected semantics (the blind-window fix):
 //   - startedAt is the JOB START time; on a successful pass
 //     last_collected = startedAt (NOT completion NOW()). determineSince
@@ -151,7 +175,7 @@ func (s *PostgresStore) DequeueNext(ctx context.Context, workerID string, exclud
 //     convert the next round to incremental over data it never
 //     collected (the podman-desktop cohort-A class: five failed first
 //     rounds stamped last_collected and stranded pre-existing history).
-//     due_at, attempts, and last_error still advance for retry pacing.
+//     due_at and last_error are still written for retry pacing.
 //
 // archivedStretchCaseSQL — v0.28.1 (A7): the ONE spelling (SR-17) of
 // the archived-repo cadence stretch, shared by BOTH due_at writers

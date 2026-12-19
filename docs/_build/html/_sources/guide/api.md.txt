@@ -8,6 +8,12 @@ aveloxis api            # listens on api.addr, 127.0.0.1:8383 by default; --addr
 
 The API runs as a separate process alongside `aveloxis serve` (collection) and `aveloxis web` (GUI). All three share the same PostgreSQL database. It refuses to start until `aveloxis migrate` has brought the schema to its own version.
 
+## Changes for API clients in 0.29.337
+
+- **GitLab repositories only; no field is added or removed.** A merge request approval that still stands counts as a review: the approver is in the contributor lists of a window (and so in its affiliation and coverage counts), the approval is in the `reviews` count of the top contributors, and it is an action in the retention series. Before, GitLab approvals were stored as reviews that kept one approver per merge request.
+- **GitLab issue and merge request events are stored for the first time** (opened, closed, merged, approved). Every answer that reads them changes for a GitLab repository once it is collected again: the contributors of a window (`/contributions/identities`) and the affiliation and coverage counts built on the same set (`/contributions/affiliations`, `/contributions/coverage`), the `contributors` metric series, and the `issues-active` route, whose series was empty for every GitLab repository.
+- **Until a GitLab repository has had a full collection after the upgrade, it shows no reviews**: the migrate removes the old rows, and the next full collection reads the approvals.
+
 ## Changes for API clients in 0.29.306
 
 - **`coverage.lockfiles_unread.lockfiles`**, a new key, always sent: the lockfiles that were too large to read, each with `path`, `size_bytes` (its length; `null` when the reader did not know it, for a file that grew while it was read) and `limit_bytes` (the largest lockfile of that format the reader's memory then allowed). It is a list only for the reason `lockfiles_too_large`, and only when the coverage record says which lockfiles those were: it is `null` under every other reason, and for a repository whose last analysis ran on an older release, until its next analysis. `null` means not known, never "none".
@@ -1097,6 +1103,7 @@ scheduler sweep on the breadth cooldown cadence.
 | Issue event (label / assignment / reference) | `aveloxis_data.issue_events` | `created_at` |
 | PR opened | `aveloxis_data.pull_requests` (`author_id`) | `created_at` |
 | PR review submitted | `aveloxis_data.pull_request_reviews` | `submitted_at` |
+| Merge request approved (GitLab, where approving is its own act and not a review; approvals that still stand) | `aveloxis_data.pull_request_approvals` | `approved_at` |
 | PR event | `aveloxis_data.pull_request_events` | `created_at` |
 | Any message (issue comment, PR conversation comment, inline review comment body) | `aveloxis_data.messages` | `msg_timestamp` |
 
@@ -1223,7 +1230,8 @@ The answer echoes the window and the limit and ranks the contributors with their
 
 What counts, per column: `commits` = DISTINCT commit hashes authored
 (windowed on the commit's author timestamp); `issues` = issues opened;
-`prs` = pull requests opened; `reviews` = PR reviews submitted;
+`prs` = pull requests opened; `reviews` = PR reviews submitted, and on
+GitLab the merge request approvals that still stand;
 `comments` = unified messages (issue comments + PR conversation +
 inline review comments). `total` is the sum and the ranking key.
 
@@ -2354,10 +2362,13 @@ Admin-only:
   otherwise.
 - `POST /api/v1/admin/monitor/queue/{repoID}/prioritize` — the SPA
   monitor's "Boost" button (v0.27.14). Pushes the repo to priority 0,
-  makes it immediately due, and resets its status to `queued` — the
+  makes it immediately due, and sets its status to `queued` — the
   exact same `PrioritizeRepo` store call the legacy :5555 monitor's
   `/api/prioritize/{repoID}` makes. 404 when the repo has no queue
-  row; 400 for a non-numeric id. Returns `{ok: true, repo_id}`.
+  row; 400 for a non-numeric id; 409 with the text `repository already collecting data` when a
+  worker holds the row (status `collecting`): nothing is changed then, and the request is
+  made again when that collection has finished (since 0.29.335).
+  Returns `{ok: true, repo_id}`.
 
 ## Collections (v0.27.63)
 

@@ -87,6 +87,7 @@ var frozenCollectionKeys = []string{
 	"github_max_inflight",
 	"github_max_inflight_per_key",
 	"github_budget_foreground_reserve_pct",
+	"gitlab_max_requests_per_hour", // 0.29.338 (deliberate addition)
 	// v0.29.7: the gone-repo recheck cadence + off switch.
 	"gone_repo_recheck_days", "gone_repo_recheck_disabled",
 	"scancode_timeout_cap_strikes",

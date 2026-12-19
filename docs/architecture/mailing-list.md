@@ -198,15 +198,23 @@ rather than guessed. Historical rows are repaired by
 ## 10. Operator CLI
 
 ```bash
-aveloxis load-foundation-core-repos      # one core repo per project (was: import-foundations)
-aveloxis load-foundation-orgs --yes      # track the foundation's GitHub org(s) for repo discovery
-aveloxis load-apache-lists               # register per-PMC dev@/users@ lists via enumeration
-aveloxis register-mailing-list \         # register one list (any system, e.g. the kernel)
+# One core repo per project. This command was named import-foundations.
+aveloxis load-foundation-core-repos
+# Track the GitHub orgs of each foundation for repo discovery.
+aveloxis load-foundation-orgs --yes
+# Register the per-PMC dev and users lists by enumeration.
+aveloxis load-apache-lists
+# Register one list, on any system. This example is a kernel list.
+aveloxis register-mailing-list \
     --system lore_public_inbox --list linux-pci@vger.kernel.org --repo https://github.com/torvalds/linux
-aveloxis backfill-issue-external-keys    # populate issues.external_key from [KEY-N] title prefixes (conflict-safe)
-aveloxis backfill-mailing-list-projection # project existing issue_event mail → issues, in place (Phase 5)
-aveloxis mailing-list-stats              # coverage rollup (+ missed-LINK shadow guard)
-aveloxis verify-mailing-list [--strict]  # Phase 4 branch-coverage harness (§12)
+# Populate issues.external_key from KEY-N title prefixes. Conflict-safe.
+aveloxis backfill-issue-external-keys
+# Project existing issue_event mail onto issues, in place. Phase 5.
+aveloxis backfill-mailing-list-projection
+# Coverage rollup, with the missed-LINK shadow guard.
+aveloxis mailing-list-stats
+# Phase 4 branch-coverage harness, section 12. The --strict flag is optional.
+aveloxis verify-mailing-list --strict
 ```
 
 See [`docs/guide/commands.md`](../guide/commands.md) for full flag references. The REST rollup is `GET /api/v1/mailing-list/stats` ([`docs/guide/api.md`](../guide/api.md)).

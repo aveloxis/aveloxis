@@ -145,9 +145,22 @@ var ErrNoKeys = errors.New("no API keys configured")
 // a 422 apart decides with errors.Is rather than on the text (v0.29.70).
 var ErrUnprocessableEntity = errors.New("unprocessable entity")
 
+// ErrIncompleteChildSet marks a per-item child list (a merge request's
+// approvers) that came back with a member the reader could not identify
+// (0.30.3). The list is not the set: replacing the stored set with the
+// members that were readable would remove the unreadable one's stored row,
+// and an unidentifiable member is no evidence that anyone withdrew. The
+// caller withholds the replacement (the stored set stays) and goes on; the
+// reader logs one WARN. Callers decide on it with errors.Is before any
+// class check: it is neither a skip (no answer about the item) nor a
+// failure that should fail the batch on every cycle.
+var ErrIncompleteChildSet = errors.New("a child list named a member that could not be identified")
+
 // ErrPRBatch marks a failed GraphQL pull-request batch — the fetch or its
-// child pagination — which leaves PR child data incomplete, so the job arms
-// force_full (v0.18.24). The scheduler decides with errors.Is on the error
+// child pagination — which leaves PR child data incomplete. The job fails,
+// and a full collection or gap fill arms force_full (v0.18.24); an
+// incremental job's held window covers it (0.29.339, the scheduler's
+// prBatchErrorNeedsFullWalk). The scheduler decides with errors.Is on the error
 // it records; before v0.29.71 it searched the error TEXT for this message,
 // the error-text class the ratchet cannot see across a function boundary.
 // Its message keeps the recorded last_error text unchanged.

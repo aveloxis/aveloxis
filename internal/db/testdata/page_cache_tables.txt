@@ -51,6 +51,7 @@ pull_requests
 messages
 issue_events
 pull_request_events
+pull_request_approvals
 pull_request_reviews
 issue_message_ref
 pull_request_message_ref

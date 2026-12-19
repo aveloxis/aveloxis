@@ -32,7 +32,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
 )
@@ -69,6 +68,12 @@ func (circuitOpenError) Class() platform.ErrorClass {
 // v0.25.0.
 var ErrCircuitOpen error = circuitOpenError{}
 
+// defaultUserAgent is sent when the caller passes none. It carries no
+// version on purpose: the version lives in internal/db, above this package,
+// and the scheduler's wiring passes "aveloxis/<tool_version>" (or the
+// operator's collection.distribution_tracking_user_agent).
+const defaultUserAgent = "aveloxis"
+
 const (
 	defaultBaseURL = "https://packages.ecosyste.ms"
 	defaultTimeout = 30 * time.Second
@@ -103,7 +108,9 @@ type Options struct {
 	// BaseURL overrides the default https://packages.ecosyste.ms for tests.
 	BaseURL string
 
-	// UserAgent overrides "aveloxis/<tool_version>".
+	// UserAgent is the User-Agent header: the scheduler passes
+	// "aveloxis/<tool_version>" or the operator's own string; empty sends
+	// the versionless defaultUserAgent.
 	UserAgent string
 
 	// PoliteEmail, when non-empty, is sent in the `From:` header so
@@ -157,7 +164,7 @@ func New(opts Options) *Client {
 	}
 	c.baseURL = strings.TrimRight(c.baseURL, "/")
 	if c.userAgent == "" {
-		c.userAgent = "aveloxis/" + db.ToolVersion
+		c.userAgent = defaultUserAgent
 	}
 	if c.http == nil {
 		c.http = &http.Client{Timeout: defaultTimeout}

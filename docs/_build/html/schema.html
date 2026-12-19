@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=f79b526b"></script>
+      <script src="_static/documentation_options.js?v=9012d71d"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -212,6 +212,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="guide/commands.html#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/commands.html#id4">Examples</a></li>
 </ul>
@@ -355,6 +356,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -490,13 +492,13 @@
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -751,6 +753,9 @@
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -833,7 +838,7 @@
 <li class="toctree-l1"><a class="reference internal" href="architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -896,7 +901,7 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1361,6 +1366,21 @@
 <li class="toctree-l2"><a class="reference internal" href="contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1481,6 +1501,7 @@
 <li class="toctree-l2"><a class="reference internal" href="contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1667,6 +1688,7 @@
 <li class="toctree-l4"><a class="reference internal" href="#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#pull-request-meta">pull_request_meta</a></li>
@@ -3456,7 +3478,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code></p></td>
 <td><p>UUID (FK -&gt; contributors)</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/issues</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>The contributor who triggered the event.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">platform_id</span></code></p></td>
@@ -3466,7 +3488,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">platform_event_id</span></code></p></td>
 <td><p>BIGINT NOT NULL</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/issues</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>Platform’s numeric event ID.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">node_id</span></code></p></td>
@@ -3476,7 +3498,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">action</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/issues</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>Event type (e.g., <code class="docutils literal notranslate"><span class="pre">&quot;closed&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;labeled&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;assigned&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">action_commit_hash</span></code></p></td>
@@ -3486,7 +3508,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/issues</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>When the event occurred.</p></td>
 </tr>
 <tr class="row-even"><td><p></p></td>
@@ -3795,6 +3817,68 @@ preserved (SR-6). See the identity chapter in
 <p><strong>Unique constraint:</strong> <code class="docutils literal notranslate"><span class="pre">(pull_request_id,</span> <span class="pre">platform_assignee_id)</span></code></p>
 </section>
 <hr class="docutils" />
+<section id="pull-request-approvals">
+<h4>pull_request_approvals<a class="headerlink" href="#pull-request-approvals" title="Link to this heading"></a></h4>
+<p>Approvals of a merge request, on a forge where approving is its own act and not a review (since 0.29.337). GitLab’s approvals are stored here; GitHub’s approvals are reviews and stay in <code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code>. A current approval has <code class="docutils literal notranslate"><span class="pre">revoked_at</span></code> NULL. Each collection replaces a merge request’s current approvals with the forge’s answer, and only when that answer was read in full.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Column</p></th>
+<th class="head"><p>Type</p></th>
+<th class="head"><p>Source</p></th>
+<th class="head"><p>Description</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pr_approval_id</span></code></p></td>
+<td><p>BIGSERIAL (PK)</p></td>
+<td><p>Auto-generated</p></td>
+<td><p>Primary key.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pull_request_id</span></code></p></td>
+<td><p>BIGINT NOT NULL (FK -&gt; pull_requests)</p></td>
+<td><p>Computed</p></td>
+<td><p>The merge request.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>BIGINT NOT NULL (FK -&gt; repos)</p></td>
+<td><p>Computed</p></td>
+<td><p>Repository.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code></p></td>
+<td><p>UUID (FK -&gt; contributors)</p></td>
+<td><p>Computed from the approver’s forge user id</p></td>
+<td><p>The approver. Set as the row is written: the contributor the collection resolved, else the one the forge identity of that user id names (<code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code>), else the one the row already had for that approver. NULL while none of the three knows the approver; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">backfill-identities</span></code> fills it once an identity exists.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">platform_id</span></code></p></td>
+<td><p>SMALLINT NOT NULL (FK -&gt; platforms)</p></td>
+<td><p>Computed</p></td>
+<td><p>The forge.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">approver_platform_user_id</span></code></p></td>
+<td><p>BIGINT NOT NULL</p></td>
+<td><p>GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/approvals</span></code> (<code class="docutils literal notranslate"><span class="pre">approved_by[].user.id</span></code>)</p></td>
+<td><p>The approver’s numeric user id on the forge.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">approved_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/approvals</span></code> (<code class="docutils literal notranslate"><span class="pre">approved_by[].approved_at</span></code>)</p></td>
+<td><p>When the approval was given; NULL when the forge gives no time.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">revoked_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p>Not written yet</p></td>
+<td><p>NULL for a current approval. Reserved for keeping withdrawn approvals as history.</p></td>
+</tr>
+<tr class="row-even"><td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p><em>Standard metadata columns</em></p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Unique constraint:</strong> <code class="docutils literal notranslate"><span class="pre">(pull_request_id,</span> <span class="pre">approver_platform_user_id,</span> <span class="pre">approved_at)</span></code></p>
+</section>
+<hr class="docutils" />
 <section id="pull-request-reviewers">
 <h4>pull_request_reviewers<a class="headerlink" href="#pull-request-reviewers" title="Link to this heading"></a></h4>
 <p>Requested reviewers on a pull request.</p>
@@ -3824,12 +3908,12 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code></p></td>
 <td><p>UUID (FK -&gt; contributors)</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/approvals</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls</span></code>, GitLab: the merge request’s own <code class="docutils literal notranslate"><span class="pre">reviewers</span></code></p></td>
 <td><p>The reviewer.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">platform_reviewer_id</span></code></p></td>
 <td><p>BIGINT</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/approvals</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls</span></code>, GitLab: the merge request’s own <code class="docutils literal notranslate"><span class="pre">reviewers</span></code></p></td>
 <td><p>Platform’s reviewer ID.</p></td>
 </tr>
 <tr class="row-odd"><td><p></p></td>
@@ -3844,7 +3928,7 @@ preserved (SR-6). See the identity chapter in
 <hr class="docutils" />
 <section id="pull-request-reviews">
 <h4>pull_request_reviews<a class="headerlink" href="#pull-request-reviews" title="Link to this heading"></a></h4>
-<p>Submitted reviews on a pull request (approved, changes requested, commented).</p>
+<p>Submitted reviews on a pull request (approved, changes requested, commented). GitHub only: GitLab has no review object, and its approvals are stored in <code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code> (since 0.29.337).</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Column</p></th>
@@ -3871,7 +3955,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code></p></td>
 <td><p>UUID (FK -&gt; contributors)</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/notes</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code></p></td>
 <td><p>The reviewer.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">platform_id</span></code></p></td>
@@ -3881,7 +3965,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">platform_review_id</span></code></p></td>
 <td><p>BIGINT NOT NULL</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/notes</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code></p></td>
 <td><p>Platform’s review ID.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">node_id</span></code></p></td>
@@ -3891,17 +3975,17 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">review_state</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/notes</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code></p></td>
 <td><p>State: <code class="docutils literal notranslate"><span class="pre">&quot;APPROVED&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;CHANGES_REQUESTED&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;COMMENTED&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;DISMISSED&quot;</span></code>.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">review_body</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/notes</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code></p></td>
 <td><p>Review body text.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">submitted_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/merge_requests/{n}/notes</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/pulls/{n}/reviews</span></code></p></td>
 <td><p>When the review was submitted.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">author_association</span></code></p></td>
@@ -4139,7 +4223,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code></p></td>
 <td><p>UUID (FK -&gt; contributors)</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/merge_requests</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>Contributor who triggered the event.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">platform_id</span></code></p></td>
@@ -4149,7 +4233,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">platform_event_id</span></code></p></td>
 <td><p>BIGINT NOT NULL</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/merge_requests</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>Platform’s event ID.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">node_id</span></code></p></td>
@@ -4159,7 +4243,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">action</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/merge_requests</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>Event type (e.g., <code class="docutils literal notranslate"><span class="pre">&quot;merged&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;closed&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;review_requested&quot;</span></code>).</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">action_commit_hash</span></code></p></td>
@@ -4169,7 +4253,7 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
 <td><p>TIMESTAMPTZ</p></td>
-<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/merge_requests</span></code></p></td>
+<td><p>GitHub REST: <code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>, GitLab: <code class="docutils literal notranslate"><span class="pre">/projects/{id}/events</span></code></p></td>
 <td><p>When the event occurred.</p></td>
 </tr>
 <tr class="row-even"><td><p></p></td>

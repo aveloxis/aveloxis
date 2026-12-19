@@ -30,10 +30,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
 )
+
+// defaultUserAgent is sent when the caller passes none. It carries no
+// version on purpose: the version lives in internal/db, above this package,
+// and the scheduler's wiring passes "aveloxis/<tool_version>" (or the
+// operator's collection.distribution_tracking_user_agent).
+const defaultUserAgent = "aveloxis"
 
 // defaultBaseURL is the public deps.dev v3 endpoint.
 const defaultBaseURL = "https://api.deps.dev"
@@ -47,8 +52,10 @@ type Options struct {
 	// BaseURL overrides the default https://api.deps.dev for tests.
 	BaseURL string
 
-	// UserAgent overrides the default "aveloxis/<tool_version>". Operators
-	// may want a more identifying string when traffic shares an egress IP.
+	// UserAgent is the User-Agent header. The scheduler passes
+	// "aveloxis/<tool_version>" or the operator's own string (a more
+	// identifying one helps when traffic shares an egress IP); empty
+	// sends the versionless defaultUserAgent.
 	UserAgent string
 
 	// HTTPClient lets callers inject a custom *http.Client (e.g. one with
@@ -77,7 +84,7 @@ func New(opts Options) *Client {
 	}
 	c.baseURL = strings.TrimRight(c.baseURL, "/")
 	if c.userAgent == "" {
-		c.userAgent = "aveloxis/" + db.ToolVersion
+		c.userAgent = defaultUserAgent
 	}
 	if c.http == nil {
 		c.http = &http.Client{Timeout: defaultTimeout}

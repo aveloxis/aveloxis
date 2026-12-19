@@ -4,9 +4,16 @@
 package collector
 
 import (
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/platform"
 )
 
 // TestStagedCollectorTreatsNotFoundAndForbiddenAsNonFatal — source-level
@@ -92,29 +99,24 @@ func TestStagedCollectorTreatsNotFoundAndForbiddenAsNonFatal(t *testing.T) {
 	}
 }
 
-// TestHTTPClient403WrapsErrForbidden — pins the 403 branch in httpclient.go
-// to wrap ErrForbidden so callers can distinguish "private repo / bad scope"
-// from rate-limit and auth-failure cases.
+// TestHTTPClient403WrapsErrForbidden — a 403 that is no rate limit wraps
+// ErrForbidden, so callers can tell "private repo / bad scope / a key the
+// forge refuses" from rate-limit and auth-failure cases. Asserted on the
+// client's answer (0.30.3): it was a source pin on the error text's distance
+// from the sentinel, which naming the key in the message moved.
 func TestHTTPClient403WrapsErrForbidden(t *testing.T) {
-	src, err := os.ReadFile("../platform/httpclient.go")
-	if err != nil {
-		t.Fatal(err)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"message":"Resource not accessible by integration"}`)
+	}))
+	t.Cleanup(srv.Close)
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	c := platform.NewHTTPClient(srv.URL, platform.NewKeyPool([]string{"t"}, quiet), quiet, platform.AuthGitHub)
+	resp, err := c.Get(t.Context(), "/repos/o/r/issues")
+	if resp != nil {
+		_ = resp.Body.Close()
 	}
-	code := string(src)
-
-	// Find the "not a rate limit" branch (the one we care about).
-	idx := strings.Index(code, "not a rate limit")
-	if idx < 0 {
-		t.Fatal("cannot find 'not a rate limit' branch in httpclient.go")
-	}
-	// Look backward ~400 chars for the ErrForbidden wrap.
-	start := idx - 400
-	if start < 0 {
-		start = 0
-	}
-	window := code[start : idx+100]
-	if !strings.Contains(window, "ErrForbidden") {
-		t.Error("the 403 'not a rate limit' branch must wrap ErrForbidden " +
-			"via fmt.Errorf with %%w so the collector can errors.Is check it")
+	if !errors.Is(err, platform.ErrForbidden) || platform.ClassifyError(err) != platform.ClassSkip {
+		t.Fatalf("err = %v (class %v); a 403 that is no rate limit must wrap ErrForbidden (ClassSkip)", err, platform.ClassifyError(err))
 	}
 }

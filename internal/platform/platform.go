@@ -7,6 +7,7 @@ package platform
 
 import (
 	"context"
+	"errors"
 	"iter"
 	"time"
 
@@ -119,6 +120,13 @@ type RepoCollector interface {
 	FetchTraffic(ctx context.Context, owner, repo string) (*model.RepoTraffic, error)
 }
 
+// ErrPullRequestsNotListed marks a ListIssuesAndPRs error that came from the
+// pull request half, with the issue half COMPLETE and no pull request
+// returned: the caller has every issue and lists the pull requests another
+// way. An error without it may have cut the issues short, so a batch that
+// holds items alongside it is a prefix.
+var ErrPullRequestsNotListed = errors.New("pull requests not listed; the issue listing is complete")
+
 // IssueAndPRBatch bundles the result of a unified issue + PR enumeration
 // (phase 2 of the REST→GraphQL refactor). Replaces two separate iterator
 // calls (ListIssues + ListPullRequests) with a single batch return.
@@ -170,10 +178,28 @@ type IssueCollector interface {
 	FetchIssueByNumber(ctx context.Context, owner, repo string, number int) (*model.Issue, error)
 }
 
+// PRApprovalLister is a forge client that can list a merge request's
+// approvals, where approving is its own act and not a review (GitLab). A
+// client that does not implement it has none to list (GitHub: its approvals
+// are reviews).
+type PRApprovalLister interface {
+	// ListPRApprovals returns the WHOLE current set of approvals of one
+	// merge request. An empty list with a nil error is a complete answer
+	// (no approval stands); any failure is an error, never an empty list,
+	// because the caller replaces the stored set with the answer. An answer
+	// that names an approver it cannot identify is not the set: the error
+	// wraps ErrIncompleteChildSet (0.30.3), which ClassifyError reads as
+	// ClassFatal, so a caller checks it with errors.Is BEFORE any class
+	// check, leaves the stored set alone and goes on (the client has
+	// already logged it).
+	ListPRApprovals(ctx context.Context, owner, repo string, prNumber int) ([]model.PullRequestApproval, error)
+}
+
 // StagedPR bundles a PullRequest with every child entity the collector
 // stages alongside it. Produced by FetchPRBatch, which in one call
 // fetches a parent PR plus its labels, assignees, reviewers, reviews,
-// commits, files, head/base meta, and head/base repositories.
+// commits, files, head/base meta, and head/base repositories, and on
+// GitLab its approvals.
 //
 // Shape mirrors the collector's internal stagedPR envelope so callers
 // can hand results straight to the staging writer without re-shaping.
@@ -192,6 +218,16 @@ type StagedPR struct {
 	MetaBase  *model.PullRequestMeta
 	RepoHead  *model.PullRequestRepo
 	RepoBase  *model.PullRequestRepo
+
+	// Approvals is the merge request's whole current set of approvals,
+	// and ApprovalsRead says it was read in full (0.29.337). The store
+	// REPLACES the stored set from it, so the two travel together: a set
+	// that was not read (a failed or skipped request, a forge with no
+	// approvals, an answer naming an approver with no user id:
+	// ErrIncompleteChildSet) leaves ApprovalsRead false and the stored set
+	// alone; an empty set that WAS read clears it.
+	Approvals     []model.PullRequestApproval
+	ApprovalsRead bool
 
 	// Phase 4: inline PR conversation comments delivered by GitHub's
 	// GraphQL `PullRequest.comments` connection. Each entry carries a
@@ -226,7 +262,9 @@ type PullRequestCollector interface {
 	// ListPRReviewers returns requested reviewers for a specific PR/MR.
 	ListPRReviewers(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestReviewer, error]
 
-	// ListPRReviews returns completed reviews for a specific PR/MR.
+	// ListPRReviews returns completed reviews for a specific PR/MR. GitLab
+	// has no review object and yields none; its approvals are read through
+	// PRApprovalLister.
 	ListPRReviews(ctx context.Context, owner, repo string, prNumber int) iter.Seq2[model.PullRequestReview, error]
 
 	// ListPRCommits returns commits in a PR/MR.

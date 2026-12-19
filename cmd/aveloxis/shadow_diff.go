@@ -47,7 +47,7 @@ func shadowDiffCmd() *cobra.Command {
 		Use:   "shadow-diff",
 		Short: "Compare two Aveloxis databases for issue/PR collection equivalence",
 		Long: `Runs a semantic diff of issues, PRs, labels, assignees, reviewers,
-reviews, commits, files, messages, and related bridge tables between two
+reviews, approvals, commits, files, messages, and related bridge tables between two
 databases. Use after collecting the same repo via two different code paths
 (e.g., old REST path vs new GraphQL path) to verify equivalence.
 
@@ -295,6 +295,18 @@ func shadowTables() []shadowTable {
 			Name:           "aveloxis_data.pull_request_reviewers",
 			PrimaryKey:     []string{"repo_id", "pull_request_id", "platform_reviewer_id"},
 			ContentColumns: []string{},
+			ResolvedColumns: []resolvedColumn{
+				{LocalColumn: "pull_request_id", RefTable: "aveloxis_data.pull_requests", RefLocalKey: "pull_request_id", RefPlatformKey: "platform_pr_id"},
+			},
+			HasRepoID: true,
+		},
+		{
+			// GitLab's approvals (0.29.337): one row per approver of a
+			// merge request. Without it a GitLab repository's approvals
+			// were invisible to the diff.
+			Name:           "aveloxis_data.pull_request_approvals",
+			PrimaryKey:     []string{"repo_id", "pull_request_id", "approver_platform_user_id"},
+			ContentColumns: []string{"cntrb_id", "approved_at"},
 			ResolvedColumns: []resolvedColumn{
 				{LocalColumn: "pull_request_id", RefTable: "aveloxis_data.pull_requests", RefLocalKey: "pull_request_id", RefPlatformKey: "platform_pr_id"},
 			},

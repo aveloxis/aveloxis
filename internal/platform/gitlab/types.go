@@ -39,13 +39,6 @@ type glProjectStatistics struct {
 	} `json:"fetches"`
 }
 
-type glLabel struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Color       string `json:"color"`
-}
-
 type glIssue struct {
 	ID             int64      `json:"id"`  // global ID
 	IID            int        `json:"iid"` // project-scoped number
@@ -104,18 +97,20 @@ type glNote struct {
 	Position *glNotePosition `json:"position"`
 }
 
-// glResourceEvent represents a label, state, or milestone event from
-// GitLab's resource events API.
-type glResourceEvent struct {
-	ID        int64     `json:"id"`
-	User      glUser    `json:"user"`
-	CreatedAt time.Time `json:"created_at"`
-	// For state events:
-	ResourceType string `json:"resource_type"` // "Issue", "MergeRequest"
-	State        string `json:"state"`         // "opened", "closed", "merged", "reopened"
-	// For label events:
-	Label  *glLabel `json:"label"`
-	Action string   `json:"action"` // "add", "remove"
+// glProjectEvent is one entry of GET /projects/:id/events, the project's
+// activity feed (0.29.337). It is NOT a resource event: its action is
+// `action_name`, its actor `author`, and its parent's number `target_iid`.
+// The feed was decoded with a resource-event struct (`action`, `state`,
+// `user`), which has none of those, so every event arrived with no action, no actor and no parent and was
+// skipped by the processor: no GitLab issue or merge request event was
+// ever stored.
+type glProjectEvent struct {
+	ID         int64     `json:"id"`
+	ActionName string    `json:"action_name"` // "opened", "closed", "accepted" (a merge), "approved", "commented on", ...
+	TargetType string    `json:"target_type"` // "Issue", "WorkItem", "MergeRequest", "Note", "Project", ...
+	TargetIID  int64     `json:"target_iid"`  // the issue's or merge request's number in the project
+	Author     glUser    `json:"author"`
+	CreatedAt  time.Time `json:"created_at"`
 }
 
 type glRelease struct {
@@ -153,9 +148,11 @@ type glDiff struct {
 	DeletedFile bool   `json:"deleted_file"`
 }
 
+// glMRApproval is one entry of `approved_by`. It is a user and a time; it
+// has no id of its own (read on gitlab.com, 2026-12-17).
 type glMRApproval struct {
-	ID   int64  `json:"id"`
-	User glUser `json:"user"`
+	User       glUser     `json:"user"`
+	ApprovedAt *time.Time `json:"approved_at"`
 }
 
 type glProject struct {

@@ -49,8 +49,25 @@ var Version = db.ToolVersion
 
 func main() {
 	if err := newRootCmd().Execute(); err != nil {
-		os.Exit(1)
+		os.Exit(exitCodeFor(err))
 	}
+}
+
+// collectFailedExitCode is `aveloxis collect`'s exit status when it ran and
+// one or more of its repositories failed (errCollectFailed). Every other
+// failure of every command exits 1, as before: a caller can tell "collect
+// ran, and a repository failed" from "collect could not run" (no API keys,
+// an unreachable database, a schema behind the binary, a bad config), which
+// the data test needs: the first is recorded and its diff still written,
+// the second stops it.
+const collectFailedExitCode = 3
+
+// exitCodeFor is the process's exit status for a command's error.
+func exitCodeFor(err error) int {
+	if errors.Is(err, errCollectFailed) {
+		return collectFailedExitCode
+	}
+	return 1
 }
 
 // newRootCmd builds the whole command tree. It is separate from main so tests
@@ -640,6 +657,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			phases.SettingsAttrs()...)
 	}
 
+	var failed collectFailures
 	for _, repoURL := range repoURLs {
 		client, owner, repo, err := collector.ClientForRepo(repoURL, platform.GitLabHints(cfg.GitLab.BaseURL), ghClient, glClient)
 		if err != nil {
@@ -647,6 +665,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			// 0.29.296, B5): the host guard's refusal names the host and the
 			// fix only, and collect stores and collects nothing for it.
 			logger.Error("skipping repo: not stored, nothing collected", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			failed.add(repoURL, "not stored, nothing collected: "+err.Error())
 			continue
 		}
 
@@ -658,6 +677,7 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 		})
 		if err != nil {
 			logger.Error("failed to upsert repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			failed.add(repoURL, "not stored: "+err.Error())
 			continue
 		}
 
@@ -702,6 +722,9 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			logger.Warn("could not stamp the repository's cache state — its cached API answers may stay until its next collection",
 				"url", platform.RedactURLUserinfo(repoURL), "error", stampErr)
 		}
+		if reason, bad := collectTargetFailure(err, result); bad {
+			failed.add(repoURL, reason)
+		}
 		if err != nil {
 			logger.Error("collection failed", "url", platform.RedactURLUserinfo(repoURL), "error", err)
 			continue
@@ -713,7 +736,53 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			"releases", result.Releases, "contributors", result.Contributors,
 			"errors", len(result.Errors))
 	}
-	return nil
+	return failed.err(len(repoURLs))
+}
+
+// collectTargetFailure decides whether one collected target failed, and
+// says why. The collection's own error is a failure; so is any error it
+// recorded, with the phases' lines in the log above. That is stricter than
+// a scheduler job in one case: the one-shot collection records a failed
+// clone or commit resolution among its errors, so collect exits 3 for it,
+// where the scheduler records a clone failure on an API repository and
+// leaves the job successful (so that last_collected advances). Here there
+// is no queue row to protect, and a caller reading the exit code should
+// learn of it. Rows collected and not written (result.FailedRows) are
+// recorded, not a failure, there and here.
+func collectTargetFailure(err error, result *collector.CollectResult) (reason string, failed bool) {
+	if err != nil {
+		return "collection failed: " + err.Error(), true
+	}
+	if result != nil && len(result.Errors) > 0 {
+		return fmt.Sprintf("%d errors recorded, the first: %v", len(result.Errors), result.Errors[0]), true
+	}
+	return "", false
+}
+
+// errCollectFailed is `aveloxis collect`'s error when a target failed.
+var errCollectFailed = errors.New("collect: one or more repositories failed")
+
+// collectFailures are the targets of one `aveloxis collect` that failed,
+// each with its reason. The command works through every target and then
+// exits non-zero if any failed (0.29.336): it returned nil whatever
+// happened, so a script reading the exit code saw every run as good.
+type collectFailures struct{ lines []string }
+
+// add records one failed target with its reason; the URL's credentials, if
+// any, are not kept.
+func (f *collectFailures) add(repoURL, reason string) {
+	f.lines = append(f.lines, platform.RedactURLUserinfo(repoURL)+": "+reason)
+}
+
+// err is the command's error: nil when nothing failed, else every failed
+// target with its reason. Every one is named, not the first few: the
+// targets are the URLs typed on the command line, so the list is as long
+// as the operator made it, and each line is what they need to act on.
+func (f *collectFailures) err(targets int) error {
+	if len(f.lines) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %d of %d: %s", errCollectFailed, len(f.lines), targets, strings.Join(f.lines, "; "))
 }
 
 // --- add-repo: add repos to the collection queue ---
@@ -1174,6 +1243,12 @@ func runPrioritize(cfgPath, target string) error {
 			return err
 		}
 		if err := store.PrioritizeRepo(ctx, repoID); err != nil {
+			if errors.Is(err, db.ErrRepoCollecting) {
+				// 0.29.335: not a failure of the command.
+				logger.Info("boost failed. repository already collecting data",
+					"url", platform.RedactURLUserinfo(target), "repo_id", repoID)
+				return nil
+			}
 			return err
 		}
 		logger.Info("repo pushed to top of queue", "url", platform.RedactURLUserinfo(target), "repo_id", repoID)
@@ -1193,9 +1268,11 @@ func runPrioritize(cfgPath, target string) error {
 //     URLs, each flipped to force_full_collect=TRUE. The flag is picked
 //     up on the repo's next scheduled DequeueNext and determineSince
 //     returns zero time for a full pass.
-//   - Automatic: the scheduler flips the flag itself when a job ends
-//     with a GraphQL-batch error (errors.Is(err, platform.ErrPRBatch) in
-//     internal/scheduler/scheduler.go's buildOutcome).
+//   - Automatic: the scheduler flips the flag itself when a FULL
+//     collection or gap fill ends with a GraphQL-batch error
+//     (errors.Is(err, platform.ErrPRBatch) in internal/scheduler's
+//     buildOutcome; an incremental job's held window covers it, 0.29.339),
+//     and on the GitLab host guard's refusal.
 //
 // The flag is cleared by CompleteJob on the next successful collection.
 // This command does NOT prioritize the repo — operators who want it
@@ -2452,26 +2529,60 @@ func loadKeys(ctx context.Context, cfg *config.Config, store *db.PostgresStore, 
 	// every forge constraint (per-key and pool-wide in-flight ceilings,
 	// the foreground budget reservation). The accessors are the one
 	// default layer (SR-10); log the EFFECTIVE values at the point of use.
-	// GitLab gets only the pool-wide ceiling as a backstop. The per-key
-	// ceiling is DERIVED from GitHub's per-key secondary limits, which
-	// GitLab does not have in that shape — a one-token GitLab fleet under
-	// a per-key 4 would be capped at four concurrent requests across the
-	// whole worker pool, a bound no knob names (review round on the
-	// 2026-09-12 change). The reserve only ever applies to GraphQL
-	// background callers, which the GitLab path never is.
+	// GitLab's per-key ceiling is its own (0.29.338), not GitHub's: the
+	// GitHub one is derived from GitHub's per-key secondary limits, which
+	// GitLab does not have in that shape. gitlab.com allows each user 100
+	// requests a minute, and the pool paces a key under such a window with
+	// a ceiling equal to its buffer, whatever the number of collectors
+	// (UnifiedBudgetInflightPerKey: pacing, not a guarantee). Before, GitLab had no per-key ceiling,
+	// and every collector could lease the one key at the same tracked
+	// balance. The reserve only ever applies to GraphQL background
+	// callers, which the GitLab path never is.
 	maxInflight := cfg.Collection.GitHubMaxInflightValue()
 	maxPerKey := cfg.Collection.GitHubMaxInflightPerKeyValue()
 	reservePct := cfg.Collection.GitHubBudgetForegroundReservePctValue()
-	const glPerKey = 0 // no per-key ceiling on GitLab; one spelling for the call and the log
 	gh.SetAdmission(maxInflight, maxPerKey, reservePct)
-	gl.SetAdmission(maxInflight, glPerKey, reservePct)
+	glPerKey, glPerHour := applyGitLabAdmission(gl, cfg) // the values the pool was given, for the log
 	logger.Info("API key pool admission",
 		"github_keys", gh.Len(), "gitlab_keys", gl.Len(), // the pools' counts: a token listed twice is one key
 
 		"max_inflight", maxInflight, "max_inflight_per_key", maxPerKey,
 		"gitlab_max_inflight_per_key", glPerKey,
+		"gitlab_max_requests_per_hour", glPerHour, // 0 = no hourly cap
 		"foreground_reserve_pct", reservePct)
 	return gh, gl, nil
+}
+
+// applyGitLabAdmission gives the GitLab key pool its admission settings
+// from the configuration and returns the two that are GitLab's own, as
+// applied: the per-key in-flight ceiling, which the pool derives for a
+// per-minute window, and the hourly request cap (0 = none), which is in no
+// response header, so the pool counts its own leases against the
+// configured one (0.29.338). One function, so the test that drives a JSON
+// value to the pool's behaviour runs what loadKeys runs
+// (TestGitLabHourlyCapFromJSONToThePool).
+//
+// The hourly default depends on the server (0.30.0): 5,000 an hour is
+// gitlab.com's limit, so it is the default only when gitlab.base_url is
+// gitlab.com. Another server's limit is not known, and before 0.29.338 it
+// had no hourly count at all, so it gets none unless the operator sets one.
+func applyGitLabAdmission(gl *platform.KeyPool, cfg *config.Config) (perKey, perHour int) {
+	c := &cfg.Collection
+	perKey = gl.UnifiedBudgetInflightPerKey()
+	gl.SetAdmission(c.GitHubMaxInflightValue(), perKey, c.GitHubBudgetForegroundReservePctValue())
+	perHour = c.GitLabMaxRequestsPerHourValue(gitLabBaseIsGitLabCom(cfg.GitLab.BaseURL))
+	gl.SetHourlyRequestCap(perHour)
+	return perKey, perHour
+}
+
+// gitLabBaseIsGitLabCom reports whether gitlab.base_url names gitlab.com.
+// The scheme is not part of which server it is: the comparison is the one
+// the host rules use (model.SchemelessWebBase), so "http://gitlab.com/api/v4"
+// is gitlab.com here as it is for them. An empty base is "no GitLab
+// instance" (the default is gitlab.com's full URL), and is not gitlab.com.
+func gitLabBaseIsGitLabCom(apiBase string) bool {
+	web, ok := platform.GitLabWebBaseForAPI(apiBase)
+	return ok && model.SchemelessWebBase(web) == model.SchemelessWebBase(platform.PublicGitLabWebBase)
 }
 
 // mailerConfigFrom maps the aveloxis.json mail block onto the mailer

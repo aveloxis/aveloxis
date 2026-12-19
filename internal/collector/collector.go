@@ -135,19 +135,27 @@ func (c *Collector) collectAndProcess(ctx context.Context, repoID int64, owner, 
 		if procErr := proc.ProcessRepo(ctx, repoID, c.platID); procErr != nil {
 			err = procErr
 		}
+		if result != nil {
+			result.FailedRows += proc.FailedRows()
+			result.FailedChildWrites += proc.FailedChildWrites()
+		}
 	}
 	return result, err
 }
 
 // CollectResult summarizes the outcome of a collection run.
 type CollectResult struct {
-	Issues       int
-	PullRequests int
-	Messages     int
-	Events       int
-	Releases     int
-	Contributors int
-	CommitCount  int // from repo_info metadata, used for large-repo detection
+	// issueCommentsInline: the unified listing delivered this window's
+	// issues, and with them their comments. Set by preEnumerateIfGraphQL;
+	// collectMessages skips the repo-wide comment listing only then.
+	issueCommentsInline bool
+	Issues              int
+	PullRequests        int
+	Messages            int
+	Events              int
+	Releases            int
+	Contributors        int
+	CommitCount         int // from repo_info metadata, used for large-repo detection
 	// InlineIssueComments and InlinePRComments are per-cycle counters
 	// of conversation comments staged inline from the phase-2 unified
 	// GraphQL listing and the phase-1 PR batch respectively. They are
@@ -157,6 +165,14 @@ type CollectResult struct {
 	InlineIssueComments int
 	InlinePRComments    int
 	Errors              []error
+	// FailedRows and FailedChildWrites are what the staged processor could
+	// not write (0.29.335): staged rows that failed and were marked
+	// processed, and child sets of an issue or pull request (labels,
+	// assignees, reviews, commits, files, meta) whose upsert failed while
+	// the parent was written. Recorded in the job's last_error; they do
+	// not fail the job (the scheduler's buildOutcome says why).
+	FailedRows        int
+	FailedChildWrites int
 }
 
 // CollectRepo runs a full collection for the given repository.

@@ -144,6 +144,8 @@ Optional flags:
 
 ## Interpreting the report
 
+A side whose `aveloxis collect` reports a failed repository (exit status 3, since 0.29.336; before that `collect` exited 0 for it, so the harness never met this case) does not stop the run: the exit is logged, recorded in `<work-dir>/collect-exits.json`, and named in the report's header as **Collect exits**, and the run goes on to the diff. A difference in that report may then come from the failed collection and not from the code; that side's log says what failed. A released binary older than 0.29.336 exits 0 for a failed repository, so only the new side can be recorded. Any other failure still stops the run: a failed migrate or add-repo, a `collect` that could not be started, and a `collect` that could not run (status 1: no API keys, an unreachable database, a schema behind the binary).
+
 The report at `<work-dir>/report.md` opens with a summary:
 
 ```markdown

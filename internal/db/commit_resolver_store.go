@@ -676,7 +676,7 @@ func (s *PostgresStore) UpsertContributorFull(ctx context.Context, cntrbID, logi
 // which one depending on the physical order of the rows. A row whose mirror
 // holds no number gets nothing from here (the batch upsert fills it under
 // the mirror rule). Platform 1, a literal: the gh_* mirror is github.com's
-// account and no other server's (0.30.0's mirror rule, summary/77).
+// account and no other server's (0.31.0's mirror rule, summary/77).
 //
 // A soft-deleted row is never written (0.29.331), in the statement's own
 // WHERE so that a merge that soft-deleted the row while this statement

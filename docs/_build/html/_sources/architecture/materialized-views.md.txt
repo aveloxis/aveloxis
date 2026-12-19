@@ -115,7 +115,7 @@ The `action` column takes one of these values:
 - `pull_request_closed` — closed a PR without merging
 - `pull_request_merged` — closed a PR by merging it
 - `pull_request_comment` — wrote a comment on a PR
-- `pull_request_review_<state>` — submitted a PR review (state = `approved` / `changes_requested` / `commented`)
+- `pull_request_review_<state>` — submitted a PR review (state as stored, in upper case: `APPROVED` / `CHANGES_REQUESTED` / `COMMENTED`). A GitLab merge request approval that still stands is listed as `pull_request_review_APPROVED`: GitLab has no review object, and its approvals are stored in `pull_request_approvals`.
 
 The `rank` column numbers the actions for each (contributor, repo) pair from most-recent-first: rank=1 is the contributor's most recent action on that repo, rank=2 the next most recent, and so on.
 
@@ -154,7 +154,7 @@ The name is misleading inherited Augur terminology — "new contributors" sugges
 
 ### `explorer_cntrb_per_file`
 
-**One row per (repo, file path)** with two CSV-string columns aggregating who's touched the file. Columns: `repo_id`, `file_path`, `cntrb_ids` (CSV of PR-author cntrb_ids who modified the file), `reviewer_ids` (CSV of cntrb_ids who reviewed PRs modifying the file).
+**One row per (repo, file path)** with two CSV-string columns aggregating who's touched the file. Columns: `repo_id`, `file_path`, `cntrb_ids` (CSV of PR-author cntrb_ids who modified the file), `reviewer_ids` (CSV of cntrb_ids who reviewed PRs modifying the file, or on GitLab approved the merge request with an approval that still stands).
 
 **What the table tells you**: for every file in every tracked repo, who's authored a change to it via a PR and who's reviewed those PRs. Roughly an "ownership map" at the file level.
 
@@ -196,7 +196,7 @@ Note: `num_of_commits` here counts `cmt_id` (one per file per commit), not disti
 
 ### `explorer_pr_response_times`
 
-**One row per PR** with **38 columns** — far and away the widest matview. Includes hours/days to first response, hours/days to close, hours/days to last response, total lines added/removed, file count, commit count, PR meta (base branch label, head/base distinction), and per-event-type counts (assigned, review_requested, labeled, etc.).
+**One row per PR** with **41 columns** — far and away the widest matview. Includes hours/days to first response, hours/days to close, hours/days to last response, total lines added/removed, file count, commit count, PR meta (base branch label, head/base distinction), and per-event-type counts (assigned, review_requested, labeled, etc.).
 
 **What the table tells you**: a comprehensive PR-by-PR analytical record. The single most useful view for understanding PR-driven collaboration health.
 
@@ -205,6 +205,8 @@ Note: `num_of_commits` here counts `cmt_id` (one per file per commit), not disti
 - **Time-to-merge distributions**. Sustainable projects converge to a stable distribution; declining projects show the distribution stretching out as maintenance attention fades.
 - **External-contributor experience**. Filter to PRs where the `pr_src_author_association` is not `MEMBER`/`OWNER` — those are the people whose first interaction defines whether they'll come back. P90 of their time-to-first-response is the most actionable single metric for community health.
 - **Review activity**. The `comment_count`, `review_requested_count`, and `merged_count` columns together describe how reviewed the PR was before merge.
+
+**Event counts differ from Augur's view (since 0.30.3).** Augur's definition joins each pull request's events to its messages before counting, so every event count is multiplied by the number of messages (one merge on a PR with three comments reads `merged_count` 3), and a PR with events but no messages, or messages but no events, gets NULL for all of them. Aveloxis counts the events and the messages separately. An event count is 0 for a kind of event the PR has none of, and NULL when the PR has no events at all; the message columns (`comment_count`, first, last and average response times) keep Augur's formulas and are NULL when the PR has no messages. Dashboards that compared these counts with an Augur database will see smaller, correct event counts for any PR with events and more than one message, and values where Augur has NULL for a PR with only events or only messages.
 
 ### `explorer_pr_response`
 

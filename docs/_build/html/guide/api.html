@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="commands.html#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="commands.html#id4">Examples</a></li>
 </ul>
@@ -356,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -491,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -752,6 +754,9 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -834,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../architecture/overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -897,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1362,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1482,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1668,6 +1689,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -1929,6 +1951,14 @@
 </pre></div>
 </div>
 <p>The API runs as a separate process alongside <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> (collection) and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">web</span></code> (GUI). All three share the same PostgreSQL database. It refuses to start until <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> has brought the schema to its own version.</p>
+<section id="changes-for-api-clients-in-0-29-337">
+<h2>Changes for API clients in 0.29.337<a class="headerlink" href="#changes-for-api-clients-in-0-29-337" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong>GitLab repositories only; no field is added or removed.</strong> A merge request approval that still stands counts as a review: the approver is in the contributor lists of a window (and so in its affiliation and coverage counts), the approval is in the <code class="docutils literal notranslate"><span class="pre">reviews</span></code> count of the top contributors, and it is an action in the retention series. Before, GitLab approvals were stored as reviews that kept one approver per merge request.</p></li>
+<li><p><strong>GitLab issue and merge request events are stored for the first time</strong> (opened, closed, merged, approved). Every answer that reads them changes for a GitLab repository once it is collected again: the contributors of a window (<code class="docutils literal notranslate"><span class="pre">/contributions/identities</span></code>) and the affiliation and coverage counts built on the same set (<code class="docutils literal notranslate"><span class="pre">/contributions/affiliations</span></code>, <code class="docutils literal notranslate"><span class="pre">/contributions/coverage</span></code>), the <code class="docutils literal notranslate"><span class="pre">contributors</span></code> metric series, and the <code class="docutils literal notranslate"><span class="pre">issues-active</span></code> route, whose series was empty for every GitLab repository.</p></li>
+<li><p><strong>Until a GitLab repository has had a full collection after the upgrade, it shows no reviews</strong>: the migrate removes the old rows, and the next full collection reads the approvals.</p></li>
+</ul>
+</section>
 <section id="changes-for-api-clients-in-0-29-306">
 <h2>Changes for API clients in 0.29.306<a class="headerlink" href="#changes-for-api-clients-in-0-29-306" title="Link to this heading"></a></h2>
 <ul class="simple">
@@ -3096,11 +3126,15 @@ scheduler sweep on the breadth cooldown cadence.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">aveloxis_data.pull_request_reviews</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">submitted_at</span></code></p></td>
 </tr>
-<tr class="row-even"><td><p>PR event</p></td>
+<tr class="row-even"><td><p>Merge request approved (GitLab, where approving is its own act and not a review; approvals that still stand)</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis_data.pull_request_approvals</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">approved_at</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>PR event</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aveloxis_data.pull_request_events</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">created_at</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p>Any message (issue comment, PR conversation comment, inline review comment body)</p></td>
+<tr class="row-even"><td><p>Any message (issue comment, PR conversation comment, inline review comment body)</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">aveloxis_data.messages</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">msg_timestamp</span></code></p></td>
 </tr>
@@ -3218,7 +3252,8 @@ reads other repositories’ activity and keeps a 60-second cache.</p>
 <p>The answer echoes the window and the limit and ranks the contributors with their per-kind counts and a total. The fields are in the <a class="reference internal" href="../api/reference.html"><span class="std std-doc">reference</span></a> (<code class="docutils literal notranslate"><span class="pre">repositoryTopContributors</span></code>).</p>
 <p>What counts, per column: <code class="docutils literal notranslate"><span class="pre">commits</span></code> = DISTINCT commit hashes authored
 (windowed on the commit’s author timestamp); <code class="docutils literal notranslate"><span class="pre">issues</span></code> = issues opened;
-<code class="docutils literal notranslate"><span class="pre">prs</span></code> = pull requests opened; <code class="docutils literal notranslate"><span class="pre">reviews</span></code> = PR reviews submitted;
+<code class="docutils literal notranslate"><span class="pre">prs</span></code> = pull requests opened; <code class="docutils literal notranslate"><span class="pre">reviews</span></code> = PR reviews submitted, and on
+GitLab the merge request approvals that still stand;
 <code class="docutils literal notranslate"><span class="pre">comments</span></code> = unified messages (issue comments + PR conversation +
 inline review comments). <code class="docutils literal notranslate"><span class="pre">total</span></code> is the sum and the ranking key.</p>
 <p>Issue/PR <strong>events</strong> (labels, assignments, closes) deliberately do NOT
@@ -4409,10 +4444,13 @@ the counts show 0) and the failure is logged; the key is absent
 otherwise.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/v1/admin/monitor/queue/{repoID}/prioritize</span></code> — the SPA
 monitor’s “Boost” button (v0.27.14). Pushes the repo to priority 0,
-makes it immediately due, and resets its status to <code class="docutils literal notranslate"><span class="pre">queued</span></code> — the
+makes it immediately due, and sets its status to <code class="docutils literal notranslate"><span class="pre">queued</span></code> — the
 exact same <code class="docutils literal notranslate"><span class="pre">PrioritizeRepo</span></code> store call the legacy :5555 monitor’s
 <code class="docutils literal notranslate"><span class="pre">/api/prioritize/{repoID}</span></code> makes. 404 when the repo has no queue
-row; 400 for a non-numeric id. Returns <code class="docutils literal notranslate"><span class="pre">{ok:</span> <span class="pre">true,</span> <span class="pre">repo_id}</span></code>.</p></li>
+row; 400 for a non-numeric id; 409 with the text <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code> when a
+worker holds the row (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>): nothing is changed then, and the request is
+made again when that collection has finished (since 0.29.335).
+Returns <code class="docutils literal notranslate"><span class="pre">{ok:</span> <span class="pre">true,</span> <span class="pre">repo_id}</span></code>.</p></li>
 </ul>
 </section>
 <section id="collections-v0-27-63">

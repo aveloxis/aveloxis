@@ -331,7 +331,7 @@ func (c *manifestChild) serve(req *manifestRequest) error {
 		parts := &manifestPartWriter{child: c}
 		switch pass {
 		case manifestPassNames:
-			c.serveNames(req, done, parts)
+			c.serveNames(req, done, parts, logger)
 		case manifestPassDeclarations:
 			c.serveDeclarations(req, done, parts, logger)
 		case manifestPassLockfiles:
@@ -349,12 +349,15 @@ func (c *manifestChild) serve(req *manifestRequest) error {
 	return c.failed
 }
 
-func (c *manifestChild) serveNames(req *manifestRequest, done *manifestDone, parts *manifestPartWriter) {
-	names, err := readManifestNames(req.Dir)
+func (c *manifestChild) serveNames(req *manifestRequest, done *manifestDone, parts *manifestPartWriter, logger *slog.Logger) {
+	names, skipped, err := readManifestNames(req.Dir)
 	if err != nil {
 		done.RootError = err.Error()
 		return
 	}
+	// One line for the repository, through the child's logger, which the
+	// parent logs with the analysis's own (0.29.336).
+	skipped.log(logger)
 	for lang, counts := range names {
 		for name, n := range counts {
 			if len(name) > manifestItemLimit {

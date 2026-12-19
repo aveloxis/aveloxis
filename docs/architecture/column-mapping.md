@@ -183,6 +183,8 @@ their canonical lists live in `internal/db/column_writer_tripwire_test.go`
 audited entity table without either a writer or a documented reason, so
 this section and the allowlist cannot drift apart silently.
 
+**Reserved, not written yet:** `pull_request_approvals.revoked_at` (0.29.337) is for keeping a withdrawn GitLab approval as history; a current approval has NULL, and a withdrawal removes the row.
+
 **Augur schema-parity ballast (write-never, kept on purpose):** the
 `contributors.cntrb_{type,fake,lat,long,country_code,state,city,last_used}`
 geo/classification family, `issues.pull_request`/`pull_request_id` (aveloxis

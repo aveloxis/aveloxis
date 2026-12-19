@@ -226,6 +226,8 @@ func (gf *GapFiller) listAPIPRNumbers(ctx context.Context, owner, repo string) (
 // fillIssueGaps fetches specific issues by number and stages them with children.
 // Uses the same envelope pattern as the staged collector (stagedIssue + Stage).
 func (gf *GapFiller) fillIssueGaps(ctx context.Context, repoID int64, owner, repo string, numbers []int) (int, error) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, gf.logger, owner, repo) }()
 	filled := 0
 	sw := db.NewStagingWriter(gf.store, repoID, int16(gf.client.Platform()), gf.logger)
 
@@ -261,17 +263,11 @@ func (gf *GapFiller) fillIssueGaps(ctx context.Context, repoID int64, owner, rep
 
 		// Build the same envelope the staged collector uses.
 		envelope := stagedIssue{Issue: *issue}
-		for label, err := range gf.client.ListIssueLabels(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "issue labels", gf.client.ListIssueLabels(ctx, owner, repo, num)); complete {
+			envelope.Labels = listed
 		}
-		for assignee, err := range gf.client.ListIssueAssignees(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if listed, complete := drainChildren(ctx, &childFails, "issue assignees", gf.client.ListIssueAssignees(ctx, owner, repo, num)); complete {
+			envelope.Assignees = listed
 		}
 
 		if err := sw.Stage(ctx, EntityIssue, envelope); err != nil {
@@ -433,6 +429,8 @@ func (gf *GapFiller) fillPRGaps(ctx context.Context, repoID int64, owner, repo s
 // before propagating. Pre-v0.20.9, partial successful sub-batches
 // were thrown away, defeating most of the point of subdivision.
 func (gf *GapFiller) fetchPRsForGap(ctx context.Context, repoID int64, owner, repo string, numbers []int) ([]stagedPR, error) {
+	var childFails childListingFailures
+	defer func() { childFails.report(ctx, gf.logger, owner, repo) }()
 	if gf.prChildMode == "graphql" {
 		batch, err := gf.client.FetchPRBatch(ctx, owner, repo, numbers)
 		// Map whatever batch we got (possibly empty, possibly
@@ -442,19 +440,7 @@ func (gf *GapFiller) fetchPRsForGap(ctx context.Context, repoID int64, owner, re
 		// failure point, even when err != nil.
 		out := make([]stagedPR, 0, len(batch))
 		for _, s := range batch {
-			out = append(out, stagedPR{
-				PR:        s.PR,
-				Labels:    s.Labels,
-				Assignees: s.Assignees,
-				Reviewers: s.Reviewers,
-				Reviews:   s.Reviews,
-				Commits:   s.Commits,
-				Files:     s.Files,
-				MetaHead:  s.MetaHead,
-				MetaBase:  s.MetaBase,
-				RepoHead:  s.RepoHead,
-				RepoBase:  s.RepoBase,
-			})
+			out = append(out, stagedPRFromBatch(s))
 		}
 		if err != nil {
 			if isOptionalEndpointSkip(err) {
@@ -492,42 +478,19 @@ func (gf *GapFiller) fetchPRsForGap(ctx context.Context, repoID int64, owner, re
 			return out, fmt.Errorf("gap fill PR %d: %w", num, err)
 		}
 		envelope := stagedPR{PR: *pr}
-		for label, err := range gf.client.ListPRLabels(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Labels = append(envelope.Labels, label)
+		if listed, complete := drainChildren(ctx, &childFails, "pr labels", gf.client.ListPRLabels(ctx, owner, repo, num)); complete {
+			envelope.Labels = listed
 		}
-		for assignee, err := range gf.client.ListPRAssignees(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Assignees = append(envelope.Assignees, assignee)
+		if listed, complete := drainChildren(ctx, &childFails, "pr assignees", gf.client.ListPRAssignees(ctx, owner, repo, num)); complete {
+			envelope.Assignees = listed
 		}
-		for reviewer, err := range gf.client.ListPRReviewers(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Reviewers = append(envelope.Reviewers, reviewer)
+		if listed, complete := drainChildren(ctx, &childFails, "pr reviewers", gf.client.ListPRReviewers(ctx, owner, repo, num)); complete {
+			envelope.Reviewers = listed
 		}
-		for review, err := range gf.client.ListPRReviews(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Reviews = append(envelope.Reviews, review)
-		}
-		for commit, err := range gf.client.ListPRCommits(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Commits = append(envelope.Commits, commit)
-		}
-		for file, err := range gf.client.ListPRFiles(ctx, owner, repo, num) {
-			if err != nil {
-				break
-			}
-			envelope.Files = append(envelope.Files, file)
-		}
+		envelope.Reviews, _ = drainChildren(ctx, &childFails, "pr reviews", gf.client.ListPRReviews(ctx, owner, repo, num))
+		readPRApprovals(ctx, gf.client, &childFails, owner, repo, num, &envelope)
+		envelope.Commits, _ = drainChildren(ctx, &childFails, "pr commits", gf.client.ListPRCommits(ctx, owner, repo, num))
+		envelope.Files, _ = drainChildren(ctx, &childFails, "pr files", gf.client.ListPRFiles(ctx, owner, repo, num))
 		out = append(out, envelope)
 	}
 	return out, nil

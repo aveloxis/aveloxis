@@ -18,7 +18,10 @@ package db
 //                          cmt_ght_author_id identity
 //   - issues opened      — reporter_id
 //   - change requests    — pull_requests.author_id (opened)
-//   - PR reviews         — pull_request_reviews.cntrb_id
+//   - PR reviews         — pull_request_reviews.cntrb_id, and the
+//                          approvals that still stand of a forge where
+//                          approving is its own act
+//                          (pull_request_approvals.cntrb_id; GitLab)
 //   - conversation text  — messages.cntrb_id joined through BOTH
 //                          bridge tables (issue_message_ref +
 //                          pull_request_message_ref; the unified
@@ -102,6 +105,10 @@ WITH actions (cntrb, ts, n) AS (
     SELECT cntrb_id, submitted_at, 1
       FROM aveloxis_data.pull_request_reviews
      WHERE repo_id = ANY($1) AND cntrb_id IS NOT NULL AND submitted_at IS NOT NULL
+    UNION ALL
+    SELECT cntrb_id, approved_at, 1
+      FROM aveloxis_data.pull_request_approvals
+     WHERE repo_id = ANY($1) AND cntrb_id IS NOT NULL AND approved_at IS NOT NULL AND revoked_at IS NULL
     UNION ALL
     SELECT m.cntrb_id, m.msg_timestamp, 1
       FROM aveloxis_data.messages m

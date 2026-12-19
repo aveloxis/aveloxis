@@ -15,7 +15,7 @@ import (
 var ErrInvalidInstanceWebBase = errors.New("invalid instance web URL")
 
 // NormalizeInstanceWebBase returns the canonical form of a forge instance's
-// web base URL — where its repositories live — or an error. v0.30.0
+// web base URL — where its repositories live — or an error. v0.31.0
 // (multi-instance GitLab): the web base is a GitLab instance's identity, so
 // this is the ONE normalizer (SR-17) behind config validation, the platforms
 // registry, add-key, routing, classification and the instance-qualified

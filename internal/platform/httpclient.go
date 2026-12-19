@@ -401,6 +401,31 @@ func WithoutETag(ctx context.Context) context.Context {
 	return context.WithValue(ctx, ctxKeyBypassETag{}, true)
 }
 
+// ctxKeyPageObserver carries WithPageObserver's function.
+type ctxKeyPageObserver struct{}
+
+// WithPageObserver has a paginated listing under ctx call observe with the
+// path of every page it read, before that page's items are handed on. It is
+// for a caller that must know how far a walk got and not only what it
+// yielded: a forge that stops offering a next page at an item offset ends
+// the walk exactly as a complete listing does (PageStartOffset; the GitLab
+// events feed, 0.29.337).
+func WithPageObserver(ctx context.Context, observe func(path string)) context.Context {
+	return context.WithValue(ctx, ctxKeyPageObserver{}, observe)
+}
+
+// PageStartOffset is the item offset a page request starts at: its page
+// number less one, times its page size, as parsePage reads them from the
+// path (the one reader of a listing path's page and size). -1 when the path
+// does not say: no page size, or a page that is not a number.
+func PageStartOffset(path string) int {
+	perPage, page, ok := parsePage(path)
+	if !ok {
+		return -1
+	}
+	return (page - 1) * perPage
+}
+
 func bypassETag(ctx context.Context) bool {
 	v, _ := ctx.Value(ctxKeyBypassETag{}).(bool)
 	return v
@@ -653,6 +678,11 @@ func (c *HTTPClient) Get(ctx context.Context, path string) (*http.Response, erro
 		}
 	}
 
+	// A stop on the last attempt is a stop, not an exhausted budget
+	// (0.30.3 round 2, R2A-1; the same check ends GraphQLAt's loop).
+	if err := stoppedBeforeRetry(ctx); err != nil {
+		return nil, err
+	}
 	// v0.20.19 (Fix J): wrap with ErrTransient so
 	// platform.ClassifyError returns ClassTransient instead of
 	// ClassFatal. Callers can then make informed retry/skip
@@ -676,6 +706,22 @@ const (
 	// attempt (bounded by the key count in Get).
 	respRotate
 )
+
+// stoppedBeforeRetry is the shutdown rule of every arm that answers a
+// response with a retry (0.30.3): when the request's context is already
+// done, the arm returns its error BEFORE the line that announces the retry.
+// The line announced a retry that never happened, and every request in
+// flight at a stop logged one (the transport-error arms have done this since
+// v0.27.28; `TestAGitContributorsStopIsSilent` failed about one CI run in two
+// on the server-error arm). It also decides the result: on GraphQL's LAST
+// attempt the retry wait is skipped, so an arm without it returned its
+// exhausted error (a rate limit, a transient) for a stop. What the answer
+// told the key pool is already recorded. A context past its deadline (not a
+// stop) takes the same path: the caller gets DeadlineExceeded either way,
+// and only the arm's line is not written.
+func stoppedBeforeRetry(ctx context.Context) error {
+	return ctx.Err()
+}
 
 // handleResponse classifies one HTTP response and performs the arm's
 // side effects (body drain/close, backoff sleeps, key bookkeeping,
@@ -885,7 +931,10 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 		// (the "for <IP>" body shape).
 		if resp.Header.Get("Retry-After") != "" {
 			resp.Body.Close()
-			wait := parseRetryAfter(resp)
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return respDone, nil, err
+			}
+			wait := c.notedRetryAfter(resp, url, key)
 			c.logger.Info("secondary rate limit", "url", RedactURLUserinfo(url), "wait", wait,
 				"token_hash", TokenHash(key.Token), "key", key.Ref())
 			// 2026-09-12 (Bug C): THIS key is resting in the pool for the
@@ -938,6 +987,9 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 			// this arm keeps its logging and this attempt's own pacing.
 			// token_hash and attempt stay in the line so the next review
 			// can confirm the same-key rate fell to the ~1/K baseline.
+			if err := stoppedBeforeRetry(ctx); err != nil {
+				return respDone, nil, err
+			}
 			c.logger.Warn("403 with rate-limit body but no rate-limit headers — treating as throttled",
 				"url", RedactURLUserinfo(url),
 				"token_hash", TokenHash(key.Token), "key", key.Ref(),
@@ -951,8 +1003,13 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 			}
 			return respRetry, nil, nil
 		}
-		// 403 for other reasons (private repo, no permission) — not a key problem.
-		err := fmt.Errorf("%w: %s (not a rate limit — may be a private repo or insufficient scope)", ErrForbidden, RedactURLUserinfo(url))
+		// 403 for other reasons (private repo, no permission). The key is
+		// named (0.30.3): a key the forge refuses (a suspended account, a
+		// token without SSO for a SAML organization) answers this while the
+		// others read the repository, and a later page of a listing that
+		// drew it ends there (paginate).
+		err := fmt.Errorf("%w: %s (not a rate limit — may be a private repo, insufficient scope, or a key the forge refuses; token_hash %s, key %s)",
+			ErrForbidden, RedactURLUserinfo(url), TokenHash(key.Token), key.Ref())
 		if notice, ok := blockNotice(body); ok {
 			// A 403 carrying GitHub's block object (a repository disabled
 			// by staff): the classification is unchanged — whether it
@@ -968,9 +1025,12 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 			// GitHub also spells primary exhaustion as a 429.
 			return c.primaryRefusal(ctx, resp, url, key, attempt, res)
 		}
-		wait := parseRetryAfter(resp)
-		c.logger.Info("rate limited", "url", RedactURLUserinfo(url), "wait", wait,
-			"token_hash", TokenHash(key.Token), "key", key.Ref())
+		if err := stoppedBeforeRetry(ctx); err != nil {
+			return respDone, nil, err
+		}
+		wait := c.notedRetryAfter(resp, url, key)
+		c.logger.Info("rate limited", append([]any{"url", RedactURLUserinfo(url), "wait", wait,
+			"token_hash", TokenHash(key.Token), "key", key.Ref()}, refusalLimiterAttrs(resp)...)...)
 		// 429 is the same per-key throttle as 403 + Retry-After: the key
 		// is already resting (UpdateFromResponse, under the lease — PR
 		// #203 review); this is only this attempt's own pacing.
@@ -997,6 +1057,9 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 		// outage (consecutive 5xx with no success anywhere) pauses
 		// new collection claims scheduler-side.
 		c.keys.NoteServerError()
+		if err := stoppedBeforeRetry(ctx); err != nil {
+			return respDone, nil, err
+		}
 		backoff := time.Duration(1<<min(attempt, 6)) * time.Second // 1s, 2s, 4s, 8s, 16s, 32s, 64s
 		jitter := time.Duration(rand.IntN(int(backoff/2) + 1))
 		wait := backoff + jitter
@@ -1013,6 +1076,9 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 	default:
 		body, _ := ReadErrorBody(resp.Body)
 		resp.Body.Close()
+		if err := stoppedBeforeRetry(ctx); err != nil {
+			return respDone, nil, err
+		}
 		c.logger.Warn("unexpected status",
 			"url", RedactURLUserinfo(url), "status", resp.StatusCode, "body_snippet", truncateBody(string(body), 200), "attempt", attempt+1)
 		select {
@@ -1134,7 +1200,12 @@ func rebaseContinuation(next, basePath string) string {
 func nextPageGitLab(resp *http.Response, basePath, clientBase string) (string, error) {
 	if nextPage := resp.Header.Get("X-Next-Page"); nextPage != "" {
 		pageNum, err := strconv.Atoi(nextPage)
-		if err != nil || pageNum == 0 {
+		if err != nil || pageNum < 0 {
+			// 0.29.334: not a page number. Answering "", nil here ended
+			// the listing as complete on the pages read so far.
+			return "", fmt.Errorf("%w: X-Next-Page %q is not a page number", ErrListingTruncated, truncateBody(nextPage, 64))
+		}
+		if pageNum == 0 {
 			return "", nil
 		}
 		p := setQueryParam(basePath, "page", nextPage)
@@ -1233,10 +1304,31 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 						"path", currentPath)
 					return
 				}
-				// v0.29.12: an off-host refusal on page ≥ 2 (a redirect
-				// refused mid-walk) truncates the listing — not a skip.
-				if pastFirstPage && errors.Is(err, ErrOffHostRefused) {
-					err = fmt.Errorf("%w after page 1: %w", ErrListingTruncated, err)
+				// A skip-class answer past the first page truncates the
+				// listing: it is not a skip of the endpoint, whose pages
+				// were just being read. v0.29.12 did this for an off-host
+				// refusal (a redirect refused mid-walk); 0.30.3 for the
+				// rest of the class (404, 410, 409, 451), because every
+				// listing loop breaks on a skip and took the pages read as
+				// the whole listing (worklist §16.11). On the first page it
+				// stays the skip it was. A 304 or 204, and GitHub's own
+				// pagination cap, ended the walk above.
+				//
+				// Except a 403 (operator, 2026-12-18): every page leases its
+				// own key, and a key the forge refuses answers 403 while the
+				// others read the repository; truncating would fail a long
+				// listing on every cycle while that key is in the pool. It
+				// stays the skip it was, with a WARN whose error names the
+				// key (the 0.31.0 worklist has the rest).
+				if pastFirstPage && ClassifyError(err) == ClassSkip {
+					if errors.Is(err, ErrForbidden) {
+						c.logger.Warn("a later page of a listing answered 403: the listing ends here with the pages read, as before; if this repeats on readable repositories, the key named in the error is one the forge refuses",
+							"path", RedactURLUserinfo(currentPath), "error", err)
+					} else {
+						// The wording names the cause (round 3, 3B-1): "after
+						// page 1" read as a redirect problem for a page 5 404.
+						err = fmt.Errorf("%w: a later page of the listing answered: %w", ErrListingTruncated, err)
+					}
 				}
 				// v0.29.72: a page over the forge's request budget is asked
 				// for again at the same item offset with fewer items.
@@ -1374,6 +1466,9 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 				probedSize = 0
 			}
 
+			if observe, ok := ctx.Value(ctxKeyPageObserver{}).(func(string)); ok && observe != nil {
+				observe(currentPath)
+			}
 			for _, item := range page {
 				if !yield(item, nil) {
 					return
@@ -1395,6 +1490,16 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 					c.logger.Error("pagination stopped — the next-page link could not be used; the listing is incomplete",
 						"path", currentPath, "error", nerr)
 				}
+				var zero T
+				yield(zero, nerr)
+				return
+			}
+			if next != "" && next == currentPath {
+				// 0.29.334: a continuation that names the page just read
+				// would be read again without end.
+				nerr := fmt.Errorf("%w: the next page is the page just read", ErrListingTruncated)
+				c.logger.Error("pagination stopped — the next-page link names the page just read; the listing is incomplete",
+					"path", currentPath, "error", nerr)
 				var zero T
 				yield(zero, nerr)
 				return

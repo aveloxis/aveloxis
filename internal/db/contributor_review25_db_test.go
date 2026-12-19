@@ -23,7 +23,7 @@ import (
 func liveRowsOfForge(t *testing.T, store *PostgresStore, p int16, uid int64) int64 {
 	t.Helper()
 	// The number mirror of the account's server: gh_user_id is platform 1's
-	// and gl_id platform 2's; another server has none (0.30.0's rule).
+	// and gl_id platform 2's; another server has none (0.31.0's rule).
 	mirror := "FALSE"
 	switch p {
 	case int16(model.PlatformGitHub):

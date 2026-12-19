@@ -14,13 +14,13 @@ import (
 // and the other members' statements had been judged from their text alone).
 // Each member is sent here, and what it did is checked.
 
-// The assignment backfill fills the contributor on ALL THREE assignment
-// tables: where an identity carries the row's platform id for the
+// The assignment backfill fills the contributor on EVERY assignment table
+// (the checked list below must name each of assignmentBackfillTables): where an identity carries the row's platform id for the
 // repository's platform, and nowhere else.
 func TestTheAssignmentBackfillFillsEveryAssignmentTable(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
-	repoID, _, _ := pathsRepo(t, store, "asg-all", "aveloxis_data.issue_assignees", "aveloxis_data.pull_request_assignees", "aveloxis_data.pull_request_reviewers", "aveloxis_data.issues", "aveloxis_data.pull_requests")
+	repoID, _, _ := pathsRepo(t, store, "asg-all", "aveloxis_data.issue_assignees", "aveloxis_data.pull_request_assignees", "aveloxis_data.pull_request_reviewers", "aveloxis_data.pull_request_approvals", "aveloxis_data.issues", "aveloxis_data.pull_requests")
 	who := seedR6Contributor(t, store, pathsTag("asg-all"), "", nil)
 	other := seedR6Contributor(t, store, pathsTag("asg-all-o"), "", nil)
 	uid := pathsUserID()
@@ -42,6 +42,10 @@ func TestTheAssignmentBackfillFillsEveryAssignmentTable(t *testing.T) {
 			parent, repoID, uid, uid+1, uid+2, other)
 	}
 	seed("issue_assignees", "issue_id", "platform_assignee_id", issue)
+	// The approvals table (0.29.337) has a platform of its own to fill; its
+	// rows are otherwise the same four.
+	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.pull_request_approvals (pull_request_id, repo_id, platform_id, approver_platform_user_id, cntrb_id)
+		VALUES ($1, $2, 1, $3, NULL), ($1, $2, 1, $4, NULL), ($1, $2, 1, 0, NULL), ($1, $2, 1, $5, $6::uuid)`, pr, repoID, uid, uid+1, uid+2, other)
 	seed("pull_request_assignees", "pull_request_id", "platform_assignee_id", pr)
 	seed("pull_request_reviewers", "pull_request_id", "platform_reviewer_id", pr)
 	mustExecRetry(ctx, t, store, `INSERT INTO aveloxis_data.contributor_identities (cntrb_id, platform_id, platform_user_id, login) VALUES ($1::uuid, 1, $2, 'asg-all-2')`, who, uid+2)
@@ -51,11 +55,11 @@ func TestTheAssignmentBackfillFillsEveryAssignmentTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if n < 3 {
-		t.Errorf("%d rows filled, want at least this test's three (one per table)", n)
+	if n < int64(len(assignmentBackfillTables)) {
+		t.Errorf("%d rows filled, want at least one per table (%d)", n, len(assignmentBackfillTables))
 	}
 	for _, c := range []struct{ table, platCol string }{
-		{"issue_assignees", "platform_assignee_id"}, {"pull_request_assignees", "platform_assignee_id"}, {"pull_request_reviewers", "platform_reviewer_id"}} {
+		{"issue_assignees", "platform_assignee_id"}, {"pull_request_assignees", "platform_assignee_id"}, {"pull_request_reviewers", "platform_reviewer_id"}, {"pull_request_approvals", "approver_platform_user_id"}} {
 		got := pathsText(t, store, `SELECT string_agg(`+c.platCol+`::text || '=' || COALESCE(cntrb_id::text, '-'), ',' ORDER BY `+c.platCol+`) FROM aveloxis_data.`+c.table+` WHERE repo_id = $1`, repoID)
 		want := "0=-," + itoa64(uid) + "=" + who + "," + itoa64(uid+1) + "=-," + itoa64(uid+2) + "=" + other
 		if got != want {

@@ -1,6 +1,6 @@
 # Architecture Overview
 
-Aveloxis is a Go-based open source community health data collection pipeline that collects from GitHub and GitLab with equal completeness, storing everything in PostgreSQL.
+Aveloxis is a Go-based open source community health data collection pipeline that collects from GitHub and GitLab with parity wherever the forge APIs allow, storing everything in PostgreSQL.
 
 ---
 
@@ -25,14 +25,14 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
                      │  │ 2. Stage (JSONB)         │    │
                      │  │ 3. Process (relational)  │    │
                      │  │ 4. Facade (git log)      │    │
-                     │  │ 5. Commit Resolution     │    │
-                     │  │ 6. Analysis              │    │
+                     │  │ 5. Analysis              │    │
+                     │  │ 6. Commit Resolution     │    │
                      │  └────────────┬────────────┘    │
                      │               │                  │
                      │  ┌────────────v────────────┐    │
                      │  │ Periodic Tasks           │    │
                      │  │ - Org refresh (4h)       │    │
-                     │  │ - Contributor breadth(6h)│    │
+                     │  │ - Contributor breadth 15m│    │
                      │  │ - Matview rebuild (Sat)  │    │
                      │  └─────────────────────────┘    │
                      └──────────────┬──────────────────┘
@@ -43,7 +43,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
   │                                                     │
   │  ┌───────────────────┐  ┌────────────────────────┐ │
   │  │ aveloxis_data     │  │ aveloxis_ops           │ │
-  │  │ 120 tables        │  │ 62 tables              │ │
+  │  │ 121 tables        │  │ 62 tables              │ │
   │  │ 23 matviews       │  │ - collection_queue     │ │
   │  │ - repos           │  │ - staging (JSONB)      │ │
   │  │ - issues          │  │ - collection_status    │ │
@@ -71,7 +71,7 @@ Aveloxis is a Go-based open source community health data collection pipeline tha
 
 Aveloxis uses four PostgreSQL schemas to separate collected data, ScanCode results, operational state, and Augur compatibility.
 
-### `aveloxis_data` (120 tables + 23 materialized views)
+### `aveloxis_data` (121 tables + 23 materialized views)
 
 All collected open source community health data:
 
@@ -80,7 +80,7 @@ All collected open source community health data:
 | Core | 4 | `repos`, `repo_groups`, `platforms`, `repo_groups_list_serve` |
 | Contributors | 6 | `contributors`, `contributor_identities`, `contributors_aliases`, `contributor_affiliations`, `contributor_repo`, `unresolved_commit_emails` |
 | Issues | 5 | `issues`, `issue_labels`, `issue_assignees`, `issue_events`, `issue_message_ref` |
-| Pull Requests | 12 | `pull_requests`, `pull_request_labels`, `pull_request_assignees`, `pull_request_reviewers`, `pull_request_reviews`, `pull_request_commits`, `pull_request_files`, `pull_request_events`, `pull_request_meta`, `pull_request_repo`, `pull_request_message_ref`, `pull_request_review_message_ref` |
+| Pull Requests | 13 | `pull_requests`, `pull_request_labels`, `pull_request_assignees`, `pull_request_reviewers`, `pull_request_reviews`, `pull_request_approvals`, `pull_request_commits`, `pull_request_files`, `pull_request_events`, `pull_request_meta`, `pull_request_repo`, `pull_request_message_ref`, `pull_request_review_message_ref` |
 | Messages | 3 | `messages`, `review_comments`, `pull_request_teams` |
 | Commits | 3 | `commits`, `commit_parents`, `commit_messages` |
 | Releases | 1 | `releases` |
@@ -210,7 +210,6 @@ Both GitHub and GitLab implement the same `platform.Client` interface with 7 sub
 
 The following data is available from GitHub but not from GitLab due to platform API constraints:
 
-- **Community profile files** (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY) — not yet fetched for GitLab, but closable via `/repository/tree` and `/repository/files` endpoints.
 - **Watcher count** — GitLab has no public watchers API (`star_count` is captured instead).
 - **Unique cloners, page views, top paths and referrers** — GitLab has no API for them. Its daily HTTP clone and pull counts are collected through `GET /projects/:id/statistics`.
 - **GraphQL node IDs** — GitLab uses numeric project/user IDs rather than GitHub-style GraphQL node IDs. Stored in `SrcRepoID` (numeric) instead of `SrcNodeID`.
@@ -226,7 +225,7 @@ aveloxis/
   cmd/aveloxis/           # CLI entry point (cobra commands)
   internal/
     collector/            # Collection orchestration
-      collector.go        # Direct pipeline
+      collector.go        # One-shot wrapper (staged path)
       staged.go           # Staged pipeline
       facade.go           # Git clone + log parsing
       commit_resolver.go  # Git email -> GitHub user resolution
@@ -247,7 +246,7 @@ aveloxis/
       postgres.go         # All upsert methods
       staging.go          # JSONB staging writer and processor
       migrate.go          # Schema migration
-      schema.sql          # Full DDL (186 tables)
+      schema.sql          # Full DDL (187 tables)
       matviews.sql        # the 20 8Knot materialized views (the three supply-chain views are built from supply_chain_views.go)
       contributors.go     # Contributor resolver with cache
       affiliations.go     # Email domain -> org resolver
@@ -287,7 +286,7 @@ The scheduler uses a semaphore (buffered channel) sized to `Workers` to limit co
 
 ### Phase execution within a job
 
-Each job runs six phases. After the sequential API collection and processing phases (1-2), facade and analysis run **in parallel** since they operate on independent data (bare clone vs. temporary checkout). Commit resolution runs after both complete because it needs facade's commit data.
+Each job runs its phases in order. After the sequential API collection and processing phases (1-2), facade and analysis run one after the other (analysis needs the bare clone the facade makes). Commit resolution runs after both because it needs the facade's commit data.
 
 ### Periodic background tasks
 
@@ -299,7 +298,7 @@ Each job runs six phases. After the sequential API collection and processing pha
 | Contributor breadth | 15 min | Discovers cross-repo activity via GitHub Events API (7-day per-contributor cooldown) |
 | Matview rebuild | Weekly (Saturday) | Drains all workers, rebuilds the 20 8Knot materialized views, resumes |
 | Supply-chain view refresh | Every `collection.supply_chain_refresh_hours` (default 24) | Refreshes the three supply-chain views; seconds, no drain |
-| Gone-repo recheck | Hourly tick; per-repo cadence `gone_repo_recheck_days` (28) | v0.29.7: re-probes dequeued 404/410/451 repositories (≤ 500 per tick, unauthenticated HEAD, no key budget); 2xx resurrects + re-enqueues via `ResurrectRepo`; `repos.repo_gone_checked_at` is the cadence marker |
+| Gone-repo recheck | Hourly tick; per-repo cadence `gone_repo_recheck_days` (28) | v0.29.7: re-probes dequeued 404/410/451 repositories (≤ 500 per tick, unauthenticated HEAD; a GitHub repository that answers 451 costs one further API request for the notice); 2xx resurrects + re-enqueues via `ResurrectRepo`; `repos.repo_gone_checked_at` is the cadence marker |
 
 ### Graceful shutdown
 

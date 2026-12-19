@@ -307,7 +307,11 @@ func NewScancodeWorker(store ScancodeStore, logger *slog.Logger, opts ScancodeWo
 	if opts.TimeoutCapStrikes <= 0 {
 		opts.TimeoutCapStrikes = 3
 	}
-	hostname, _ := os.Hostname()
+	hostname, hostErr := os.Hostname()
+	if hostErr != nil {
+		// 0.29.335: said, not dropped.
+		logger.Warn("the host name could not be read — scancode lock rows of this worker carry none", "error", hostErr)
+	}
 	w := &ScancodeWorker{
 		store:                store,
 		logger:               logger,

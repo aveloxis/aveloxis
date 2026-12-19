@@ -100,7 +100,9 @@ func TestFetchContributorActivitySplitsLargeBatches(t *testing.T) {
 		if aliases > contributorActivityBatchSize {
 			t.Errorf("query carries %d aliases, cap is %d", aliases, contributorActivityBatchSize)
 		}
-		fmt.Fprint(w, `{"data":{}}`)
+		// An answer about the first alias of the chunk (deleted: null). An
+		// empty data object answers nothing and fails the chunk (0.30.2).
+		fmt.Fprint(w, `{"data":{"u0":null}}`)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -115,5 +117,44 @@ func TestFetchContributorActivitySplitsLargeBatches(t *testing.T) {
 	}
 	if queries != 2 {
 		t.Errorf("batch-size+1 logins must take exactly 2 queries, got %d", queries)
+	}
+}
+
+// A chunk answered with `data: null` and no error said nothing about any
+// account. Before 0.30.2 the parser passed it as a result, the map stayed
+// empty, and every login of the chunk read as "absent": the sweep retired
+// live accounts as having no activity (the 2026-07-30 incident's class).
+// Each login must come back as UNFETCHED, so the scheduler stamps nothing.
+func TestAnActivityChunkThatAnsweredNothingStampsNoOne(t *testing.T) {
+	for name, body := range map[string]string{
+		"data null":  `{"data":null}`,
+		"empty data": `{"data":{}}`,
+		"no data":    `{}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+			mux := http.NewServeMux()
+			mux.HandleFunc("/graphql", func(w http.ResponseWriter, r *http.Request) {
+				fmt.Fprint(w, body)
+			})
+			srv := httptest.NewServer(mux)
+			defer srv.Close()
+			client := New(srv.URL, platform.NewKeyPool([]string{"t"}, logger), logger)
+			logins := []string{"alice", "bob", "carol"}
+			got, unfetched, _ := client.FetchContributorActivity(t.Context(), logins)
+			if len(got) != 0 {
+				t.Errorf("activity was recorded from an answer that held none: %v", got)
+			}
+			missing := map[string]bool{}
+			for _, l := range logins {
+				missing[l] = true
+			}
+			for _, l := range unfetched {
+				delete(missing, l)
+			}
+			if len(missing) != 0 {
+				t.Errorf("logins %v are neither answered nor unfetched: the sweep reads them as absent and retires them (unfetched = %v)", missing, unfetched)
+			}
+		})
 	}
 }

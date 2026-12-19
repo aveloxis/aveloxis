@@ -170,6 +170,7 @@ var pageCacheWriters = map[string]pageWriterCoverage{
 	"UpsertIssue":                   {"processor", "staged issues"},
 	"UpsertPullRequest":             {"processor", "staged pull requests"},
 	"UpsertPRReview":                {"processor", "staged reviews"},
+	"ReplacePRApprovals":            {"processor", "staged merge request approvals (0.29.337): its one caller is the staged processor's pull request arm"},
 	"UpsertIssueEvent":              {"processor", "staged issue events"},
 	"UpsertPREvent":                 {"processor", "staged pull request events"},
 	"UpsertMessageBatch":            {"processor", "staged messages and their bridges; a bridge to a message another repository owns stamps that owner in its statement (stampLinkedOwnerSQL, 0.29.131)"},

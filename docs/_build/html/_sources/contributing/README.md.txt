@@ -9,14 +9,15 @@ This is the contributor handbook. The root [`CONTRIBUTING.md`](https://github.co
 
 ## What Aveloxis is
 
-A production, fleet level implementation of experiments conducted via the CHAOSS project in [Augur](https://github.com/augurlabs/augur). The community-health data collection pipeline used by Aveloxis CHAOSS co-founders. Aveloxis collects from GitHub and GitLab APIs, parses git logs, and stores everything in PostgreSQL with full Augur schema parity (186 tables across `aveloxis_data`, `aveloxis_ops` and `aveloxis_scan`, plus the views-only `aveloxis_augur_data` compatibility schema). It adds features Augur lacks: staged collection for 400K+ repo fleets, deterministic contributor IDs, dead-repo sidelining, SBOM generation, OpenSSF Scorecard integration, vulnerability scanning, interactive visualizations, and a web GUI with OAuth.
+A production, fleet level implementation of experiments conducted via the CHAOSS project in [Augur](https://github.com/augurlabs/augur). The community-health data collection pipeline used by Aveloxis CHAOSS co-founders. Aveloxis collects from GitHub and GitLab APIs, parses git logs, and stores everything in PostgreSQL with full Augur schema parity (187 tables across `aveloxis_data`, `aveloxis_ops` and `aveloxis_scan`, plus the views-only `aveloxis_augur_data` compatibility schema). It adds features Augur lacks: staged collection for 400K+ repo fleets, deterministic contributor IDs, dead-repo sidelining, SBOM generation, OpenSSF Scorecard integration, vulnerability scanning, interactive visualizations, and a web GUI with OAuth.
 
 If you're new to the codebase, read these in order before touching code:
 
 1. [`docs/architecture/overview.md`](../architecture/overview.md) — the architecture in one page
 2. [`docs/architecture/staged-pipeline.md`](../architecture/staged-pipeline.md) — how a single repo's data flows from API to database
 3. [`docs/architecture/platform-layer.md`](../architecture/platform-layer.md) — the GitHub/GitLab abstraction
-4. [`review-lenses.md`](review-lenses.md) — the review lenses (L1–L18) distilled from past incidents; with [`code-conventions.md`](code-conventions.md) they carry the "why" behind most rules you'll meet.
+4. [`one-issue-walkthrough.md`](one-issue-walkthrough.md) — one issue followed from the forge to its rows, and the three ids every table mixes
+5. [`review-lenses.md`](review-lenses.md) — the review lenses (L1–L19) distilled from past incidents; with [`code-conventions.md`](code-conventions.md) they carry the "why" behind most rules you'll meet.
 
 ## How the codebase is laid out
 

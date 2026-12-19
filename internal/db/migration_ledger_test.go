@@ -142,6 +142,12 @@ var ledgeredStepLabels = []string{
 	// 0.29.237: the advisory store filled from the copies on the findings
 	// (advisory_seed.go).
 	"v0.29.237 seed the advisory store from the finding copies",
+	// 0.29.337: GitLab approvals stored as reviews with id 0, and the
+	// all-empty reviews a null GraphQL node left (migrate.go).
+	"v0.29.337 remove the reviews stored with platform id 0 that were approvals or empty nodes",
+	// 0.29.337: one full collection for every collected GitLab repository,
+	// so its approvals and events are read (migrate.go).
+	"v0.29.337 flag every collected GitLab repository for one full collection",
 }
 
 // TestLedgeredStepRegistry verifies every registered label is present

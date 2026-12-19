@@ -5,9 +5,11 @@ package mailinglist
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -86,5 +88,61 @@ func TestPublicInboxFetchMonthFromGitArchive(t *testing.T) {
 	// FirstMonth resolves from the archive.
 	if fm, _ := pi.FirstMonth(context.Background(), "linux-pci@vger.kernel.org"); fm != "2026-03" {
 		t.Errorf("FirstMonth = %q, want 2026-03", fm)
+	}
+}
+
+// The inbox name is the list address's local part, and it becomes a path
+// segment of both the archive URL and the clone directory. A name that is
+// not one plain segment is refused before anything is created or cloned
+// (0.29.339: the public-inbox clone had none of the collector clones' care).
+func TestPublicInboxRefusesAnInboxNameThatIsNotOneSegment(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "clones")
+	pi := NewPublicInbox(tmp, root)
+	for _, addr := range []string{
+		"../escape@vger.kernel.org",
+		"a/b@vger.kernel.org",
+		`a\b@vger.kernel.org`,
+		"..@vger.kernel.org",
+		".hidden@vger.kernel.org",
+		"-upload-pack=x@vger.kernel.org",
+		"-dash@vger.kernel.org", // every character is allowed; only the leading dash refuses it
+		"a\nb@vger.kernel.org",
+		"a b@vger.kernel.org",
+	} {
+		if _, _, err := pi.FetchMonth(context.Background(), addr, "2026-03"); err == nil {
+			t.Errorf("FetchMonth(%q) cloned; want the inbox name refused", addr)
+		} else if errors.Is(err, ErrTransient) {
+			t.Errorf("FetchMonth(%q) = %v; a refused name is not transient, a retry cannot fix it", addr, err)
+		}
+		if _, err := pi.FirstMonth(context.Background(), addr); err == nil {
+			t.Errorf("FirstMonth(%q) answered; want the inbox name refused", addr)
+		}
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("a refused name still created the clone root (%v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(tmp, "escape")); !os.IsNotExist(err) {
+		t.Errorf("a refused name wrote outside the clone root (%v)", err)
+	}
+	for _, ok := range []string{"linux-pci", "git", "linux.kernel", "u_boot", "LKML2"} {
+		if err := checkInboxName(ok); err != nil {
+			t.Errorf("checkInboxName(%q) = %v; a plain name is accepted", ok, err)
+		}
+	}
+}
+
+// The clone never prompts (a credential prompt would hold a worker until
+// the job's deadline) and its URL can never be read as an option.
+func TestPublicInboxCloneCommandIsNonInteractiveAndEndsOptions(t *testing.T) {
+	cmd := inboxCloneCommand(context.Background(), "https://lore.kernel.org/linux-pci/git/0.git", "/tmp/x")
+	if n := len(cmd.Args); n < 3 || cmd.Args[n-3] != "--" || cmd.Args[n-2] != "https://lore.kernel.org/linux-pci/git/0.git" || cmd.Args[n-1] != "/tmp/x" {
+		t.Errorf("args = %v; want them to end in -- <url> <dir>", cmd.Args)
+	}
+	if !slices.Contains(cmd.Env, "GIT_TERMINAL_PROMPT=0") {
+		t.Errorf("the clone's environment has no GIT_TERMINAL_PROMPT=0")
+	}
+	if len(cmd.Env) < 2 {
+		t.Errorf("the clone's environment is only %v; it must extend the process's, not replace it", cmd.Env)
 	}
 }

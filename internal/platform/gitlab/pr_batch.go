@@ -5,6 +5,7 @@ package gitlab
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/aveloxis/aveloxis/internal/platform"
@@ -89,22 +90,30 @@ func (c *Client) fetchOnePRWithChildren(ctx context.Context, owner, repo string,
 	staged.Assignees = mrAssignees(raw)
 	staged.Reviewers = mrReviewers(raw)
 
-	// Reviews, commits, and files are distinct endpoints; skip-class
-	// errors leave the slice empty (parity with the GitHub path's "no
-	// children rather than fail").
-	for rv, err := range c.ListPRReviews(ctx, owner, repo, number) {
-		if err != nil {
-			if platform.ClassifyError(err) == platform.ClassSkip {
-				break
-			}
-			return nil, fmt.Errorf("reviews: %w", err)
-		}
-		staged.Reviews = append(staged.Reviews, rv)
+	// No reviews: GitLab has no review object (ListPRReviews yields
+	// nothing). Approvals, commits and files are distinct endpoints.
+
+	// Approvals: the whole current set, or nothing. A skip-class answer
+	// leaves the stored approvals alone (ApprovalsRead stays false). So
+	// does an answer naming an approver with no user id (0.30.3): it is
+	// not the set, ListPRApprovals warned, and the merge request is staged
+	// with its other children. Checked before the class, which would make
+	// it fail the batch on every cycle GitLab answers so.
+	approvals, err := c.ListPRApprovals(ctx, owner, repo, number)
+	switch {
+	case err == nil:
+		staged.Approvals, staged.ApprovalsRead = approvals, true
+	case errors.Is(err, platform.ErrIncompleteChildSet):
+	case platform.ClassifyError(err) != platform.ClassSkip:
+		return nil, fmt.Errorf("approvals: %w", err)
 	}
 
 	for cm, err := range c.ListPRCommits(ctx, owner, repo, number) {
 		if err != nil {
-			if platform.ClassifyError(err) == platform.ClassSkip {
+			// A merge request gone between its pages (a later page's 404
+			// or 410, ItemGoneMidListing, 0.30.3) is skipped as before,
+			// not a failure of the whole batch.
+			if platform.ClassifyError(err) == platform.ClassSkip || platform.ItemGoneMidListing(err) {
 				break
 			}
 			return nil, fmt.Errorf("commits: %w", err)
@@ -114,7 +123,10 @@ func (c *Client) fetchOnePRWithChildren(ctx context.Context, owner, repo string,
 
 	for f, err := range c.ListPRFiles(ctx, owner, repo, number) {
 		if err != nil {
-			if platform.ClassifyError(err) == platform.ClassSkip {
+			// A merge request gone between its pages (a later page's 404
+			// or 410, ItemGoneMidListing, 0.30.3) is skipped as before,
+			// not a failure of the whole batch.
+			if platform.ClassifyError(err) == platform.ClassSkip || platform.ItemGoneMidListing(err) {
 				break
 			}
 			return nil, fmt.Errorf("files: %w", err)

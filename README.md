@@ -16,7 +16,7 @@
 
 <img width="1200" height="300" alt="aveloxis-banner-1200x300" src="https://github.com/user-attachments/assets/c3276b26-357d-404c-b6d9-d47a4778ca63" />
 
-Copyright © 2026 University of Missouri, Sean Goggins, and Derek Howard. This software is possible through the support of [The Sloan Foundation](sloan.org). Learn more in the [Detailed LCF](#detailed-lcf). $\color{red}{\text{Augur user?}}$ [Compare with Augur](#comparison-with-augur)
+Copyright © 2026 University of Missouri, Sean Goggins, and Derek Howard. This software is possible through the support of [The Sloan Foundation](https://sloan.org). Learn more in the [Detailed LCF](#detailed-lcf). $\color{red}{\text{Augur user?}}$ [Compare with Augur](#comparison-with-augur)
 
 ## Requirements
 **Note: RHEL/CentOS installations are based on internet searches, as we do not have access to a machine with those OS's**
@@ -104,7 +104,7 @@ Then run migrations:
 aveloxis migrate
 ```
 
-This creates 186 tables (120 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
+This creates 187 tables (121 in `aveloxis_data`, 62 in `aveloxis_ops`, 4 in `aveloxis_scan`) with full parity to Augur's schema. All DDL uses `CREATE ... IF NOT EXISTS` and `ON CONFLICT DO NOTHING`, so `migrate` is safe to run repeatedly.
 
 ### OAUTH App Setup
 You will need a github OAUTH application for login to work on the web view. And there's nothing available without login. You can also use GitLab's OAUTH, or configure both. 
@@ -116,7 +116,7 @@ You will need a github OAUTH application for login to work on the web view. And 
 **Example Values for GitLab OAuth:**
 - Callback URL: http://localhost:8082/auth/gitlab/callback 
 
-Put those into your `aveloxis.json` file as described in the [Configuration Section](# configuration)
+Put those into your `aveloxis.json` file as described in the [Configuration Section](#configuration)
 
 If you are running on bare metal, at this point you are ready to go!
 ```bash
@@ -430,10 +430,13 @@ Keys are loaded from three sources, merged together:
 Starts the long-running scheduler that continuously collects repos from the queue. Uses the **staged collection pipeline** (see Architecture). The monitor dashboard is integrated into `aveloxis web` at `/monitor`.
 
 ```bash
-aveloxis serve [flags]
+aveloxis serve
+```
 
+```text
 Flags:
-  --workers int      Concurrent collection workers (default 1)
+  --workers int      Concurrent collection workers. When the flag is not set,
+                     serve uses collection.workers from aveloxis.json (default 12).
   --augur-keys       Load API keys from Augur's worker_oauth table
 ```
 
@@ -471,10 +474,14 @@ aveloxis collect --full https://github.com/chaoss/augur
 aveloxis collect \
   https://github.com/torvalds/linux \
   https://gitlab.com/fdroid/fdroidclient
+```
 
+```text
 Flags:
-  --full             Full historical collection (ignore recollect window)
+  --full             Full historical collection (ignore the stored last_collected)
   --augur-keys       Load API keys from Augur's worker_oauth table
+  --analysis         After each repository's collection, also run dependency
+                     analysis, SBOMs and the vulnerability scan
 ```
 
 ### `aveloxis add-repo` — Add repos to the queue
@@ -489,7 +496,7 @@ aveloxis add-repo --priority 10 https://gitlab.com/gitlab-org/gitlab
 # Add multiple repos at once
 aveloxis add-repo \
   https://github.com/torvalds/linux \
-  https://github.com/chaoss/grimoirelab \
+  https://github.com/curl/curl \
   https://gitlab.com/fdroid/fdroidclient
 
 # Import all repos from an existing Augur installation (verifies each URL is alive)
@@ -501,7 +508,7 @@ Platform is auto-detected from the URL. GitLab nested subgroups are supported:
 https://gitlab.com/group/subgroup/project  ->  owner="group/subgroup", repo="project"
 ```
 
-A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until 0.30.0's `gitlab.instances`.
+A self-hosted GitLab instance is collected when it is the configured instance: a repository URL under `gitlab.base_url`'s web URL is GitLab whatever its host name says. A GitLab URL on any other host (gitlab.com included, when the configured instance is self-hosted) is stored as a generic git repository and collected git-only, since its users are numbered by another server; one GitLab server per deployment until a later release adds `gitlab.instances`.
 
 ### `aveloxis add-key` — Store API keys
 
@@ -535,7 +542,7 @@ aveloxis recollect https://github.com/a/b https://github.com/c/d   # batch
 
 Sets `force_full_collect` on the named repos' queue rows. On each repo's next scheduler cycle the collector ignores `last_collected` and re-collects from the beginning of time; the flag clears itself on successful completion. Use this after a bugfix that invalidates collected data, or when you want to make sure a specific repo is fully refreshed.
 
-The scheduler also sets this flag **automatically** when a collection ends with a GraphQL PR batch error class (stream CANCEL, validation timeout, retry exhaustion) so that next pass backfills whatever the failed batch missed. See [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md) for details.
+The scheduler also sets this flag **automatically** when a full collection or gap fill ends with a GraphQL PR batch error class (stream CANCEL, validation timeout, retry exhaustion), or for a GitLab repository on a host that is not the configured instance, so that the next pass backfills whatever the failed batch missed. An incremental collection is not flagged since 0.29.339: its job fails and the same window is listed again. See [docs/guide/troubleshooting.md](docs/guide/troubleshooting.md) for details.
 
 Combine with `aveloxis prioritize <url>` if you want the re-collection to start immediately rather than on the repo's normal cycle.
 
@@ -545,8 +552,8 @@ Combine with `aveloxis prioritize <url>` if you want the re-collection to start 
 aveloxis migrate
 ```
 
-Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
-- **`aveloxis_data`** (120 tables + 23 materialized views) — all collected data plus analytics views
+Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, on every deployment, the three supply-chain views the GUI reads:
+- **`aveloxis_data`** (121 tables + 23 materialized views) — all collected data plus analytics views
 - **`aveloxis_ops`** (62 tables) — operational tables: collection queue, JSONB staging store, collection status, API credentials, users/auth, config, worker state
 - **`aveloxis_scan`** (4 tables) — scancode per-file license/copyright results and history
 - **`aveloxis_augur_data`** (6 views) — Augur compatibility layer for 8Knot. Contains views that alias Aveloxis column names to Augur conventions (e.g., `star_count` → `stars_count`, `pr_number` → `pr_src_number`). Only tables with column name differences have views here; identical tables resolve via search_path fallback to `aveloxis_data`.
@@ -741,9 +748,9 @@ Aveloxis can collect data from any git-hosted repository, not just GitHub and Gi
 
 **What's NOT collected** (requires a forge API):
 - Issues, pull requests, events, messages, releases, repo info metadata
-- Contributors (from API — git authors are still resolved via email)
+- Contributors (from API). Commit authors are stored with the name and email from the git log and are not linked to a forge account.
 
-**Commit author resolution for git-only repos:** Aveloxis attempts to resolve commit author emails against both the GitHub Search API and GitLab API to find platform identities. This means if a contributor uses the same email on GitHub and on a self-hosted Gitea instance, their identity can still be linked.
+**Commit author resolution for git-only repos:** The commit author resolution phase runs for GitHub repositories only. It is skipped for git-only repositories and for GitLab repositories, so their commits keep the author name and email from the git log and are not linked to a forge account.
 
 **In the web GUI:** Git-only repos are marked with a purple **Git-only** badge in the repository list.
 
@@ -855,8 +862,8 @@ GitHub and GitLab implement the same `platform.Client` interface with 7 sub-inte
 |---|---|---|
 | `RepoCollector` | `FetchRepoInfo`, `FetchCloneStats`, `FetchTraffic` | GitLab clone counts come from `GET /projects/:id/statistics`; its `FetchTraffic` returns nothing |
 | `IssueCollector` | `ListIssues`, `ListIssueLabels`, `ListIssueAssignees` | |
-| `PullRequestCollector` | `ListPullRequests`, `ListPRLabels`, `ListPRAssignees`, `ListPRReviewers`, `ListPRReviews`, `ListPRCommits`, `ListPRFiles`, `FetchPRMeta` | GitLab MRs mapped to PR model |
-| `EventCollector` | `ListIssueEvents`, `ListPREvents` | GitLab uses resource events API |
+| `PullRequestCollector` | `ListPullRequests`, `ListPRLabels`, `ListPRAssignees`, `ListPRReviewers`, `ListPRReviews`, `ListPRCommits`, `ListPRFiles`, `FetchPRMeta` | GitLab MRs mapped to PR model. GitLab has no review object: `ListPRReviews` yields nothing there, and approvals are read through the optional `PRApprovalLister` (`ListPRApprovals`) |
+| `EventCollector` | `ListRepoEvents` (issue and pull request events in one pass) | GitLab's project events feed (`/projects/:id/events`), read once for both kinds: opened, closed, merged and approved. Label, assignee and milestone changes are not in that feed and are not collected. |
 | `MessageCollector` | `ListIssueComments`, `ListPRComments`, `ListReviewComments` | GitLab review comments use `/merge_requests/:iid/discussions` with diff position filtering |
 | `ReleaseCollector` | `ListReleases` | |
 | `ContributorCollector` | `ListContributors`, `EnrichContributor` | GitLab combines `/members/all` + `/repository/contributors`; a git author of the second has no username and is yielded with an empty login |
@@ -911,9 +918,9 @@ All text fields (issue titles/bodies, PR titles/bodies, message text, release de
 When the prelim phase detects a repo that returns 404 or 410 (deleted or made private) or 451 (blocked for legal reasons — a DMCA takedown):
 
 - **Data is preserved** — all previously collected issues, PRs, commits, messages, etc. remain in the database
-- **Collection stops permanently** — the repo is marked `repo_archived = TRUE`, stamped with the distinct `repo_gone_at` marker (v0.28.1 — "no longer reachable" is a different fact from "forge says archived"), and removed from the queue
-- **No wasted API calls** — unlike Augur, which keeps retrying dead repos every cycle, Aveloxis permanently sidelines them
-- **Resurrection is automatic**: `aveloxis mark-gone-repos` re-probes the gone cohort — a definitive 200 (org re-publicized) atomically clears the stamp and re-enqueues; prelim's healthy path does the same on its next probe
+- **Collection stops** — the repo is marked `repo_archived = TRUE`, stamped with the distinct `repo_gone_at` marker (v0.28.1 — "no longer reachable" is a different fact from "forge says archived"), and removed from the queue
+- **No wasted API calls** — unlike Augur, which keeps retrying dead repos every cycle, Aveloxis sidelines them and re-checks each one only every `collection.gone_repo_recheck_days` (default 28) with one unauthenticated `HEAD` request (a GitHub repository that answers 451 costs one further API request for the notice)
+- **Resurrection is automatic**: the scheduler's periodic re-check, and `aveloxis mark-gone-repos` run by hand, re-probe the gone cohort — a definitive 200 (org re-publicized) atomically clears the stamp and re-enqueues; prelim's healthy path does the same on its next probe
 
 ### Error Handling
 
@@ -961,7 +968,7 @@ Beside them are the three supply-chain views, `explorer_package_exposure`, `expl
 
 Four schemas in PostgreSQL: two with full parity to Augur's `augur_data` and `augur_operations`, a dedicated schema for ScanCode results, and one carrying the Augur-compatibility views:
 
-- **`aveloxis_data`** (120 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
+- **`aveloxis_data`** (121 tables + 23 materialized views) — All collected data: repos, issues, PRs, commits (per-file), commit parents, commit messages, messages, events, releases, contributors, contributor identities/aliases/affiliations, dependencies/SBOM, sentiment/NLP analysis, LSTM anomaly detection, topic modeling, Facade aggregates (dm_repo_annual/monthly/weekly, dm_repo_group_annual/monthly/weekly), repo labor/complexity, DEI badging, CHAOSS metrics, network analysis, repo insights, and more. Plus 20 materialized views for 8Knot compatibility and the three supply-chain views.
 - **`aveloxis_ops`** (62 tables) — Operational tables: collection queue, JSONB staging store, collection status (tracks core/secondary/facade/ML phases independently), API credentials, users/auth/sessions, config, worker history/jobs, network weighted tables.
 - **`aveloxis_scan`** (4 tables) — ScanCode per-file license and copyright detection: `scancode_scans` (scan metadata), `scancode_file_results` (per-file SPDX license, copyrights, holders, packages as JSONB), plus `_history` tables for both.
 - **`aveloxis_augur_data`** (views only, no tables) — Augur-compatibility views for 8Knot: `repo`, `repo_info`, `issues`, `pull_requests`, `releases`, `message`. Only the entities whose column names differ from Augur's need a view; 8Knot reads with `search_path = aveloxis_augur_data,aveloxis_data` so everything else resolves straight through to the real tables.
@@ -1050,15 +1057,16 @@ Both platforms collect the same data types. Most fields have full parity; known 
 | PR/MR Labels | Embedded in PRs | Embedded in MRs | `pull_request_labels` |
 | PR/MR Assignees | Embedded in PRs | Embedded in MRs | `pull_request_assignees` |
 | PR/MR Reviewers | `/pulls/{n}/requested_reviewers` | Embedded in MRs | `pull_request_reviewers` |
-| PR/MR Reviews | `/pulls/{n}/reviews` | `/merge_requests/{n}/approvals` | `pull_request_reviews` + `messages` + `pull_request_review_message_ref` (review body stored as message via bridge table) |
+| PR/MR Reviews | `/pulls/{n}/reviews` | None: GitLab has no review object | `pull_request_reviews` + `messages` + `pull_request_review_message_ref` (review body stored as message via bridge table) |
+| MR Approvals | Not applicable: a GitHub approval is a review | `/merge_requests/{n}/approvals` | `pull_request_approvals` (one row per approver, with the time; since 0.29.337) |
 | PR/MR Commits | `/pulls/{n}/commits` | `/merge_requests/{n}/commits` | `pull_request_commits` |
 | PR/MR Files | `/pulls/{n}/files` | `/merge_requests/{n}/diffs` | `pull_request_files` |
 | PR/MR Head/Base Meta | Embedded in PR response | Source/target branch from MR | `pull_request_meta` |
 | Issue Comments | `/issues/comments` | `/issues/{n}/notes` | `messages` + `issue_message_ref` |
 | PR/MR Comments | `/issues/comments` (shared endpoint) | `/merge_requests/{n}/notes` | `messages` + `pull_request_message_ref` |
 | Review Comments | `/pulls/comments` | `/merge_requests/{n}/discussions` (diff-positioned) | `messages` + `review_comments` |
-| Issue Events | `/issues/events` | `/projects/{id}/events` + resource events | `issue_events` |
-| PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` + resource events | `pull_request_events` |
+| Issue Events | `/issues/events` | `/projects/{id}/events` (the project's activity feed) | `issue_events` |
+| PR/MR Events | `/issues/events` (shared endpoint) | `/projects/{id}/events` (the project's activity feed) | `pull_request_events` |
 | Releases | `/repos/{o}/{r}/releases` | `/projects/{id}/releases` | `releases` |
 | Repo Info (metadata) | GraphQL API (counts, community profile, license, status) | `/projects/{id}?statistics=true` + `/issues_statistics` + MR counts via `X-Total` | `repo_info` (latest) + `repo_info_history` |
 | Contributors | `/repos/{o}/{r}/contributors` | `/projects/{id}/members/all` + `/repository/contributors` (git authors: a name and an address, no username; stored by the address with an empty `cntrb_login`, none stored without a usable address) | `contributors` + `contributor_identities` |
@@ -1087,6 +1095,8 @@ The following fields differ between the two forges — most are available from G
 
 | Field | GitHub | GitLab | Notes |
 |---|---|---|---|
+| Issue and pull request events (`issue_events`, `pull_request_events`) | The issue events API: every timeline event, including labeled, assigned and milestoned | The project events feed: opened, closed, merged and approved (since 0.29.337; before, none was stored) | GitLab keeps label, assignee and milestone changes in per-item resource events, which are not collected yet. The feed names a merge `accepted`; it is stored as `merged`, GitHub's name. A reopen is named `opened` by the feed and is stored as that: it cannot be told from a first open. Comments are collected as messages, not as events. gitlab.com serves about 10,000 entries of the feed in one listing (comments and pushes count against that): a collection that reaches the limit stops there and logs a WARN with the oldest entry it reached, so a first collection of a very active project stores only its most recent events, and the older ones are not asked for again. |
+| Reviews and approvals | Reviews, with their state, body and time, in `pull_request_reviews` | Approvals, one row per approver with the time, in `pull_request_approvals` (since 0.29.337) | GitLab has no review object: a merge request is approved, not reviewed. An approval counts as an approving review in the contribution and retention queries and in the 8Knot views. Changes-requested and comment-only reviews have no GitLab equivalent. |
 | Contributor profile enrichment (`cntrb_company`, `cntrb_location`, the profile's address in `cntrb_canonical`) | Periodic `GET /users/{login}` for thin contributors | Not run | Not an API limitation: GitLab's `/users` has the data and nothing asks for it yet (planned) |
 | Community profile files (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY) | GraphQL file detection | `/repository/tree` file detection (v0.12.2) | Full parity |
 | `repo_info.commit_count` | REST `/repos/{o}/{r}` — accurate | `GET /projects/:id?statistics=true` → often 0 for mirrored or private-low-scope projects | v0.16.9+ backfills from facade's `git log` count after a successful clone so the monitor/web "Metadata commits" column matches reality |
@@ -1150,7 +1160,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | Facade aggregates | Post-processing in Python | SQL-based aggregate refresh per repo after git log |
 | Affiliation resolution | Python domain matching | In-memory cached resolver with parent domain fallback |
 | Text sanitization | Python encode/decode with backslashreplace + null byte removal | Go sanitizer: null bytes, invalid UTF-8, control characters stripped at DB boundary |
-| Dead repo handling | Keeps retrying dead repos every cycle | Permanently sidelines (archived flag + dequeued), data preserved |
+| Dead repo handling | Keeps retrying dead repos every cycle | Sidelines them (archived flag + dequeued), data preserved; re-checks each every 28 days by default and resumes collection if the repository is reachable again |
 | Gateway error retry | Basic retry | Exponential backoff with jitter (1s-64s) for 502/503/504 |
 | User interface | CLI only, except for Admin. | Web GUI with OAuth, interactive Chart.js visualizations, cross-project comparison (raw or Z-Score), dependency license analysis, SBOM download |
 | Visualizations | Requires external tool (8Knot/Dash) | Still 8Knot compatible, 100%! And, built-in weekly time-series charts, comparison page for up to 5 repos with Z-score normalization |
@@ -1159,7 +1169,7 @@ Review bodies are stored in both `pull_request_reviews.review_body` (for quick a
 | Distribution tracking | Not supported | "Where is this repo published?" — deps.dev, ecosyste.ms, release assets, GitHub Packages, in-repo manifests |
 | Public showcase | Not supported | Static, SEO-indexable collection + repo snapshot pages with charts, SBOM downloads, and redacted contributor previews (`aveloxis generate-showcase`) |
 | Fuzzing | Not supported | 7 native Go fuzz targets under ClusterFuzzLite |
-| Non-GitHub/GitLab repos | Not supported | Git-only mode: facade, analysis, scorecard, SBOM — email resolution against both platforms |
+| Non-GitHub/GitLab repos | Not supported | Git-only mode: facade, analysis, scorecard, SBOM. Commit authors are not resolved to forge accounts (GitHub repositories only) |
 | User org tracking | Static — orgs added once, never rescanned | Dynamic — `user_org_requests` tracked, new repos auto-discovered every 4h |
 | Error recovery | Manual restart | Automatic stale lock recovery + deadlock retry |
 | Mailing-list ingestion | Separate insight worker, GitHub-archive only | Decoupled `MailingListWorker`: Apache Pony Mail + lore.kernel.org public-inbox, email as a first-class `email_message` entity routed onto issues/PRs/reviews/`mailing_list_only`, Jira/Bugzilla `external_key` correlation. Platform `6` = Mailing List. Off by default; see [docs](docs/architecture/mailing-list.md) |
@@ -1293,4 +1303,4 @@ Full reference: docs/architecture/mailing-list.md.
 One reminder from this run: the cross-subsystem branches (bridge-to-issue, sender resolution, external_key) fill in best when a list's linked repo has its GitHub data collected first — otherwise they backfill over time rather than resolving inline.
 
 # Detailed LCF
-Aveloxis is free software: you can redistribute it and/or modify it under the terms of the MIT License as published by the Open Source Initiative. See the [LICENSE](LICENSE) file for more details. This work has been funded almost entirely through the Alfred P. Sloan Foundation. Mozilla, The Reynolds Journalism Institute, VMWare, Red Hat Software, Grace Hopper's Open Source Day, GitHub, Microsoft, Twitter, Adobe, the Gluster Project, Open Source Summit (NA/Europe), and the Linux Foundation Compliance Summit have made contributions to the code and in some cases financially supported the development of Aveloxis's predecessoar, Augur, from 2017 to 2026.  Aveloxis collects open source community health data from GitHub and GitLab with equal completeness, storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as an upgrade to the [Augur](https://github.com/chaoss/augur) collection pipeline. A feature and robustness comparison is available in the [Comparison with Augur section of this readme.](#comparison-with-augur)
+Aveloxis is free software: you can redistribute it and/or modify it under the terms of the MIT License as published by the Open Source Initiative. See the [LICENSE](LICENSE) file for more details. This work has been funded almost entirely through the Alfred P. Sloan Foundation. Mozilla, The Reynolds Journalism Institute, VMWare, Red Hat Software, Grace Hopper's Open Source Day, GitHub, Microsoft, Twitter, Adobe, the Gluster Project, Open Source Summit (NA/Europe), and the Linux Foundation Compliance Summit have made contributions to the code and in some cases financially supported the development of Aveloxis's predecessoar, Augur, from 2017 to 2026.  Aveloxis collects open source community health data from GitHub and GitLab, with parity wherever the forge APIs allow (see [Known Data Gaps](#github-vs-gitlab--known-data-gaps)), storing it in a shared PostgreSQL schema for cross-platform analysis. It is designed as an upgrade to the [Augur](https://github.com/chaoss/augur) collection pipeline. A feature and robustness comparison is available in the [Comparison with Augur section of this readme.](#comparison-with-augur)

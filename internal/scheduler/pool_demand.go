@@ -158,6 +158,7 @@ var nonDBGoroutines = []string{
 	"background-pools-wait",
 	"breadth-fetchers-wait",
 	"breadth-feeder",
+	"swept-command-wait", // waits for a subprocess and kills its group; no store (seen by the sweep since it reads safego.RecoverWith, 0.29.334)
 }
 
 // PoolDemand returns the peak number of pooled connections the scheduler

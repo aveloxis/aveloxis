@@ -115,6 +115,28 @@ type APIKey struct {
 	// same key ten times in ~1 ms).
 	searchRefusedUntil time.Time
 	refusals           int // lifetime refusals, one per refused response, for the pool summary
+	// unifiedBudget: this key has been answered with GitLab's rate-limit
+	// headers (unifiedBudgetHeaders), one small window for every request.
+	// windowUnread (0.29.338): the tracked reset of such a key has passed
+	// and no answer has said what it holds since. For GitHub a passed
+	// reset IS a full key. For gitlab.com it is not: most answers name the
+	// clock minute, and the counter ends up to a minute after it. While
+	// this is set, selection leases the key to ONE request at a time, so
+	// its answer reads the balance before anything else is sent. Any
+	// answer clears it (UpdateFromResponse), one WITHOUT rate-limit headers
+	// included: that answer read nothing, and the key is then leased as
+	// full, as it was before this field. Keeping the key one-at-a-time
+	// until headers come would serialise, for good, an instance that sends
+	// them only on refusals. A reader that fails without an answer just
+	// frees the slot for the next. A key the process has never had an
+	// answer for is not known to be unified, so it gets no reader: the
+	// first requests after a start go out together, up to the ceiling.
+	unifiedBudget bool
+	windowUnread  bool
+	// hourLeases are the times this key was leased for a core request in
+	// the last hour, oldest first, kept only by a pool with an hourly cap
+	// (SetHourlyRequestCap; hourlyBlockedUntil drops the ones an hour old).
+	hourLeases []time.Time
 	// lent counts subprocesses currently borrowing this token via
 	// LendTokens (scorecard). A subprocess cannot hold a Go lease, so its
 	// use is ACCOUNTED rather than admitted: lending prefers the least-lent
@@ -171,9 +193,11 @@ type KeyPool struct {
 	resetAgreement       map[ResetAgreementKey]ResetAgreementCounts
 	recordResetAgreement bool
 	keys                 []*APIKey
-	rrIndex              int // round-robin counter (core checkout)
-	rrIndexGQL           int // round-robin counter (graphql checkout — separate so the two dimensions don't skew each other)
-	buffer               int // stop using a key when remaining drops to this
+	rrIndex              int       // round-robin counter (core checkout)
+	rrIndexGQL           int       // round-robin counter (graphql checkout — separate so the two dimensions don't skew each other)
+	buffer               int       // stop using a key when remaining drops to this
+	hourlyCap            int       // core leases a key may be given in 60 minutes; 0 = no cap (SetHourlyRequestCap)
+	lastHourlyLoggedWake time.Time // the wake of the last hourlyCapWaitMsg logged (hourlyWakeIsNews)
 	logger               *slog.Logger
 
 	// ── v0.27.34 fleet-level API-outage circuit breaker ────────────
@@ -470,6 +494,9 @@ func (kp *KeyPool) Acquire(ctx context.Context, res Resource) (*APIKey, func(), 
 				// overwrites it within one round-trip (UpdateFromResponse).
 				key.GraphQLRemaining--
 			}
+			if res == ResourceCore && kp.hourlyCap > 0 {
+				key.hourLeases = append(key.hourLeases, now)
+			}
 			return key, kp.releaseFunc(key), nil
 
 		case verdictSlotsFull:
@@ -508,7 +535,23 @@ func (kp *KeyPool) Acquire(ctx context.Context, res Resource) (*APIKey, func(), 
 				// pass 2, finding 2).
 				usable, spendable, total, line := kp.reserveStateLocked(time.Now(), res)
 				msg := "all API keys unavailable (rate-limited or quarantined), waiting"
+				// The hourly line is for a wait that IS the hourly cap's: the
+				// wake being waited for is some key's hour hold ending. A key
+				// at the edge of its count is hour-held at the end of every
+				// burst while the wait is for the minute's reset; that is the
+				// line above.
+				atHourlyCap, hourly := 0, false
+				if res == ResourceCore {
+					for _, k := range kp.keys {
+						if until := kp.hourlyBlockedUntil(k, now); !k.Invalid && !until.IsZero() {
+							atHourlyCap++
+							hourly = hourly || until.Equal(wake)
+						}
+					}
+				}
 				switch {
+				case hourly:
+					msg = hourlyCapWaitMsg
 				case verdict == verdictReserveBlocked:
 					msg = "GraphQL background sweep paced by the foreground reserve, waiting for the reserve to clear"
 				case res == ResourceGraphQL && usable > 0:
@@ -518,10 +561,22 @@ func (kp *KeyPool) Acquire(ctx context.Context, res Resource) (*APIKey, func(), 
 					"keys", len(kp.keys), "buffer", kp.buffer, "background", background,
 					"reserve_pct", kp.foregroundReservePct,
 					"until", wake.Format(time.RFC3339), "wait", time.Until(wake).Truncate(time.Second)}
+				if kp.hourlyCap > 0 {
+					attrs = append(attrs, "hourly_cap", kp.hourlyCap, "keys_at_hourly_cap", atHourlyCap)
+				}
 				if verdict == verdictReserveBlocked {
 					attrs = append(attrs, "usable_keys", usable, "spendable_keys", spendable, "usable_total", total, "reserve_line", line)
 				}
-				kp.logger.Info(msg, attrs...)
+				// Under the sliding count every aged-out lease is a new wake,
+				// for every waiter, so "once per distinct wake" does not bound
+				// the hourly line. It is logged when the wake is
+				// hourlyCapWaitLogEvery or more from the last one logged for
+				// the pool: a wait that has grown is always said (the line is
+				// all an operator gets while callers are parked), and the
+				// small steps of leases ageing out one by one are not.
+				if !hourly || kp.hourlyWakeIsNews(wake) {
+					kp.logger.Info(msg, attrs...)
+				}
 			}
 			// Jitter the wake so a fleet of waiters does not stampede the
 			// reset instant (the pre-existing 1-3 s spread).
@@ -561,6 +616,9 @@ func (kp *KeyPool) refillLocked(now time.Time, res Resource) {
 			if !k.ResetAt.IsZero() && now.After(k.ResetAt) {
 				k.Remaining = 5000
 				k.ResetAt = time.Time{}
+				// "Refilled" is GitHub's meaning. A GitLab key is only
+				// due to be read (windowUnread, see the field).
+				k.windowUnread = k.unifiedBudget
 			}
 		}
 	}
@@ -686,6 +744,11 @@ func (kp *KeyPool) selectLocked(now time.Time, res Resource, background bool) (*
 			if refused := k.refusedUntilFor(res); refused.After(wake) {
 				wake = refused
 			}
+			if res == ResourceCore {
+				if hour := kp.hourlyBlockedUntil(k, now); hour.After(wake) {
+					wake = hour
+				}
+			}
 			if k.quarantineUntil.After(wake) {
 				wake = k.quarantineUntil
 			}
@@ -700,6 +763,9 @@ func (kp *KeyPool) selectLocked(now time.Time, res Resource, background bool) (*
 		budgetSeen = true
 		if kp.maxInflightPerKey > 0 && k.inflight >= kp.maxInflightPerKey {
 			continue
+		}
+		if k.windowUnread && k.inflight > 0 {
+			continue // a request is out on it (its reader, or one from before the reset); the release wakes the waiters
 		}
 		// Least in-flight, then most remaining, then cursor order (first seen).
 		if best == nil ||
@@ -819,6 +885,9 @@ func (kp *KeyPool) reserveStateLocked(now time.Time, res Resource) (usable, spen
 // GitHub's last refusal of it for res has expired.
 func (kp *KeyPool) spendable(k *APIKey, res Resource, now time.Time) bool {
 	if res.tracksBudget() && k.remaining(res) <= kp.buffer {
+		return false
+	}
+	if res == ResourceCore && !kp.hourlyBlockedUntil(k, now).IsZero() {
 		return false
 	}
 	return !k.refusedAt(now, res)
@@ -979,14 +1048,18 @@ func (kp *KeyPool) UpdateFromResponse(key *APIKey, resp *http.Response) {
 	refused := isPrimaryRefusal(resp)
 	switch resource {
 	case "", "core":
+		if unifiedBudgetHeaders(resp) {
+			key.unifiedBudget = true
+		}
+		key.windowUnread = false                                // an answer ends the reading, with or without headers (see the field)
 		kp.noteResetAgreement("core", key.ResetAt, resp, reset) // before the guard moves the window
-		windowedBudgetUpdate(&key.Remaining, &key.ResetAt, remaining, reset)
+		windowedBudgetUpdate(&key.Remaining, &key.ResetAt, remaining, reset, unifiedBudgetHeaders(resp), time.Now())
 		if refused {
 			kp.markRefusedLocked(key, ResourceCore, reset, time.Now(), true)
 		}
 	case "graphql":
 		kp.noteResetAgreement("graphql", key.GraphQLResetAt, resp, reset)
-		windowedBudgetUpdate(&key.GraphQLRemaining, &key.GraphQLResetAt, remaining, reset)
+		windowedBudgetUpdate(&key.GraphQLRemaining, &key.GraphQLResetAt, remaining, reset, false, time.Now())
 		if refused {
 			kp.markRefusedLocked(key, ResourceGraphQL, reset, time.Now(), true)
 		}
@@ -1115,7 +1188,35 @@ func (kp *KeyPool) markRefusedLocked(key *APIKey, res Resource, reset string, no
 // Nothing needs a header-less raise: keys start full, and refill comes
 // from refillLocked once a known or probe-stamped window passes.
 // One spelling for both buckets (SR-17).
-func windowedBudgetUpdate(rem *int, resetAt *time.Time, remaining, reset string) {
+//
+// unified (0.29.338) is set for a forge that answers with one unified
+// budget (unifiedBudgetHeaders: GitLab). On such a forge, two different
+// resets named while a window is live are the SAME window in two servers'
+// words, not two windows. So for an answer that names a reset, while the
+// tracked reset has not passed, unified replaces the three rules above
+// with one: the balance only goes DOWN, and the reset only goes LATER (to
+// a reset that has not itself passed). An answer with no reset keeps the
+// down-only rule above. Once the tracked reset HAS passed, the three rules
+// above apply again: after refillLocked has zeroed it, or for an answer
+// naming a later reset, the answer is taken whole as the key's reading.
+// Measured on gitlab.com, 2026-12-17: the burst counter (100 a
+// minute for each user) lives 60 seconds from its first request; about 95
+// of 100 answers named the next clock minute as the reset and about 5
+// named the real end, up to a minute later, all with the true balance.
+// Under the rules above, after one of the 5 the 95 were discarded as an
+// older window, the pool stopped counting down, and one collection was
+// refused 68 times; a late answer that was the first to name the real
+// end raised a stopped key's balance as a newer window (review round 3);
+// and answers naming a clock minute that had just passed were dropped as
+// an older window while the counter lived on (round 4).
+// A balance rises again only when the tracked reset has passed, through
+// refillLocked and the one reader it sends (windowUnread). The cost is
+// waiting: a counter that ends before the latest reset named for it is not
+// seen to have ended until that reset passes. It stays off for GitHub,
+// which was seen answering one token under `core` with two windows holding
+// DIFFERENT balances (2026-09-17): a refusal there benches the key by its
+// own mechanism (markRefusedLocked).
+func windowedBudgetUpdate(rem *int, resetAt *time.Time, remaining, reset string, unified bool, now time.Time) {
 	haveRem, newRem := false, 0
 	if remaining != "" {
 		if r, err := strconv.Atoi(remaining); err == nil {
@@ -1129,6 +1230,17 @@ func windowedBudgetUpdate(rem *int, resetAt *time.Time, remaining, reset string)
 		}
 	}
 	switch {
+	case unified && haveReset && resetAt.After(now):
+		// One live window, however it is named: down only, and the latest
+		// reset named for it is the one to wait for. A reset that has
+		// PASSED lowers too (the clock minute passes while the counter
+		// lives, round 4), and is never the time to wait for.
+		if haveRem && newRem < *rem {
+			*rem = newRem
+		}
+		if newReset.After(*resetAt) {
+			*resetAt = newReset
+		}
 	case haveReset && (resetAt.IsZero() || newReset.After(*resetAt)):
 		// First identified window, or a newer one: both values are real.
 		if haveRem {
@@ -1144,6 +1256,39 @@ func windowedBudgetUpdate(rem *int, resetAt *time.Time, remaining, reset string)
 	default:
 		// Older window: stale response, ignore.
 	}
+}
+
+// unifiedBudgetHeaders reports whether resp carries GitLab's rate-limit
+// headers (RateLimit-Remaining, with no X- prefix) and not GitHub's: one
+// budget for every request, which is what windowedBudgetUpdate's
+// unified rule is for. Read from the answer itself, so no pool
+// has to be told which forge it serves.
+func unifiedBudgetHeaders(resp *http.Response) bool {
+	return resp.Header.Get("X-RateLimit-Remaining") == "" && resp.Header.Get("RateLimit-Remaining") != ""
+}
+
+// UnifiedBudgetInflightPerKey is the per-key in-flight ceiling for a pool
+// whose keys each spend one small window on every request (GitLab: 100 a
+// minute, 0.29.338). It is the buffer, by derivation: a key is leased only
+// while its tracked balance is above the buffer, and the tracked balance
+// runs ahead of the true one by at most the requests in flight on that key
+// that have not answered yet. With no more than `buffer` in flight, the
+// true balance after a lease is at least (buffer+1) - buffer = 1, whatever
+// the number of collectors. This is pacing, not a guarantee (the docs list
+// the cases in which the forge can still refuse). Three things the bound
+// rests on: the tracked balance was READ from an answer (after a
+// passed reset it is not, and windowUnread sends one reader first; a key
+// with no answer yet in this process has no reader), it never rises
+// inside a live window (windowedBudgetUpdate's unified rule), and every
+// request in flight ends in an answer. One the forge counted that
+// then fails in transport frees its slot uncounted, so a burst of those
+// near the buffer can still reach the limit; the refusal is then obeyed. Without a
+// ceiling, forty collectors leased the same key at a tracked balance of 16.
+// A minute of 100 requests is no faster with more in flight.
+func (kp *KeyPool) UnifiedBudgetInflightPerKey() int {
+	kp.mu.Lock()
+	defer kp.mu.Unlock()
+	return kp.buffer
 }
 
 // MarkBudgetExhausted is the GraphQL client's belt for a response that says
@@ -1656,4 +1801,88 @@ func firstHeader(resp *http.Response, names ...string) string {
 		}
 	}
 	return ""
+}
+
+// SetHourlyRequestCap makes the pool count each key's core leases over the
+// last 60 minutes and stop leasing a key at n less the buffer (0.29.338).
+// It is for a forge whose hourly limit no header carries: gitlab.com allows
+// each user 5,000 requests an hour beside its 100 a minute, and at 85 to 99
+// a minute a key would send up to about 5,700. n <= 0 is no cap, and no
+// count is kept (the GitHub pool: its hourly budget is in its headers).
+//
+// The count is the pool's own, so it knows nothing of other users of the
+// same token (another process, a person): the buffer is the margin for
+// them, as it is for the tracked balance. It is a count over EVERY
+// 60-minute span, not over a window with a start: whether the forge's hour
+// is a clock hour, runs from a first request or slides was not measured,
+// and a sender under the cap in every 60-minute span is under it in each
+// of those. A lease is counted when given, answered or not: the forge
+// counts refused requests too, and a transport failure may have been
+// counted.
+func (kp *KeyPool) SetHourlyRequestCap(n int) {
+	kp.mu.Lock()
+	defer kp.mu.Unlock()
+	if n < 0 {
+		n = 0
+	}
+	if n > 0 && n <= kp.buffer+1 {
+		// cap less the buffer is then 1 or less: one lease in 60 minutes.
+		kp.logger.Warn("the hourly request cap (collection.gitlab_max_requests_per_hour for the GitLab pool) is at or under the key pool's buffer plus one, so each key is leased once an hour; set the forge's real hourly limit, or a negative value for no hourly cap",
+			"hourly_cap", n, "buffer", kp.buffer, "requests_an_hour_per_key", 1)
+	}
+	kp.hourlyCap = n
+	kp.cond.Broadcast()
+}
+
+// hourlyCapWaitMsg is the line for a caller whose wait is the hourly cap.
+const hourlyCapWaitMsg = "API keys are held by the hourly request cap, waiting for the oldest requests to be an hour old"
+
+// hourlyWakeIsNews reports whether a wait on the hourly cap until wake
+// should be logged, and records it when so: the first, and any whose wake
+// is hourlyCapWaitLogEvery or more from the last logged. Caller holds kp.mu.
+func (kp *KeyPool) hourlyWakeIsNews(wake time.Time) bool {
+	moved := wake.Sub(kp.lastHourlyLoggedWake)
+	if moved < 0 {
+		moved = -moved
+	}
+	if !kp.lastHourlyLoggedWake.IsZero() && moved < hourlyCapWaitLogEvery {
+		return false
+	}
+	kp.lastHourlyLoggedWake = wake
+	return true
+}
+
+// hourlyCapWaitLogEvery is how far a wait on the hourly cap must move
+// before a pool logs hourlyCapWaitMsg again: a minute, the step at which
+// the per-minute pacing already logs its own wait for a saturated key.
+const hourlyCapWaitLogEvery = time.Minute
+
+// hourlyRequestWindow is the span the hourly cap counts over.
+const hourlyRequestWindow = time.Hour
+
+// hourlyBlockedUntil reports when k may be leased again under the hourly
+// cap: the zero time when it may be now. It drops the leases that are an
+// hour old. With `effective` = cap less the buffer leases allowed in the
+// span, the key is free again when enough of the oldest have aged out to
+// leave fewer than that. Caller holds kp.mu.
+func (kp *KeyPool) hourlyBlockedUntil(k *APIKey, now time.Time) time.Time {
+	if kp.hourlyCap <= 0 {
+		return time.Time{}
+	}
+	cutoff := now.Add(-hourlyRequestWindow)
+	old := 0
+	for old < len(k.hourLeases) && !k.hourLeases[old].After(cutoff) {
+		old++
+	}
+	if old > 0 {
+		k.hourLeases = append(k.hourLeases[:0], k.hourLeases[old:]...)
+	}
+	effective := kp.hourlyCap - kp.buffer
+	if effective < 1 {
+		effective = 1 // a cap at or under the buffer: one lease in the hour (SetHourlyRequestCap warns)
+	}
+	if len(k.hourLeases) < effective {
+		return time.Time{}
+	}
+	return k.hourLeases[len(k.hourLeases)-effective].Add(hourlyRequestWindow)
 }

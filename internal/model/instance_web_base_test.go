@@ -5,7 +5,7 @@ package model
 
 import "testing"
 
-// v0.30.0 (multi-instance GitLab): a GitLab instance's identity is its web
+// v0.31.0 (multi-instance GitLab): a GitLab instance's identity is its web
 // base URL — scheme, host and an optional path prefix for an install under a
 // sub-path. One normalizer (SR-17) is used by config validation, the
 // platforms registry, add-key, routing, classification and the

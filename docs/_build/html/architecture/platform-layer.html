@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Platform Abstraction Layer &mdash; Aveloxis 0.29.333 documentation</title>
+  <title>Platform Abstraction Layer &mdash; Aveloxis 0.30.3 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=f79b526b"></script>
+      <script src="../_static/documentation_options.js?v=9012d71d"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -213,6 +213,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/commands.html#aveloxis-collect"><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id3">Flags</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#exit-code">Exit code</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#what-collect-runs-and-analysis">What <code class="docutils literal notranslate"><span class="pre">collect</span></code> runs, and <code class="docutils literal notranslate"><span class="pre">--analysis</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/commands.html#id4">Examples</a></li>
 </ul>
@@ -356,6 +357,7 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -491,13 +493,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-gitlab-repository-off-the-configured-instance">A GitLab repository off the configured instance</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging-staged-pipeline-only">Phase 1: Staging (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-1-staging">Phase 1: Staging</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#staging-order">Staging order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-types">Envelope types</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#batch-flushing">Batch flushing</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing-staged-pipeline-only">Phase 2: Processing (staged pipeline only)</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-2-processing">Phase 2: Processing</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#processing-order">Processing order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#contributor-resolution">Contributor resolution</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#envelope-processing">Envelope processing</a></li>
@@ -752,6 +754,9 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#changed-days-until-recollect-is-being-ignored">Changed <code class="docutils literal notranslate"><span class="pre">days_until_recollect</span></code> is being ignored</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#checking-collection-status">Checking collection status</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#re-running-a-failed-repo">Re-running a failed repo</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-job-fails-with-an-incomplete-listing-0-29-334">A job fails with an incomplete listing (0.29.334)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#last-error-says-collected-but-not-written-on-a-successful-job-0-29-335"><code class="docutils literal notranslate"><span class="pre">last_error</span></code> says “collected but not written” on a successful job (0.29.335)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#some-manifests-could-not-be-read-or-parsed-0-29-336">“some manifests could not be read or parsed” (0.29.336)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#graphql-pr-batch-errors-on-large-repos">GraphQL PR batch errors on large repos</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#force-recollect-a-single-repository">Force-recollect a single repository</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#dead-repo-sidelining-and-un-sidelining">Dead repo sidelining and un-sidelining</a><ul>
@@ -834,7 +839,7 @@
 <li class="toctree-l1"><a class="reference internal" href="overview.html">Architecture Overview</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#system-diagram">System diagram</a></li>
 <li class="toctree-l2"><a class="reference internal" href="overview.html#four-schemas">Four schemas</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-120-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (120 tables + 23 materialized views)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-data-121-tables-23-materialized-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_data</span></code> (121 tables + 23 materialized views)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-scan-4-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_scan</span></code> (4 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-ops-62-tables"><code class="docutils literal notranslate"><span class="pre">aveloxis_ops</span></code> (62 tables)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="overview.html#aveloxis-augur-data-6-views"><code class="docutils literal notranslate"><span class="pre">aveloxis_augur_data</span></code> (6 views)</a></li>
@@ -897,7 +902,7 @@
 <li class="toctree-l3"><a class="reference internal" href="staged-pipeline.html#contributor-cache">Contributor cache</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="staged-pipeline.html#comparison-with-the-direct-pipeline">Comparison with the direct pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="staged-pipeline.html#scheduled-and-one-shot-collection">Scheduled and one-shot collection</a></li>
 <li class="toctree-l2"><a class="reference internal" href="staged-pipeline.html#next-steps">Next steps</a></li>
 </ul>
 </li>
@@ -1362,6 +1367,21 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/README.html#the-single-most-important-rule">The single-most-important rule</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../contributing/one-issue-walkthrough.html">Following one issue through Aveloxis</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-path-in-one-picture">The path in one picture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#scheduling-the-queue-row-and-the-window">1. Scheduling: the queue row and the window</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#listing-how-issue-7-is-read">2. Listing: how issue #7 is read</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#staging-the-envelope-and-the-staging-row">3. Staging: the envelope and the staging row</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#processing-from-staging-to-the-data-tables">4. Processing: from staging to the data tables</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#completion-when-last-collected-moves">5. Completion: when <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moves</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#the-next-cycle">6. The next cycle</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#where-gitlab-differs">7. Where GitLab differs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#three-ids-and-which-one-you-are-holding">Three ids, and which one you are holding</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/one-issue-walkthrough.html#contributor-ids">Contributor ids</a></li>
+</ul>
+</li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../contributing/development-setup.html">Local development setup</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/development-setup.html#clone-and-build">1. Clone and build</a></li>
@@ -1482,6 +1502,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l16-widening-a-tripwire-is-a-contract-change">L16 — Widening a tripwire is a contract change</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l17-what-the-pr-193-rounds-kept-finding-the-four-blind-spots">L17 — What the PR #193 rounds kept finding (the four blind spots)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l18-consolidate-before-you-add">L18 — Consolidate before you add</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#l19-a-prefix-is-not-a-set">L19 — A prefix is not a set</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/review-lenses.html#running-the-pass">Running the pass</a></li>
 </ul>
 </li>
@@ -1668,6 +1689,7 @@
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#id3">pull_requests</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-labels">pull_request_labels</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-assignees">pull_request_assignees</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-approvals">pull_request_approvals</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviewers">pull_request_reviewers</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-reviews">pull_request_reviews</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../schema.html#pull-request-meta">pull_request_meta</a></li>
@@ -1924,7 +1946,7 @@
              
   <section id="platform-abstraction-layer">
 <h1>Platform Abstraction Layer<a class="headerlink" href="#platform-abstraction-layer" title="Link to this heading"></a></h1>
-<p>The <code class="docutils literal notranslate"><span class="pre">internal/platform</span></code> package is the HTTP client, rate limiting, and API abstraction layer that enables Aveloxis to collect from GitHub and GitLab with equal completeness through a single interface.</p>
+<p>The <code class="docutils literal notranslate"><span class="pre">internal/platform</span></code> package is the HTTP client, rate limiting, and API abstraction layer that enables Aveloxis to collect from GitHub and GitLab through a single interface, with parity wherever the forge APIs allow (the gaps are listed below).</p>
 <hr class="docutils" />
 <section id="interface-hierarchy">
 <h2>Interface hierarchy<a class="headerlink" href="#interface-hierarchy" title="Link to this heading"></a></h2>
@@ -1943,6 +1965,7 @@
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPullRequests</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPRLabels</span><span class="p">,</span> <span class="n">ListPRAssignees</span><span class="p">,</span> <span class="n">ListPRReviewers</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListPRReviews</span><span class="p">,</span> <span class="n">ListPRCommits</span><span class="p">,</span> <span class="n">ListPRFiles</span>
+  <span class="o">|</span>     <span class="o">|--</span> <span class="p">(</span><span class="n">optional</span><span class="p">)</span> <span class="n">PRApprovalLister</span><span class="p">:</span> <span class="n">ListPRApprovals</span><span class="p">,</span> <span class="n">GitLab</span> <span class="n">only</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">FetchPRMeta</span>
   <span class="o">|--</span> <span class="n">EventCollector</span>
   <span class="o">|</span>     <span class="o">|--</span> <span class="n">ListRepoEvents</span>
@@ -2035,10 +2058,23 @@ than once is one key of the pool (<code class="docutils literal notranslate"><sp
 <p>Other behaviour:</p>
 <ul class="simple">
 <li><p><strong>Selection</strong>: among eligible keys, fewest in-flight requests first, then the most remaining budget.</p></li>
-<li><p><strong>Per-key and pool-wide in-flight ceilings</strong> for the GitHub pool (<code class="docutils literal notranslate"><span class="pre">collection.github_max_inflight_per_key</span></code>, <code class="docutils literal notranslate"><span class="pre">collection.github_max_inflight</span></code>), and a foreground reserve that background GraphQL sweeps cannot spend into (<code class="docutils literal notranslate"><span class="pre">collection.github_budget_foreground_reserve_pct</span></code>). The GitLab pool has no per-key ceiling.</p></li>
+<li><p><strong>Per-key and pool-wide in-flight ceilings</strong> for the GitHub pool (<code class="docutils literal notranslate"><span class="pre">collection.github_max_inflight_per_key</span></code>, <code class="docutils literal notranslate"><span class="pre">collection.github_max_inflight</span></code>), and a foreground reserve that background GraphQL sweeps cannot spend into (<code class="docutils literal notranslate"><span class="pre">collection.github_budget_foreground_reserve_pct</span></code>). The GitLab pool takes the pool-wide ceiling and its own per-key ceiling, which is the buffer (15), not GitHub’s 4 (0.29.338; see “GitLab’s limits” below).</p></li>
 <li><p><strong>Configurable buffer</strong>: stops using a key when <code class="docutils literal notranslate"><span class="pre">remaining</span></code> drops to <code class="docutils literal notranslate"><span class="pre">buffer</span></code> (default 15).</p></li>
 <li><p><strong>Resource-aware</strong>: <code class="docutils literal notranslate"><span class="pre">core</span></code> and <code class="docutils literal notranslate"><span class="pre">graphql</span></code> balances are tracked separately; <code class="docutils literal notranslate"><span class="pre">search</span></code> is refusal-only (rule 2). Other resources are not tracked.</p></li>
 <li><p><strong>Secondary limits</strong> (<code class="docutils literal notranslate"><span class="pre">Retry-After</span></code>): the key rests in the pool for the <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code>, and the refused request waits it out before retrying. GitHub warns that continuing while secondary-limited can get an integration banned, and tokens owned by the same GitHub account share limits. A 403 whose body says it is a rate limit but that carries no <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> and no exhausted-budget headers rests the key for GitHub’s documented 60-second floor; the body is read before the key is handed back, so no other request can lease it in between (v0.29.69). The REST client and the GraphQL client both do this, and the request is retried on another key; before, a GraphQL 403 of this shape failed as a permission error. The rule is GitHub’s: a GitLab 403 never rests a key this way. The unauthenticated-IP form of that body rests nothing: it means a request went out without its key.</p></li>
+<li><p><strong>GitLab’s limits</strong> (0.29.338): gitlab.com allows each user 100 requests a minute and 5,000 an hour, in force since 2026-10-19. Every REST endpoint and GraphQL spend the one per-minute counter, and a refused request is counted too. The pool paces both limits. It does not guarantee that gitlab.com never refuses: the cases in which it still can are listed last, and a refusal is obeyed. What was measured on gitlab.com on 2026-12-17, and what the pool does with it:</p>
+<ul>
+<li><p>The per-minute counter lasts 60 seconds from the <strong>first request</strong> of its window, not to the clock minute. Its servers name two reset times for one window: about 95 of 100 answers name the next clock minute in <code class="docutils literal notranslate"><span class="pre">RateLimit-Reset</span></code>, and about 5 name the real end, up to a minute later. All carry the <code class="docutils literal notranslate"><span class="pre">RateLimit-Remaining</span></code> that was true when they were counted, and answers can arrive out of order.</p></li>
+<li><p>So for GitLab’s headers, different resets are one window. While the tracked reset has not passed, any answer that names a reset may lower the key’s balance and none may raise it, and the latest reset named that has not itself passed is the one the pool waits for. The cost is waiting, in two forms. A key that reaches the buffer after its window has crossed a clock minute waits for the following clock minute, which can be later than the counter’s real end; a collector that takes about a minute to spend a window therefore gets a window about every two minutes, and one that takes 30 to 50 seconds pays such a wait every few windows, because each window starts one to four seconds later in the minute than the last until it crosses (at 50 seconds: cycles of about 62, 62, 62 and then 110 seconds). A collector that spends a window in a few seconds loses nothing. And an answer from a window that has ended, arriving after the key was read afresh, lowers the new window’s balance and can hold the key until its reset, up to about a minute. For GitHub a different reset is still a different window (rule 2’s refusal handling covers an earlier one).</p></li>
+<li><p>When the tracked reset of a GitLab key has passed, the pool does not assume the key is full: the reset it tracked may be the clock minute, before the counter’s end. One request goes out on the key and the others wait for its answer, which carries the true balance in its headers. If a request from before the reset is still unanswered, no new one goes out, and that request’s answer is the reading. An answer without rate-limit headers ends the wait all the same, and the key is then used as full (gitlab.com sends the headers on a 304 too, and counts it: checked 2026-12-17). If the counter had not ended, the key waits for the reset that answer names, which can cost up to one further minute.</p></li>
+<li><p>No more requests than the buffer are in flight on one GitLab key. A key is leased only while its tracked balance is above the buffer, and the tracked balance is ahead of the true one by at most the unanswered requests on that key. The ceiling applies to any GitLab instance and has no configuration key; on a self-hosted instance with higher limits, one key carries 15 requests at once where it carried up to <code class="docutils literal notranslate"><span class="pre">collection.github_max_inflight</span></code>.</p></li>
+<li><p><strong>The hour.</strong> No header carries the hourly limit, so the pool counts the leases it gives on each GitLab key over the last 60 minutes and stops leasing the key at <code class="docutils literal notranslate"><span class="pre">collection.gitlab_max_requests_per_hour</span></code> less the buffer (5,000 − 15 by default on gitlab.com; on another GitLab server there is no count unless the key is set), until enough of the oldest are an hour old. The count is over every 60-minute span, not over a window with a start: whether gitlab.com’s hour is a clock hour, runs from a first request or slides was not measured, and a sender under the limit in every 60-minute span is under it in each of those. A lease is counted when given, answered or not. A negative value of the key turns the count off; a value of the buffer plus one or less leaves one lease an hour and is warned about at start. The count is kept for each key, so two tokens of one GitLab user, which gitlab.com counts together, are each counted against the whole limit. While a caller’s wait is for a key’s hourly count, the log says <code class="docutils literal notranslate"><span class="pre">API</span> <span class="pre">keys</span> <span class="pre">are</span> <span class="pre">held</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">hourly</span> <span class="pre">request</span> <span class="pre">cap,</span> <span class="pre">waiting</span> <span class="pre">for</span> <span class="pre">the</span> <span class="pre">oldest</span> <span class="pre">requests</span> <span class="pre">to</span> <span class="pre">be</span> <span class="pre">an</span> <span class="pre">hour</span> <span class="pre">old</span></code> with the time waited for; it is logged again when that time has moved by a minute or more from the last one logged for the pool, so the small steps of requests ageing out one by one are not each logged. A wait for the minute’s reset keeps its own line.</p></li>
+<li><p>A 429 is read and obeyed: the key rests for the <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code>, the request waits it out and is sent again. Its log line (<code class="docutils literal notranslate"><span class="pre">rate</span> <span class="pre">limited</span></code>, <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">429</span> <span class="pre">rate</span> <span class="pre">limited</span></code>) carries <code class="docutils literal notranslate"><span class="pre">limiter</span></code>, <code class="docutils literal notranslate"><span class="pre">limit</span></code>, <code class="docutils literal notranslate"><span class="pre">remaining</span></code>, <code class="docutils literal notranslate"><span class="pre">observed</span></code>, <code class="docutils literal notranslate"><span class="pre">reset</span></code> and <code class="docutils literal notranslate"><span class="pre">retry_after</span></code> as sent. A 429 with no <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> and a remaining count of 0 is handled as an exhausted key (rule 2) and logs <code class="docutils literal notranslate"><span class="pre">rate</span> <span class="pre">limit</span> <span class="pre">exhausted</span></code> (REST, with its status and reset) or <code class="docutils literal notranslate"><span class="pre">graphql</span> <span class="pre">rate</span> <span class="pre">limit</span> <span class="pre">exhausted</span></code> (with its status) instead. A <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> from a server that names the clock minute can be too early; the retry is then refused once more and waits again.</p></li>
+<li><p><strong>When gitlab.com can still refuse.</strong> Both counts are this process’s own reading: (a) after a start, a key has no answer yet and no hourly count, so the first requests go out together, up to the per-key ceiling, into whatever the previous process left; (b) a request gitlab.com counted that then fails in transport is not counted against the minute by the pool; (c) an answer that arrives after the tracked reset has passed is taken as the key’s new balance, although it may have been counted long before, and one without rate-limit headers leaves the key used as full; (d) anything else using the same token, or another token of the same GitLab user, is invisible until an answer shows it, and is never in the hourly count. Each costs at most as many refused requests as the per-key ceiling (15) at a time, and one more each if a <code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> was too early; all are obeyed.</p></li>
+</ul>
+</li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">Retry-After</span></code> is not bounded</strong> (0.29.334): the key’s rest and the caller’s wait last as long as the host asks. The largest wait each host has asked for since the process started is logged as <code class="docutils literal notranslate"><span class="pre">Retry-After</span> <span class="pre">high-water</span> <span class="pre">mark</span></code>: the first at INFO, each larger one at WARN.</p></li>
+<li><p><strong>A null node is not a row</strong> (0.29.334): GitHub answers a connection node it will not show as <code class="docutils literal notranslate"><span class="pre">null</span></code>; such a node is dropped when the response is decoded, and a query whose <code class="docutils literal notranslate"><span class="pre">repository</span></code> is null is one failed request, not an empty result: the issue listing’s first page and the pull request listing fall back to REST, and a later page of the issue listing or a pull request batch fails its job.</p></li>
 <li><p><strong>Not shared across processes</strong>: <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">web</span></code> org scans, one-shot CLI commands and scorecard subprocesses spend the same tokens outside <code class="docutils literal notranslate"><span class="pre">serve</span></code>’s pool. <code class="docutils literal notranslate"><span class="pre">serve</span></code> sees that spend in the next response it gets on each key, and at the latest in the first refusal (rule 2).</p></li>
 <li><p><strong>Observability</strong>: the 5-minute <code class="docutils literal notranslate"><span class="pre">key</span> <span class="pre">pool</span> <span class="pre">summary</span></code> log line reports tracked balances plus <code class="docutils literal notranslate"><span class="pre">refused_core_now</span></code>, <code class="docutils literal notranslate"><span class="pre">refused_graphql_now</span></code>, <code class="docutils literal notranslate"><span class="pre">refused_search_now</span></code> and <code class="docutils literal notranslate"><span class="pre">refusals_lifetime</span></code> (one per refused response).</p></li>
 </ul>
@@ -2075,7 +2111,7 @@ differs:</p>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">NOT_FOUND</span></code> / <code class="docutils literal notranslate"><span class="pre">FORBIDDEN</span></code> per path</p></td>
 <td><p>skip</p></td>
-<td><p>the other aliases’ data is kept; the missing node is absent, never zero</p></td>
+<td><p>the other aliases’ data is kept; the missing node is absent, never zero. In the pull request batch this holds for an error on the alias itself; an error below a null alias (<code class="docutils literal notranslate"><span class="pre">[&quot;repository&quot;,&quot;pr3&quot;,&quot;commits&quot;]</span></code>) is a lost pull request, fetched again in a smaller batch and then through REST (0.30.3)</p></td>
 </tr>
 <tr class="row-even"><td><p>a body that ends inside a JSON value</p></td>
 <td><p>transient</p></td>
@@ -2113,6 +2149,7 @@ the first response.</p>
 </tbody>
 </table>
 <p>The pagination functions (<code class="docutils literal notranslate"><span class="pre">PaginateGitHub</span></code>, <code class="docutils literal notranslate"><span class="pre">PaginateGitLab</span></code>) are generic and work with any JSON-decodable type.</p>
+<p><strong>How a listing ends.</strong> A page with no next link ends it, and so do a 304 (an incremental listing with nothing new), a 204 and GitHub’s pagination cap (a 422 “Only the first 1000 …”). A skip-class answer on the FIRST page (404, 403, 410, 409, 451) is the forge saying the repository has no such list, and the caller skips it. On the second or a later page the same answer means the listing is incomplete, and since 0.30.3 it is <code class="docutils literal notranslate"><span class="pre">ErrListingTruncated</span></code> (classified fatal: the job fails and the window is listed again), as an off-host continuation has been since 0.29.12. Two exceptions: a 403 on a later page ends the listing as a skip with a WARN whose error names the key, because every page leases its own key and a key the forge refuses answers 403 where the others can read; and a list of ONE item’s children (an issue’s notes, a merge request’s commits) whose later page says the item is gone (404, 410 or 451, a transfer to another repository, or a redirect that cannot be followed) means that item went away (<code class="docutils literal notranslate"><span class="pre">platform.ItemGoneMidListing</span></code>): the GitLab note walks, a GitLab merge request’s commits and files in the batch, and the message heal skip it; the open-item refresh and the gap fill (both forges) count it in their end-of-pass WARN and keep the stored rows.</p>
 <section id="page-size-step-down-v0-29-72">
 <h3>Page-size step-down (v0.29.72)<a class="headerlink" href="#page-size-step-down-v0-29-72" title="Link to this heading"></a></h3>
 <p>A forge answers each request within a fixed time budget (GitHub’s is about 10 seconds), and a page costs the sum of its items. Old review comments are expensive for GitHub to render: on the largest repositories a page of 100 from <code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/pulls/comments</span></code> returns 502 after about 10 seconds on every attempt, while the same items at 50 or 25 per page return in 3–8 seconds. Retrying the same URL cannot succeed.</p>
@@ -2162,7 +2199,7 @@ the first response.</p>
 </section>
 <section id="github-vs-gitlab-data-gaps">
 <h2>GitHub vs GitLab data gaps<a class="headerlink" href="#github-vs-gitlab-data-gaps" title="Link to this heading"></a></h2>
-<p>All <code class="docutils literal notranslate"><span class="pre">platform.Client</span></code> interface methods are implemented for both platforms. The following data discrepancies exist due to GitLab API limitations:</p>
+<p>All <code class="docutils literal notranslate"><span class="pre">platform.Client</span></code> interface methods are implemented for both platforms. The following data discrepancies exist, most of them due to GitLab API limitations and some because a GitLab source is not collected yet (the row says which):</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Data</p></th>
@@ -2172,10 +2209,20 @@ the first response.</p>
 </tr>
 </thead>
 <tbody>
+<tr class="row-even"><td><p>Issue and pull request events</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/issues/events</span></code>: every timeline event</p></td>
+<td><p>The project events feed, read once: opened, closed, merged (the feed names it <code class="docutils literal notranslate"><span class="pre">accepted</span></code>) and approved. No label, assignee or milestone events (GitLab keeps those as per-item resource events, which are not collected yet); a reopen is named <code class="docutils literal notranslate"><span class="pre">opened</span></code>. About 10,000 feed entries per listing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">issue_events</span></code> and <code class="docutils literal notranslate"><span class="pre">pull_request_events</span></code> hold fewer kinds for GitLab, and only the most recent events of a very active project after its first collection (a WARN says when the limit was reached)</p></td>
+</tr>
+<tr class="row-odd"><td><p>Reviews and approvals</p></td>
+<td><p>Reviews, in <code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code></p></td>
+<td><p>No review object: <code class="docutils literal notranslate"><span class="pre">ListPRReviews</span></code> yields nothing. Approvals come from <code class="docutils literal notranslate"><span class="pre">/merge_requests/:iid/approvals</span></code> through the optional <code class="docutils literal notranslate"><span class="pre">PRApprovalLister</span></code> interface</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">pull_request_reviews</span></code> is empty for GitLab; <code class="docutils literal notranslate"><span class="pre">pull_request_approvals</span></code> holds one row per approver, counted as an approving review by the contribution and retention queries and the 8Knot views</p></td>
+</tr>
 <tr class="row-even"><td><p>Community profile files</p></td>
 <td><p>GraphQL file detection (CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY)</p></td>
-<td><p>Not yet implemented (closable via <code class="docutils literal notranslate"><span class="pre">/repository/tree</span></code>)</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">repo_info</span></code> community fields empty for GitLab</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">/repository/tree</span></code> file detection</p></td>
+<td><p>Full parity</p></td>
 </tr>
 <tr class="row-odd"><td><p>Watcher count</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">watchers.totalCount</span></code> via GraphQL</p></td>

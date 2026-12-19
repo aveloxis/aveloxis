@@ -107,7 +107,7 @@ func (c *Client) ListIssues(ctx context.Context, owner, repo string, since time.
 	}
 	path := fmt.Sprintf("/repos/%s/%s/issues?state=all&sort=updated&direction=desc", owner, repo)
 	if !since.IsZero() {
-		path += "&since=" + since.Format(time.RFC3339)
+		path += "&since=" + since.UTC().Format(time.RFC3339)
 	}
 
 	return func(yield func(model.Issue, error) bool) {
@@ -585,7 +585,7 @@ func (c *Client) ListIssueComments(ctx context.Context, owner, repo string, sinc
 	}
 	path := fmt.Sprintf("/repos/%s/%s/issues/comments?sort=updated&direction=desc", owner, repo)
 	if !since.IsZero() {
-		path += "&since=" + since.Format(time.RFC3339)
+		path += "&since=" + since.UTC().Format(time.RFC3339)
 	}
 
 	return func(yield func(platform.MessageWithRef, error) bool) {
@@ -686,7 +686,7 @@ func (c *Client) ListReviewComments(ctx context.Context, owner, repo string, sin
 	ctx = platform.WithPageSizeStepDown(ctx, reviewCommentRequestBudget)
 	path := fmt.Sprintf("/repos/%s/%s/pulls/comments?sort=updated&direction=desc", owner, repo)
 	if !since.IsZero() {
-		path += "&since=" + since.Format(time.RFC3339)
+		path += "&since=" + since.UTC().Format(time.RFC3339)
 	}
 
 	return func(yield func(platform.ReviewCommentWithRef, error) bool) {
@@ -1240,11 +1240,11 @@ type graphQLRepo struct {
 	CreatedAt        time.Time `json:"createdAt"`     // v0.27.104 — repos.created_at
 	UpdatedAt        time.Time `json:"updatedAt"`
 	RepositoryTopics struct {
-		Nodes []struct {
+		Nodes nodes[struct {
 			Topic struct {
 				Name string `json:"name"`
 			} `json:"topic"`
-		} `json:"nodes"`
+		}] `json:"nodes"`
 	} `json:"repositoryTopics"` // v0.27.104 — repo_info.keywords
 	HasIssuesEnabled bool `json:"hasIssuesEnabled"`
 	HasWikiEnabled   bool `json:"hasWikiEnabled"`

@@ -251,7 +251,7 @@ Run on the offline machine. Decrypts an export file with the private key
 
 ## `aveloxis collect`
 
-One-shot collection of specific repos without the scheduler. Uses the **direct collection pipeline** (bypasses staging, writes directly to relational tables). Best for testing or collecting a small number of repos.
+One-shot collection of specific repos without the scheduler. Runs the same staged pipeline as `serve`, outside the queue. Best for testing or collecting a small number of repos.
 
 Like every command but `serve` and `migrate`, it does not migrate: on a database whose schema stamp is behind the binary, a run that writes refuses before loading keys, with a message naming the deploy steps (0.29.140).
 
@@ -263,9 +263,13 @@ aveloxis collect [flags] <url> [<url> ...]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--full` | boolean | `false` | Full historical collection. Ignores the `days_until_recollect` window and fetches all data from the beginning. |
+| `--full` | boolean | `false` | Full historical collection. Ignores the stored `last_collected` of the repository and fetches all data from the beginning. |
 | `--augur-keys` | boolean | `false` | Also load API keys from Augur's `augur_operations.worker_oauth` table. |
 | `--analysis` | boolean | `false` | After each repository's collection (whether or not every part of it succeeded, as for a job of `serve`), also run the analysis-side phases the scheduler runs for every job, in its order: dependency analysis, SBOM generation, vulnerability scan. See below. |
+
+### Exit code
+
+`collect` works through every URL it is given and then exits with status **3** if any of them failed (since 0.29.336; before, it exited 0 for these). A target failed when it could not be stored, when its collection returned an error, or when its collection recorded errors (a listing that stopped part-way, a pull request batch that failed, and so on). The error it prints names each failed URL with its reason. Status **1** means `collect` could not run at all: no API keys, an unreachable database, a schema behind the binary, an invalid configuration. Rows that were collected and could not be written are logged and are not a failure, as for a scheduler job.
 
 ### What `collect` runs, and `--analysis`
 
@@ -333,7 +337,7 @@ aveloxis add-repo https://github.com/chaoss
 # Multiple repos at once
 aveloxis add-repo \
   https://github.com/torvalds/linux \
-  https://github.com/chaoss/grimoirelab
+  https://github.com/curl/curl
 
 # High priority
 aveloxis add-repo --priority 10 https://github.com/kubernetes/kubernetes
@@ -346,7 +350,7 @@ aveloxis add-repo --from-augur
 
 - URLs on `github.com` are treated as GitHub
 - A URL under the configured GitLab instance's web URL (`gitlab.base_url` without its `/api/v4`, an install under a sub-path included; `https://gitlab.com` by default) is treated as GitLab, whatever its host name says; the `gitlab_hosts` key of releases before 0.29.100 was never read and is reported as ignored at start
-- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing dot (`gitlab.example.org.`) or the scheme's default port (443 for `https`, 80 for `http`); another port is another server, the scheme itself is not compared, and a URL must also be under the instance's path prefix when it is installed under one. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives with 0.30.0's `gitlab.instances`
+- A GitLab URL on any **other** host (one whose host name contains `gitlab`, such as `gitlab.example.org` while the configured instance is gitlab.com, or `gitlab.com` while the configured instance is self-hosted) is stored as a **generic git** repository and collected git-only, with a warning in the log. Its users are numbered by another GitLab server, and their numbers must not be read as the configured server's. Host names are compared without letter case, a leading `www.`, a trailing dot (`gitlab.example.org.`) or the scheme's default port (443 for `https`, 80 for `http`); another port is another server, the scheme itself is not compared, and a URL must also be under the instance's path prefix when it is installed under one. This is the same rule on every add path (`add-repo`, `add-repo --from-augur`, `import-foundations`, the web GUI and the REST API, and org scans) and at collection: a repository an earlier release stored as GitLab on such a host runs its git-only phases, and its job records why in `last_error` (see [collection pipeline](collection-pipeline.md#a-gitlab-repository-off-the-configured-instance)). An organization scan stores each project under the `web_url` GitLab reports, so `gitlab.base_url` must be on the host GitLab gives as its external URL, or the scanned projects are stored as generic git. Collecting from more than one GitLab server arrives in a later release, with `gitlab.instances`
 
 ---
 
@@ -390,6 +394,8 @@ aveloxis prioritize <url>
 
 Sets the repo's priority to 0 and due time to now. The scheduler will collect it next. The repository must already be tracked: a URL Aveloxis does not know (a typo, or a repository never added) is refused with a message to add it first with `aveloxis add-repo`, and nothing is created (since 0.29.93).
 
+A repository whose queue row a worker holds (status `collecting`) is left exactly as it is: nothing is restarted and its priority is not changed, because the priority and the due time are set again when that collection ends. Prioritize it again after the collection has finished. The command prints `boost failed. repository already collecting data` and exits 0, and the monitor and API endpoints answer `409` with `repository already collecting data` (since 0.29.335; before, the row was set back to `queued` with no lock, and a second worker could start on the same repository while the first was still writing). A row held by a worker that has died is released by the scheduler's stale-lock recovery (an hour after its last heartbeat, checked every five minutes, and at a restart), not by `prioritize`; the troubleshooting guide's stuck-lock steps cover a faster manual release.
+
 ```bash
 aveloxis prioritize https://github.com/chaoss/augur
 ```
@@ -427,7 +433,15 @@ Use this command:
 
 ### Automatic triggering (v0.18.24+)
 
-The scheduler also sets this flag **automatically** when a collection ends with an error that indicates incomplete PR child data — specifically the GraphQL PR batch error classes (stream CANCEL mid-body, "Timeout on validation of query", or retry exhaustion). The next cycle then backfills whatever the failed batch missed. Operators see a `force_full_recollect set` WARN log line when auto-flagging fires.
+The scheduler also sets this flag **automatically** in three cases, each of which leaves data that the next ordinary cycle would not fetch:
+
+- A **full** collection (a first collection, or one already flagged) that ends with a GraphQL pull request batch error. The flag keeps the next cycle full even if `collection.force_full` is turned off in between.
+- **Gap fill** that ends with a GraphQL pull request batch error. Gap fill fetches pull requests by number from outside the cycle's window.
+- A GitLab repository on a host that is not the configured GitLab instance: no API collection ran at all.
+
+An **incremental** collection that ends with a pull request batch error does not set the flag (since 0.29.339). The job fails, so `last_collected` does not advance, and the next cycle lists the same window and fetches those pull requests and their children again. Before 0.29.339 one failed batch made the next cycle walk the repository's whole history.
+
+The flag clears on the next successful collection, so a flagged repository whose jobs keep failing collects in full each cycle until one succeeds. Operators see a `force_full_recollect set` WARN log line when auto-flagging fires.
 
 See the [troubleshooting guide](troubleshooting.md#graphql-pr-batch-errors-on-large-repos) for details on the error classes that trigger auto-flagging.
 
@@ -444,9 +458,9 @@ are left as they are.
 aveloxis migrate
 ```
 
-Creates 186 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
+Creates 187 tables across three PostgreSQL schemas, plus 20 8Knot materialized views when `collection.materialized_views` is enabled (the default) and, always, the three supply-chain views:
 
-- **`aveloxis_data`** (120 tables + 23 materialized views) -- all collected data
+- **`aveloxis_data`** (121 tables + 23 materialized views) -- all collected data
 - **`aveloxis_ops`** (62 tables) -- operational state
 - **`aveloxis_scan`** (4 tables) -- scancode per-file license/copyright results
 
@@ -481,6 +495,14 @@ audit found `cntrb_id` 0% populated on `issue_assignees`,
 `pull_request_assignees`, `pull_request_reviewers`, and
 `pull_request_meta`, and `issues.closed_by_id` at 0.015% — while the
 raw identity material (platform user ids) was stored at ~100%.
+
+Since 0.29.337 the first phase also covers GitLab's merge request approvals
+(`pull_request_approvals`). An approval is attributed as it is written: by the
+contributor the collection resolved, else by the forge identity of the
+approver's numeric user id on the repository's platform
+(`contributor_identities`), else by the contributor the row already had for
+that approver. This command fills an approval whose identity
+arrived only afterwards.
 
 ```bash
 aveloxis backfill-identities --dry-run          # candidate counts, no writes
@@ -1111,7 +1133,7 @@ diff — so it is deliberately out of scope.
 
 Semantic equivalence diff of issue/PR collection between two databases
 (the harness behind the REST → GraphQL refactor's per-phase validation).
-Compares issues, PRs, labels, assignees, reviewers, reviews, commits,
+Compares issues, PRs, labels, assignees, reviewers, reviews, approvals, commits,
 files, messages, and bridge tables by platform-stable keys.
 
 ```bash
@@ -1604,7 +1626,7 @@ Probes repositories that have no collection-queue row against their
 forge and maintains the "gone" state (v0.28.1). Background: when a
 tracked repository is deleted — or its whole organization goes
 private, as the US Department of Veterans Affairs did in mid-2026 —
-the URL returns 404 and prelim sidelines it permanently (archives +
+the URL returns 404 and prelim sidelines it (archives +
 removes from the queue). All collected data is kept, but before
 v0.28.1 nothing distinguished that state from "never collected", so
 the GUI showed a false "queued for first collection" banner over
@@ -1772,8 +1794,10 @@ unchanged file counts; a source never loaded shows "never"), and whether
 removals are held.
 
 ```bash
-aveloxis advisory-sources               # the state of every source
-aveloxis advisory-sources confirm kev   # apply a source's current file, removals included
+# The state of every source.
+aveloxis advisory-sources
+# Apply the current file of one source, removals included.
+aveloxis advisory-sources confirm kev
 ```
 
 ### `aveloxis advisory-sources confirm`
@@ -1993,7 +2017,7 @@ says everything the one before it does: since 0.29.207 a release that only prepe
 to the one before it; since 0.29.329 also one that adds steps, turns its migrate into a
 plain one, or replaces a step it supersedes. A block lists the checks to run before
 the stop step first, and a plain migrate an earlier release needs is carried onto the
-later block with its check, unless a later release in the range lifts it. When more than one release has steps, a
+later block with its check, unless a later release in the range lifts it (two releases in a range that each need a plain migrate share the one migrate step, the newer release's note and check first). When more than one release has steps, a
 header comes first: run the checks each block lists before its stop step (they read
 the running release's database), then `aveloxis stop all`, the migrate and `aveloxis
 start all` **once**, not once per block — the migrate is the strongest any block
@@ -2272,6 +2296,7 @@ Every command reads the file named by `-c`/`--config`, default `aveloxis.json` i
 |---|---|
 | 0 | Success |
 | 1 | General error (invalid arguments, config not found, database connection failed) |
+| 3 | `aveloxis collect` only: it ran, and one or more of the repositories it was given failed (since 0.29.336) |
 
 ### Signal handling
 

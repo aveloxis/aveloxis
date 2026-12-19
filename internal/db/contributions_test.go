@@ -113,6 +113,8 @@ func TestContributionsCTECoversAllKinds(t *testing.T) {
 		"aveloxis_data.issue_events",
 		"aveloxis_data.pull_requests",
 		"aveloxis_data.pull_request_reviews",
+		"aveloxis_data.pull_request_approvals",
+		"approved_at",
 		"aveloxis_data.pull_request_events",
 		"aveloxis_data.messages",
 		"cmt_author_timestamp",

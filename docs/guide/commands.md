@@ -337,7 +337,7 @@ aveloxis add-repo https://github.com/chaoss
 # Multiple repos at once
 aveloxis add-repo \
   https://github.com/torvalds/linux \
-  https://github.com/chaoss/grimoirelab
+  https://github.com/curl/curl
 
 # High priority
 aveloxis add-repo --priority 10 https://github.com/kubernetes/kubernetes

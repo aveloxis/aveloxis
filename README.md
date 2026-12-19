@@ -496,7 +496,7 @@ aveloxis add-repo --priority 10 https://gitlab.com/gitlab-org/gitlab
 # Add multiple repos at once
 aveloxis add-repo \
   https://github.com/torvalds/linux \
-  https://github.com/chaoss/grimoirelab \
+  https://github.com/curl/curl \
   https://gitlab.com/fdroid/fdroidclient
 
 # Import all repos from an existing Augur installation (verifies each URL is alive)

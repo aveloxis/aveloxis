@@ -98,7 +98,7 @@ aveloxis add-repo https://github.com/chaoss/augur
 ```bash
 aveloxis add-repo \
   https://github.com/torvalds/linux \
-  https://github.com/chaoss/grimoirelab \
+  https://github.com/curl/curl \
   https://gitlab.com/fdroid/fdroidclient
 ```
 

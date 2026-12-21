@@ -29,6 +29,14 @@ const (
 	// LibyearNoTimeline: the ecosystem has no registry timeline to measure
 	// against (GitHub Actions). Not a failure; shown as "not applicable".
 	LibyearNoTimeline = "no_timeline"
+	// LibyearBuiltInRepository (0.30.4): a module of the repository's own
+	// Maven build, at the version that build gives it (Maven resolves it
+	// from the reactor, not from a package repository), that every
+	// registry asked answered it does not have: what was not_on_registry
+	// for such a module. A module a registry has keeps the registry's
+	// answer. Its age measures nothing upstream, so it is not an unknown
+	// either (LibyearDep.BuiltByTheRepository).
+	LibyearBuiltInRepository = "built_in_repository"
 )
 
 // libyearStatusWordings is the one wording of each status, on every surface
@@ -41,6 +49,9 @@ var libyearStatusWordings = map[string]string{
 	LibyearCannotBeAsked: "the registry cannot be asked about it",
 	LibyearLookupFailed:  "lookup failed; it is asked again",
 	LibyearNoTimeline:    "not applicable",
+	// 0.30.4: shown where the libyear would be for a module of the
+	// repository's own Maven build.
+	LibyearBuiltInRepository: "built by this repository's own build",
 }
 
 // LibyearStatusWording is the wording shown where a libyear would be; "" for
@@ -48,10 +59,12 @@ var libyearStatusWordings = map[string]string{
 func LibyearStatusWording(status string) string { return libyearStatusWordings[status] }
 
 // LibyearIsUnknown reports whether a row's libyear is not known and could
-// be: it has none, and its status is not "no timeline", the one status that
-// means there is nothing to measure. The SQL twin is db.libyearUnknownSQL.
+// be: it has none, and its status is not one of the two that mean there is
+// nothing to measure: "no timeline" (an ecosystem with none) and "built in
+// repository" (0.30.4: a module of the repository's own Maven build, whose
+// age measures nothing upstream). The SQL twin is db.libyearUnknownSQL.
 func LibyearIsUnknown(hasLibyear bool, status string) bool {
-	return !hasLibyear && status != LibyearNoTimeline
+	return !hasLibyear && status != LibyearNoTimeline && status != LibyearBuiltInRepository
 }
 
 // VersionFound is what a registry lookup established about the version a

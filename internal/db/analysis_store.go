@@ -293,6 +293,31 @@ type ScorecardRow struct {
 // key is the repo id.
 const scorecardReplaceLockClass = 0x5C0
 
+// storedScorecardModeSQL reads a repository's stored scorecard mode: NULL
+// when no set is stored. MAX picks "remote" over "local" when a set ever
+// held both. One spelling for the persist's read under its lock and the
+// read-only StoredScorecardMode (SR-17).
+const storedScorecardModeSQL = `
+			SELECT MAX(COALESCE(scorecard_mode, ''))
+			FROM aveloxis_data.repo_deps_scorecard
+			WHERE repo_id = $1`
+
+// StoredScorecardMode returns the mode ReplaceScorecard would read for the
+// repository now, outside any lock: found=false when no set is stored. It is
+// advice for a caller deciding whether a run is worth making (0.30.4: the
+// local fallback over a stored remote set); the persist still decides under
+// its lock. An error is returned as an error, never as "no prior set" (SR-5).
+func (s *PostgresStore) StoredScorecardMode(ctx context.Context, repoID int64) (mode string, found bool, err error) {
+	var stored *string
+	if err := s.pool.QueryRow(ctx, storedScorecardModeSQL, repoID).Scan(&stored); err != nil {
+		return "", false, fmt.Errorf("stored scorecard mode for repo %d: %w", repoID, err)
+	}
+	if stored == nil {
+		return "", false, nil
+	}
+	return *stored, true, nil
+}
+
 // ReplaceScorecard replaces a repo's CURRENT scorecard set in ONE
 // transaction under a per-repo advisory lock: read the stored mode,
 // ask allow(storedMode, found) whether this run may replace it, and if
@@ -324,10 +349,7 @@ func (s *PostgresStore) ReplaceScorecard(ctx context.Context, repoID int64, mode
 			return fmt.Errorf("scorecard replace lock for repo %d: %w", repoID, err)
 		}
 		var stored *string
-		if err := tx.QueryRow(ctx, `
-			SELECT MAX(COALESCE(scorecard_mode, ''))
-			FROM aveloxis_data.repo_deps_scorecard
-			WHERE repo_id = $1`, repoID).Scan(&stored); err != nil {
+		if err := tx.QueryRow(ctx, storedScorecardModeSQL, repoID).Scan(&stored); err != nil {
 			return fmt.Errorf("current scorecard mode for repo %d: %w", repoID, err)
 		}
 		storedMode, found := "", false

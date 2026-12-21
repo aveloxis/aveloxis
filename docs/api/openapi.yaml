@@ -4809,6 +4809,8 @@ paths:
                           format: date-time
                         last_error:
                           type: string
+                          description: |
+                            The message the repository's last completed job left; absent when it left none. It does not mean that the job failed. Since 0.29.335 a successful job that collected rows it could not store records `collected but not written (the job is recorded as successful; the log names each): ` followed by counts of staged rows, child writes and commit rows (for example `2 staged rows, 1 child write`). A skipped job's reason, and the error of a git step that failed after a successful collection, are recorded here too. The next job that completes without a message clears it.
                         issues:
                           type: integer
                         prs:
@@ -9695,16 +9697,20 @@ components:
             says why. A 0 is a number and means the latest version.
         libyear_status:
           type: string
-          enum: ["", resolved, no_version, no_release_date, not_on_registry, cannot_be_asked, lookup_failed, no_timeline]
+          enum: ["", resolved, no_version, no_release_date, not_on_registry, cannot_be_asked, lookup_failed, no_timeline, built_in_repository]
           description: |
             Why the row has a libyear or lacks one. `resolved`: it has one.
             `no_version`: no version determined. `no_release_date`: no release
             date for this version. `not_on_registry`: the registry has no such
             package. `cannot_be_asked`: the registry cannot be asked about it.
             `lookup_failed`: no answer this cycle; it is asked again.
-            `no_timeline`: not applicable (a GitHub Action). Empty for a row
-            written before 0.29.162. A row is an unknown when `libyear` is
-            null and the status is not `no_timeline`.
+            `no_timeline`: not applicable (a GitHub Action). Empty for a
+            row written before 0.29.162.
+            `built_in_repository` (0.30.4): a module of the repository's own
+            Maven build, at the version that build gives it, that every
+            registry asked answered it does not have (`not_on_registry`
+            until then). A row is an unknown when `libyear` is null and the
+            status is neither `no_timeline` nor `built_in_repository`.
         scope:
           type: string
           enum: [runtime, dev, test, build, optional, peer]

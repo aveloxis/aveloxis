@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monitoring &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Monitoring &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -548,6 +550,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +785,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1061,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -2156,6 +2161,14 @@ browser. The <code class="docutils literal notranslate"><span class="pre">curl</
 <span class="n">INFO</span>  <span class="n">completed</span> <span class="n">chaoss</span><span class="o">/</span><span class="n">augur</span> <span class="ow">in</span> <span class="mi">2</span><span class="n">m34s</span>
 </pre></div>
 </div>
+</section>
+<section id="per-phase-times-on-the-job-complete-line-0-30-4">
+<h3>Per-phase times on the job-complete line (0.30.4)<a class="headerlink" href="#per-phase-times-on-the-job-complete-line-0-30-4" title="Link to this heading"></a></h3>
+<p>Each <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line carries the time the job spent in each phase it entered, under <code class="docutils literal notranslate"><span class="pre">phase.</span></code>, in the order the job entered them:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">INFO</span> <span class="n">job</span> <span class="n">complete</span> <span class="n">repo_id</span><span class="o">=</span><span class="mi">42</span> <span class="n">owner</span><span class="o">=</span><span class="n">chaoss</span> <span class="n">repo</span><span class="o">=</span><span class="n">augur</span> <span class="n">success</span><span class="o">=</span><span class="n">true</span> <span class="n">duration</span><span class="o">=</span><span class="mi">2</span><span class="n">m34s</span> <span class="n">issues</span><span class="o">=</span><span class="mi">234</span> <span class="n">prs</span><span class="o">=</span><span class="mi">189</span> <span class="n">phase</span><span class="o">.</span><span class="n">prelim</span><span class="o">=</span><span class="mf">1.2</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">api_collection</span><span class="o">=</span><span class="mf">41.3</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">facade_analysis</span><span class="o">=</span><span class="mi">1</span><span class="n">m38s</span> <span class="n">phase</span><span class="o">.</span><span class="n">commit_resolution</span><span class="o">=</span><span class="mf">12.4</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">sbom</span><span class="o">=</span><span class="mi">400</span><span class="n">ms</span> <span class="n">phase</span><span class="o">.</span><span class="n">vulnerability_scan</span><span class="o">=</span><span class="mi">900</span><span class="n">ms</span>
+</pre></div>
+</div>
+<p>The keys are the phase names of the <code class="docutils literal notranslate"><span class="pre">collection</span> <span class="pre">slots</span></code> line with spaces and slashes turned into underscores: <code class="docutils literal notranslate"><span class="pre">prelim</span></code> (from the job’s start until the API collection begins: the host check and the rename and gone check), <code class="docutils literal notranslate"><span class="pre">api_collection</span></code> (the staged collection, the open-item refresh and gap fill), <code class="docutils literal notranslate"><span class="pre">facade_analysis</span></code> (the clone or fetch, git log, dependency and libyear analysis, scc, and scorecard with its wait for a free scorecard slot), <code class="docutils literal notranslate"><span class="pre">commit_resolution</span></code>, <code class="docutils literal notranslate"><span class="pre">sbom</span></code> and <code class="docutils literal notranslate"><span class="pre">vulnerability_scan</span></code>. A phase entered twice is added up. The times end when the job’s <code class="docutils literal notranslate"><span class="pre">duration</span></code> ends, before the completion is recorded. A repository with no API collection (generic git, or a GitLab repository on a host other than the configured instance) has no <code class="docutils literal notranslate"><span class="pre">api_collection</span></code> key. A job skipped or failed before its phases (a repository found gone, for example) writes no <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line, so its prelim time is not shown. These are observations only: they change nothing, and they answer which jobs, rather than which phases in aggregate, hold the workers.</p>
 </section>
 <section id="debug-level">
 <h3>DEBUG level<a class="headerlink" href="#debug-level" title="Link to this heading"></a></h3>

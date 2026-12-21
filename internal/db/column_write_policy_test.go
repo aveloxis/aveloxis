@@ -652,7 +652,10 @@ var columnWriteFrozen = map[string]string{
 	// e9691a675a2bdd15/17: the narrow check over 0.29.304 (N4) added the
 	// idleOffRefusalSaid field to the struct; the two statements are
 	// computed exactly as before.
-	"PostgresStore.ReplaceRepoLibyear": "e9691a675a2bdd15/17",
+	// bcc4a8b24f08291b/17: 0.30.4 added the built_in_repository status to
+	// libyearDataSource's "manifest" case list (a per-row value, read at
+	// insert time); the two statements are computed exactly as before.
+	"PostgresStore.ReplaceRepoLibyear": "bcc4a8b24f08291b/17",
 }
 
 // columnWriteSites registers the SQL arguments of the store that are a
@@ -1445,6 +1448,12 @@ func columnWriteBuilders(t testing.TB) map[string]sqlBuilder {
 	for name, f := range map[string]any{"loginHistoryFromIdentitiesSQL": loginHistoryFromIdentitiesSQL, "loginHistoryFromContributorsSQL": loginHistoryFromContributorsSQL,
 		"seedAPITokenSettingsSQL": seedAPITokenSettingsSQL} {
 		out[name] = sqlBuilder{Tuples: [][]string{{}}, Run: runSQLBuilder(f), Func: f, Domain: "no input", Reason: "fixed text with the running version or the shipped limits in it"}
+	}
+	// 0.30.4: two sweeps' claims, fixed text rendered by cooldownClaimSQL
+	// from constants (the history claim's builder is above: it takes its
+	// class filter from its callers).
+	for name, f := range map[string]any{"breadthClaimSQL": breadthClaimSQL, "activityCheckClaimSQL": activityCheckClaimSQL} {
+		out[name] = sqlBuilder{Tuples: [][]string{{}}, Run: runSQLBuilder(f), Func: f, Domain: "no input", Reason: "a sweep's claim, fixed text rendered by cooldownClaimSQL"}
 	}
 	const catalog = "names the database's catalog gives at run time; each reaches the text only through a quoting helper or pgx.Identifier, so it can be nothing but a name"
 	out["reposTrgmIndexSQL"] = sqlBuilder{Tuples: [][]string{{"public"}, {`odd "schema`}}, Run: runSQLBuilder(reposTrgmIndexSQL), Func: reposTrgmIndexSQL, Domain: "the schema pg_trgm is installed in", Open: catalog, Reason: "CREATE INDEX"}

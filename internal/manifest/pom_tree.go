@@ -2241,9 +2241,11 @@ func (t *pomTree) indexTree() {
 
 // read is the roster's reader of a pom of the clone: the pom's own
 // declarations, read with the profiles the default build has in this
-// directory, and then what the tree knows (settle).
+// directory, and then what the tree knows (settle). A row that names a
+// module of the pom's own build is marked so (0.30.4, markReactorModules),
+// over the rows as valued.
 func (t *pomTree) read(path, content string) []model.LibyearDep {
-	return pomNoReferenceStored(t.readStaged(path, content))
+	return t.markReactorModules(path, pomNoReferenceStored(t.readStaged(path, content)))
 }
 
 // mvnNeverStoreAReference is the decision (the coordinator's, 2026-11-30;

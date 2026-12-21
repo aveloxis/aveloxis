@@ -463,6 +463,17 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 	// shared across the process for registryCacheTTL (resolveLibyearCached).
 	resolveFailures := map[string]int{}
 	resolveSample := map[string]error{}
+	// 0.30.4 (summary/43 §20 item 6): a dependency every registry asked
+	// answered "not found" for is an answer, not a failure. It is counted
+	// here and logged at INFO; resolveFailures, and the WARN, hold every
+	// other error.
+	notOnRegistries := map[string]int{}
+	notOnRegistriesSample := map[string]error{}
+	// 0.30.4: a module of the repository's own Maven build that every
+	// registry asked answered "not found" for (built_in_repository), counted
+	// apart from notOnRegistries.
+	builtInRepository := 0
+	builtInRepositorySample := ""
 	licenseFailures := 0
 	nonRegistry := 0
 	var licenseSample error
@@ -596,11 +607,33 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 			// manager and surface an aggregate WARN below — a per-dep
 			// WARN would flood on big manifests, but silence is how
 			// this stayed invisible for the product's whole life.
-			if err != nil {
+			//
+			// 0.30.4: a registry's "not found" from every registry asked is
+			// an answer (registryAnsweredNotFound) and is counted apart, for
+			// one INFO line; a 403, a 5xx, a timeout, a coordinate that
+			// cannot be asked and every other error keep the WARN. A module
+			// of the repository's own Maven build (BuiltByTheRepository)
+			// that the registries do not have is counted on its own INFO
+			// line: its status is built_in_repository (libyearStatus).
+			switch {
+			case err == nil:
+			case registryAnsweredNotFound(err) && dep.BuiltByTheRepository():
+				builtInRepository++
+				if builtInRepositorySample == "" {
+					builtInRepositorySample = textclean.Sanitize(dep.Name)
+				}
+			case registryAnsweredNotFound(err):
+				notOnRegistries[dep.Manager]++
+				if notOnRegistriesSample[dep.Manager] == nil {
+					notOnRegistriesSample[dep.Manager] = err
+				}
+			default:
 				resolveFailures[dep.Manager]++
 				if resolveSample[dep.Manager] == nil {
 					resolveSample[dep.Manager] = err
 				}
+			}
+			if err != nil {
 				ac.logger.Debug("libyear resolution failed", "dep", dep.Name, "manager", dep.Manager,
 					"reason", libyearStatus(dep, lb, err), "error", err)
 			}
@@ -693,6 +726,23 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 		ac.logger.Warn("libyear resolution failures for ecosystem",
 			"repo_id", repoID, "manager", manager, "failed_deps", n,
 			"sample_error", resolveSample[manager])
+	}
+	for manager, n := range notOnRegistries {
+		// An answer, not a failure: the rows are kept, not_on_registry.
+		// For Maven, "every registry asked" is the configured repositories
+		// less the distrusted ones; a repository a build declares is
+		// recorded and never asked (v0.29.184), so an artifact published
+		// only there is counted here (add the repository to
+		// collection.maven_repositories to have it asked).
+		ac.logger.Info("libyear: dependencies not on the configured registries (every registry asked answered not found)",
+			"repo_id", repoID, "manager", manager, "deps", n,
+			"sample_error", notOnRegistriesSample[manager])
+	}
+	if builtInRepository > 0 {
+		// Looked up as any other; Maven takes them from the reactor, so no
+		// registry having them is expected. Kept as built_in_repository.
+		ac.logger.Info("libyear: dependencies built by the repository's own Maven build that the configured registries do not have",
+			"repo_id", repoID, "deps", builtInRepository, "sample_dep", builtInRepositorySample)
 	}
 
 	return nil
@@ -1316,8 +1366,9 @@ func storableLibyearRow(row *model.LibyearRow) bool {
 //
 // The order is the order of certainty. An ecosystem with no timeline has none
 // whatever was looked up. An error is the resolver's own account: the
-// registry's definitive "no such package", a coordinate that cannot be asked
-// about, or (everything else, a row-less answer with no error included) no
+// registry's definitive "no such package" (built_in_repository since 0.30.4
+// for a module of the repository's own Maven build), a coordinate that
+// cannot be asked about, or (everything else, a row-less answer with no error included) no
 // answer this cycle. Then the row's dates, asked of calcLibyear's OWN parser
 // and not of emptiness (v0.29.57): a date the parser cannot read is a missing
 // date. With no usable pair of dates, a dependency that declares no version
@@ -1333,6 +1384,12 @@ func libyearStatus(dep model.LibyearDep, row *model.LibyearRow, err error) strin
 		return model.LibyearNoTimeline
 	}
 	switch {
+	case err != nil && registryAnsweredNotFound(err) && dep.BuiltByTheRepository():
+		// 0.30.4: a module of the repository's own Maven build (Maven
+		// takes it from the reactor) that every registry asked answered
+		// "not found" for. Every other answer about such a module is what
+		// it is for any dependency.
+		return model.LibyearBuiltInRepository
 	case err != nil && isDefinitiveRegistryMiss(err):
 		return model.LibyearNotOnRegistry
 	case err != nil && errors.Is(err, errRegistryCannotBeAsked):
@@ -2296,14 +2353,25 @@ func resolveMavenLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 	return nil, miss
 }
 
+// mavenRootNameLogBytes bounds the root element name an error quotes from a
+// repository's answer that is not a metadata document. The names such an
+// answer has a reason to carry are short ("metadata", "html", "error"); ten
+// times "metadata" keeps every real one whole and a hostile one off the log
+// line.
+const mavenRootNameLogBytes = 10 * len("metadata")
+
 // resolveMavenLibyearAt asks one Maven repository about one artifact.
 func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string, dep model.LibyearDep) (*model.LibyearRow, error) {
 	artifactBase := base + "/" + strings.ReplaceAll(groupID, ".", "/") + "/" + url.PathEscape(artifactID)
-	body, err := fetchRegistryJSON(ctx, artifactBase+"/maven-metadata.xml")
+	metadataURL := artifactBase + "/maven-metadata.xml"
+	body, err := fetchRegistryJSON(ctx, metadataURL)
 	if err != nil {
 		return nil, err
 	}
 	var meta struct {
+		// XMLName is the document's root element: "metadata" for a
+		// repository's answer (0.30.4, below).
+		XMLName    xml.Name
 		Versioning struct {
 			Latest   string   `xml:"latest"`
 			Release  string   `xml:"release"`
@@ -2321,7 +2389,19 @@ func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string
 		latestVersion = meta.Versioning.Versions[len(meta.Versioning.Versions)-1]
 	}
 	if latestVersion == "" {
-		return nil, fmt.Errorf("maven metadata for %s lists no versions: %w", dep.Name, errRegistryNotFound)
+		if meta.XMLName.Local != "metadata" {
+			// 0.30.4: a 200 whose body parses as XML and is no metadata
+			// document (a sign-in page in XHTML, an XML error body) says
+			// nothing about the artifact. It is a failure without an
+			// answer, asked again (SR-5; Packagist and Hex treat an
+			// unexpected shape the same way, 0.29.156), and never the
+			// repository's "not found".
+			// The URL (with several repositories configured, which host
+			// answered) and the root element, bounded, are named.
+			return nil, fmt.Errorf("maven metadata for %s at %s: the answer is not a Maven metadata document (its root element is %q)",
+				dep.Name, platform.RedactURLUserinfo(metadataURL), platform.TruncateForLog([]byte(meta.XMLName.Local), mavenRootNameLogBytes))
+		}
+		return nil, fmt.Errorf("maven metadata for %s at %s lists no versions: %w", dep.Name, platform.RedactURLUserinfo(metadataURL), errRegistryNotFound)
 	}
 	pomDate := func(version string) (string, error) {
 		return fetchRegistryLastModified(ctx,

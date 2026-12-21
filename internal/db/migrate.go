@@ -3056,6 +3056,30 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 		    AND r.platform_id = 2
 		    AND q.last_collected IS NOT NULL
 		    AND q.force_full_collect = FALSE`)
+	// 0.30.4 (worklist §20 item 7): partial indexes for three statements
+	// that read far more than they return (pg_stat_statements on production,
+	// 2026-11-05 to 2026-12-20). CONCURRENTLY, migration-owned (SR-2); each
+	// predicate is its statement's own filter, spelled from the same text
+	// where there is one (TestClaimIndexesServeTheirQueries proves the
+	// planner can use each for its statement).
+	//   - the enrichment claims (thinGitHubClaimSQL, thinGitLabClaimSQL): 8.5 s
+	//     and 4.2 s a run, each a full scan of contributors; the predicate is
+	//     their common static filter only (review round 1, B1);
+	//   - the open-item refresh's listings (openPRNumbersSQL,
+	//     openIssueNumbersSQL): every item of the repository read to find the
+	//     open ones, up to 56 s.
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_contributors_thin_enrich_due",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_contributors_thin_enrich_due
+		 ON aveloxis_data.contributors (cntrb_last_enriched_at ASC NULLS FIRST)
+		 WHERE COALESCE(cntrb_deleted, 0) = 0
+			AND (cntrb_company = '' OR cntrb_company IS NULL)
+			AND (cntrb_location = '' OR cntrb_location IS NULL)`)
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_pull_requests_open",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_pull_requests_open
+		 ON aveloxis_data.pull_requests (repo_id, pr_number) WHERE pr_state = 'open'`)
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_issues_open",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_issues_open
+		 ON aveloxis_data.issues (repo_id, issue_number) WHERE issue_state = 'open' AND platform_issue_id >= 0`)
 }
 
 // migrateAdvisoryStore runs the advisory store's migrate steps

@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Upgrading &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Upgrading &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -548,6 +550,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +785,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1061,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -2121,6 +2126,17 @@ once. Verify the stamp matches the binary afterwards:</p>
 </section>
 <section id="what-to-watch-for-in-the-migrate-output">
 <h2>What to watch for in the migrate output<a class="headerlink" href="#what-to-watch-for-in-the-migrate-output" title="Link to this heading"></a></h2>
+<p><strong>0.30.4: cheaper claims and listings, a scorecard fallback that is skipped where it could not be written, per-phase job times, and a status for a build’s own Maven modules that no registry has. No configuration change; <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code> (the migrate builds three indexes concurrently).</strong></p>
+<ul class="simple">
+<li><p><strong>Three new indexes, built CONCURRENTLY by the migrate:</strong> <code class="docutils literal notranslate"><span class="pre">idx_contributors_thin_enrich_due</span></code> (the contributor enrichment’s GitHub and GitLab claims each read the whole contributors table every run), <code class="docutils literal notranslate"><span class="pre">idx_pull_requests_open</span></code> and <code class="docutils literal notranslate"><span class="pre">idx_issues_open</span></code> (the open-item refresh read every pull request or issue of a repository to find the open ones). Each takes seconds to minutes on a large database.</p></li>
+<li><p><strong>The contributor breadth, activity and history sweeps claim with two bounded index scans.</strong> Once a sweep had caught up (fewer due contributors than its batch), each claim read the sweep’s whole index, which takes seconds on a large database. The claimed contributors and their order are unchanged.</p></li>
+<li><p><strong>The commit resolver records an unresolved commit author once per address per run</strong>, not once per commit. What the unresolved-address table ends up holding is unchanged; an address whose insert fails is tried again on the next run rather than on its next commit.</p></li>
+<li><p><strong>Scorecard:</strong> a GitHub repository whose remote attempt fails while a complete remote result is stored no longer runs the local fallback. A local result never replaces a remote one, so the fallback’s work was discarded. The WARN says <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">remote</span> <span class="pre">attempt</span> <span class="pre">failed</span> <span class="pre">—</span> <span class="pre">local</span> <span class="pre">fallback</span> <span class="pre">not</span> <span class="pre">run</span></code>, the phase line carries <code class="docutils literal notranslate"><span class="pre">skip_reason=remote_set_kept</span></code>, and the repository is tried again on its next cycle. With a local result or none stored, the fallback runs as before.</p></li>
+<li><p><strong>Each <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line carries the time of each phase</strong> under <code class="docutils literal notranslate"><span class="pre">phase.</span></code> (<code class="docutils literal notranslate"><span class="pre">phase.prelim</span></code>, <code class="docutils literal notranslate"><span class="pre">phase.api_collection</span></code>, <code class="docutils literal notranslate"><span class="pre">phase.facade_analysis</span></code>, <code class="docutils literal notranslate"><span class="pre">phase.commit_resolution</span></code>, <code class="docutils literal notranslate"><span class="pre">phase.sbom</span></code>, <code class="docutils literal notranslate"><span class="pre">phase.vulnerability_scan</span></code>). Observation only.</p></li>
+<li><p><strong>Libyear: what the WARN counts.</strong> The WARN <code class="docutils literal notranslate"><span class="pre">libyear</span> <span class="pre">resolution</span> <span class="pre">failures</span> <span class="pre">for</span> <span class="pre">ecosystem</span></code> no longer counts a dependency that every registry asked answered not found (404 or 410); those are counted on an INFO line, and their rows stay <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>. A SwiftPM package, read through GitHub’s API, keeps its not-found answers on the WARN. The WARN still counts every other failure: a 403, a 429, a server error, a timeout, a coordinate that cannot be asked, a distrusted repository. A Maven repository that answers 200 with something that is not a metadata document (a sign-in page, an error body) is now a failed lookup, asked again at the next analysis, where it was read as “not found”.</p></li>
+<li><p><strong>Libyear: a build’s own Maven modules.</strong> Every Maven dependency is looked up exactly as before, and every answer a registry gives is stored as before. A dependency on a module of the repository’s own Maven build (the same build, a decided version, the same group, artifact and version) that every registry asked answers it does not have gets the new status <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> instead of <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>: Maven takes it from the build itself. Its version, purl and empty libyear are unchanged, and it is no longer counted as an unknown libyear. It is counted on its own INFO line. Rows move to it as repositories are analysed again. The web GUI shows that status as not known until it is updated.</p></li>
+<li><p><strong>Nothing to run by hand</strong> beyond the usual steps.</p></li>
+</ul>
 <p><strong>0.30.3: fixes from an outside review, and one 8Knot view counts correctly. No schema change, no configuration change. A plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> where the 8Knot views are read, <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code> otherwise.</strong></p>
 <ul class="simple">
 <li><p><strong>The 8Knot view <code class="docutils literal notranslate"><span class="pre">explorer_pr_response_times</span></code> counts each event once.</strong> It joined every pull request event to every message of that pull request before counting, as Augur’s definition does, so each event count was multiplied by the number of messages (one merge on a pull request with three comments read <code class="docutils literal notranslate"><span class="pre">merged_count</span></code> 3), and a pull request with events but no messages, or messages but no events, had NULL for both. It now counts events and messages separately: an event count is 0 for a kind of event the pull request has none of and NULL when it has no events, and the message columns keep their formulas and are NULL when it has no messages. Only a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> applies a changed definition; it re-creates the whole 8Knot view set, the same work as the weekly rebuild (hours on a large database). A deployment where nothing reads the 8Knot views can migrate with <code class="docutils literal notranslate"><span class="pre">--skip-views</span></code>: the view keeps the old definition until a later plain migrate. Compared with an Augur database, the event counts of a pull request with more than one message drop, and a pull request with only events or only messages gets values where it had NULL.</p></li>

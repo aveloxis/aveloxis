@@ -110,6 +110,12 @@ type scorecardStore interface {
 	// — that is what let a local writer rotate a concurrent remote
 	// writer's complete set away (Copilot review on PR #203; SR-18).
 	ReplaceScorecard(ctx context.Context, repoID int64, mode string, rows []db.ScorecardRow, allow func(storedMode string, found bool) bool) (written bool, err error)
+	// StoredScorecardMode is a read-only look at the mode ReplaceScorecard
+	// would read (found=false: no set stored). It decides nothing about a
+	// write (the persist re-reads under its lock); RunScorecard uses it only
+	// to skip a local fallback whose result the persist would refuse
+	// (0.30.4). An error is not "no prior set" (SR-5).
+	StoredScorecardMode(ctx context.Context, repoID int64) (mode string, found bool, err error)
 }
 
 // errScorecardModeProbe wraps a ReplaceScorecard failure so the phase
@@ -203,6 +209,18 @@ const rateLimitWindowSeconds = 3600
 // a subprocess slot for the whole per-attempt timeout. The repository is
 // retried on its next cycle.
 var ErrScorecardNoToken = errors.New("scorecard not run: no usable GitHub token lent (none configured, or every key quarantined, cooling down or refused) and no clone for local mode")
+
+// ErrScorecardRemoteSetKept is returned by RunScorecard when the remote
+// attempt failed and the local fallback was not run because the store holds
+// a complete remote set, which a local result may not replace
+// (scorecardReplaceAllowed). The stored set stays; the repository is tried
+// again on its next cycle. It wraps nothing; the error that carries it also
+// wraps the remote attempt's error. RunScorecard logs the WARN itself.
+//
+// Measured on 2026-12-20 (worklist §20 item 2): in 20 hours 24 of the 25
+// local fallbacks that finished were discarded for this reason, and 19 more
+// ran into the 15-minute cap first (4.8 worker-hours for one stored result).
+var ErrScorecardRemoteSetKept = errors.New("scorecard local fallback not run: a complete remote set is stored, which a local result may not replace")
 
 // ScorecardAPICallsBasis labels every api_calls_used log value: a
 // /rate_limit used-delta on ONE token (the instrument token), which is a
@@ -434,6 +452,28 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 
 	if errors.Is(remoteErr, context.Canceled) {
 		return nil, remoteErr // shutdown mid-remote: no fallback on a dead ctx (pass 35)
+	}
+	// 0.30.4 (worklist §20 item 2): a local result over a stored remote set
+	// is refused by the persist (scorecardReplaceAllowed, the same rule
+	// asked here), so the fallback runs only when the store holds a local set
+	// or none. A probe that fails says nothing (SR-5): the fallback runs as
+	// before and the persist decides under its lock.
+	// A stop is judged on ctx alone (review round 1, A6): a probe error that
+	// says Canceled while ctx is alive is a probe error like any other.
+	storedMode, storedFound, probeErr := store.StoredScorecardMode(ctx, repoID)
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err() // a stop during the probe is not a failure
+	case probeErr == nil && !scorecardReplaceAllowed("local")(storedMode, storedFound):
+		// The failed remote attempt's measured spend goes on this line: no
+		// result carries it to the phase line (review round 1, A1).
+		logger.Warn("scorecard remote attempt failed — local fallback not run: a complete remote set is stored, which a local result may not replace; the stored set is kept and the repository is tried again next cycle",
+			"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "error", remoteErr,
+			"api_calls_used", apiCalls, "api_calls_basis", ScorecardAPICallsBasis)
+		return nil, fmt.Errorf("%w (remote attempt: %w)", ErrScorecardRemoteSetKept, remoteErr)
+	case probeErr != nil:
+		logger.Warn("scorecard: the stored set's mode could not be read — running the local fallback as before; the persist decides whether it is written",
+			"repo_id", repoID, "error", probeErr)
 	}
 	// Local backstop: 11 checks beat none. Fresh per-attempt timeout.
 	logger.Warn("scorecard remote attempt failed — falling back to local mode",

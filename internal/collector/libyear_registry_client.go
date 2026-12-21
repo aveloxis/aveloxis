@@ -205,6 +205,18 @@ func isDefinitiveRegistryMiss(err error) bool {
 	return errors.Is(err, errRegistryNotFound) || platform.IsDefinitiveAnswer(err)
 }
 
+// registryAnsweredNotFound reports whether err is a registry's answer that
+// the package or version is not there: a 404 or 410, or a resolver's own
+// errRegistryNotFound (for Maven, from every configured repository asked:
+// resolveMavenLibyear). The libyear loop logs such a dependency at INFO, as
+// an answer, and every other error at WARN (0.30.4; summary/43 §20 item 6).
+// Deliberately narrower than isDefinitiveRegistryMiss: a forge's definitive
+// answer (platform.IsDefinitiveAnswer, SwiftPM's path) covers more than a
+// 404, and keeps the WARN it always had.
+func registryAnsweredNotFound(err error) bool {
+	return errors.Is(err, errRegistryNotFound)
+}
+
 // isCacheableRegistryAnswer reports whether err is an answer, and so safe to
 // cache: the package does not exist, or it cannot be asked about. Every other
 // error is a failure that says nothing and is never cached (SR-5).

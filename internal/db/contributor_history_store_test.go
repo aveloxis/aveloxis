@@ -70,7 +70,12 @@ func TestHistoryClaimContract(t *testing.T) {
 	// 0.29.213: the claim's statement is built by historyBackfillClaimSQL;
 	// the needles are looked for in what it BUILDS and in the function
 	// that runs it with its arguments.
-	flat := strings.Join(strings.Fields(body+" "+historyBackfillClaimSQL("")), " ")
+	// 0.30.4: the two class filters are the constants historyPriorityFilter
+	// and historyFallbackFilter, which the function must pass.
+	if !strings.Contains(body, "claim(historyPriorityFilter, limit)") || !strings.Contains(body, "claim(historyFallbackFilter,") {
+		t.Fatal("GetContributorsForHistoryBackfill must claim with historyPriorityFilter, then historyFallbackFilter")
+	}
+	flat := strings.Join(strings.Fields(body+" "+historyBackfillClaimSQL(historyPriorityFilter)), " ")
 	for _, needle := range []string{
 		"gh_history_backfilled_at IS NULL",
 		"ORDER BY gh_history_backfilled_at ASC NULLS FIRST",

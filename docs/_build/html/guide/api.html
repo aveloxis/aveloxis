@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>REST API &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>REST API &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -548,6 +550,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +785,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1061,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -1951,12 +1956,25 @@
 </pre></div>
 </div>
 <p>The API runs as a separate process alongside <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> (collection) and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">web</span></code> (GUI). All three share the same PostgreSQL database. It refuses to start until <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> has brought the schema to its own version.</p>
+<section id="changes-for-api-clients-in-0-30-4">
+<h2>Changes for API clients in 0.30.4<a class="headerlink" href="#changes-for-api-clients-in-0-30-4" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">libyear_status</span></code> gains <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code></strong> (dependency libyear rows, and a direct dependency’s vulnerability finding): a Maven dependency on a module of the repository’s own build, at the version that build gives it, that every registry asked answered it does not have. Such rows were <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> until now; <code class="docutils literal notranslate"><span class="pre">libyear</span></code> is null as before, and the version, the purl and every other field are unchanged. A module a registry has keeps the registry’s answer (<code class="docutils literal notranslate"><span class="pre">resolved</span></code>, <code class="docutils literal notranslate"><span class="pre">no_release_date</span></code>), and a lookup that failed stays <code class="docutils literal notranslate"><span class="pre">lookup_failed</span></code>. It is not an unknown: a row is an unknown when <code class="docutils literal notranslate"><span class="pre">libyear</span></code> is null and the status is neither <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code> nor <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code>. So the licences answer still leaves these rows out and counts them in <code class="docutils literal notranslate"><span class="pre">left_out</span></code>, and the upstream-dependencies snapshot no longer counts them in <code class="docutils literal notranslate"><span class="pre">libyear_unknown</span></code> or <code class="docutils literal notranslate"><span class="pre">dev_libyear_unknown</span></code>. A vulnerability finding carries <code class="docutils literal notranslate"><span class="pre">libyear_status</span></code> only when every inventory row of its package in the repository has the same status, so a package with one <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> row and one <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> row (a module of the build that a standalone example pom outside the build also declares) shows no status where 0.30.3 showed <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>.</p></li>
+</ul>
+</section>
 <section id="changes-for-api-clients-in-0-29-337">
 <h2>Changes for API clients in 0.29.337<a class="headerlink" href="#changes-for-api-clients-in-0-29-337" title="Link to this heading"></a></h2>
 <ul class="simple">
 <li><p><strong>GitLab repositories only; no field is added or removed.</strong> A merge request approval that still stands counts as a review: the approver is in the contributor lists of a window (and so in its affiliation and coverage counts), the approval is in the <code class="docutils literal notranslate"><span class="pre">reviews</span></code> count of the top contributors, and it is an action in the retention series. Before, GitLab approvals were stored as reviews that kept one approver per merge request.</p></li>
 <li><p><strong>GitLab issue and merge request events are stored for the first time</strong> (opened, closed, merged, approved). Every answer that reads them changes for a GitLab repository once it is collected again: the contributors of a window (<code class="docutils literal notranslate"><span class="pre">/contributions/identities</span></code>) and the affiliation and coverage counts built on the same set (<code class="docutils literal notranslate"><span class="pre">/contributions/affiliations</span></code>, <code class="docutils literal notranslate"><span class="pre">/contributions/coverage</span></code>), the <code class="docutils literal notranslate"><span class="pre">contributors</span></code> metric series, and the <code class="docutils literal notranslate"><span class="pre">issues-active</span></code> route, whose series was empty for every GitLab repository.</p></li>
 <li><p><strong>Until a GitLab repository has had a full collection after the upgrade, it shows no reviews</strong>: the migrate removes the old rows, and the next full collection reads the approvals.</p></li>
+</ul>
+</section>
+<section id="changes-for-api-clients-in-0-29-335">
+<h2>Changes for API clients in 0.29.335<a class="headerlink" href="#changes-for-api-clients-in-0-29-335" title="Link to this heading"></a></h2>
+<ul class="simple">
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/v1/admin/monitor/queue/{repoID}/prioritize</span></code> can answer <code class="docutils literal notranslate"><span class="pre">409</span></code></strong>, with the plain-text body <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">already</span> <span class="pre">collecting</span> <span class="pre">data</span></code>, when a worker holds the repository’s queue row (status <code class="docutils literal notranslate"><span class="pre">collecting</span></code>). Nothing is changed: prioritize it again when that collection has finished. Before, the route set the row back to <code class="docutils literal notranslate"><span class="pre">queued</span></code> under the worker, and a second worker could claim it. The <code class="docutils literal notranslate"><span class="pre">:5555</span></code> monitor’s <code class="docutils literal notranslate"><span class="pre">POST</span> <span class="pre">/api/prioritize/{repoID}</span></code> answers the same.</p></li>
+<li><p><strong>A queue row’s <code class="docutils literal notranslate"><span class="pre">last_error</span></code> (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/admin/monitor/queue</span></code>) can be set on a job that succeeded.</strong> A job that collected rows it could not store records <code class="docutils literal notranslate"><span class="pre">collected</span> <span class="pre">but</span> <span class="pre">not</span> <span class="pre">written</span> <span class="pre">(the</span> <span class="pre">job</span> <span class="pre">is</span> <span class="pre">recorded</span> <span class="pre">as</span> <span class="pre">successful;</span> <span class="pre">the</span> <span class="pre">log</span> <span class="pre">names</span> <span class="pre">each):</span> </code> followed by counts of staged rows, child writes and commit rows (for example <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">staged</span> <span class="pre">rows,</span> <span class="pre">1</span> <span class="pre">child</span> <span class="pre">write</span></code>). The job still succeeded and <code class="docutils literal notranslate"><span class="pre">last_collected</span></code> moved on; before, these counts were only in the log. So a <code class="docutils literal notranslate"><span class="pre">last_error</span></code> does not mean that the last job failed (it did not before either: a skipped job’s reason, and the error of a git step that failed after a successful collection, are recorded there too). The next job that completes without a message clears it.</p></li>
 </ul>
 </section>
 <section id="changes-for-api-clients-in-0-29-306">

@@ -186,6 +186,16 @@ INFO  phase6: analysis: 312 dependencies, 287 libyear entries, 1523 repo_labor r
 INFO  completed chaoss/augur in 2m34s
 ```
 
+### Per-phase times on the job-complete line (0.30.4)
+
+Each `job complete` line carries the time the job spent in each phase it entered, under `phase.`, in the order the job entered them:
+
+```
+INFO job complete repo_id=42 owner=chaoss repo=augur success=true duration=2m34s issues=234 prs=189 phase.prelim=1.2s phase.api_collection=41.3s phase.facade_analysis=1m38s phase.commit_resolution=12.4s phase.sbom=400ms phase.vulnerability_scan=900ms
+```
+
+The keys are the phase names of the `collection slots` line with spaces and slashes turned into underscores: `prelim` (from the job's start until the API collection begins: the host check and the rename and gone check), `api_collection` (the staged collection, the open-item refresh and gap fill), `facade_analysis` (the clone or fetch, git log, dependency and libyear analysis, scc, and scorecard with its wait for a free scorecard slot), `commit_resolution`, `sbom` and `vulnerability_scan`. A phase entered twice is added up. The times end when the job's `duration` ends, before the completion is recorded. A repository with no API collection (generic git, or a GitLab repository on a host other than the configured instance) has no `api_collection` key. A job skipped or failed before its phases (a repository found gone, for example) writes no `job complete` line, so its prelim time is not shown. These are observations only: they change nothing, and they answer which jobs, rather than which phases in aggregate, hold the workers.
+
 ### DEBUG level
 
 At DEBUG level, you see individual API calls, staging writes, contributor resolution details, and SQL operations. Useful for troubleshooting but very verbose.

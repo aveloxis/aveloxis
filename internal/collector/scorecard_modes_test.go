@@ -110,6 +110,31 @@ type fakeScorecardStore struct {
 	storedMode  string
 	storedFound bool
 	modeErr     error
+	// probes counts StoredScorecardMode calls (kept apart from calls, so
+	// the persist-order assertions above are unchanged); probeErr makes the
+	// read-only probe fail while the persist transaction still works.
+	probes   int
+	probeErr error
+	// probeHook, when set, runs inside the probe and its error is returned
+	// (a stop arriving during the probe).
+	probeHook func(ctx context.Context) error
+}
+
+// StoredScorecardMode models the read-only probe the remote-primary arm asks
+// before a local fallback (0.30.4): the same stored mode the persist reads.
+func (f *fakeScorecardStore) StoredScorecardMode(ctx context.Context, repoID int64) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.probes++
+	if f.probeHook != nil {
+		if err := f.probeHook(ctx); err != nil {
+			return "", false, err
+		}
+	}
+	if f.probeErr != nil {
+		return "", false, f.probeErr
+	}
+	return f.storedMode, f.storedFound, nil
 }
 
 // ReplaceScorecard models the store's fused transaction (PR #203

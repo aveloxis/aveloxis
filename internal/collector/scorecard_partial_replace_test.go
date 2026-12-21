@@ -23,6 +23,7 @@ package collector
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"testing"
 	"time"
@@ -51,8 +52,15 @@ func runLocalFallback(t *testing.T, store *fakeScorecardStore) (*ScorecardResult
 // untouched — no rotation, no insert — and the run must still report
 // what happened (mode local, the attempt cost is real) so the phase log
 // stays honest.
+//
+// Since 0.30.4 the remote-primary arm asks the store first and does not run
+// a local fallback over a stored remote set at all (the next test). A local
+// run still reaches the persist when that probe FAILS (an error is not "no
+// prior set", SR-5, so the old path runs), which is how this test drives the
+// persist's own refusal: the invariant is the store's, whatever the caller
+// decided.
 func TestScorecardLocalRunNeverReplacesStoredRemoteSet(t *testing.T) {
-	store := &fakeScorecardStore{storedMode: "remote", storedFound: true}
+	store := &fakeScorecardStore{storedMode: "remote", storedFound: true, probeErr: errors.New("probe: connection reset")}
 	res, err := runLocalFallback(t, store)
 	if err != nil {
 		t.Fatalf("RunScorecard: %v", err)
@@ -67,6 +75,106 @@ func TestScorecardLocalRunNeverReplacesStoredRemoteSet(t *testing.T) {
 		if c == "rotate" || strings.HasPrefix(c, "insert:") {
 			t.Fatalf("persist calls = %v — a local (partial) run must NEVER rotate or insert over a stored remote (complete) set", store.snapshot())
 		}
+	}
+}
+
+// TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored (0.30.4,
+// worklist §20 item 2): when the remote attempt fails and the store already
+// holds a complete remote set, the local fallback could only be discarded
+// (scorecardReplaceAllowed refuses local over remote), so it is not run. In
+// the 2026-12-20 production log 24 of 25 finished local fallbacks were
+// discarded this way and 19 more spent the whole 15-minute cap first.
+// The remote failure is still reported, under its own sentinel, and nothing
+// is persisted.
+func TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored(t *testing.T) {
+	store := &fakeScorecardStore{storedMode: "remote", storedFound: true}
+	argsLog, _ := installFakeScorecard(t,
+		`case "$1" in --repo) exit 1;; --local) printf '%s' '`+fakeScorecardJSON+`';; esac`)
+	res, err := RunScorecard(context.Background(), store, 42, ScorecardOptions{
+		RepoURL:       "https://github.com/augurlabs/augur",
+		LocalPath:     t.TempDir(), // a backstop is available, and must not be used
+		RemotePrimary: true,
+		Timeout:       time.Minute,
+		GithubToken:   "tok1",
+	}, quietLogger())
+	if !errors.Is(err, ErrScorecardRemoteSetKept) {
+		t.Fatalf("err = %v, want ErrScorecardRemoteSetKept", err)
+	}
+	if res != nil {
+		t.Errorf("result = %+v, want nil: no run was persisted", res)
+	}
+	invocations := readLines(t, argsLog)
+	if len(invocations) != 1 || !strings.HasPrefix(invocations[0], "--repo") {
+		t.Fatalf("invocations = %q, want the remote attempt only (no --local run)", invocations)
+	}
+	if calls := store.snapshot(); len(calls) != 0 {
+		t.Fatalf("persist calls = %v, want none", calls)
+	}
+	if store.probes != 1 {
+		t.Fatalf("probes = %d, want 1", store.probes)
+	}
+}
+
+// TestScorecardStopDuringTheProbeIsAStop (review round 1, A4): a shutdown
+// that arrives while the store is asked returns the stop, logs nothing, and
+// runs no local fallback, whatever the store holds.
+func TestScorecardStopDuringTheProbeIsAStop(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	store := &fakeScorecardStore{storedMode: "local", storedFound: true,
+		probeHook: func(pctx context.Context) error { cancel(); return pctx.Err() }}
+	argsLog, _ := installFakeScorecard(t,
+		`case "$1" in --repo) exit 1;; --local) printf '%s' '`+fakeScorecardJSON+`';; esac`)
+	var logs strings.Builder
+	res, err := RunScorecard(ctx, store, 42, ScorecardOptions{
+		RepoURL:       "https://github.com/augurlabs/augur",
+		LocalPath:     t.TempDir(),
+		RemotePrimary: true,
+		Timeout:       time.Minute,
+		GithubToken:   "tok1",
+	}, slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+	if !errors.Is(err, context.Canceled) || res != nil {
+		t.Fatalf("res = %+v, err = %v, want nil and context.Canceled", res, err)
+	}
+	if invocations := readLines(t, argsLog); len(invocations) != 1 {
+		t.Fatalf("invocations = %q, want the remote attempt only", invocations)
+	}
+	if strings.Contains(logs.String(), "local fallback not run") || strings.Contains(logs.String(), "falling back to local") {
+		t.Errorf("a stop must log no fallback line:\n%s", logs.String())
+	}
+}
+
+// TestScorecardStillFallsBackWhenTheStoredSetIsNotRemote: the skip is only
+// for a stored remote set. With a local set or none, the local fallback is
+// the best obtainable result and runs as before (the matrix below checks its
+// write; this checks the probe and the second invocation).
+func TestScorecardStillFallsBackWhenTheStoredSetIsNotRemote(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		storedMode  string
+		storedFound bool
+	}{{"stored local", "local", true}, {"nothing stored", "", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			store := &fakeScorecardStore{storedMode: tc.storedMode, storedFound: tc.storedFound}
+			argsLog, _ := installFakeScorecard(t,
+				`case "$1" in --repo) exit 1;; --local) printf '%s' '`+fakeScorecardJSON+`';; esac`)
+			res, err := RunScorecard(context.Background(), store, 42, ScorecardOptions{
+				RepoURL:       "https://github.com/augurlabs/augur",
+				LocalPath:     t.TempDir(),
+				RemotePrimary: true,
+				Timeout:       time.Minute,
+				GithubToken:   "tok1",
+			}, quietLogger())
+			if err != nil || res == nil || res.Mode != "local" || res.Discarded {
+				t.Fatalf("res = %+v, err = %v, want a written local result", res, err)
+			}
+			if invocations := readLines(t, argsLog); len(invocations) != 2 {
+				t.Fatalf("invocations = %q, want --repo then --local", invocations)
+			}
+			if store.probes != 1 {
+				t.Fatalf("probes = %d, want 1", store.probes)
+			}
+		})
 	}
 }
 

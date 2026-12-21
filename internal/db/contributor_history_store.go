@@ -54,15 +54,28 @@ var githubSystemAccounts = []string{
 // within days once GitHub's (diurnal) resolver load shifts.
 const HistoryFailureCooldown = 24 * time.Hour
 
+// historyPriorityFilter and historyFallbackFilter are the two class filters
+// GetContributorsForHistoryBackfill claims with: the active classes first,
+// then the rest. Constants so that the equivalence test runs exactly these
+// (0.30.4 review round 1, B5).
+const (
+	historyPriorityFilter = `AND gh_activity_class IN ('public-active', 'private-active')`
+	historyFallbackFilter = `AND gh_activity_class NOT IN ('public-active', 'private-active')`
+)
+
 // historyBackfillClaimSQL is GetContributorsForHistoryBackfill's claim for
 // one activity class: classFilter is one of the two predicates that
 // function writes at its calls (the write-policy check runs this builder
 // for each).
+//
+// Since 0.30.4 the claim is rendered by cooldownClaimSQL (two ordered scans
+// of idx_contributors_history_backfilled with index conditions), so a
+// caught-up sweep no longer reads the whole index.
 func historyBackfillClaimSQL(classFilter string) string {
-	return `
-			SELECT cntrb_id::text, gh_login
-			FROM aveloxis_data.contributors
-			WHERE gh_login IS NOT NULL
+	return cooldownClaimSQL(cooldownClaim{
+		innerCols: `cntrb_id::text AS cntrb_id, gh_login`,
+		outerCols: `cntrb_id, gh_login`,
+		where: `gh_login IS NOT NULL
 			  AND gh_login != ''
 			  AND COALESCE(cntrb_deleted, 0) = 0
 			  AND NOT (
@@ -72,12 +85,10 @@ func historyBackfillClaimSQL(classFilter string) string {
 			      OR LOWER(gh_login) = ANY($4::text[])
 			  )
 			  ` + classFilter + `
-			  AND (gh_history_backfilled_at IS NULL
-			       OR gh_history_backfilled_at < NOW() - ($2::interval * (1.0 - $3::float8 + random() * 2.0 * $3::float8)))
 			  AND (gh_history_failed_at IS NULL
-			       OR gh_history_failed_at < NOW() - $5::interval)
-			ORDER BY gh_history_backfilled_at ASC NULLS FIRST
-			LIMIT $1`
+			       OR gh_history_failed_at < NOW() - $5::interval)`,
+		col: `gh_history_backfilled_at`,
+	})
 }
 
 // GetContributorsForHistoryBackfill claims contributors for the daily
@@ -121,7 +132,7 @@ func (s *PostgresStore) GetContributorsForHistoryBackfill(ctx context.Context, l
 		return out, rows.Err()
 	}
 	// Priority pass: active-classified contributors first.
-	out, err := claim(`AND gh_activity_class IN ('public-active', 'private-active')`, limit)
+	out, err := claim(historyPriorityFilter, limit)
 	if err != nil {
 		return nil, fmt.Errorf("history backfill claim (priority): %w", err)
 	}
@@ -130,7 +141,7 @@ func (s *PostgresStore) GetContributorsForHistoryBackfill(ctx context.Context, l
 		for _, c := range out {
 			seen[c.ID] = true
 		}
-		rest, err := claim(`AND gh_activity_class NOT IN ('public-active', 'private-active')`, limit-len(out))
+		rest, err := claim(historyFallbackFilter, limit-len(out))
 		if err != nil {
 			return nil, fmt.Errorf("history backfill claim (fallback): %w", err)
 		}

@@ -2313,7 +2313,10 @@ func validateMavenRepositoryURL(raw string) error {
 // that manages a thousand artifacts and imports twenty BOMs used half a
 // second of CPU time, and a Gradle build of 3,000 projects under a platform
 // that imports thirty BOMs used 0.7 s (CPU time on every thread, the garbage
-// collector's included). Three minutes is some 250 times the larger, for a
+// collector's included). Remeasured for 0.30.4 on the same kind of machine:
+// about 2.1 s for that Gradle build and 0.8 s for the Maven one (the rise came
+// between 0.29.213 and 0.29.316), so three minutes is now some 85 times the
+// larger. It was some 250 times the larger when chosen, for a
 // machine several times slower and a build many times larger than any
 // measured, and it is what a hostile repository can cost one worker in CPU
 // time per analysis. (120 until 0.29.214; raised by the operator, 2026-11-20:

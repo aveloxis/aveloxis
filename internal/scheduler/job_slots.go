@@ -13,14 +13,40 @@ import (
 // item 77, observation only): a 10-hour facade held a slot with nothing
 // logged between "job started" and its end, and "job interrupted" did not
 // say how long the job had run. The zero value is ready to use.
+//
+// 0.30.4 (worklist §20 item 3): each slot also keeps the time spent in each
+// phase, for the job-complete line. The 5-minute samples showed where slot
+// time goes in aggregate (15% in "prelim", which logged no duration); the
+// per-job times say which jobs.
 type jobSlots struct {
 	mu sync.Mutex
 	m  map[int64]*jobSlot // repo_id → slot
+	// now is the clock (nil: time.Now), a seam for the phase-time test.
+	now func() time.Time
 }
 
 type jobSlot struct {
 	start time.Time
 	phase string
+	// phaseStart is when the current phase began; spent holds the time of
+	// each phase already left, and order the phases in the order the job
+	// first entered them.
+	phaseStart time.Time
+	spent      map[string]time.Duration
+	order      []string
+}
+
+// phaseTime is one phase's total time in one job.
+type phaseTime struct {
+	phase string
+	d     time.Duration
+}
+
+func (j *jobSlots) clock() time.Time {
+	if j.now != nil {
+		return j.now()
+	}
+	return time.Now()
 }
 
 func (j *jobSlots) beginAt(repoID int64, start time.Time) {
@@ -29,15 +55,43 @@ func (j *jobSlots) beginAt(repoID int64, start time.Time) {
 	if j.m == nil {
 		j.m = make(map[int64]*jobSlot)
 	}
-	j.m[repoID] = &jobSlot{start: start, phase: "prelim"}
+	j.m[repoID] = &jobSlot{start: start, phase: "prelim", phaseStart: start,
+		spent: map[string]time.Duration{}, order: []string{"prelim"}}
 }
 
 func (j *jobSlots) setPhase(repoID int64, phase string) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if s, ok := j.m[repoID]; ok {
-		s.phase = phase
+		now := j.clock()
+		s.spent[s.phase] += now.Sub(s.phaseStart)
+		if _, seen := s.spent[phase]; !seen { // the phase just left is in spent, so a repeat of it is seen
+			s.order = append(s.order, phase)
+		}
+		s.phase, s.phaseStart = phase, now
 	}
+}
+
+// phaseTimes is the time the job has spent in each phase so far, the current
+// one counted up to now, in the order the job first entered them (nil when
+// the job is not registered).
+func (j *jobSlots) phaseTimes(repoID int64) []phaseTime {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	s, ok := j.m[repoID]
+	if !ok {
+		return nil
+	}
+	now := j.clock()
+	out := make([]phaseTime, 0, len(s.order))
+	for _, p := range s.order {
+		d := s.spent[p]
+		if p == s.phase {
+			d += now.Sub(s.phaseStart)
+		}
+		out = append(out, phaseTime{phase: p, d: d})
+	}
+	return out
 }
 
 func (j *jobSlots) end(repoID int64) {

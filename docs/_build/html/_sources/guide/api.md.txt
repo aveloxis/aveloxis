@@ -8,11 +8,20 @@ aveloxis api            # listens on api.addr, 127.0.0.1:8383 by default; --addr
 
 The API runs as a separate process alongside `aveloxis serve` (collection) and `aveloxis web` (GUI). All three share the same PostgreSQL database. It refuses to start until `aveloxis migrate` has brought the schema to its own version.
 
+## Changes for API clients in 0.30.4
+
+- **`libyear_status` gains `built_in_repository`** (dependency libyear rows, and a direct dependency's vulnerability finding): a Maven dependency on a module of the repository's own build, at the version that build gives it, that every registry asked answered it does not have. Such rows were `not_on_registry` until now; `libyear` is null as before, and the version, the purl and every other field are unchanged. A module a registry has keeps the registry's answer (`resolved`, `no_release_date`), and a lookup that failed stays `lookup_failed`. It is not an unknown: a row is an unknown when `libyear` is null and the status is neither `no_timeline` nor `built_in_repository`. So the licences answer still leaves these rows out and counts them in `left_out`, and the upstream-dependencies snapshot no longer counts them in `libyear_unknown` or `dev_libyear_unknown`. A vulnerability finding carries `libyear_status` only when every inventory row of its package in the repository has the same status, so a package with one `built_in_repository` row and one `not_on_registry` row (a module of the build that a standalone example pom outside the build also declares) shows no status where 0.30.3 showed `not_on_registry`.
+
 ## Changes for API clients in 0.29.337
 
 - **GitLab repositories only; no field is added or removed.** A merge request approval that still stands counts as a review: the approver is in the contributor lists of a window (and so in its affiliation and coverage counts), the approval is in the `reviews` count of the top contributors, and it is an action in the retention series. Before, GitLab approvals were stored as reviews that kept one approver per merge request.
 - **GitLab issue and merge request events are stored for the first time** (opened, closed, merged, approved). Every answer that reads them changes for a GitLab repository once it is collected again: the contributors of a window (`/contributions/identities`) and the affiliation and coverage counts built on the same set (`/contributions/affiliations`, `/contributions/coverage`), the `contributors` metric series, and the `issues-active` route, whose series was empty for every GitLab repository.
 - **Until a GitLab repository has had a full collection after the upgrade, it shows no reviews**: the migrate removes the old rows, and the next full collection reads the approvals.
+
+## Changes for API clients in 0.29.335
+
+- **`POST /api/v1/admin/monitor/queue/{repoID}/prioritize` can answer `409`**, with the plain-text body `repository already collecting data`, when a worker holds the repository's queue row (status `collecting`). Nothing is changed: prioritize it again when that collection has finished. Before, the route set the row back to `queued` under the worker, and a second worker could claim it. The `:5555` monitor's `POST /api/prioritize/{repoID}` answers the same.
+- **A queue row's `last_error` (`GET /api/v1/admin/monitor/queue`) can be set on a job that succeeded.** A job that collected rows it could not store records `collected but not written (the job is recorded as successful; the log names each): ` followed by counts of staged rows, child writes and commit rows (for example `2 staged rows, 1 child write`). The job still succeeded and `last_collected` moved on; before, these counts were only in the log. So a `last_error` does not mean that the last job failed (it did not before either: a skipped job's reason, and the error of a git step that failed after a successful collection, are recorded there too). The next job that completes without a message clears it.
 
 ## Changes for API clients in 0.29.306
 

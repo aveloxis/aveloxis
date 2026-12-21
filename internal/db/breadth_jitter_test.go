@@ -70,7 +70,11 @@ func TestBreadthClaimQueryHasSymmetricJitter(t *testing.T) {
 		body = body[:1+end]
 	}
 
-	flat := strings.Join(strings.Fields(body), " ")
+	// 0.30.4: the statement is rendered by breadthClaimSQL, which the body must call.
+	if !strings.Contains(body, "breadthClaimSQL()") {
+		t.Fatal("GetContributorsForBreadth must run the claim rendered by breadthClaimSQL()")
+	}
+	flat := strings.Join(strings.Fields(body+" "+breadthClaimSQL()), " ")
 	if !strings.Contains(flat, "$2::interval * (1.0 - $3::float8 + random() * 2.0 * $3::float8)") {
 		t.Error("claim query must jitter the cooldown as $2::interval * (1.0 - $3::float8 + random() * 2.0 * $3::float8) — uniform over [1-frac, 1+frac] with mean exactly 1.0, so the configured cadence is preserved in expectation; an asymmetric range would silently shift the operator's cooldown")
 	}

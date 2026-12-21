@@ -116,7 +116,8 @@ func TestMigrationBuildsBreadthIndexConcurrently(t *testing.T) {
 // drifts (query loses NULLS FIRST, index loses it, column renamed),
 // this fails before the regression ships.
 func TestBreadthIndexMatchesClaimQueryOrder(t *testing.T) {
-	store := readFileT(t, "breadth_store.go")
+	// 0.30.4: the statement is rendered by breadthClaimSQL (cooldownClaimSQL).
+	store := readFileT(t, "breadth_store.go") + "\n" + breadthClaimSQL()
 	schema := readFileT(t, "schema.sql")
 
 	const orderShape = "ORDER BY cntrb_last_breadth_at ASC NULLS FIRST"

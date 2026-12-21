@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // Copilot review on PR #203: the persist half must not be able to
@@ -32,5 +34,27 @@ func TestScorecardStoreIsOneFusedOperation(t *testing.T) {
 		if strings.Contains(body, banned) {
 			t.Errorf("scorecardStore must not expose %s — a collector that can call it can interleave it with another writer", banned)
 		}
+	}
+	// 0.30.4: the one reviewed read-only exception. StoredScorecardMode only
+	// decides whether a local fallback is worth running (its result would be
+	// refused); it must never decide a write. So ReplaceScorecard has exactly
+	// one caller in the package, persistScorecard, and its policy is always
+	// scorecardReplaceAllowed(mode), never a value derived from the probe.
+	methods := 0
+	for _, line := range strings.Split(body, "\n") {
+		if l := strings.TrimSpace(line); l != "" && !strings.HasPrefix(l, "//") && strings.Contains(l, "(ctx context.Context") {
+			methods++
+		}
+	}
+	if methods != 2 || !strings.Contains(body, "StoredScorecardMode(") {
+		t.Errorf("scorecardStore must be ReplaceScorecard plus the read-only StoredScorecardMode (found %d methods)", methods)
+	}
+	pkg := srctest.StripGoComments(srctest.PackageSource(t, "internal/collector", 50))
+	if n := strings.Count(pkg, ".ReplaceScorecard("); n != 1 {
+		t.Errorf("ReplaceScorecard must have exactly one caller in the collector (persistScorecard), found %d", n)
+	}
+	persist := srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func persistScorecard("))
+	if !strings.Contains(persist, "store.ReplaceScorecard(ctx, repoID, mode, rows, scorecardReplaceAllowed(mode))") {
+		t.Error("persistScorecard must pass scorecardReplaceAllowed(mode) as the write policy")
 	}
 }

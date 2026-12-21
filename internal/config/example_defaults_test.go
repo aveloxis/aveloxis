@@ -119,7 +119,6 @@ var effectiveAccessors = map[string]func(c *CollectionConfig) any{
 	"GitHubMaxInflight":                           func(c *CollectionConfig) any { return c.GitHubMaxInflightValue() },
 	"GitHubMaxInflightPerKey":                     func(c *CollectionConfig) any { return c.GitHubMaxInflightPerKeyValue() },
 	"GitHubBudgetForegroundReservePct":            func(c *CollectionConfig) any { return c.GitHubBudgetForegroundReservePctValue() },
-	"GitLabMaxRequestsPerHour":                    func(c *CollectionConfig) any { return c.GitLabMaxRequestsPerHourValue(true) }, // the example config collects from gitlab.com
 	"GoneRepoRecheckDays":                         func(c *CollectionConfig) any { return c.GoneRepoRecheckInterval() },
 	"GoneRepoRecheckDisabled":                     func(c *CollectionConfig) any { return c.GoneRepoRecheckEnabled() },
 	"ScancodeTimeoutCapStrikes":                   func(c *CollectionConfig) any { return c.ScancodeTimeoutCapStrikesOrDefault() },
@@ -154,6 +153,13 @@ var effectiveAccessors = map[string]func(c *CollectionConfig) any{
 	"SupplyChainRefreshHours": func(c *CollectionConfig) any {
 		d, on := c.SupplyChainRefreshInterval()
 		return fmt.Sprintf("%v/%v", d, on)
+	},
+	// Both arms (worklist §16.19): through the gitlab.com arm alone, 0 and
+	// 5000 are both 5000, so a 5000 copied into the example passed, and
+	// that 5000 holds a self-hosted GitLab server to gitlab.com's hourly
+	// limit. The other arm tells them apart (0 there is no hourly count).
+	"GitLabMaxRequestsPerHour": func(c *CollectionConfig) any {
+		return fmt.Sprintf("gitlab.com %d, any other server %d", c.GitLabMaxRequestsPerHourValue(true), c.GitLabMaxRequestsPerHourValue(false))
 	},
 }
 

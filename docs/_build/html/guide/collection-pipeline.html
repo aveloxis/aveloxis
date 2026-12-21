@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -548,6 +550,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +785,7 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1061,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -2355,7 +2360,9 @@ scancode<span class="w"> </span>-clpi<span class="w"> </span>--only-findings<spa
 </section>
 <section id="openssf-scorecard-remote-first-local-fallback">
 <h3>OpenSSF Scorecard (remote-first, local fallback)<a class="headerlink" href="#openssf-scorecard-remote-first-local-fallback" title="Link to this heading"></a></h3>
-<p>After dependency scanning, libyear, and SCC complete, the <a class="reference external" href="https://github.com/ossf/scorecard">OpenSSF Scorecard</a> tool runs. Since v0.27.5 GitHub repos run <strong>remote-first</strong> (<code class="docutils literal notranslate"><span class="pre">--repo</span></code>, 18 checks, round-robining the key pool’s tokens) and fall back to <code class="docutils literal notranslate"><span class="pre">--local</span></code> against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub’s rate limit, longer than the default 15-minute timeout. It runs <code class="docutils literal notranslate"><span class="pre">--local</span></code> at once instead, or, with no checkout, is skipped with a WARN (<code class="docutils literal notranslate"><span class="pre">skip_reason=no_usable_token</span></code>) and retried next cycle. Local mode’s advantages when it applies:</p>
+<p>After dependency scanning, libyear, and SCC complete, the <a class="reference external" href="https://github.com/ossf/scorecard">OpenSSF Scorecard</a> tool runs. Since v0.27.5 GitHub repos run <strong>remote-first</strong> (<code class="docutils literal notranslate"><span class="pre">--repo</span></code>, 18 checks, round-robining the key pool’s tokens) and fall back to <code class="docutils literal notranslate"><span class="pre">--local</span></code> against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub’s rate limit, longer than the default 15-minute timeout. It runs <code class="docutils literal notranslate"><span class="pre">--local</span></code> at once instead, or, with no checkout, is skipped with a WARN (<code class="docutils literal notranslate"><span class="pre">skip_reason=no_usable_token</span></code>) and retried next cycle.</p>
+<p>A local result never replaces a stored remote result: the remote set has 18 checks and the local one 11, so a stored remote set is kept. Since 0.30.4 a GitHub repository whose remote attempt fails while a remote set is stored therefore does not run the local fallback at all, because its result could not be written. The WARN <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">remote</span> <span class="pre">attempt</span> <span class="pre">failed</span> <span class="pre">—</span> <span class="pre">local</span> <span class="pre">fallback</span> <span class="pre">not</span> <span class="pre">run</span></code> says so, the phase line carries <code class="docutils literal notranslate"><span class="pre">skip_reason=remote_set_kept</span></code>, and the repository is tried again on its next cycle. With a local set or no set stored, the fallback runs as before.</p>
+<p>Local mode’s advantages when it applies:</p>
 <ul class="simple">
 <li><p><strong>No redundant clone</strong>: Scorecard reuses the existing checkout instead of cloning the repo again.</p></li>
 <li><p><strong>No GitHub API calls</strong>: the local check set (11 checks: Binary-Artifacts, Pinned-Dependencies, Dangerous-Workflow, Token-Permissions and the other file-based checks) evaluates the checkout without a token. Two local checks still use the network: Fuzzing reads OSS-Fuzz’s public build status file and Vulnerabilities queries api.osv.dev, so a host with no outbound access fails those two. The GitHub-API checks (Code-Review, Maintained, Branch-Protection, CI-Tests, CII-Best-Practices, Contributors, Signed-Releases) exist only in remote mode.</p></li>

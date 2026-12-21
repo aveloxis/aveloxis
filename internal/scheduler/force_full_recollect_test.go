@@ -161,7 +161,7 @@ func TestFailedJobCompleteLogsItsError(t *testing.T) {
 		"recorded facade failure": {success: true, errMsg: "facade collection failed: exit status 128"},
 		"clean":                   {success: true},
 	} {
-		attrs := jobCompleteAttrs(7, repo, out, time.Second)
+		attrs := jobCompleteAttrs(7, repo, out, time.Second, nil)
 		if got, ok := attrOf(attrs, "success"); !ok || got != out.success {
 			t.Errorf("%s: the line must carry success=%v, got %v ok=%v", name, out.success, got, ok)
 		}
@@ -174,7 +174,7 @@ func TestFailedJobCompleteLogsItsError(t *testing.T) {
 		}
 	}
 	src := srctest.StripGoComments(srctest.Read(t, "internal/scheduler/scheduler.go"))
-	if !strings.Contains(srctest.FuncBody(t, src, "func (s *Scheduler) runJob("), `s.logger.Info("job complete", jobCompleteAttrs(job.RepoID, repo, outcome, duration)...)`) {
+	if !strings.Contains(srctest.FuncBody(t, src, "func (s *Scheduler) runJob("), `s.logger.Info("job complete", jobCompleteAttrs(job.RepoID, repo, outcome, duration, phases)...)`) {
 		t.Error("runJob must log the job-complete line through jobCompleteAttrs")
 	}
 }

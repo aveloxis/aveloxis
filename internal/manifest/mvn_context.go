@@ -110,6 +110,10 @@ type mvnBuild struct {
 	// extensions are the coordinates .mvn/extensions.xml names (recorded;
 	// nothing is decided by them: mvnExtensionsChangeNothing).
 	extensions []string
+	// narrowsReactor is maven.config's first option that builds fewer
+	// projects than the <modules> entries list (mvnArguments.narrows); ""
+	// for none. It is in no signature: it changes no value of a model.
+	narrowsReactor string
 	// configDir is the directory whose .mvn applies; "" when none does.
 	configDir string
 	// rootUnknown: a merge of builds whose fallback root directories
@@ -912,6 +916,7 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 		return refused(errEmptyPropertyName.Error()+" (by "+strconv.Quote(args.emptyName)+")", "maven.config")
 	}
 	b.user, b.userUnsure, b.on, b.off = args.user, args.unsure, args.on, args.off
+	b.narrowsReactor = args.narrows
 	// Before the values are resolved (resolveUserValues drops a -D whose
 	// reference is not known from user).
 	var opaqueName, opaqueRef string
@@ -1406,6 +1411,19 @@ type mvnArguments struct {
 	// toolchains are the toolchains files it names (-t, -gt): Maven does
 	// not start when one is not there (probe L2 of batch 16).
 	toolchains []string
+	// narrows is the first option that builds fewer projects than the
+	// <modules> entries list (mvnReactorNarrowingOptions), as written; ""
+	// for none. It changes no model, and is recorded for the reactor
+	// (0.30.4, pomTree.inEveryReactorOf).
+	narrows string
+}
+
+// mvnReactorNarrowingOptions are the options of Maven's command line, by
+// either name, that build fewer projects than the reactor's <modules>
+// entries list: a project list, a resume point, no recursion into modules
+// (mvn --help). -am and -amd add projects and narrow nothing.
+var mvnReactorNarrowingOptions = map[string]bool{
+	"pl": true, "projects": true, "rf": true, "resume-from": true, "N": true, "non-recursive": true,
 }
 
 // mvnBuilders are the build strategies Maven 3.10.0 has without an
@@ -1614,6 +1632,9 @@ func mvnConfigArguments(content string) (args mvnArguments, verdict int) {
 			return lines[i], true
 		}
 		if option, model := mvnModelOptions[name]; model || mvnFlagOptions[name] || mvnValueOptions[name] || mvnNoBuildOptions[name] || mvnRefusedOptions[name] {
+			if mvnReactorNarrowingOptions[name] && args.narrows == "" {
+				args.narrows = line
+			}
 			switch {
 			case mvnNoBuildOptions[name]:
 				return args, mvnConfigRefused
@@ -1645,6 +1666,9 @@ func mvnConfigArguments(content string) (args mvnArguments, verdict int) {
 			if mvnValueOptions[head] && len(head) > 1 {
 				if verdict, ok := valued(head, value); !ok {
 					return args, verdict
+				}
+				if mvnReactorNarrowingOptions[head] && args.narrows == "" {
+					args.narrows = line
 				}
 				continue
 			}

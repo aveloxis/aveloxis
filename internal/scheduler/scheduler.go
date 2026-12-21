@@ -1859,6 +1859,9 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// Determine outcome and complete the job.
 	outcome := s.buildOutcome(incremental, result, facadeResult, analysisResult, err, gapFillErr, facadeErr)
 	duration := time.Since(start)
+	// The phase times end where duration ends (review round 1, A2): the
+	// completion stamp below is not part of the last phase.
+	phases := s.slots.phaseTimes(job.RepoID)
 
 	// v0.27.139: last_collected anchors at THIS job's start on success
 	// (zero on failure — never advanced past data we didn't collect).
@@ -1919,7 +1922,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// A failed job says why (worklist 66: `success=false` carried no error —
 	// six giant repositories failed 6–21 h attempts with the reason only in
 	// collection_queue.last_error).
-	s.logger.Info("job complete", jobCompleteAttrs(job.RepoID, repo, outcome, duration)...)
+	s.logger.Info("job complete", jobCompleteAttrs(job.RepoID, repo, outcome, duration, phases)...)
 }
 
 // jobCompleteAttrs is the job-complete line. It carries the outcome's
@@ -1927,7 +1930,12 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 // 83: a recorded facade failure on a SUCCESSFUL job), so `error=` on the
 // line means "something to look at", not "the job failed" — `success=`
 // says that.
-func jobCompleteAttrs(repoID int64, repo *model.Repo, outcome jobOutcome, duration time.Duration) []any {
+//
+// 0.30.4: phases (jobSlots.phaseTimes) adds each phase's time under a
+// "phase" group, keys with spaces and slashes turned into underscores
+// (phase.prelim, phase.api_collection, phase.facade_analysis). Observation
+// only.
+func jobCompleteAttrs(repoID int64, repo *model.Repo, outcome jobOutcome, duration time.Duration, phases []phaseTime) []any {
 	attrs := []any{
 		"repo_id", repoID,
 		"owner", repo.Owner, "repo", repo.Name,
@@ -1938,8 +1946,19 @@ func jobCompleteAttrs(repoID int64, repo *model.Repo, outcome jobOutcome, durati
 	if outcome.errMsg != "" {
 		attrs = append(attrs, "error", outcome.errMsg)
 	}
+	if len(phases) > 0 {
+		group := make([]any, 0, len(phases))
+		for _, p := range phases {
+			group = append(group, slog.Duration(phaseKeyReplacer.Replace(p.phase), p.d.Round(time.Millisecond)))
+		}
+		attrs = append(attrs, slog.Group("phase", group...))
+	}
 	return attrs
 }
+
+// phaseKeyReplacer turns a slot phase name into a log key a reader can
+// select without quoting ("facade/analysis" → "facade_analysis").
+var phaseKeyReplacer = strings.NewReplacer(" ", "_", "/", "_")
 
 // completeJobStampRetryTimeout is the CEILING on the background-context
 // retry of a completion stamp whose first write was cut down by
@@ -2300,10 +2319,16 @@ func (s *Scheduler) analysisPhases() *collector.AnalysisPhases {
 // scorecardSkipReason names a scorecard outcome that is a deliberate skip
 // rather than a failure, for the phase line's skip_reason: "" when the phase
 // ran (or failed). v0.29.10: collector.ErrScorecardNoToken — no usable GitHub
-// token and no clone — is "no_usable_token".
+// token and no clone — is "no_usable_token". 0.30.4:
+// collector.ErrScorecardRemoteSetKept — the remote attempt failed and the
+// local fallback was not run over a stored remote set — is
+// "remote_set_kept".
 func scorecardSkipReason(err error) string {
-	if errors.Is(err, collector.ErrScorecardNoToken) {
+	switch {
+	case errors.Is(err, collector.ErrScorecardNoToken):
 		return "no_usable_token"
+	case errors.Is(err, collector.ErrScorecardRemoteSetKept):
+		return "remote_set_kept"
 	}
 	return ""
 }
@@ -2433,6 +2458,9 @@ func (s *Scheduler) runScorecardPhase(ctx context.Context, repoID int64, repo *m
 	case errors.Is(scErr, collector.ErrScorecardNoToken):
 		// RunScorecard already logged the WARN naming the cause; the
 		// repository is retried on its next cycle.
+	case errors.Is(scErr, collector.ErrScorecardRemoteSetKept):
+		// Likewise (0.30.4): the remote failure and the kept set are in
+		// RunScorecard's WARN.
 	case scErr != nil:
 		s.logger.Warn("scorecard failed", "repo_id", repoID, "error", scErr)
 	}

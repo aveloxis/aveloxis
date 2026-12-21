@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Configuration &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Configuration &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="../guide/api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -548,6 +550,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +785,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1061,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -2457,12 +2462,12 @@ a half against its own reference table below:</p>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.manifest_read_cpu_seconds</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">180</span></code></p></td>
-<td><p>0.29.213 (default 180 since 0.29.214): the processor time one analysis may use to read a repository’s clone: its dependency manifests and its lockfiles. Each analysis reads the clone in a child process of its own, which holds no database connection and no credentials. If the reading passes the limit while the manifests are being read, the analysis is stopped: the previous dependency inventory stays as it was, and the coverage record’s last attempt says <code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>. The largest honest builds measured use about a second, and the largest lockfiles tested about 34 seconds. Accepted values are 1 to 86400; anything else is refused at load. There is no “unlimited”.</p></td>
+<td><p>0.29.213 (default 180 since 0.29.214): the processor time one analysis may use to read a repository’s clone: its dependency manifests and its lockfiles. Each analysis reads the clone in a child process of its own, which holds no database connection and no credentials. If the reading passes the limit while the manifests are being read, the analysis is stopped: the previous dependency inventory stays as it was, and the coverage record’s last attempt says <code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>. The largest honest builds measured use about two seconds on an Apple M-series machine (a Gradle build of 3,000 projects; a Maven reactor of 2,000 modules uses under one second) and about twice that on a slower machine, and the largest lockfiles tested about 34 seconds. Accepted values are 1 to 86400; anything else is refused at load. There is no “unlimited”.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code></p></td>
 <td><p>integer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">2048</span></code></p></td>
-<td><p>0.29.213 (default 2048 since 0.29.217; 1024 before): the memory, in mebibytes, that the process reading one repository’s manifests and lockfiles may hold (its Go heap, checked ten times a second). Since 0.29.215 a manifest or lockfile is read only when its size times its format’s cost fits in the memory left; a larger one is recorded as one file that could not be read, the rest of the repository is read, and a lockfile left unread this way keeps its previous rows and raises the caution on the repository’s page. The costs, and the largest file of each format the default reads, are in the table under <a class="reference internal" href="#what-reading-each-file-format-costs-0-29-216">What reading each file format costs</a>; 0.29.216 raised every cost, which made the largest file read smaller than in 0.29.215, and 0.29.217 doubled the default, which doubles each largest size and doubles the most one reading can use. Raising this setting raises every largest size in proportion. The largest honest builds measured hold about 30 MiB, so an ordinary reading uses a small part of the limit. The limit is what the reading process (the child) may use at worst: 2048 MiB of Go heap, and its resident memory has been measured at up to about one and a half times the setting, about 3 GiB. The worker that started it also holds what the child returns for the declarations pass, the names and declarations of the repository’s manifests, up to the same setting (2048 MiB; it is one of the holdings the <a class="reference internal" href="../architecture/analysis.html"><span class="std std-doc">analysis page’s table</span></a> lists as not bounded by a number of its own, and nothing was measured for it at 2048). With <code class="docutils literal notranslate"><span class="pre">--workers</span> <span class="pre">N</span></code> the worst case is N readings at their limit at once: for 40 workers, 80 GiB of heap and up to about 120 GiB resident in the children, and up to about 80 GiB more inside <code class="docutils literal notranslate"><span class="pre">serve</span></code> if every one of those repositories also returns that much, so about 200 GiB in all. That needs 40 repositories with very large or hostile files being read at the same moment; allow for it on the host, or set the value lower. An operator who has set the value keeps it. <code class="docutils literal notranslate"><span class="pre">0</span></code> or a negative number is refused at load.</p></td>
+<td><p>0.29.213 (default 2048 since 0.29.217; 1024 before): the memory, in mebibytes, that the process reading one repository’s manifests and lockfiles may hold (its Go heap, checked ten times a second). Since 0.29.215 a manifest or lockfile is read only when its size times its format’s cost fits in the memory left; a larger one is recorded as one file that could not be read, the rest of the repository is read, and a lockfile left unread this way keeps its previous rows and raises the caution on the repository’s page. The costs, and the largest file of each format the default reads, are in the table under <a class="reference internal" href="#what-reading-each-file-format-costs-0-29-216">What reading each file format costs</a>; 0.29.216 raised every cost, which made the largest file read smaller than in 0.29.215, and 0.29.217 doubled the default, which doubles each largest size and doubles the most one reading can use. Raising this setting raises every largest size in proportion. The largest honest builds measured hold about 30 MiB (a Maven reactor of 2,000 modules) and about 100 MiB (a Gradle build of 3,000 projects), so an ordinary reading uses a small part of the limit. The limit is what the reading process (the child) may use at worst: 2048 MiB of Go heap, and its resident memory has been measured at up to about one and a half times the setting, about 3 GiB. The worker that started it also holds what the child returns for the declarations pass, the names and declarations of the repository’s manifests, up to the same setting (2048 MiB; it is one of the holdings the <a class="reference internal" href="../architecture/analysis.html"><span class="std std-doc">analysis page’s table</span></a> lists as not bounded by a number of its own, and nothing was measured for it at 2048). With <code class="docutils literal notranslate"><span class="pre">--workers</span> <span class="pre">N</span></code> the worst case is N readings at their limit at once: for 40 workers, 80 GiB of heap and up to about 120 GiB resident in the children, and up to about 80 GiB more inside <code class="docutils literal notranslate"><span class="pre">serve</span></code> if every one of those repositories also returns that much, so about 200 GiB in all. That needs 40 repositories with very large or hostile files being read at the same moment; allow for it on the host, or set the value lower. An operator who has set the value keeps it. <code class="docutils literal notranslate"><span class="pre">0</span></code> or a negative number is refused at load.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">collection.repository_host_registration_check</span></code></p></td>
 <td><p>boolean</p></td>

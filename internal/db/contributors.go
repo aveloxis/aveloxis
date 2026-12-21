@@ -644,13 +644,7 @@ const EnrichmentCooldown = "30 days"
 // answer is written and the row stamped by that id
 // (RecordEnrichmentAnswers): a login is not an identity.
 func (r *ContributorResolver) GetThinContributorLogins(ctx context.Context, limit int) ([]ThinContributor, error) {
-	rows, err := r.store.pool.Query(ctx, `
-		SELECT c.cntrb_id::text, c.cntrb_login FROM aveloxis_data.contributors c
-		WHERE `+thinContributorSQL+`
-			AND c.cntrb_login != ''
-			AND `+gitHubEvidenceForLoginSQL+`
-		ORDER BY c.data_collection_date DESC NULLS LAST
-		LIMIT $1`, limit, int16(model.PlatformGitHub))
+	rows, err := r.store.pool.Query(ctx, thinGitHubClaimSQL, limit, int16(model.PlatformGitHub))
 	if err != nil {
 		return nil, err
 	}
@@ -669,6 +663,18 @@ func (r *ContributorResolver) GetThinContributorLogins(ctx context.Context, limi
 	return logins, rows.Err()
 }
 
+// thinGitHubClaimSQL is GetThinContributorLogins' claim ($1 the limit, $2
+// the GitHub platform id). Its WHERE implies the predicate of
+// idx_contributors_thin_enrich_due (0.30.4), which serves it: until then it
+// read the whole table every run (8.5 s on production for 64 rows).
+const thinGitHubClaimSQL = `
+		SELECT c.cntrb_id::text, c.cntrb_login FROM aveloxis_data.contributors c
+		WHERE ` + thinContributorSQL + `
+			AND c.cntrb_login != ''
+			AND ` + gitHubEvidenceForLoginSQL + `
+		ORDER BY c.data_collection_date DESC NULLS LAST
+		LIMIT $1`
+
 // ThinContributor is one contributor GetThinContributorLogins offers for a
 // GitHub profile lookup: the row and the login it holds.
 type ThinContributor struct {
@@ -676,12 +682,20 @@ type ThinContributor struct {
 	Login   string
 }
 
+// thinContributorStaticSQL is the part of thinContributorSQL that does not
+// move with the clock, over c: a live contributor with no company and no
+// location. idx_contributors_thin_enrich_due's predicate (migrate.go,
+// 0.30.4) is exactly this text without the alias, so the planner can prove
+// that both enrichment claims (GitHub and GitLab) imply it;
+// TestThinEnrichIndexPredicateIsTheClaimsFilter keeps the two in step.
+const thinContributorStaticSQL = `COALESCE(c.cntrb_deleted, 0) = 0
+			AND (c.cntrb_company = '' OR c.cntrb_company IS NULL)
+			AND (c.cntrb_location = '' OR c.cntrb_location IS NULL)`
+
 // thinContributorSQL is "a live contributor the enrichment has something
 // to ask about", over c: no company and no location, and not asked within
 // the cooldown. One spelling for the GitHub and the GitLab half.
-const thinContributorSQL = `COALESCE(c.cntrb_deleted, 0) = 0
-			AND (c.cntrb_company = '' OR c.cntrb_company IS NULL)
-			AND (c.cntrb_location = '' OR c.cntrb_location IS NULL)
+const thinContributorSQL = thinContributorStaticSQL + `
 			AND (c.cntrb_last_enriched_at IS NULL
 			     OR c.cntrb_last_enriched_at < NOW() - INTERVAL '` + EnrichmentCooldown + `')`
 
@@ -738,19 +752,26 @@ type ThinGitLabContributor struct {
 	GitLabID int64
 }
 
+// thinGitLabClaimSQL is GetThinGitLabContributors' claim ($1 the limit, $2
+// the GitHub platform id). Its WHERE implies the predicate of
+// idx_contributors_thin_enrich_due as the GitHub claim's does (0.30.4,
+// review round 1 B1: a predicate that also required a login shut this claim
+// out, and it read the whole table, 4.2 s a run on production).
+const thinGitLabClaimSQL = `
+		SELECT c.cntrb_id::text, c.gl_id FROM aveloxis_data.contributors c
+		WHERE ` + thinContributorSQL + `
+			AND c.gl_id IS NOT NULL AND c.gl_id > 0
+			AND NOT ` + gitHubEvidenceForLoginSQL + `
+		ORDER BY c.data_collection_date DESC NULLS LAST, c.cntrb_id
+		LIMIT $1`
+
 // GetThinGitLabContributors returns the thin contributors to look up on
 // GitLab (0.29.283; worklist item 62): those with a GitLab user id and no
 // GitHub evidence for their login (the GitHub half has those). The lookup
 // is by the numeric id, which is exact; a row with a GitLab username and no
 // id is not offered, and neither is a git author's name.
 func (s *PostgresStore) GetThinGitLabContributors(ctx context.Context, limit int) ([]ThinGitLabContributor, error) {
-	rows, err := s.pool.Query(ctx, `
-		SELECT c.cntrb_id::text, c.gl_id FROM aveloxis_data.contributors c
-		WHERE `+thinContributorSQL+`
-			AND c.gl_id IS NOT NULL AND c.gl_id > 0
-			AND NOT `+gitHubEvidenceForLoginSQL+`
-		ORDER BY c.data_collection_date DESC NULLS LAST, c.cntrb_id
-		LIMIT $1`, limit, int16(model.PlatformGitHub))
+	rows, err := s.pool.Query(ctx, thinGitLabClaimSQL, limit, int16(model.PlatformGitHub))
 	if err != nil {
 		return nil, err
 	}

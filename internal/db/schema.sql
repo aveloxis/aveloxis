@@ -1603,8 +1603,9 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_libyear (
     manifest_path    TEXT DEFAULT '',
     -- v0.29.162: why the row has a libyear or lacks one: resolved,
     -- no_version, no_release_date, not_on_registry, cannot_be_asked,
-    -- lookup_failed or no_timeline. NULL on a row written before that
-    -- release, which a reader shows as "not recorded".
+    -- lookup_failed, no_timeline or (0.30.4) built_in_repository. NULL on
+    -- a row written before that release, which a reader shows as "not
+    -- recorded".
     libyear_status   TEXT,
     -- v0.29.172: the package key (pkgid.Key of package_manager and name:
     -- the folded ecosystem, '|', the folded name), written on insert. Its

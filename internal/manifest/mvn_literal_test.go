@@ -689,10 +689,16 @@ func literalRead(t *pomTree, path, content string) []model.LibyearDep {
 	if len(b.parts) >= 2 && t.readsByRoot() {
 		// Each root's build, written out; a row they all give is the row.
 		for i := range valued {
+			// As mvnRootsFold compares: the kind decides no field of the
+			// row (0.30.4). The literal stages never mark a row, so they
+			// carry no kind of their own.
 			first := valueWith(b.parts[0])[i]
+			first.ask = 0
 			same := true
 			for _, part := range b.parts[1:] {
-				if !reflect.DeepEqual(valueWith(part)[i], first) {
+				row := valueWith(part)[i]
+				row.ask = 0
+				if !reflect.DeepEqual(row, first) {
 					same = false
 				}
 			}

@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1983,7 +1984,8 @@ front end’s <code class="docutils literal notranslate"><span class="pre">/auth
 (<code class="docutils literal notranslate"><span class="pre">avx_…</span></code>). <a class="reference internal" href="../guide/api.html#authentication-getting-an-api-token"><span class="std std-ref">Getting a token</span></a>
 explains both.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">API</span><span class="o">=</span>http://127.0.0.1:8383
-<span class="nb">read</span><span class="w"> </span>-rs<span class="w"> </span>TOKEN<span class="w">   </span><span class="c1"># paste the token; it is not echoed</span>
+<span class="c1"># paste the token, it is not echoed</span>
+<span class="nb">read</span><span class="w"> </span>-rs<span class="w"> </span>TOKEN
 curl<span class="w"> </span>-s<span class="w"> </span>-H<span class="w"> </span><span class="s2">&quot;Authorization: Bearer </span><span class="nv">$TOKEN</span><span class="s2">&quot;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$API</span><span class="s2">/api/v1/repos/42/stats&quot;</span>
 </pre></div>
 </div>

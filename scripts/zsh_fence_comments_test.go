@@ -175,13 +175,12 @@ type fenceCommentRun struct {
 
 var fenceOpen = regexp.MustCompile("^\\s*(```+|~~~+)\\s*([A-Za-z0-9_+-]*)")
 
-// shellFenceComments returns every comment run of every shell fence in
-// README.md and the markdown under docs/ (the built site left out), and
-// how many fences were read.
-func shellFenceComments(t *testing.T) ([]fenceCommentRun, int) {
+// docsMarkdownFiles returns README.md and every markdown file under docs/
+// (the built site left out), as absolute paths, with the repository root.
+func docsMarkdownFiles(t *testing.T) (root string, files []string) {
 	t.Helper()
-	root := srctest.Root(t)
-	files := []string{filepath.Join(root, "README.md")}
+	root = srctest.Root(t)
+	files = []string{filepath.Join(root, "README.md")}
 	err := filepath.WalkDir(filepath.Join(root, "docs"), func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -197,6 +196,15 @@ func shellFenceComments(t *testing.T) ([]fenceCommentRun, int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return root, files
+}
+
+// shellFenceComments returns every comment run of every shell fence in
+// README.md and the markdown under docs/ (the built site left out), and
+// how many fences were read.
+func shellFenceComments(t *testing.T) ([]fenceCommentRun, int) {
+	t.Helper()
+	root, files := docsMarkdownFiles(t)
 	var out []fenceCommentRun
 	fences := 0
 	for _, f := range files {
@@ -347,4 +355,305 @@ func TestZshRefusalRuleMatchesZsh(t *testing.T) {
 		check(fmt.Sprintf("%s:%d", r.file, r.line), r.text)
 	}
 	srctest.MinCount(t, "comment runs compared with zsh", compared, 200)
+}
+
+// Comments after a command (0.30.4's documentation test). A default
+// interactive zsh reads a "#" after a command as more arguments, not as a
+// comment: "aveloxis recollect URL URL   # batch" asks for two more
+// repositories, named "#" and "batch". So no command line of a shell fence
+// carries a comment after the command; the comment goes on its own line
+// above it, where TestShellFenceCommentsPasteIntoADefaultZsh holds what such
+// a line may contain.
+
+// hasTrailingComment reports whether a command line of a shell fence
+// carries a comment after its command. The rule is the shared one,
+// srctest.StripShellComment (an unquoted "#" that starts a word: after a
+// blank or an operator; quotes and backslash escapes tracked; checked
+// against bash in TestStripShellComment), so it is not spelled twice
+// (SR-12, SR-17). A comment line is not a command line here.
+func hasTrailingComment(line string) bool {
+	return srctest.StripShellComment(line) != line
+}
+
+// fenceLine is one command line of a shell fence.
+type fenceLine struct {
+	file string
+	line int
+	text string
+}
+
+// heredocStart finds a here-document on a command line: "<<" (or "<<-"), then
+// a delimiter word that starts with a letter or "_", bare or quoted ("<<EOF",
+// "<<-'EOF'", "<< \"EOF\"", "<<\EOF", "<<END-OF-DATA", "cat<<EOF"). A
+// here-string ("<<<") is not one, and neither is a shift by a number
+// ("$((1<<3))"). The splitter does not model the shell's quoting or
+// arithmetic: a "<<" it misreads (a shift by a name, a quoted "a<<b") opens a
+// here-document whose delimiter does not come, and that is reported
+// (unclosed). It goes unseen only if a line holding only the misread word
+// (spaces around it allowed) follows in the same fence, which then closes it.
+var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*['"\\]?([A-Za-z_][A-Za-z0-9_-]*)['"]?`)
+
+// shellFenceCommandLines returns the command lines of the shell fences of
+// one markdown file: not comment lines, not blank, not a here-document's
+// body (its text is data, where "#" is not a comment); how many shell
+// fences it read; and the lines that opened a here-document which did not
+// close before its fence ended (a misread line: its fence's later lines
+// were not read).
+func shellFenceCommandLines(rel, content string) (lines []fenceLine, fences int, unclosed []fenceLine) {
+	marker, shell, heredoc := "", false, ""
+	var opened fenceLine
+	for i, line := range strings.Split(content, "\n") {
+		// A fence's closing marker ends the fence even inside a here-document
+		// whose delimiter never came: markdown ends it there, so the page's
+		// later fences are still read, and the here-document is reported.
+		if m := fenceOpen.FindStringSubmatch(line); m != nil && marker != "" && strings.HasPrefix(strings.TrimSpace(line), marker) {
+			if heredoc != "" {
+				unclosed = append(unclosed, opened)
+			}
+			marker, shell, heredoc = "", false, ""
+			continue
+		}
+		if heredoc != "" {
+			if strings.TrimSpace(line) == heredoc {
+				heredoc = ""
+			}
+			continue
+		}
+		if m := fenceOpen.FindStringSubmatch(line); m != nil {
+			if marker == "" {
+				marker, shell = m[1], shellFenceLangs[m[2]]
+				if shell {
+					fences++
+				}
+			}
+			continue
+		}
+		text := strings.TrimSpace(line)
+		if marker == "" || !shell || text == "" || strings.HasPrefix(text, "#") {
+			continue
+		}
+		fl := fenceLine{rel, i + 1, line}
+		lines = append(lines, fl)
+		// A "<<" in the line's comment is not one (srctest.StripShellComment,
+		// the shared rule).
+		if m := heredocStart.FindStringSubmatch(srctest.StripShellComment(line)); m != nil {
+			heredoc, opened = m[1], fl
+		}
+	}
+	if heredoc != "" {
+		unclosed = append(unclosed, opened)
+	}
+	return lines, fences, unclosed
+}
+
+// The shared rule, as this ratchet uses it, against planted lines, each
+// with the answer bash gives.
+func TestTrailingCommentRuleReadsQuotesEscapesAndWords(t *testing.T) {
+	cases := map[string]bool{
+		"aveloxis stop serve   # stop only the scheduler": true,
+		"a\t# b":                    true,
+		"a '#' b":                   false,
+		`a "x # y"`:                 false,
+		`x="a # b" # c`:             true,
+		"echo $#":                   false,
+		"echo ${#x}":                false,
+		"a#b":                       false,
+		`a \# b`:                    false,
+		`a 'it''s' # c`:             true,
+		`a "say \"#\" now"`:         false,
+		"curl http://h/page#frag":   false,
+		"a 'x' # it's":              true,
+		`psql -c "SELECT 1 # 2" db`: false,
+		// Only the escape rule gives these: an escaped quote neither ends
+		// a string nor opens one.
+		`a "x \" # y"`: false,
+		`echo \' # c`:  true,
+	}
+	for line, want := range cases {
+		if got := hasTrailingComment(line); got != want {
+			t.Errorf("%q: the rule says a comment follows the command = %v, bash says %v", line, got, want)
+		}
+	}
+}
+
+// The line splitter against a planted page: a here-document's body is data
+// (bare, quoted, backslash-quoted, hyphenated, glued or "<<-" delimiters), a
+// here-string, a shift by a number and a "<<" in a comment are not
+// here-documents, a fence in another language and a comment line are not
+// command lines, both fence
+// markers are read, and a "<<" the splitter misreads is reported, with the
+// page's later fences still read.
+func TestShellFenceCommandLinesSkipDataAndOtherLanguages(t *testing.T) {
+	page := strings.Join([]string{
+		"```bash",
+		"cat > x.conf <<'EOF'",
+		"key = 1   # a comment in the file, not the shell",
+		"EOF",
+		"grep x <<< \"a # b\"   # this one is a comment",
+		"wc -l   # read after a here-string, which is no here-document",
+		"# a comment line",
+		"```",
+		"```python",
+		"x = 1  # python",
+		"```",
+		"~~~sh",
+		"ls   # also a comment",
+		"~~~",
+		"```bash",
+		"cat <<EOF",
+		"never closed   # data",
+		"```",
+		"```bash",
+		"pwd   # read after the unclosed here-document's fence",
+		"```",
+		"```bash",
+		"cat <<END-OF-DATA",
+		"x   # data",
+		"END-OF-DATA",
+		"date   # read after a hyphenated delimiter",
+		"echo $((1<<3)) $(( 1 << 3 ))   # shifts by a number, not here-documents",
+		"cat <<\\EOF",
+		"y   # data",
+		"EOF",
+		"id   # read after a backslash-quoted delimiter",
+		"cat<<EOF",
+		"z   # data, after a glued here-document",
+		"EOF",
+		"cat <<-EOF",
+		"\ttabbed   # data, in a here-document whose tabs are stripped",
+		"\tEOF",
+		"uname   # read after a <<- here-document",
+		"```",
+		"```bash",
+		"echo $(( 1 << n ))   # a shift by a name, which the splitter misreads",
+		"```",
+	}, "\n")
+	lines, fences, unclosed := shellFenceCommandLines("planted.md", page)
+	if fences != 6 {
+		t.Errorf("shell fences read = %d, want 6 (five bash and one sh)", fences)
+	}
+	var flagged, opened []int
+	for _, l := range lines {
+		if hasTrailingComment(l.text) {
+			flagged = append(flagged, l.line)
+		}
+	}
+	for _, l := range unclosed {
+		opened = append(opened, l.line)
+	}
+	if fmt.Sprint(flagged) != "[5 6 13 20 26 27 31 38 41]" {
+		t.Errorf("lines with a comment after the command = %v, want [5 6 13 20 26 27 31 38 41] (never a here-document's body or the python fence)", flagged)
+	}
+	if fmt.Sprint(opened) != "[16 41]" {
+		t.Errorf("here-documents that never closed = %v, want [16 41] (the unclosed one, and the shift by a name the splitter misreads)", opened)
+	}
+	// The ratchet's report over the same page: the nine comments and the two
+	// here-documents, line 41 twice (its comment, and the here-document).
+	var reported []string
+	for _, f := range fenceFindings(lines, unclosed) {
+		reported = append(reported, strings.SplitN(f, ": ", 2)[0])
+	}
+	if want := "[planted.md:5 planted.md:6 planted.md:13 planted.md:20 planted.md:26 planted.md:27 planted.md:31 planted.md:38 planted.md:41 planted.md:16 planted.md:41]"; fmt.Sprint(reported) != want {
+		t.Errorf("the ratchet reports %v, want %s", reported, want)
+	}
+	// A page that ends inside a here-document, with no closing fence.
+	if _, _, open := shellFenceCommandLines("eof.md", "```bash\ncat <<EOF\nno close   # data"); len(open) != 1 || open[0].line != 2 {
+		t.Errorf("a page ending inside a here-document: unclosed = %v, want the line 2 that opened it", open)
+	}
+}
+
+// No command line of a shell fence in README.md or docs/ carries a comment
+// after the command, and no line opens a here-document the splitter cannot
+// see closed (a misread line whose fence's later lines it would not read).
+func TestShellFenceCommandsCarryNoTrailingComment(t *testing.T) {
+	root, files := docsMarkdownFiles(t)
+	var all, unclosed []fenceLine
+	fences := 0
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines, n, open := shellFenceCommandLines(filepath.ToSlash(must(filepath.Rel(root, f))), string(b))
+		all, fences, unclosed = append(all, lines...), fences+n, append(unclosed, open...)
+	}
+	// The denominator: the fences and command lines read.
+	srctest.MinCount(t, "shell fences read", fences, 100)
+	srctest.MinCount(t, "command lines read in shell fences", len(all), 600)
+	for _, f := range fenceFindings(all, unclosed) {
+		t.Error(f)
+	}
+}
+
+// fenceFindings is what the ratchet reports for the command lines and the
+// unclosed here-documents of the shell fences it read: one message per
+// line, each beginning "file:line:".
+func fenceFindings(lines, unclosed []fenceLine) []string {
+	var out []string
+	for _, l := range lines {
+		if hasTrailingComment(l.text) {
+			out = append(out, fmt.Sprintf("%s:%d: a default interactive zsh passes this comment to the command as arguments: %q — put the comment on its own line above the command", l.file, l.line, strings.TrimSpace(l.text)))
+		}
+	}
+	for _, l := range unclosed {
+		out = append(out, fmt.Sprintf("%s:%d: this line opens a here-document that does not close before its fence ends, so the rest of the fence was not checked: %q — if it is not a here-document (a shift, a quoted \"<<\"), reword it; if it is, close it inside the fence", l.file, l.line, strings.TrimSpace(l.text)))
+	}
+	return out
+}
+
+// zshUnsafeCommentChars are the characters a comment line of a shell fence
+// may not hold. A default interactive zsh reads a "#" line as a command, so
+// each of these does something when the line is pasted: a ";" or "&" runs the
+// words after it as a command, a "|" pipes into the next word, a "<" or ">"
+// reads or writes a file named by the next word, a backquote runs what it
+// quotes, an apostrophe opens a quote that may swallow the lines below, and a
+// parenthesis is a glob qualifier or a group. A comment line holds none of
+// them, and does not end in a backslash, which joins the next line, the
+// command below, onto the comment, so that command never runs.
+const zshUnsafeCommentChars = "';|<>&`()"
+
+// zshUnsafeCommentChar returns the first character of a comment line that a
+// default interactive zsh acts on, a backslash when the line ends in one, or
+// "" when there is none.
+func zshUnsafeCommentChar(line string) string {
+	if j := strings.IndexAny(line, zshUnsafeCommentChars); j >= 0 {
+		return line[j : j+1]
+	}
+	if strings.HasSuffix(strings.TrimRight(line, " \t"), "\\") {
+		return "\\"
+	}
+	return ""
+}
+
+// The rule against planted comment lines: one for each character, and lines
+// that hold none (double quotes paired, an arrow, a path, a dash).
+func TestZshUnsafeCommentCharsArePlanted(t *testing.T) {
+	cases := map[string]string{
+		"# a; b": ";", "# a | b": "|", "# a > b": ">", "# a < b": "<", "# a & b": "&",
+		"# run `x`": "`", "# it's": "'", "# a (b)": "(", "# a b)": ")",
+		`# say "hi"`: "", "# a → b, then ~/x/y — c": "", "# --flag=1 and 2.0": "",
+		"# continues \\": "\\", "# continues \\  ": "\\", "# a \\ b": "",
+	}
+	for line, want := range cases {
+		if got := zshUnsafeCommentChar(line); got != want {
+			t.Errorf("%q: the rule finds %q, want %q", line, got, want)
+		}
+	}
+}
+
+// No comment line of a shell fence in README.md or docs/ holds a character a
+// default interactive zsh acts on.
+func TestShellFenceCommentLinesHoldNoCharacterZshActsOn(t *testing.T) {
+	runs, _ := shellFenceComments(t)
+	lines := 0
+	for _, r := range runs {
+		for i, line := range strings.Split(r.text, "\n") {
+			lines++
+			if c := zshUnsafeCommentChar(line); c != "" {
+				t.Errorf("%s:%d: a default interactive zsh acts on %q in this comment line when it is pasted: %q — reword it without any of %s, and without a backslash at its end", r.file, r.line+i, c, line, zshUnsafeCommentChars)
+			}
+		}
+	}
+	// The denominator: the comment lines read.
+	srctest.MinCount(t, "comment lines read in shell fences", lines, 300)
 }

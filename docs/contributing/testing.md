@@ -708,7 +708,7 @@ The maintainers use long test names. They show up in `go test -v` output and ser
 ## Run patterns
 
 ```bash
-# Everything (unit only, since AVELOXIS_TEST_DB not set)
+# Everything, unit only, since AVELOXIS_TEST_DB not set
 go test ./...
 
 # One package, verbose
@@ -720,10 +720,10 @@ go test ./internal/collector/ -run TestSalvageHelperBehavioral -v
 # Pattern match
 go test ./internal/db/ -run "TestUTF8Tracer.*" -v
 
-# Race detector (run periodically, it slows tests ~2x)
+# Race detector, run periodically: it slows tests about 2x
 go test ./... -race
 
-# Force re-run (skip caching)
+# Force re-run, skip caching
 go test ./... -count=1
 
 # Integration tier

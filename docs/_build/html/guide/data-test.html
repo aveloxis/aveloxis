@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2601,7 +2602,7 @@ the rename heal together on a few hot repositories of a migrated, seeded
 clone, with a row held to make operations queue and a tenth of them cut
 short, and checks the gone-history invariant every second on a consistent
 snapshot:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># a clone of the local side of a snapshot run (kept with --keep-dbs); the test writes</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># The test writes to its database: give it a clone of the local side of a snapshot run, kept with --keep-dbs</span>
 psql<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;CREATE DATABASE aveloxis_dt_stress TEMPLATE aveloxis_new STRATEGY FILE_COPY&quot;</span>
 <span class="nv">AVELOXIS_TEST_STRESS_DB</span><span class="o">=</span><span class="s2">&quot;postgres://user:pass@localhost:5432/aveloxis_dt_stress&quot;</span><span class="w"> </span><span class="se">\</span>
 <span class="nv">AVELOXIS_TEST_STRESS_DURATION_SECONDS</span><span class="o">=</span><span class="m">300</span><span class="w"> </span><span class="nv">AVELOXIS_TEST_STRESS_WORKERS</span><span class="o">=</span><span class="m">16</span><span class="w"> </span><span class="se">\</span>

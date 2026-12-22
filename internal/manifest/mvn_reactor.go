@@ -27,6 +27,23 @@ import (
 //
 //   - the dependency's group, artifact and version are values the reader
 //     gives, with no reference left and no reason for a withheld version;
+//   - it asks for a kind of artifact the module serves from the build, in
+//     every reading of the pom (stagedRow.ask, mvnReactorAsk): with its
+//     <type> and <classifier> decided, no <classifier>, and a scope that
+//     is decided and not system (a system dependency is read from its
+//     systemPath), either
+//       - the plain jar (<type> not written, or jar), from a module whose
+//         own <packaging> is jar (not written, or written as jar with no
+//         reference; packaging is not inherited), or
+//       - the pom (<type>pom</type>, a BOM import included), from a
+//         module of any packaging.
+//     Maven's reactor answers a request with what the module produces: a
+//     jar from a pom module is not taken from the build, a test-jar or a
+//     classifier is served from the module's class folders before package
+//     and, from package on, only when the module builds it, and a pom
+//     request is answered with the module's own pom unless it has a
+//     classifier (Maven 3.10.3, 2026-12-21). Copilot's review of PR #273
+//     found the mark set on group, artifact and version alone;
 //   - exactly one pom of the declaring pom's build (buildOf) has those
 //     coordinates (byCoordinates, the rule a BOM imported from the reactor is
 //     found by), and it is not the declaring pom itself;
@@ -44,8 +61,11 @@ import (
 //     build context equal to the context of each of those roots.
 //
 // Anything else is not marked. A build Maven refuses outright (a <module>
-// naming a directory that is not there, a cycle of modules) is not modelled
-// here: its modules are still marked.
+// naming a directory that is not there, a cycle of modules, a cycle of BOM
+// imports such as a pom importing a module whose parent it is: "The
+// dependencies of type=pom and with scope=import form a cycle") is not
+// modelled here: its modules are still marked (0.30.4 review round 3,
+// declined as the refused-build class).
 //
 // Cost: one map lookup per row, and per distinct module a pom's rows name,
 // one pass over the pom's roots and the module's (the per-pom memo below):
@@ -59,8 +79,12 @@ import (
 // markReactorModules sets ReactorVersion on each row of the pom at path that
 // names a module of its own build (reactorModule). A pom the tree could not
 // read, read by its text alone, has no build to look in.
-func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep) []model.LibyearDep {
-	if t.model(path) == nil {
+//
+// asks is readStaged's, one per row: a row whose entry asks for a kind the
+// module does not serve, or a slice that does not cover the rows, marks
+// nothing.
+func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep, asks []mvnReactorAsk) []model.LibyearDep {
+	if t.model(path) == nil || len(asks) != len(deps) {
 		return deps
 	}
 	// By module path: whether the module is in the reactor of every build
@@ -68,15 +92,16 @@ func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep) []mod
 	// pom that names it.
 	inReactor := map[string]bool{}
 	for i := range deps {
-		if t.reactorModule(path, deps[i], inReactor) {
+		if t.reactorModule(path, deps[i], asks[i], inReactor) {
 			deps[i].ReactorVersion = deps[i].Version
 		}
 	}
 	return deps
 }
 
-// reactorModule reports whether dep, a row of the pom at path, names a module
-// of the pom's own build at that module's version, by the rules above.
+// reactorModule reports whether dep, a row of the pom at path that asks the
+// reactor for ask, names a module of the pom's own build at that module's
+// version, by the rules above.
 //
 // The row's version is decided when it is there: the stages give no row a
 // version and a reason together (a withheld version is taken away), and
@@ -84,13 +109,13 @@ func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep) []mod
 // reference. byCoordinates refuses an empty part and a reference in any
 // part. model.LibyearDep.BuiltByTheRepository checks the version and the
 // reason again where the mark is used.
-func (t *pomTree) reactorModule(path string, dep model.LibyearDep, inReactor map[string]bool) bool {
+func (t *pomTree) reactorModule(path string, dep model.LibyearDep, ask mvnReactorAsk, inReactor map[string]bool) bool {
 	group, artifact, ok := strings.Cut(dep.Name, ":")
 	if !ok {
 		return false
 	}
 	module, _ := t.byCoordinates(group, artifact, dep.Version, path, "")
-	if module == nil {
+	if module == nil || !ask.servedBy(module) {
 		return false
 	}
 	pomPath, modulePath := filepath.Clean(path), filepath.Clean(module.path)
@@ -104,6 +129,59 @@ func (t *pomTree) reactorModule(path string, dep model.LibyearDep, inReactor map
 	answer := t.inEveryReactorOf(pomPath, module)
 	inReactor[modulePath] = answer
 	return answer
+}
+
+// mvnReactorAsk is what a row asks the reactor for, as far as the mark goes
+// (0.30.4): one bit per kind, each row a reading names given one
+// (mvnAskOf), and the readings of a pom several builds read joined by OR
+// where they give one row (mvnRootsFold). The reactor serves the plain jar
+// from a module packaged as a jar and the pom from a module of any
+// packaging (the rules above); every other request, and a kind or scope
+// that is not decided, is mvnAskOther. The zero value, no request, is never
+// served.
+type mvnReactorAsk uint8
+
+const (
+	mvnAskJar mvnReactorAsk = 1 << iota
+	mvnAskPom
+	mvnAskOther
+)
+
+// mvnAskOf is the request of a row whose kind (pomKindOf: the <type> and
+// <classifier> as Maven reads them, interpolated and trimmed) and scope are
+// given. "POM" is not "pom" to Maven ("Could not resolve dependencies ...
+// g:lib:POM:1.0"), and the compare is exact here too.
+func mvnAskOf(kind pomDepKind, kindDecided, scopeDecided bool, scope string) mvnReactorAsk {
+	if !kindDecided || !scopeDecided || mvnTrim(scope) == "system" {
+		return mvnAskOther
+	}
+	switch kind {
+	case pomDepKind{}:
+		return mvnAskJar
+	case pomDepKind{typ: "pom"}:
+		return mvnAskPom
+	}
+	return mvnAskOther
+}
+
+// servedBy reports whether the module serves every request of a: at least
+// one request (the zero value is never served), none for another kind, and
+// the plain jar only from a module that produces one. Each build Maven runs takes the row from the reactor
+// then: a row one build asks the jar of a jar module for, and another its
+// pom, is taken from the build in both.
+func (a mvnReactorAsk) servedBy(module *pomModel) bool {
+	if a == 0 || a&mvnAskOther != 0 {
+		return false
+	}
+	return a&mvnAskJar == 0 || producesAPlainJar(module)
+}
+
+// producesAPlainJar reports whether the module's main artifact is a jar: its
+// own <packaging> (never inherited) is not written, which is jar, or is
+// written as jar. A packaging written with a reference is not decided here.
+func producesAPlainJar(module *pomModel) bool {
+	packaging, written := module.fields["packaging"]
+	return !written || packaging == "jar"
 }
 
 // inEveryReactorOf reports whether the module is built, with the same

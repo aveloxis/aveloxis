@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2270,7 +2271,8 @@ is a reorder.</p></li>
 <section id="the-aveloxis-migrate-skip-views-flag">
 <h2>The <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code> flag<a class="headerlink" href="#the-aveloxis-migrate-skip-views-flag" title="Link to this heading"></a></h2>
 <p>When iterating on a schema fix:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">   </span><span class="c1"># schema + columns + backfills, no matview rebuild</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># schema + columns + backfills, no matview rebuild</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
 </pre></div>
 </div>
 <p>This was added in v0.19.5 specifically for the “iterate on a v0.19.4 schema-error fix” workflow — the matview rebuild adds significant wall-clock time per attempt, and the views are derived data anyway. Use this during dev; let operators decide when to refresh views in production.</p>

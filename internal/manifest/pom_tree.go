@@ -2245,7 +2245,10 @@ func (t *pomTree) indexTree() {
 // module of the pom's own build is marked so (0.30.4, markReactorModules),
 // over the rows as valued.
 func (t *pomTree) read(path, content string) []model.LibyearDep {
-	return t.markReactorModules(path, pomNoReferenceStored(t.readStaged(path, content)))
+	deps, asks := t.readStaged(path, content)
+	// pomNoReferenceStored changes rows in place, one for one, so asks
+	// still says what each row asks the reactor for.
+	return t.markReactorModules(path, pomNoReferenceStored(deps), asks)
 }
 
 // mvnNeverStoreAReference is the decision (the coordinator's, 2026-11-30;

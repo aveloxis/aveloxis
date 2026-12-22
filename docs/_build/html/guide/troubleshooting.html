@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1978,10 +1979,10 @@ fatal:<span class="w"> </span>unable<span class="w"> </span>to<span class="w"> <
 <li><p>The <code class="docutils literal notranslate"><span class="pre">&lt;meta</span> <span class="pre">refresh&gt;</span></code> cadence raised from 10s to 60s (<code class="docutils literal notranslate"><span class="pre">DefaultDashboardRefreshSeconds</span></code>). Combined with the cache, the per-tab load is dramatically lower.</p></li>
 </ul>
 <p><strong>Confirm the fix is active:</strong></p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Header shows the freshness indicator (visible in the browser):</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Header shows the freshness indicator, visible in the browser:</span>
 <span class="c1">#    &quot;Auto-refreshes every 60s. Stats last refreshed 12s. Next refresh in 48s.&quot;</span>
 <span class="c1">#</span>
-<span class="c1"># 2. Postgres pg_stat_statements: COUNT(*) on pull_requests/issues/commits</span>
+<span class="c1"># 2. Postgres pg_stat_statements: the COUNT queries on pull_requests, issues and commits</span>
 <span class="c1">#    should drop dramatically after upgrade to v0.18.30.</span>
 psql<span class="w"> </span>-d<span class="w"> </span>aveloxis<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span>
 <span class="s2">  SELECT query, calls</span>
@@ -2001,10 +2002,25 @@ psql<span class="w"> </span>-d<span class="w"> </span>aveloxis<span class="w"> <
 <p><strong>Solution (v0.18.30):</strong> A pg_trgm GIN index on the concatenated <code class="docutils literal notranslate"><span class="pre">(repo_owner</span> <span class="pre">||</span> <span class="pre">'/'</span> <span class="pre">||</span> <span class="pre">repo_name)</span></code> expression. <code class="docutils literal notranslate"><span class="pre">ListQueuePage</span></code> rewrites the filter to query the same expression. The trigram index serves leading-wildcard ILIKE patterns natively, turning the search into an O(log n + matches) lookup.</p>
 <p><strong>Confirm the index exists:</strong></p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>psql<span class="w"> </span>-d<span class="w"> </span>aveloxis<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;\\d aveloxis_data.repos&quot;</span><span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-i<span class="w"> </span>trgm
-<span class="c1"># Expected: idx_repos_owner_name_trgm gin (((repo_owner || &#39;/&#39; || repo_name)) gin_trgm_ops)</span>
 </pre></div>
 </div>
-<p>If the index is missing, check <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/aveloxis.log</span></code> for <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">create</span> <span class="pre">pg_trgm</span> <span class="pre">extension</span></code>. The extension typically requires superuser or membership in <code class="docutils literal notranslate"><span class="pre">pg_create_extensions</span></code>. Grant the role and run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> again.</p>
+<p>Expected, a line like this one. The operator class is shown with its schema (<code class="docutils literal notranslate"><span class="pre">aveloxis_data.gin_trgm_ops</span></code> here) when the schema that holds the <code class="docutils literal notranslate"><span class="pre">pg_trgm</span></code> extension is not on your session’s search path, and as plain <code class="docutils literal notranslate"><span class="pre">gin_trgm_ops</span></code> when it is:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>&quot;idx_repos_owner_name_trgm&quot; gin (((repo_owner || &#39;/&#39;::text) || repo_name) aveloxis_data.gin_trgm_ops)
+</pre></div>
+</div>
+<p>If the index is missing, check <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/aveloxis.log</span></code> for one of two warnings:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">create</span> <span class="pre">pg_trgm</span> <span class="pre">extension</span></code>. Read the <code class="docutils literal notranslate"><span class="pre">error=</span></code> part of that line, not the <code class="docutils literal notranslate"><span class="pre">hint=</span></code> part after it: the hint lists every case below, so a search of the whole line matches all of them. The log escapes the double quotes inside the error (<code class="docutils literal notranslate"><span class="pre">extension</span> <span class="pre">\&quot;pg_trgm\&quot;</span></code>), so none of the phrases below contains one:</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">is</span> <span class="pre">not</span> <span class="pre">available</span></code> (PostgreSQL 15 and later) means the database server does not have the extension’s files: install your distribution’s PostgreSQL contrib package on the database host.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">could</span> <span class="pre">not</span> <span class="pre">open</span> <span class="pre">extension</span> <span class="pre">control</span> <span class="pre">file</span></code> is followed by the file’s name and then the reason it could not be opened. <code class="docutils literal notranslate"><span class="pre">No</span> <span class="pre">such</span> <span class="pre">file</span> <span class="pre">or</span> <span class="pre">directory</span></code> (how PostgreSQL 14 reports a missing extension) means the files are missing: install the contrib package as above. Any other reason, such as <code class="docutils literal notranslate"><span class="pre">Permission</span> <span class="pre">denied</span></code>, means the server could not read the file: check the ownership and permissions of the file and of the directories above it on the database host.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">permission</span> <span class="pre">denied</span> <span class="pre">to</span> <span class="pre">create</span> <span class="pre">extension</span></code> means Aveloxis’s role cannot create it. <code class="docutils literal notranslate"><span class="pre">pg_trgm</span></code> is a trusted extension, so the <code class="docutils literal notranslate"><span class="pre">CREATE</span></code> privilege on the database is enough: grant it (<code class="docutils literal notranslate"><span class="pre">GRANT</span> <span class="pre">CREATE</span> <span class="pre">ON</span> <span class="pre">DATABASE</span> <span class="pre">aveloxis</span> <span class="pre">TO</span> <span class="pre">aveloxis;</span></code>, with your database and role names), or have a superuser run <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">EXTENSION</span> <span class="pre">pg_trgm;</span></code> in the database once.</p></li>
+<li><p>On a managed PostgreSQL service, the extension may also have to be allowed in the service’s settings first.</p></li>
+</ul>
+</li>
+<li><p><code class="docutils literal notranslate"><span class="pre">pg_trgm</span> <span class="pre">operator</span> <span class="pre">class</span> <span class="pre">gin_trgm_ops</span> <span class="pre">not</span> <span class="pre">found</span></code> (it carries a hint, not an error): <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">EXTENSION</span></code> reported success, but no <code class="docutils literal notranslate"><span class="pre">gin_trgm_ops</span></code> operator class was found in any schema. A failed read of the catalog is reported the same way. Check with <code class="docutils literal notranslate"><span class="pre">\dx</span></code> in psql that <code class="docutils literal notranslate"><span class="pre">pg_trgm</span></code> is installed in this database.</p></li>
+</ul>
+<p>Then run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> again.</p>
 </section>
 <hr class="docutils" />
 <section id="api-queue-endpoint-slow-or-returns-huge-json">
@@ -2012,7 +2028,7 @@ psql<span class="w"> </span>-d<span class="w"> </span>aveloxis<span class="w"> <
 <p><strong>Symptom:</strong> Calling <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/queue</span></code> directly (curl, scripts, dashboard JavaScript polling) returns a multi-megabyte JSON payload and takes seconds. At 100K repos, the response size starves any client that polls it.</p>
 <p><strong>Cause:</strong> Pre-v0.18.30, <code class="docutils literal notranslate"><span class="pre">/api/queue</span></code> called <code class="docutils literal notranslate"><span class="pre">ListQueue(ctx)</span></code> which is unbounded — every row in the collection queue dumped to JSON on every request.</p>
 <p><strong>Solution (v0.18.30):</strong> <code class="docutils literal notranslate"><span class="pre">/api/queue</span></code> now mirrors the dashboard’s pagination contract. Accepts <code class="docutils literal notranslate"><span class="pre">?page=N&amp;page_size=M&amp;q=search</span></code> with the same <code class="docutils literal notranslate"><span class="pre">parsePageParams</span></code> helper used by <code class="docutils literal notranslate"><span class="pre">handleDashboard</span></code>. Default page size is 100, capped at 500. Response envelope is now:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<div class="highlight-jsonc notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
 <span class="w">  </span><span class="nt">&quot;total&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">100000</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">&quot;page&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">,</span>
 <span class="w">  </span><span class="nt">&quot;page_size&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">100</span><span class="p">,</span>
@@ -2604,7 +2620,8 @@ the connection and grants first. (Before v0.29.57 a failed read was logged as
 <p>Run the upgrade ladder. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">deploy-checklist</span> <span class="pre">--pending</span></code> prints every
 step this database still needs and the migrate to run; with none, it is only:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>stop<span class="w"> </span>all
-aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">     </span><span class="c1"># moves the schema stamp</span>
+<span class="c1"># moves the schema stamp</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
 aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
@@ -2663,18 +2680,20 @@ longer heals this warning. A foreground <code class="docutils literal notranslat
 <p><strong>Fix</strong></p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 1. Make scancode use its bundled libmagic instead of the broken system one.</span>
 <span class="c1">#    This is the primary, OS-independent fix:</span>
-aveloxis<span class="w"> </span>upgrade-tools<span class="w">           </span><span class="c1"># injects typecode-libmagic into the scancode venv</span>
+<span class="c1"># injects typecode-libmagic into the scancode venv</span>
+aveloxis<span class="w"> </span>upgrade-tools
 
-<span class="c1"># (Fallback — repair the OS library/package, depending on platform.)</span>
+<span class="c1"># Fallback — repair the OS library/package, depending on platform.</span>
 <span class="c1">#   Linux:  sudo apt-get install --reinstall libmagic-mgc libmagic1 file</span>
 <span class="c1">#   macOS:  brew reinstall libmagic</span>
 
-<span class="c1"># 2. Reclaim disk from the warning-spam stderr files. (v0.25.28+ caps each new</span>
-<span class="c1">#    file at ~1.25 MB head+tail, but pre-fix files can be many GB each.)</span>
-rm<span class="w"> </span>/mnt/spinner/scancode/repo_*_stderr.log<span class="w">   </span><span class="c1"># adjust path to your scancode_clone_dir</span>
+<span class="c1"># 2. Reclaim disk from the warning-spam stderr files. v0.25.28+ caps each new</span>
+<span class="c1">#    file at about 1.25 MB head+tail, but pre-fix files can be many GB each.</span>
+<span class="c1"># adjust path to your scancode_clone_dir</span>
+rm<span class="w"> </span>/mnt/spinner/scancode/repo_*_stderr.log
 
 <span class="c1"># 3. Restart serve. The startup preflight should now log &quot;scancode preflight: healthy&quot;</span>
-<span class="c1">#    and aveloxis_status.status flip to &#39;ok&#39;.</span>
+<span class="c1">#    and aveloxis_status.status flip to ok.</span>
 aveloxis<span class="w"> </span>stop<span class="w"> </span>all<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
@@ -2711,9 +2730,9 @@ sudo<span class="w"> </span>journalctl<span class="w"> </span>-u<span class="w">
 <span class="c1"># Scheduled jobs that could be doing it:</span>
 systemctl<span class="w"> </span>list-timers<span class="w"> </span>--all<span class="w"> </span><span class="p">|</span><span class="w"> </span>grep<span class="w"> </span>-iE<span class="w"> </span><span class="s2">&quot;apt|postgres|backup&quot;</span>
 sudo<span class="w"> </span>crontab<span class="w"> </span>-l<span class="p">;</span><span class="w"> </span>ls<span class="w"> </span>-la<span class="w"> </span>/etc/cron.d<span class="w"> </span>/etc/cron.daily
-<span class="c1"># Ubuntu auto-updates + needrestart (a common culprit — needrestart restarts</span>
+<span class="c1"># Ubuntu auto-updates + needrestart, a common culprit — needrestart restarts</span>
 <span class="c1"># services whose shared libs, e.g. openssl/libc, were patched, WITHOUT changing</span>
-<span class="c1"># the version of postgres itself):</span>
+<span class="c1"># the version of postgres itself:</span>
 cat<span class="w"> </span>/var/log/unattended-upgrades/unattended-upgrades.log
 grep<span class="w"> </span>-i<span class="w"> </span>restart<span class="w"> </span>/etc/needrestart/needrestart.conf
 </pre></div>
@@ -2721,15 +2740,15 @@ grep<span class="w"> </span>-i<span class="w"> </span>restart<span class="w"> </
 <p>Typical culprits on Ubuntu 24.04: <code class="docutils literal notranslate"><span class="pre">unattended-upgrades</span></code> + <code class="docutils literal notranslate"><span class="pre">needrestart</span></code> restarting the service after a security update (the confirmed cause on one production host — <code class="docutils literal notranslate"><span class="pre">apt-daily-upgrade.timer</span></code> fires ~06:1x UTC, upgrades <code class="docutils literal notranslate"><span class="pre">systemd</span></code> → a <code class="docutils literal notranslate"><span class="pre">daemon-reexec</span></code>, and <code class="docutils literal notranslate"><span class="pre">needrestart</span></code> then restarts every service linked to the patched libraries, including <code class="docutils literal notranslate"><span class="pre">postgresql&#64;17-main</span></code>), or a custom backup/maintenance cron that does <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">restart</span> <span class="pre">postgresql</span></code>.</p>
 <p><strong>Fix (on the host)</strong></p>
 <p>Pick whichever matches your trigger:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># A. Stop needrestart from auto-restarting services (most common cause).</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># A. Stop needrestart from auto-restarting services, most common cause.</span>
 <span class="c1">#    List-only mode: needrestart reports what *would* restart but never does it,</span>
 <span class="c1">#    so a library update no longer bounces postgresql under a live fleet.</span>
 sudo<span class="w"> </span>sed<span class="w"> </span>-i<span class="w"> </span><span class="s2">&quot;s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = &#39;l&#39;;/&quot;</span><span class="w"> </span>/etc/needrestart/needrestart.conf
 <span class="c1">#    Or, to keep auto-restart for everything EXCEPT postgresql, add the</span>
 <span class="c1">#    blacklist entry shown after this block to the same file instead.</span>
 
-<span class="c1"># B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,</span>
-<span class="c1">#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):</span>
+<span class="c1"># B. Or move the unattended-upgrade window to a true idle time, default about 06:00 UTC,</span>
+<span class="c1">#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet:</span>
 sudo<span class="w"> </span>systemctl<span class="w"> </span>edit<span class="w"> </span>apt-daily-upgrade.timer
 <span class="c1">#    [Timer]</span>
 <span class="c1">#    OnCalendar=</span>
@@ -2737,11 +2756,14 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span>edit<span class="w"
 <span class="c1">#    RandomizedDelaySec=30m</span>
 
 <span class="c1"># C. Or, if you do not want unattended security upgrades restarting anything at all:</span>
-sudo<span class="w"> </span>dpkg-reconfigure<span class="w"> </span>-plow<span class="w"> </span>unattended-upgrades<span class="w">   </span><span class="c1"># disable, and patch on your own schedule</span>
+<span class="c1"># disable, and patch on your own schedule</span>
+sudo<span class="w"> </span>dpkg-reconfigure<span class="w"> </span>-plow<span class="w"> </span>unattended-upgrades
 
 <span class="c1"># Verify nothing restarts postgresql automatically afterward:</span>
-sudo<span class="w"> </span>needrestart<span class="w"> </span>-r<span class="w"> </span>l<span class="w">        </span><span class="c1"># &#39;l&#39; = list only; should NOT show postgresql being restarted</span>
-systemctl<span class="w"> </span>list-timers<span class="w"> </span>--all<span class="w">  </span><span class="c1"># confirm the apt-daily-upgrade window moved</span>
+<span class="c1"># -r l lists only, and the list should NOT show postgresql being restarted</span>
+sudo<span class="w"> </span>needrestart<span class="w"> </span>-r<span class="w"> </span>l
+<span class="c1"># confirm the apt-daily-upgrade window moved</span>
+systemctl<span class="w"> </span>list-timers<span class="w"> </span>--all
 </pre></div>
 </div>
 <p>The blacklist entry for option A, a line of Perl in <code class="docutils literal notranslate"><span class="pre">/etc/needrestart/needrestart.conf</span></code> (not a shell command):</p>
@@ -3447,7 +3469,7 @@ usually means a missing index.</p>
 <p>Faster (e.g. <code class="docutils literal notranslate"><span class="pre">15</span></code>) catches up enrichment sooner; slower (e.g. <code class="docutils literal notranslate"><span class="pre">60</span></code>) leaves more REST headroom. Default is 30 if unset.</p>
 <p><strong>Confirm the fix is active:</strong></p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>grep<span class="w"> </span><span class="s2">&quot;enriching thin contributor profiles&quot;</span><span class="w"> </span>~/.aveloxis/aveloxis.log<span class="w"> </span><span class="p">|</span><span class="w"> </span>head<span class="w"> </span>-5
-<span class="c1"># v0.18.29: should appear at most twice per hour (default 30-min interval),</span>
+<span class="c1"># v0.18.29: should appear at most twice per hour, default 30-min interval,</span>
 <span class="c1"># not 120 times within a few seconds after a restart.</span>
 </pre></div>
 </div>
@@ -3494,18 +3516,24 @@ state: while duplicates remain it logs</p>
 </pre></div>
 </div>
 <p><strong>Fix sequence (v0.25.32+):</strong></p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w"> </span><span class="c1"># first: the deploy steps not done yet, if any</span>
-<span class="w">                                    </span><span class="c1"># (the migrate creates the LOWER(repo_git)</span>
-<span class="w">                                    </span><span class="c1"># lookup index and WARNs + skips the unique</span>
-<span class="w">                                    </span><span class="c1"># index while dups remain. With no checklist:</span>
-<span class="w">                                    </span><span class="c1"># stop all, migrate --skip-views, start all)</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>serve<span class="w">                 </span><span class="c1"># optional — dedup-repos skips mid-flight</span>
-<span class="w">                                    </span><span class="c1"># pairs, but a quiet window drains all in one run</span>
-aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--dry-run<span class="w">      </span><span class="c1"># review the plan</span>
-aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span><span class="w">     </span><span class="c1"># canary, then:</span>
-aveloxis<span class="w"> </span>dedup-repos<span class="w">                </span><span class="c1"># full run — repeat until &quot;0 pairs&quot;</span>
-aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">       </span><span class="c1"># after the deploy steps: builds uq_repos_repo_git_ci</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w">              </span><span class="c1"># matviews stop double-counting immediately</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># first: the deploy steps not done yet, if any.</span>
+<span class="c1"># The migrate creates the lower-case repo_git lookup index, and WARNs</span>
+<span class="c1"># and skips the unique index while duplicates remain. With no checklist:</span>
+<span class="c1"># stop all, migrate --skip-views, start all</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending
+<span class="c1"># optional — dedup-repos skips mid-flight pairs,</span>
+<span class="c1"># but a quiet window drains all in one run</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>serve
+<span class="c1"># review the plan</span>
+aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--dry-run
+<span class="c1"># canary, then:</span>
+aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span>
+<span class="c1"># full run — repeat until it reports 0 pairs</span>
+aveloxis<span class="w"> </span>dedup-repos
+<span class="c1"># after the deploy steps: builds uq_repos_repo_git_ci</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
+<span class="c1"># matviews stop double-counting immediately</span>
+aveloxis<span class="w"> </span>refresh-views
 aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
@@ -3847,11 +3875,11 @@ explicit <code class="docutils literal notranslate"><span class="pre">aveloxis</
 </section>
 <section id="libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">
 <h2>Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)<a class="headerlink" href="#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4" title="Link to this heading"></a></h2>
-<p>Since 0.30.4 the WARN <code class="docutils literal notranslate"><span class="pre">libyear</span> <span class="pre">resolution</span> <span class="pre">failures</span> <span class="pre">for</span> <span class="pre">ecosystem</span></code> no longer counts a registry’s “not found”. It counts every other error: a 403, a 429, a server error, a timeout, an answer that is not one (a Maven repository’s 200 that is not a metadata document, such as a sign-in page), a coordinate that cannot be asked about, and a Maven repository that is distrusted. Investigate those; one ecosystem failing on every repository is an outage, not missing packages.</p>
+<p>Since 0.30.4 the WARN <code class="docutils literal notranslate"><span class="pre">libyear</span> <span class="pre">resolution</span> <span class="pre">failures</span> <span class="pre">for</span> <span class="pre">ecosystem</span></code> no longer counts a registry’s “not found”. It counts every other error: a 403, a 429, a server error, a timeout, an answer that is not one (a Maven repository’s 200 that is not a metadata document, such as a sign-in page), a coordinate that cannot be asked about, and, for Maven, every configured repository being distrusted (a distrusted repository among others is skipped, and the rest are asked). Investigate those; one ecosystem failing on every repository is an outage, not missing packages.</p>
 <p>Two INFO lines carry the “not found” answers (a SwiftPM package, read through GitHub’s API, keeps its not-found answers on the WARN):</p>
 <ul class="simple">
-<li><p><code class="docutils literal notranslate"><span class="pre">libyear:</span> <span class="pre">dependencies</span> <span class="pre">not</span> <span class="pre">on</span> <span class="pre">the</span> <span class="pre">configured</span> <span class="pre">registries</span> <span class="pre">(every</span> <span class="pre">registry</span> <span class="pre">asked</span> <span class="pre">answered</span> <span class="pre">not</span> <span class="pre">found)</span></code>: every registry asked answered 404 or 410. Typical causes are private packages, typing mistakes, test fixtures, a proprietary driver, or an artifact published only to a repository the build declares (Aveloxis never asks such a repository about a dependency’s versions). The rows are kept with the status <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>. Nothing to do, unless you trust that repository: then add it to <code class="docutils literal notranslate"><span class="pre">collection.maven_repositories</span></code>. If this line names nearly every dependency of one ecosystem on every repository, with one host in <code class="docutils literal notranslate"><span class="pre">sample_error</span></code>, check that registry’s address in the configuration. For Maven, <code class="docutils literal notranslate"><span class="pre">sample_error</span></code> names only the last of the configured repositories asked (every one answered not found), so with several configured, check each.</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">libyear:</span> <span class="pre">dependencies</span> <span class="pre">built</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">repository's</span> <span class="pre">own</span> <span class="pre">Maven</span> <span class="pre">build</span> <span class="pre">that</span> <span class="pre">the</span> <span class="pre">configured</span> <span class="pre">registries</span> <span class="pre">do</span> <span class="pre">not</span> <span class="pre">have</span></code>: a Maven dependency on a module of the same build, at the version that build gives it, that every registry asked answered it does not have. Maven takes such a dependency from the build itself, so a registry not having it is expected. It was looked up as any other dependency; the row is kept with the status <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (it was <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> before 0.30.4), its purl unchanged, and no libyear. A module that a registry has keeps the registry’s answer.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">libyear:</span> <span class="pre">dependencies</span> <span class="pre">not</span> <span class="pre">on</span> <span class="pre">the</span> <span class="pre">configured</span> <span class="pre">registries</span> <span class="pre">(every</span> <span class="pre">registry</span> <span class="pre">asked</span> <span class="pre">answered</span> <span class="pre">not</span> <span class="pre">found)</span></code>: every registry asked answered 404 or 410 (or, from a Maven repository, a metadata document that lists no versions). Typical causes are private packages, typing mistakes, test fixtures, a proprietary driver, or an artifact published only to a repository the build declares (Aveloxis never asks such a repository about a dependency’s versions). The rows are kept with the status <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>. Nothing to do, unless you trust that repository: then add it to <code class="docutils literal notranslate"><span class="pre">collection.maven_repositories</span></code>. If this line names nearly every dependency of one ecosystem on every repository, with one host in <code class="docutils literal notranslate"><span class="pre">sample_error</span></code>, check that registry’s address in the configuration. For Maven, <code class="docutils literal notranslate"><span class="pre">sample_error</span></code> names only the last of the configured repositories asked (every one answered not found), so with several configured, check each.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">libyear:</span> <span class="pre">dependencies</span> <span class="pre">built</span> <span class="pre">by</span> <span class="pre">the</span> <span class="pre">repository's</span> <span class="pre">own</span> <span class="pre">Maven</span> <span class="pre">build</span> <span class="pre">that</span> <span class="pre">the</span> <span class="pre">configured</span> <span class="pre">registries</span> <span class="pre">do</span> <span class="pre">not</span> <span class="pre">have</span></code>: a Maven dependency on a module of the same build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included), at the version that build gives it, that every registry asked answered it does not have. Maven takes such a dependency from the build itself, so a registry not having it is expected. It was looked up as any other dependency; the row is kept with the status <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (it was <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> before 0.30.4), its purl unchanged, and no libyear. A module that a registry has keeps the registry’s answer.</p></li>
 </ul>
 </section>
 <section id="after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">

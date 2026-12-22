@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2039,7 +2040,7 @@ subcommands run bare: <code class="docutils literal notranslate"><span class="pr
 </section>
 <section id="enable-and-manage">
 <h2>Enable and manage<a class="headerlink" href="#enable-and-manage" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Migrate off the pidfile manager first (once):</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Migrate off the pidfile manager first, once:</span>
 aveloxis<span class="w"> </span>stop<span class="w"> </span>all
 
 sudo<span class="w"> </span>systemctl<span class="w"> </span>daemon-reload
@@ -2047,8 +2048,10 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span><span class="nb">en
 
 <span class="c1"># Day-to-day:</span>
 systemctl<span class="w"> </span>status<span class="w"> </span><span class="s1">&#39;aveloxis@*&#39;</span>
-sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aveloxis@serve<span class="w">      </span><span class="c1"># one process</span>
-sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aveloxis.target<span class="w">     </span><span class="c1"># all three</span>
+<span class="c1"># one process</span>
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aveloxis@serve
+<span class="c1"># all three</span>
+sudo<span class="w"> </span>systemctl<span class="w"> </span>restart<span class="w"> </span>aveloxis.target
 
 <span class="c1"># Graceful stop until the next reboot. The units were enabled, and</span>
 <span class="c1"># aveloxis.target is WantedBy=multi-user.target, so a reboot starts</span>
@@ -2085,14 +2088,17 @@ The units run <code class="docutils literal notranslate"><span class="pre">avelo
 definition (it builds the materialized views only when none exist), so a
 release that needs a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> gets it only by hand. Run the four steps of <a class="reference internal" href="../getting-started/upgrading.html"><span class="std std-doc">Upgrading</span></a>
 by hand and start the target last:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># as the service user (sudo -iu aveloxis); the two systemctl lines need an account with sudo</span>
-<span class="c1"># The config of the units; the checkout has no aveloxis.json</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># as the service user, with sudo -iu aveloxis. The two systemctl lines need an account with sudo</span>
+<span class="c1"># The config of the units: the checkout has no aveloxis.json</span>
 <span class="nv">CFG</span><span class="o">=</span>/etc/aveloxis/aveloxis.json
 <span class="nv">AVELOXIS_SRC</span><span class="o">=</span>/home/aveloxis/aveloxis
 <span class="nb">cd</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$AVELOXIS_SRC</span><span class="s2">&quot;</span><span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>aveloxis<span class="w"> </span>version
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CFG</span><span class="s2">&quot;</span><span class="w">   </span><span class="c1"># read it now; it names the migrate step 3 runs</span>
-sudo<span class="w"> </span>systemctl<span class="w"> </span>stop<span class="w"> </span>aveloxis.target<span class="w">             </span><span class="c1"># nothing runs against the schema while it changes</span>
-aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CFG</span><span class="s2">&quot;</span><span class="w">         </span><span class="c1"># or the plain form when the checklist asks for it</span>
+<span class="c1"># read it now, it names the migrate step 3 runs</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CFG</span><span class="s2">&quot;</span>
+<span class="c1"># nothing runs against the schema while it changes</span>
+sudo<span class="w"> </span>systemctl<span class="w"> </span>stop<span class="w"> </span>aveloxis.target
+<span class="c1"># or the plain form when the checklist asks for it</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CFG</span><span class="s2">&quot;</span>
 <span class="c1"># ... the checks and heals of the checklist, oldest first, each aveloxis command with -c &quot;$CFG&quot; ...</span>
 aveloxis<span class="w"> </span>ack-deploy<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CFG</span><span class="s2">&quot;</span>
 sudo<span class="w"> </span>systemctl<span class="w"> </span>start<span class="w"> </span>aveloxis.target

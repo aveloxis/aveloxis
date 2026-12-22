@@ -949,8 +949,9 @@ func migrateStage4DedupAndIndexes(ctx context.Context, pg *PostgresStore, logger
 	// the extension already exists; CREATE INDEX IF NOT EXISTS is safe
 	// to run on every startup.
 	//
-	// pg_trgm extension creation stays warn-only — it requires superuser/
-	// pg_create_extensions and is a perf optimization, not data integrity.
+	// pg_trgm extension creation stays warn-only — a trusted extension, it
+	// needs the CREATE privilege on the database (or a superuser), and it is
+	// a perf optimization, not data integrity.
 	//
 	// The dependent GIN index is built with a SCHEMA-QUALIFIED operator
 	// class (v0.25.30). The earlier code emitted an unqualified
@@ -972,7 +973,7 @@ func migrateStage4DedupAndIndexes(ctx context.Context, pg *PostgresStore, logger
 	if _, err := pg.pool.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
 		logger.Warn("failed to create pg_trgm extension; monitor search will use sequential scans",
 			"error", err,
-			"hint", "the extension requires superuser or membership in pg_create_extensions; check your role grants")
+			"hint", "read the error: 'is not available', or 'could not open extension control file' with the reason 'No such file or directory', means the server lacks the extension's files (install the PostgreSQL contrib package); 'could not open extension control file' with another reason, such as 'Permission denied', means the server could not read the file (check the ownership and permissions of the file and its directories); 'permission denied to create extension' means the role needs the CREATE privilege on this database (pg_trgm is a trusted extension), or a superuser can run CREATE EXTENSION pg_trgm once; then re-run migrate")
 	} else if schema := ginTrgmOpsSchema(ctx, pg); schema == "" {
 		logger.Warn("pg_trgm operator class gin_trgm_ops not found; skipping idx_repos_owner_name_trgm (monitor search will use sequential scans)",
 			"hint", "CREATE EXTENSION reported success but no gin_trgm_ops opclass exists in any schema; "+

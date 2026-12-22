@@ -36,10 +36,10 @@ This is a relatively new phenomena not experienced in our ten years building Aug
 **Confirm the fix is active:**
 
 ```bash
-# 1. Header shows the freshness indicator (visible in the browser):
+# 1. Header shows the freshness indicator, visible in the browser:
 #    "Auto-refreshes every 60s. Stats last refreshed 12s. Next refresh in 48s."
 #
-# 2. Postgres pg_stat_statements: COUNT(*) on pull_requests/issues/commits
+# 2. Postgres pg_stat_statements: the COUNT queries on pull_requests, issues and commits
 #    should drop dramatically after upgrade to v0.18.30.
 psql -d aveloxis -c "
   SELECT query, calls
@@ -65,10 +65,24 @@ The cache TTL (default 60 seconds) is set in `internal/monitor/monitor.go` as `D
 
 ```bash
 psql -d aveloxis -c "\\d aveloxis_data.repos" | grep -i trgm
-# Expected: idx_repos_owner_name_trgm gin (((repo_owner || '/' || repo_name)) gin_trgm_ops)
 ```
 
-If the index is missing, check `~/.aveloxis/aveloxis.log` for `failed to create pg_trgm extension`. The extension typically requires superuser or membership in `pg_create_extensions`. Grant the role and run `aveloxis migrate` again.
+Expected, a line like this one. The operator class is shown with its schema (`aveloxis_data.gin_trgm_ops` here) when the schema that holds the `pg_trgm` extension is not on your session's search path, and as plain `gin_trgm_ops` when it is:
+
+```text
+"idx_repos_owner_name_trgm" gin (((repo_owner || '/'::text) || repo_name) aveloxis_data.gin_trgm_ops)
+```
+
+If the index is missing, check `~/.aveloxis/aveloxis.log` for one of two warnings:
+
+- `failed to create pg_trgm extension`. Read the `error=` part of that line, not the `hint=` part after it: the hint lists every case below, so a search of the whole line matches all of them. The log escapes the double quotes inside the error (`extension \"pg_trgm\"`), so none of the phrases below contains one:
+  - `is not available` (PostgreSQL 15 and later) means the database server does not have the extension's files: install your distribution's PostgreSQL contrib package on the database host.
+  - `could not open extension control file` is followed by the file's name and then the reason it could not be opened. `No such file or directory` (how PostgreSQL 14 reports a missing extension) means the files are missing: install the contrib package as above. Any other reason, such as `Permission denied`, means the server could not read the file: check the ownership and permissions of the file and of the directories above it on the database host.
+  - `permission denied to create extension` means Aveloxis's role cannot create it. `pg_trgm` is a trusted extension, so the `CREATE` privilege on the database is enough: grant it (`GRANT CREATE ON DATABASE aveloxis TO aveloxis;`, with your database and role names), or have a superuser run `CREATE EXTENSION pg_trgm;` in the database once.
+  - On a managed PostgreSQL service, the extension may also have to be allowed in the service's settings first.
+- `pg_trgm operator class gin_trgm_ops not found` (it carries a hint, not an error): `CREATE EXTENSION` reported success, but no `gin_trgm_ops` operator class was found in any schema. A failed read of the catalog is reported the same way. Check with `\dx` in psql that `pg_trgm` is installed in this database.
+
+Then run `aveloxis migrate` again.
 
 ---
 
@@ -80,7 +94,7 @@ If the index is missing, check `~/.aveloxis/aveloxis.log` for `failed to create 
 
 **Solution (v0.18.30):** `/api/queue` now mirrors the dashboard's pagination contract. Accepts `?page=N&page_size=M&q=search` with the same `parsePageParams` helper used by `handleDashboard`. Default page size is 100, capped at 500. Response envelope is now:
 
-```json
+```jsonc
 {
   "total": 100000,
   "page": 1,
@@ -750,7 +764,8 @@ step this database still needs and the migrate to run; with none, it is only:
 
 ```bash
 aveloxis stop all
-aveloxis migrate --skip-views     # moves the schema stamp
+# moves the schema stamp
+aveloxis migrate --skip-views
 aveloxis start all
 ```
 
@@ -816,18 +831,20 @@ The host's system `libmagic` database is corrupt or incompatible. On Linux that'
 ```bash
 # 1. Make scancode use its bundled libmagic instead of the broken system one.
 #    This is the primary, OS-independent fix:
-aveloxis upgrade-tools           # injects typecode-libmagic into the scancode venv
+# injects typecode-libmagic into the scancode venv
+aveloxis upgrade-tools
 
-# (Fallback — repair the OS library/package, depending on platform.)
+# Fallback — repair the OS library/package, depending on platform.
 #   Linux:  sudo apt-get install --reinstall libmagic-mgc libmagic1 file
 #   macOS:  brew reinstall libmagic
 
-# 2. Reclaim disk from the warning-spam stderr files. (v0.25.28+ caps each new
-#    file at ~1.25 MB head+tail, but pre-fix files can be many GB each.)
-rm /mnt/spinner/scancode/repo_*_stderr.log   # adjust path to your scancode_clone_dir
+# 2. Reclaim disk from the warning-spam stderr files. v0.25.28+ caps each new
+#    file at about 1.25 MB head+tail, but pre-fix files can be many GB each.
+# adjust path to your scancode_clone_dir
+rm /mnt/spinner/scancode/repo_*_stderr.log
 
 # 3. Restart serve. The startup preflight should now log "scancode preflight: healthy"
-#    and aveloxis_status.status flip to 'ok'.
+#    and aveloxis_status.status flip to ok.
 aveloxis stop all && aveloxis start all
 ```
 
@@ -865,9 +882,9 @@ sudo journalctl -u postgresql@17-main --since "yesterday" | grep -iE "stop|start
 # Scheduled jobs that could be doing it:
 systemctl list-timers --all | grep -iE "apt|postgres|backup"
 sudo crontab -l; ls -la /etc/cron.d /etc/cron.daily
-# Ubuntu auto-updates + needrestart (a common culprit — needrestart restarts
+# Ubuntu auto-updates + needrestart, a common culprit — needrestart restarts
 # services whose shared libs, e.g. openssl/libc, were patched, WITHOUT changing
-# the version of postgres itself):
+# the version of postgres itself:
 cat /var/log/unattended-upgrades/unattended-upgrades.log
 grep -i restart /etc/needrestart/needrestart.conf
 ```
@@ -879,15 +896,15 @@ Typical culprits on Ubuntu 24.04: `unattended-upgrades` + `needrestart` restarti
 Pick whichever matches your trigger:
 
 ```bash
-# A. Stop needrestart from auto-restarting services (most common cause).
+# A. Stop needrestart from auto-restarting services, most common cause.
 #    List-only mode: needrestart reports what *would* restart but never does it,
 #    so a library update no longer bounces postgresql under a live fleet.
 sudo sed -i "s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = 'l';/" /etc/needrestart/needrestart.conf
 #    Or, to keep auto-restart for everything EXCEPT postgresql, add the
 #    blacklist entry shown after this block to the same file instead.
 
-# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,
-#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):
+# B. Or move the unattended-upgrade window to a true idle time, default about 06:00 UTC,
+#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet:
 sudo systemctl edit apt-daily-upgrade.timer
 #    [Timer]
 #    OnCalendar=
@@ -895,11 +912,14 @@ sudo systemctl edit apt-daily-upgrade.timer
 #    RandomizedDelaySec=30m
 
 # C. Or, if you do not want unattended security upgrades restarting anything at all:
-sudo dpkg-reconfigure -plow unattended-upgrades   # disable, and patch on your own schedule
+# disable, and patch on your own schedule
+sudo dpkg-reconfigure -plow unattended-upgrades
 
 # Verify nothing restarts postgresql automatically afterward:
-sudo needrestart -r l        # 'l' = list only; should NOT show postgresql being restarted
-systemctl list-timers --all  # confirm the apt-daily-upgrade window moved
+# -r l lists only, and the list should NOT show postgresql being restarted
+sudo needrestart -r l
+# confirm the apt-daily-upgrade window moved
+systemctl list-timers --all
 ```
 
 The blacklist entry for option A, a line of Perl in `/etc/needrestart/needrestart.conf` (not a shell command):
@@ -1703,7 +1723,7 @@ Faster (e.g. `15`) catches up enrichment sooner; slower (e.g. `60`) leaves more 
 
 ```bash
 grep "enriching thin contributor profiles" ~/.aveloxis/aveloxis.log | head -5
-# v0.18.29: should appear at most twice per hour (default 30-min interval),
+# v0.18.29: should appear at most twice per hour, default 30-min interval,
 # not 120 times within a few seconds after a restart.
 ```
 
@@ -1766,18 +1786,24 @@ msg="case-variant duplicate repos present; skipping unique index uq_repos_repo_g
 **Fix sequence (v0.25.32+):**
 
 ```bash
-aveloxis deploy-checklist --pending # first: the deploy steps not done yet, if any
-                                    # (the migrate creates the LOWER(repo_git)
-                                    # lookup index and WARNs + skips the unique
-                                    # index while dups remain. With no checklist:
-                                    # stop all, migrate --skip-views, start all)
-aveloxis stop serve                 # optional — dedup-repos skips mid-flight
-                                    # pairs, but a quiet window drains all in one run
-aveloxis dedup-repos --dry-run      # review the plan
-aveloxis dedup-repos --limit 50     # canary, then:
-aveloxis dedup-repos                # full run — repeat until "0 pairs"
-aveloxis migrate --skip-views       # after the deploy steps: builds uq_repos_repo_git_ci
-aveloxis refresh-views              # matviews stop double-counting immediately
+# first: the deploy steps not done yet, if any.
+# The migrate creates the lower-case repo_git lookup index, and WARNs
+# and skips the unique index while duplicates remain. With no checklist:
+# stop all, migrate --skip-views, start all
+aveloxis deploy-checklist --pending
+# optional — dedup-repos skips mid-flight pairs,
+# but a quiet window drains all in one run
+aveloxis stop serve
+# review the plan
+aveloxis dedup-repos --dry-run
+# canary, then:
+aveloxis dedup-repos --limit 50
+# full run — repeat until it reports 0 pairs
+aveloxis dedup-repos
+# after the deploy steps: builds uq_repos_repo_git_ci
+aveloxis migrate --skip-views
+# matviews stop double-counting immediately
+aveloxis refresh-views
 aveloxis start all
 ```
 
@@ -2155,12 +2181,12 @@ The reading is tried again at the repository's next collection. A repository tha
 
 ## Libyear: "not on the configured registries" and "built by the repository's own Maven build" (0.30.4)
 
-Since 0.30.4 the WARN `libyear resolution failures for ecosystem` no longer counts a registry's "not found". It counts every other error: a 403, a 429, a server error, a timeout, an answer that is not one (a Maven repository's 200 that is not a metadata document, such as a sign-in page), a coordinate that cannot be asked about, and a Maven repository that is distrusted. Investigate those; one ecosystem failing on every repository is an outage, not missing packages.
+Since 0.30.4 the WARN `libyear resolution failures for ecosystem` no longer counts a registry's "not found". It counts every other error: a 403, a 429, a server error, a timeout, an answer that is not one (a Maven repository's 200 that is not a metadata document, such as a sign-in page), a coordinate that cannot be asked about, and, for Maven, every configured repository being distrusted (a distrusted repository among others is skipped, and the rest are asked). Investigate those; one ecosystem failing on every repository is an outage, not missing packages.
 
 Two INFO lines carry the "not found" answers (a SwiftPM package, read through GitHub's API, keeps its not-found answers on the WARN):
 
-- `libyear: dependencies not on the configured registries (every registry asked answered not found)`: every registry asked answered 404 or 410. Typical causes are private packages, typing mistakes, test fixtures, a proprietary driver, or an artifact published only to a repository the build declares (Aveloxis never asks such a repository about a dependency's versions). The rows are kept with the status `not_on_registry`. Nothing to do, unless you trust that repository: then add it to `collection.maven_repositories`. If this line names nearly every dependency of one ecosystem on every repository, with one host in `sample_error`, check that registry's address in the configuration. For Maven, `sample_error` names only the last of the configured repositories asked (every one answered not found), so with several configured, check each.
-- `libyear: dependencies built by the repository's own Maven build that the configured registries do not have`: a Maven dependency on a module of the same build, at the version that build gives it, that every registry asked answered it does not have. Maven takes such a dependency from the build itself, so a registry not having it is expected. It was looked up as any other dependency; the row is kept with the status `built_in_repository` (it was `not_on_registry` before 0.30.4), its purl unchanged, and no libyear. A module that a registry has keeps the registry's answer.
+- `libyear: dependencies not on the configured registries (every registry asked answered not found)`: every registry asked answered 404 or 410 (or, from a Maven repository, a metadata document that lists no versions). Typical causes are private packages, typing mistakes, test fixtures, a proprietary driver, or an artifact published only to a repository the build declares (Aveloxis never asks such a repository about a dependency's versions). The rows are kept with the status `not_on_registry`. Nothing to do, unless you trust that repository: then add it to `collection.maven_repositories`. If this line names nearly every dependency of one ecosystem on every repository, with one host in `sample_error`, check that registry's address in the configuration. For Maven, `sample_error` names only the last of the configured repositories asked (every one answered not found), so with several configured, check each.
+- `libyear: dependencies built by the repository's own Maven build that the configured registries do not have`: a Maven dependency on a module of the same build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included), at the version that build gives it, that every registry asked answered it does not have. Maven takes such a dependency from the build itself, so a registry not having it is expected. It was looked up as any other dependency; the row is kept with the status `built_in_repository` (it was `not_on_registry` before 0.30.4), its purl unchanged, and no libyear. A module that a registry has keeps the registry's answer.
 
 ## After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data
 

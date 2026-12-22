@@ -115,9 +115,12 @@ type vulnJSON struct {
 	// libyear_status for the finding's package, for a direct dependency:
 	// what the registry lookup of the package found. not_on_registry on a
 	// malicious-package finding does not contradict the advisory:
-	// registries delete malicious releases. Absent for a transitive
-	// package (it has no lookup), when the package's declarations
-	// disagree, and when the inventory could not be read.
+	// registries delete malicious releases. Absent for a finding not of
+	// the kind direct (a transitive package has no lookup; a self finding
+	// or one stored before its kind was recorded has none either), when
+	// the package's declarations disagree, when the package has no key,
+	// when no row carries its key or its rows carry no status, and when
+	// the inventory could not be read.
 	LibyearStatus string `json:"libyear_status,omitempty"`
 }
 

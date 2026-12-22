@@ -445,6 +445,11 @@ func TestReactorModuleAtAnotherVersionIsLookedUpByTheAnalysis(t *testing.T) {
 // failure without an answer (lookup_failed, the WARN), as Packagist's and
 // Hex's unexpected shapes are (0.29.156, SR-5). Only a metadata document that
 // lists no versions is the repository saying it has none.
+//
+// Copilot's review of PR #273 (r5003071391): the root was checked only when
+// no version was read, so a body that is not metadata but carries
+// <versioning> elements was read as metadata and its version stored. The
+// root is checked first: such a body is no answer, versions or not.
 func TestMavenMetadataThatIsNotMetadataIsNoAnswer(t *testing.T) {
 	// Each error names the metadata URL asked (with several repositories
 	// configured, the WARN's sample_error must say which host answered) and,
@@ -456,6 +461,9 @@ func TestMavenMetadataThatIsNotMetadataIsNoAnswer(t *testing.T) {
 		{"an XHTML sign-in page", `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Sign in</title></head>` +
 			`<body><form action="/login"><input name="user"/></form></body></html>`, "html", false},
 		{"an XML error body", `<?xml version="1.0" encoding="UTF-8"?><error><code>AccessDenied</code><message>Access Denied</message></error>`, "error", false},
+		{"an XML error body that carries versioning", `<error><versioning><release>9.9</release><latest>9.9</latest>` +
+			`<versions><version>9.9</version></versions></versioning></error>`, "error", false},
+		{"an XHTML page that carries a latest version", `<html xmlns="http://www.w3.org/1999/xhtml"><versioning><latest>2.0</latest></versioning></html>`, "html", false},
 		{"metadata that lists no versions", `<metadata><groupId>org.example</groupId><artifactId>a</artifactId></metadata>`, "", true},
 		{"namespaced metadata that lists no versions", `<metadata xmlns="http://maven.apache.org/METADATA/1.1.0" modelVersion="1.1.0">` +
 			`<groupId>org.example</groupId><artifactId>a</artifactId><versioning></versioning></metadata>`, "", true},
@@ -468,7 +476,7 @@ func TestMavenMetadataThatIsNotMetadataIsNoAnswer(t *testing.T) {
 			dep := model.LibyearDep{Name: "org.example:a", Version: "1.0", Manager: "maven"}
 			row, err := resolveMavenLibyear(context.Background(), dep)
 			if err == nil {
-				t.Fatalf("a body with no versions gave a row: %+v", row)
+				t.Fatalf("a body that is no answer gave a row: %+v", row)
 			}
 			if got := registryAnsweredNotFound(err); got != c.notFound {
 				t.Errorf("registryAnsweredNotFound = %v, want %v (error %v)", got, c.notFound, err)

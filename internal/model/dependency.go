@@ -253,9 +253,13 @@ type LibyearDep struct {
 	// the declaring pom's own build has exactly this dependency's group,
 	// artifact and version: Maven resolves such a dependency from the
 	// reactor, never from a package repository. It holds the version
-	// matched; empty when there is no such module, or when the dependency's
-	// version or the module's coordinates are not decided
-	// (manifest: pomTree.reactorModule). It changes no lookup, only the
+	// matched; empty when there is no such module, when the dependency asks
+	// for a kind the module does not serve (the reactor serves the plain jar
+	// of a module packaged as a jar and the pom of any module, a BOM import
+	// included, with no classifier) or its kind or scope is not decided or
+	// the scope is system, or when the
+	// dependency's version or the module's coordinates are not decided
+	// (manifest: markReactorModules and pomTree.reactorModule). It changes no lookup, only the
 	// status of a "not found" answer. Read through BuiltByTheRepository.
 	ReactorVersion string
 }

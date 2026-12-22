@@ -37,7 +37,8 @@ explains both.
 
 ```bash
 API=http://127.0.0.1:8383
-read -rs TOKEN   # paste the token; it is not echoed
+# paste the token, it is not echoed
+read -rs TOKEN
 curl -s -H "Authorization: Bearer $TOKEN" "$API/api/v1/repos/42/stats"
 ```
 

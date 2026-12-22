@@ -1117,6 +1117,7 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -6053,7 +6054,7 @@ preserved (SR-6). See the identity chapter in
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">libyear_status</span></code></p></td>
 <td><p>TEXT</p></td>
 <td><p>Analysis phase</p></td>
-<td><p>Why the row has a libyear or lacks one (0.29.162): <code class="docutils literal notranslate"><span class="pre">resolved</span></code> (the registry answered and libyear was computed), <code class="docutils literal notranslate"><span class="pre">no_version</span></code> (no version could be worked out), <code class="docutils literal notranslate"><span class="pre">no_release_date</span></code> (the package is known; no date for the version), <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> (the registry says there is no such package), <code class="docutils literal notranslate"><span class="pre">cannot_be_asked</span></code> (an invalid coordinate or an unsupported host), <code class="docutils literal notranslate"><span class="pre">lookup_failed</span></code> (no answer this cycle; asked again at the next analysis), <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code> (the ecosystem has no registry timeline: GitHub Actions), <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (0.30.4: a module of the repository’s own Maven build, at the version that build gives it, that every registry asked answered it does not have; <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> until 0.30.4). NULL on a row written before 0.29.162. A dependency whose lookup fails keeps its row since that release, with <code class="docutils literal notranslate"><span class="pre">libyear</span></code> NULL.</p></td>
+<td><p>Why the row has a libyear or lacks one (0.29.162): <code class="docutils literal notranslate"><span class="pre">resolved</span></code> (the registry answered with both dates the libyear needs, and libyear was computed), <code class="docutils literal notranslate"><span class="pre">no_version</span></code> (no version could be worked out), <code class="docutils literal notranslate"><span class="pre">no_release_date</span></code> (the package is known; a date the libyear needs is missing, this version’s, also when the registry does not have this version, or the latest release’s), <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> (the registry says there is no such package), <code class="docutils literal notranslate"><span class="pre">cannot_be_asked</span></code> (an invalid coordinate, an unsupported host, or for Maven no repository to ask: none configured, or every configured one distrusted), <code class="docutils literal notranslate"><span class="pre">lookup_failed</span></code> (no answer this cycle; asked again at the next analysis), <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code> (the ecosystem has no registry timeline: GitHub Actions), <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (0.30.4: a module of the repository’s own Maven build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included), at the version that build gives it, that every registry asked answered it does not have; <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code> until 0.30.4). NULL on a row written before 0.29.162. A dependency whose lookup fails keeps its row since that release, with <code class="docutils literal notranslate"><span class="pre">libyear</span></code> NULL.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">package_key</span></code></p></td>
 <td><p>TEXT</p></td>
@@ -10889,7 +10890,7 @@ advisory lock per database since 0.29.124); nothing else reads or writes it.</p>
 <hr class="docutils" />
 <section id="indexes">
 <h2>Indexes<a class="headerlink" href="#indexes" title="Link to this heading"></a></h2>
-<p>The schema defines the following additional indexes for query performance:</p>
+<p>The tables below list the main additional indexes, not every index. The complete set is in <code class="docutils literal notranslate"><span class="pre">internal/db/schema.sql</span></code> and in the migrate (<code class="docutils literal notranslate"><span class="pre">internal/db/migrate.go</span></code>), which builds the indexes on large tables with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>.</p>
 <section id="aveloxis-data-indexes">
 <h3>aveloxis_data indexes<a class="headerlink" href="#aveloxis-data-indexes" title="Link to this heading"></a></h3>
 <table class="docutils align-default">
@@ -10956,79 +10957,94 @@ advisory lock per database since 0.29.124); nothing else reads or writes it.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">(updated_at)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_messages_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_pull_requests_open</span></code></p></td>
+<td><p>pull_requests</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">(repo_id,</span> <span class="pre">pr_number)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WHERE</span> <span class="pre">pr_state</span> <span class="pre">=</span> <span class="pre">'open'</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_issues_open</span></code></p></td>
+<td><p>issues</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">(repo_id,</span> <span class="pre">issue_number)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WHERE</span> <span class="pre">issue_state</span> <span class="pre">=</span> <span class="pre">'open'</span> <span class="pre">AND</span> <span class="pre">platform_issue_id</span> <span class="pre">&gt;=</span> <span class="pre">0</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributors_thin_enrich_due</span></code></p></td>
+<td><p>contributors</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">(cntrb_last_enriched_at</span> <span class="pre">ASC</span> <span class="pre">NULLS</span> <span class="pre">FIRST)</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">WHERE</span> <span class="pre">COALESCE(cntrb_deleted,</span> <span class="pre">0)</span> <span class="pre">=</span> <span class="pre">0</span> <span class="pre">AND</span> <span class="pre">(cntrb_company</span> <span class="pre">=</span> <span class="pre">''</span> <span class="pre">OR</span> <span class="pre">cntrb_company</span> <span class="pre">IS</span> <span class="pre">NULL)</span> <span class="pre">AND</span> <span class="pre">(cntrb_location</span> <span class="pre">=</span> <span class="pre">''</span> <span class="pre">OR</span> <span class="pre">cntrb_location</span> <span class="pre">IS</span> <span class="pre">NULL)</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_messages_repo_id</span></code></p></td>
 <td><p>messages</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_issue_events_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_issue_events_repo_id</span></code></p></td>
 <td><p>issue_events</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_pr_events_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_pr_events_repo_id</span></code></p></td>
 <td><p>pull_request_events</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_releases_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_releases_repo_id</span></code></p></td>
 <td><p>releases</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_info_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_info_repo_id</span></code></p></td>
 <td><p>repo_info</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributor_identities_cntrb</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributor_identities_cntrb</span></code></p></td>
 <td><p>contributor_identities</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(cntrb_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributors_email_lower</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributors_email_lower</span></code></p></td>
 <td><p>contributors</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(lower(cntrb_email))</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributors_aliases_email_lower</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributors_aliases_email_lower</span></code></p></td>
 <td><p>contributors_aliases</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(lower(alias_email))</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributor_identities_email_lower</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_contributor_identities_email_lower</span></code></p></td>
 <td><p>contributor_identities</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(lower(email))</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_commit_parents_cmt</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_commit_parents_cmt</span></code></p></td>
 <td><p>commit_parents</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(cmt_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_labor_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_labor_repo_id</span></code></p></td>
 <td><p>repo_labor</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_libyear_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_libyear_repo_id</span></code></p></td>
 <td><p>repo_deps_libyear</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_scorecard_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_scorecard_repo_id</span></code></p></td>
 <td><p>repo_deps_scorecard</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_dependencies_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_dependencies_repo_id</span></code></p></td>
 <td><p>repo_dependencies</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
 </tbody>
 </table>
-<p>The three <code class="docutils literal notranslate"><span class="pre">lower()</span></code> e-mail indexes (0.29.141) are built by the migrate with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve’s author resolution.</p>
+<p>The three <code class="docutils literal notranslate"><span class="pre">lower()</span></code> e-mail indexes (0.29.141) are built by the migrate with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve’s author resolution. The two open-item indexes and the contributor enrichment index (0.30.4) are built the same way: the first two serve the open-item refresh’s listings of open pull requests and issues, the third the enrichment’s claims.</p>
 </section>
 <section id="aveloxis-ops-indexes">
 <h3>aveloxis_ops indexes<a class="headerlink" href="#aveloxis-ops-indexes" title="Link to this heading"></a></h3>

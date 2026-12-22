@@ -12,9 +12,10 @@ const (
 	// LibyearNoVersion: no version could be worked out for the dependency
 	// (a constraint with no lockfile is this), so there is nothing to date.
 	LibyearNoVersion = "no_version"
-	// LibyearNoReleaseDate: the package is known, and the registry gave no
-	// date for the version; or the resolver cannot tell a version it does
-	// not have from a version it has no date for.
+	// LibyearNoReleaseDate: the package is known, and a date the libyear
+	// needs is missing: the version's (the registry gave none, or does not
+	// have the version; some resolvers cannot tell the two apart) or the
+	// latest release's.
 	LibyearNoReleaseDate = "no_release_date"
 	// LibyearNotOnRegistry: the registry's definitive answer is that the
 	// package does not exist there.
@@ -30,8 +31,10 @@ const (
 	// against (GitHub Actions). Not a failure; shown as "not applicable".
 	LibyearNoTimeline = "no_timeline"
 	// LibyearBuiltInRepository (0.30.4): a module of the repository's own
-	// Maven build, at the version that build gives it (Maven resolves it
-	// from the reactor, not from a package repository), that every
+	// Maven build, asked for as its plain jar (a module packaged as a jar)
+	// or as its pom (any module; a BOM import included), at the version
+	// that build gives it (Maven resolves it from the reactor, not from a
+	// package repository), that every
 	// registry asked answered it does not have: what was not_on_registry
 	// for such a module. A module a registry has keeps the registry's
 	// answer. Its age measures nothing upstream, so it is not an unknown

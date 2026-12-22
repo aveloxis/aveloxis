@@ -3,14 +3,16 @@
 Aveloxis includes a REST API server for programmatic access to collected data, repository statistics, time-series metrics, SBOM downloads, and vulnerability information. Start it with:
 
 ```bash
-aveloxis api            # listens on api.addr, 127.0.0.1:8383 by default; --addr overrides it
+# listens on api.addr, 127.0.0.1:8383 by default, and --addr overrides it
+aveloxis api
 ```
 
 The API runs as a separate process alongside `aveloxis serve` (collection) and `aveloxis web` (GUI). All three share the same PostgreSQL database. It refuses to start until `aveloxis migrate` has brought the schema to its own version.
 
 ## Changes for API clients in 0.30.4
 
-- **`libyear_status` gains `built_in_repository`** (dependency libyear rows, and a direct dependency's vulnerability finding): a Maven dependency on a module of the repository's own build, at the version that build gives it, that every registry asked answered it does not have. Such rows were `not_on_registry` until now; `libyear` is null as before, and the version, the purl and every other field are unchanged. A module a registry has keeps the registry's answer (`resolved`, `no_release_date`), and a lookup that failed stays `lookup_failed`. It is not an unknown: a row is an unknown when `libyear` is null and the status is neither `no_timeline` nor `built_in_repository`. So the licences answer still leaves these rows out and counts them in `left_out`, and the upstream-dependencies snapshot no longer counts them in `libyear_unknown` or `dev_libyear_unknown`. A vulnerability finding carries `libyear_status` only when every inventory row of its package in the repository has the same status, so a package with one `built_in_repository` row and one `not_on_registry` row (a module of the build that a standalone example pom outside the build also declares) shows no status where 0.30.3 showed `not_on_registry`.
+- **`libyear_status` gains `built_in_repository`** (dependency libyear rows, and a direct dependency's vulnerability finding): a Maven dependency on a module of the repository's own build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included), at the version that build gives it, that every registry asked answered it does not have. Such rows were `not_on_registry` until now (a BOM import is a row only where the Maven tree cannot be read whole; elsewhere it is a `managed_unused` note, as before); `libyear` is null as before, and the version, the purl and every other field are unchanged. A module a registry has keeps the registry's answer (`resolved`, `no_release_date`), and a lookup that failed stays `lookup_failed`. It is not an unknown: a row is an unknown when `libyear` is null and the status is neither `no_timeline` nor `built_in_repository`. So the licences answer still leaves these rows out and counts them in `left_out`, and the upstream-dependencies snapshot no longer counts them in `libyear_unknown` or `dev_libyear_unknown`. A vulnerability finding carries `libyear_status` only when every inventory row of its package in the repository has the same status, so a package with one `built_in_repository` row and one `not_on_registry` row (a module of the build that a standalone example pom outside the build also declares) shows no status where 0.30.3 showed `not_on_registry`.
+- **A Maven dependency can now read `lookup_failed` where it read `not_on_registry` or had a libyear** (dependency libyear rows, and a direct dependency's vulnerability finding): when a Maven repository answers 200 with an XML body that is not a Maven metadata document (a sign-in page in XHTML, an XML error body). Such an answer says nothing about the artifact, so it is a failed lookup, asked again at the next analysis. Before, a body that parsed as XML was read as "not found", or, when it held version elements, as metadata.
 
 ## Changes for API clients in 0.29.337
 
@@ -275,7 +277,7 @@ in the same cases.
   which is "up to date". It is now null when it is not known. A client that does
   arithmetic on it must skip nulls. `0` is still a number: at the latest version.
 - **`libyear_status`** says why a row has a libyear or lacks one. A row is an unknown when
-  `libyear` is null and the status is not `no_timeline`.
+  `libyear` is null and the status is neither `no_timeline` nor (since 0.30.4) `built_in_repository`.
 - **`scope`** on every row: `runtime`, `dev`, `test`, `build`, `optional` or `peer`.
   `dep_type` stays, as stored.
 - `version_source` and `version_reason`, where they apply.

@@ -319,7 +319,8 @@ Operators rebuild matviews on the configured day (`collection.matview_rebuild_da
 When iterating on a schema fix:
 
 ```bash
-aveloxis migrate --skip-views   # schema + columns + backfills, no matview rebuild
+# schema + columns + backfills, no matview rebuild
+aveloxis migrate --skip-views
 ```
 
 This was added in v0.19.5 specifically for the "iterate on a v0.19.4 schema-error fix" workflow — the matview rebuild adds significant wall-clock time per attempt, and the views are derived data anyway. Use this during dev; let operators decide when to refresh views in production.

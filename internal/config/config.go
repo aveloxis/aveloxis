@@ -2328,9 +2328,10 @@ func validateMavenRepositoryURL(raw string) error {
 // DefaultManifestReadMemoryMB. 2,048 since 0.29.217 (operator, 2026-11-21:
 // "Raise the default memory setting to 2048 MiB. That doubles the largest
 // file read for every format, and doubles the worst case one reading can
-// use."); 1,024 before. The same two builds held 31 and 19 MiB at most, so
-// the default is some sixty times the larger (the test holds them to a
-// tenth). It is also what a worker's CHILD may take from the host at worst:
+// use."); 1,024 before. The same two builds hold about 100 MiB (the Gradle
+// build of 3,000 projects; 97 MiB measured 2026-12-21) and about 30 MiB (the
+// Maven reactor of 2,000 modules; 26 MiB) at most, so the default is some
+// twenty times the larger (the test holds them to a tenth). It is also what a worker's CHILD may take from the host at worst:
 // the limit is on the Go heap, resident memory has been measured at up to
 // about one and a half times it (1.47, the largest ratio a reviewer saw,
 // round 9; the table below, of honest files at 1,024 MiB, saw 1.3), so

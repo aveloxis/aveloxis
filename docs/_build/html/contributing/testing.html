@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2648,7 +2649,7 @@ TestSalvageWorks                              // bad — what does &quot;works&q
 </section>
 <section id="run-patterns">
 <h2>Run patterns<a class="headerlink" href="#run-patterns" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Everything (unit only, since AVELOXIS_TEST_DB not set)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Everything, unit only, since AVELOXIS_TEST_DB not set</span>
 go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...
 
 <span class="c1"># One package, verbose</span>
@@ -2660,10 +2661,10 @@ go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./
 <span class="c1"># Pattern match</span>
 go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./internal/db/<span class="w"> </span>-run<span class="w"> </span><span class="s2">&quot;TestUTF8Tracer.*&quot;</span><span class="w"> </span>-v
 
-<span class="c1"># Race detector (run periodically, it slows tests ~2x)</span>
+<span class="c1"># Race detector, run periodically: it slows tests about 2x</span>
 go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...<span class="w"> </span>-race
 
-<span class="c1"># Force re-run (skip caching)</span>
+<span class="c1"># Force re-run, skip caching</span>
 go<span class="w"> </span><span class="nb">test</span><span class="w"> </span>./...<span class="w"> </span>-count<span class="o">=</span><span class="m">1</span>
 
 <span class="c1"># Integration tier</span>

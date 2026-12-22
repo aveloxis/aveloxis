@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -3430,9 +3431,14 @@ package, on a direct dependency. <code class="docutils literal notranslate"><spa
 malicious-package finding does not contradict the advisory:
 registries delete malicious releases, so the package is either
 removed as malicious or a private package that shares the name.
-Absent for a transitive package (it has no lookup), when the
-repository’s declarations of the package carry different
-statuses, and when the inventory could not be read.</p></li>
+Absent for a finding not recorded as a direct dependency’s (a
+transitive package, which has no lookup; the repository’s own
+released package; a finding stored before its kind was
+recorded), when the repository’s declarations of the package
+carry different statuses, when the package has no key, when no
+dependency row of the repository carries its key or its rows
+carry no status (rows not analysed since keys and statuses were recorded),
+and when the inventory could not be read.</p></li>
 <li><p><strong>vulnerabilities[].closed_reason</strong> (<em>string</em>) – Present on a <code class="docutils literal notranslate"><span class="pre">closed</span></code> finding that did not close because of a
 fix: <code class="docutils literal notranslate"><span class="pre">superseded</span></code> (now tracked at a known version),
 <code class="docutils literal notranslate"><span class="pre">version_determined</span></code> (does not affect the version in use),
@@ -9351,13 +9357,16 @@ when it is not known (0.29.198; until then 0); <code class="docutils literal not
 says why. A 0 is a number and means the latest version.</p></li>
 <li><p><strong>libyear_status</strong> (<em>string:enum, required</em>) – Why the row has a libyear or lacks one. <code class="docutils literal notranslate"><span class="pre">resolved</span></code>: it has one.
 <cite>no_version</cite>: no version determined. <cite>no_release_date</cite>: no release
-date for this version. <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>: the registry has no such
+date for this version (also when the registry does not have this
+version), or none for the latest release. <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>: the registry has no such
 package. <code class="docutils literal notranslate"><span class="pre">cannot_be_asked</span></code>: the registry cannot be asked about it.
 <code class="docutils literal notranslate"><span class="pre">lookup_failed</span></code>: no answer this cycle; it is asked again.
 <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code>: not applicable (a GitHub Action). Empty for a
 row written before 0.29.162.
 <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (0.30.4): a module of the repository’s own
-Maven build, at the version that build gives it, that every
+Maven build, asked for as its plain jar (a module packaged as a
+jar) or as its pom (any module; a BOM import included), at the
+version that build gives it, that every
 registry asked answered it does not have (<code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>
 until then). A row is an unknown when <code class="docutils literal notranslate"><span class="pre">libyear</span></code> is null and the
 status is neither <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code> nor <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code>.</p></li>
@@ -9496,13 +9505,16 @@ when it is not known (0.29.198; until then 0); <code class="docutils literal not
 says why. A 0 is a number and means the latest version.</p></li>
 <li><p><strong>libyear_status</strong> (<em>string:enum, required</em>) – Why the row has a libyear or lacks one. <code class="docutils literal notranslate"><span class="pre">resolved</span></code>: it has one.
 <cite>no_version</cite>: no version determined. <cite>no_release_date</cite>: no release
-date for this version. <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>: the registry has no such
+date for this version (also when the registry does not have this
+version), or none for the latest release. <code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>: the registry has no such
 package. <code class="docutils literal notranslate"><span class="pre">cannot_be_asked</span></code>: the registry cannot be asked about it.
 <code class="docutils literal notranslate"><span class="pre">lookup_failed</span></code>: no answer this cycle; it is asked again.
 <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code>: not applicable (a GitHub Action). Empty for a
 row written before 0.29.162.
 <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code> (0.30.4): a module of the repository’s own
-Maven build, at the version that build gives it, that every
+Maven build, asked for as its plain jar (a module packaged as a
+jar) or as its pom (any module; a BOM import included), at the
+version that build gives it, that every
 registry asked answered it does not have (<code class="docutils literal notranslate"><span class="pre">not_on_registry</span></code>
 until then). A row is an unknown when <code class="docutils literal notranslate"><span class="pre">libyear</span></code> is null and the
 status is neither <code class="docutils literal notranslate"><span class="pre">no_timeline</span></code> nor <code class="docutils literal notranslate"><span class="pre">built_in_repository</span></code>.</p></li>

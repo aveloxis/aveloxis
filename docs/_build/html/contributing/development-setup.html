@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1989,7 +1990,8 @@ go<span class="w"> </span>build<span class="w"> </span>./...
 <h3>macOS (Homebrew)<a class="headerlink" href="#macos-homebrew" title="Link to this heading"></a></h3>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>brew<span class="w"> </span>install<span class="w"> </span>postgresql@18
 brew<span class="w"> </span>services<span class="w"> </span>start<span class="w"> </span>postgresql@18
-createuser<span class="w"> </span>--superuser<span class="w"> </span>aveloxis<span class="w">    </span><span class="c1"># or use your own username</span>
+<span class="c1"># or use your own username</span>
+createuser<span class="w"> </span>--superuser<span class="w"> </span>aveloxis
 createdb<span class="w"> </span>aveloxis_dev
 </pre></div>
 </div>
@@ -2018,6 +2020,7 @@ createdb<span class="w"> </span>aveloxis_dev
 </div>
 <p>Edit <code class="docutils literal notranslate"><span class="pre">aveloxis.json</span></code> and adjust the <code class="docutils literal notranslate"><span class="pre">database</span></code> block to point at your local PostgreSQL:</p>
 <div class="highlight-jsonc notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="c1">// ... the rest of aveloxis.json, unchanged</span>
 <span class="w">  </span><span class="nt">&quot;database&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
 <span class="w">    </span><span class="nt">&quot;host&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;localhost&quot;</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;port&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">5432</span><span class="p">,</span>
@@ -2025,8 +2028,7 @@ createdb<span class="w"> </span>aveloxis_dev
 <span class="w">    </span><span class="nt">&quot;password&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;...&quot;</span><span class="p">,</span><span class="w">        </span><span class="c1">// your local password (or &quot;&quot; if trust auth)</span>
 <span class="w">    </span><span class="nt">&quot;dbname&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;aveloxis_dev&quot;</span><span class="p">,</span>
 <span class="w">    </span><span class="nt">&quot;sslmode&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;prefer&quot;</span>
-<span class="w">  </span><span class="p">},</span>
-<span class="w">  </span><span class="c1">// ...</span>
+<span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </pre></div>
 </div>

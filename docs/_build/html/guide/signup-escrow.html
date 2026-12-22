@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2021,7 +2022,13 @@ who may take them out. If you want two people to be needed, keep the copies
 under two-person control; the software does not enforce it.</p></li>
 <li><p><strong>Give the server the public key.</strong> Add the printed line under <code class="docutils literal notranslate"><span class="pre">&quot;web&quot;</span></code> in
 <code class="docutils literal notranslate"><span class="pre">aveloxis.json</span></code> on the server. The public key is not secret.</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="nt">&quot;signup_escrow_recipient&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;age1...&quot;</span>
+<div class="highlight-jsonc notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="c1">// ... the rest of aveloxis.json, unchanged</span>
+<span class="w">  </span><span class="nt">&quot;web&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// ... the other web settings, unchanged</span>
+<span class="w">    </span><span class="nt">&quot;signup_escrow_recipient&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;age1...&quot;</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
 </pre></div>
 </div>
 <p>Then restart the web process:</p>

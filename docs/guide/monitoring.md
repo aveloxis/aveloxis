@@ -242,7 +242,9 @@ FROM aveloxis_ops.collection_queue q
 JOIN aveloxis_data.repos r ON r.repo_id = q.repo_id
 WHERE q.status = 'collecting';
 
--- Repos with errors
+-- Repos whose last job left a message: a failure, a skipped job's reason,
+-- or rows collected but not written. A job that succeeded can leave one,
+-- and the status is queued either way, so read the message.
 SELECT q.repo_id, r.repo_owner, r.repo_name, q.last_error
 FROM aveloxis_ops.collection_queue q
 JOIN aveloxis_data.repos r ON r.repo_id = q.repo_id

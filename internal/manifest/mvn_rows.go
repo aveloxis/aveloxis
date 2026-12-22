@@ -277,18 +277,27 @@ type stagedRow struct {
 	// none: the row's own name could not be made out; dropped: a profile
 	// that is on declares it in the pom's place.
 	none, dropped bool
+	// ask: what the entry asks the reactor for (mvnReactorAsk, 0.30.4,
+	// Copilot's review of PR #273). Only a row that asks for a kind the
+	// module serves may be marked as a module of the build
+	// (markReactorModules). Not part of the row a root's reading is compared
+	// by (mvnRootsFold): it decides no field of the row.
+	ask mvnReactorAsk
 }
 
 // readStaged is the roster's reader of a pom of the clone, by the stages.
 //
 // The build that is read is the one started at the root pom of the pom's
 // build (mvn_context.go; pomTree.buildOfPom says which .mvn that is).
-func (t *pomTree) readStaged(path, content string) []model.LibyearDep {
+//
+// asks says, row by row, what the row asks the reactor for
+// (stagedRow.ask); it is nil for a pom the tree could not read.
+func (t *pomTree) readStaged(path, content string) (deps []model.LibyearDep, asks []mvnReactorAsk) {
 	m := t.model(path)
 	if m == nil {
 		// What the tree could not read is read by its text alone, as it was.
 		deps, _ := parsePomVersions(content, pomProfileEnv{root: t.root, dir: filepath.Dir(filepath.Clean(path))})
-		return deps
+		return deps, nil
 	}
 	stripped := stripXMLComments(content)
 	rows := pomScanRows(stripped)
@@ -301,7 +310,6 @@ func (t *pomTree) readStaged(path, content string) []model.LibyearDep {
 		}
 	}
 	valued := t.valueRowsByRoot(m, rows, spans)
-	var deps []model.LibyearDep
 	unnamed := 0
 	for _, r := range valued {
 		if r.none {
@@ -309,6 +317,7 @@ func (t *pomTree) readStaged(path, content string) []model.LibyearDep {
 		}
 		if !r.none && !r.dropped {
 			deps = append(deps, r.dep)
+			asks = append(asks, r.ask)
 		}
 	}
 	if unnamed > 0 && t.logger != nil {
@@ -317,7 +326,7 @@ func (t *pomTree) readStaged(path, content string) []model.LibyearDep {
 		t.logger.Info("maven: declarations of a pom whose group or artifact is written with a value that is not set or not known are not recorded",
 			"path", path, "declarations", unnamed)
 	}
-	return deps
+	return deps, asks
 }
 
 // mvnValuer is what values rows: the effective model of the stages, or the
@@ -428,16 +437,33 @@ type mvnRootsFold struct {
 	first   []stagedRow
 	differ  []bool
 	started bool
+	// ask, row by row: the requests of every reading taken in, joined
+	// (mvnReactorAsk). Kept apart from differ, which compares the rows
+	// without it: a kind that one root's reading values otherwise decides
+	// no field of the row (0.30.4), so it withholds no version, and the row
+	// is taken from the reactor only where every reading's request is
+	// served.
+	ask []mvnReactorAsk
 }
 
 // add takes in one root's reading.
 func (f *mvnRootsFold) add(rows []stagedRow) {
 	if !f.started {
 		f.first, f.differ, f.started = rows, make([]bool, len(rows)), true
+		f.ask = make([]mvnReactorAsk, len(rows))
+		for i := range rows {
+			f.ask[i] = rows[i].ask
+		}
 		return
 	}
 	for i := range rows {
-		if !f.differ[i] && !reflect.DeepEqual(rows[i], f.first[i]) {
+		// A row one reading cannot name (none) is compared with the
+		// readings that name it, and differs: it leaves with no version
+		// (rows), so its request decides nothing.
+		f.ask[i] |= rows[i].ask
+		row, first := rows[i], f.first[i]
+		row.ask, first.ask = 0, 0
+		if !f.differ[i] && !reflect.DeepEqual(row, first) {
 			f.differ[i] = true
 		}
 	}
@@ -452,6 +478,11 @@ func (f *mvnRootsFold) rows(merged []stagedRow) []stagedRow {
 		switch {
 		case f.started && !f.differ[i]:
 			out[i] = f.first[i]
+			// Every root's reading gives this row: it asks for what the
+			// readings ask for, whatever the merged context (which is no
+			// build Maven runs) makes of its kind.
+			out[i].ask = f.ask[i]
+			continue
 		case merged[i].dep.Version != "":
 			out[i] = merged[i]
 			out[i].dep.Version, out[i].dep.VersionSource, out[i].dep.VersionHosts = "", "", nil
@@ -460,6 +491,9 @@ func (f *mvnRootsFold) rows(merged []stagedRow) []stagedRow {
 		default:
 			out[i] = merged[i]
 		}
+		// A row the readings do not all give leaves here with no version
+		// (withheld above, or none), so it is never marked, whatever it
+		// asks for: its request is not joined.
 	}
 	return out
 }
@@ -535,6 +569,8 @@ func valueRowsWith(e mvnValuer, states []mvnTri, m *pomModel, tailGap string, ch
 		made[i] = p
 		name := g.text + ":" + a.text
 		scope, bomImport := r.scope, r.bomImport
+		// The <scope> as Maven reads it, and whether that is decided.
+		readScope, scopeDecided := r.writtenScope, true
 		if strings.Contains(r.typ+r.writtenScope, "${") {
 			// Maven decides on the model as interpolated: a scope or a type
 			// written with a reference is what it interpolates to (probes O
@@ -545,9 +581,15 @@ func valueRowsWith(e mvnValuer, states []mvnTri, m *pomModel, tailGap string, ch
 			if sv.why == "" {
 				scope = mvnRowScope(sv.text, r.inPlugin)
 			}
+			// A reference left in it (a property no context sets) is not a
+			// scope: Maven refuses such a build.
+			readScope, scopeDecided = sv.text, sv.why == "" && !strings.Contains(sv.text, "${")
 			bomImport = r.managed && typ.why == "" && sv.why == "" && typ.text == "pom" && sv.text == "import"
 		}
 		out[i].dep = model.LibyearDep{Name: name, Requirement: name + ":", Type: scope, Manager: "maven", ManagedEntry: r.managed, BOMImport: bomImport}
+		// A system dependency is read from its systemPath, never from the
+		// reactor (round 1 of the review, F2-4).
+		out[i].ask = mvnAskOf(p.kind, p.kindWhy == "", scopeDecided, readScope)
 		if r.managed || r.inPlugin || pi < 0 || pi >= len(states) {
 			continue
 		}

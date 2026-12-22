@@ -8668,9 +8668,14 @@ components:
             malicious-package finding does not contradict the advisory:
             registries delete malicious releases, so the package is either
             removed as malicious or a private package that shares the name.
-            Absent for a transitive package (it has no lookup), when the
-            repository's declarations of the package carry different
-            statuses, and when the inventory could not be read.
+            Absent for a finding not recorded as a direct dependency's (a
+            transitive package, which has no lookup; the repository's own
+            released package; a finding stored before its kind was
+            recorded), when the repository's declarations of the package
+            carry different statuses, when the package has no key, when no
+            dependency row of the repository carries its key or its rows
+            carry no status (rows not analysed since keys and statuses were recorded),
+            and when the inventory could not be read.
         closed_reason:
           type: string
           description: |
@@ -9701,13 +9706,16 @@ components:
           description: |
             Why the row has a libyear or lacks one. `resolved`: it has one.
             `no_version`: no version determined. `no_release_date`: no release
-            date for this version. `not_on_registry`: the registry has no such
+            date for this version (also when the registry does not have this
+            version), or none for the latest release. `not_on_registry`: the registry has no such
             package. `cannot_be_asked`: the registry cannot be asked about it.
             `lookup_failed`: no answer this cycle; it is asked again.
             `no_timeline`: not applicable (a GitHub Action). Empty for a
             row written before 0.29.162.
             `built_in_repository` (0.30.4): a module of the repository's own
-            Maven build, at the version that build gives it, that every
+            Maven build, asked for as its plain jar (a module packaged as a
+            jar) or as its pom (any module; a BOM import included), at the
+            version that build gives it, that every
             registry asked answered it does not have (`not_on_registry`
             until then). A row is an unknown when `libyear` is null and the
             status is neither `no_timeline` nor `built_in_repository`.

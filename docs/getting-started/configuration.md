@@ -702,18 +702,21 @@ A separate front end with its own token flow documents the settings it
 needs (`cors_origins`, `require_auth`, `front_end_secret`) itself.
 
 ```jsonc
-"api": {
-  "addr": "127.0.0.1:8383",
-  "rate_limit_rps": 1,
-  "rate_limit_burst": 10,
-  "rate_limit_daily": 1000,
-  "exempt_cidrs": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
-  "cors_origins": ["https://aveloxis.example.org"],
-  "trusted_proxy": "127.0.0.1",
-  "require_auth": false,
-  "response_cache_mb": 0,
-  "cache_rewarm_seconds": 60,
-  "front_end_secret": ""
+{
+  // ... the rest of aveloxis.json, unchanged
+  "api": {
+    "addr": "127.0.0.1:8383",
+    "rate_limit_rps": 1,
+    "rate_limit_burst": 10,
+    "rate_limit_daily": 1000,
+    "exempt_cidrs": ["127.0.0.0/8", "::1/128", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"],
+    "cors_origins": ["https://aveloxis.example.org"],
+    "trusted_proxy": "127.0.0.1",
+    "require_auth": false,
+    "response_cache_mb": 0,
+    "cache_rewarm_seconds": 60,
+    "front_end_secret": ""
+  }
 }
 ```
 

@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -2016,7 +2017,7 @@
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># GitHub token</span>
 aveloxis<span class="w"> </span>add-key<span class="w"> </span>ghp_your_github_token<span class="w"> </span>--platform<span class="w"> </span>github
 
-<span class="c1"># GitLab token (optional)</span>
+<span class="c1"># GitLab token, optional</span>
 aveloxis<span class="w"> </span>add-key<span class="w"> </span>glpat-your_gitlab_token<span class="w"> </span>--platform<span class="w"> </span>gitlab
 </pre></div>
 </div>
@@ -2055,7 +2056,8 @@ aveloxis<span class="w"> </span>add-key<span class="w"> </span>glpat-your_gitlab
 <hr class="docutils" />
 <section id="step-5-start-the-processes">
 <h2>Step 5: Start the processes<a class="headerlink" href="#step-5-start-the-processes" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>start<span class="w"> </span>all<span class="w">        </span><span class="c1"># serve + web (:8082) + api (127.0.0.1:8383), logs under ~/.aveloxis/</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># serve + web on :8082 + api on 127.0.0.1:8383, logs under ~/.aveloxis/</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
 <p>Or only the scheduler, in the foreground:</p>

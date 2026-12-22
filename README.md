@@ -49,10 +49,10 @@ cd aveloxis
 go mod tidy
 go install ./cmd/aveloxis
 
-# Verify it works (binary is now in $GOPATH/bin or $HOME/go/bin):
+# Verify it works, binary is now in $GOPATH/bin or $HOME/go/bin:
 aveloxis version
 
-# Install optional analysis tools (scc for code complexity):
+# Install optional analysis tools, scc for code complexity:
 aveloxis install-tools
 ```
 
@@ -120,20 +120,26 @@ Put those into your `aveloxis.json` file as described in the [Configuration Sect
 
 If you are running on bare metal, at this point you are ready to go!
 ```bash
-# Start all three processes in the background (logs to ~/.aveloxis/*.log)
+# Start all three processes in the background, logs to ~/.aveloxis/*.log
 aveloxis start all
 
 # Or start individually
-aveloxis start serve   # → ~/.aveloxis/aveloxis.log
-aveloxis start web     # → ~/.aveloxis/web.log
-aveloxis start api     # → ~/.aveloxis/api.log
+# logs to ~/.aveloxis/aveloxis.log
+aveloxis start serve
+# logs to ~/.aveloxis/web.log
+aveloxis start web
+# logs to ~/.aveloxis/api.log
+aveloxis start api
 ```
 
 Then you can open the interfaces:
 ```bash
-open http://localhost:8082          # Web GUI (login, visualizations, comparison)
-open http://localhost:8082/monitor  # Collection monitor dashboard (requires login)
-open http://localhost:8383/api/v1/health  # REST API
+# Web GUI: login, visualizations, comparison
+open http://localhost:8082
+# Collection monitor dashboard, requires login
+open http://localhost:8082/monitor
+# REST API
+open http://localhost:8383/api/v1/health
 ```
 
 ## Docker / Podman
@@ -154,15 +160,16 @@ vim aveloxis.docker.json
 
 ```jsonc
 {
+  // ... the rest of aveloxis.docker.json, unchanged
   "github": {
-    "api_keys": ["ghp_YOUR_GITHUB_TOKEN"],   // ← REQUIRED: at least one PAT
-    ...
+    // ... the other github settings, unchanged
+    "api_keys": ["ghp_YOUR_GITHUB_TOKEN"]     // ← REQUIRED: at least one PAT
   },
   "web": {
+    // ... the other web settings, unchanged
     "dev_mode": true,                         // ← Required for HTTP (no HTTPS)
     "github_client_id": "Iv1.abc123...",      // ← For OAuth login (see below)
-    "github_client_secret": "deadbeef...",    // ← For OAuth login (see below)
-    ...
+    "github_client_secret": "deadbeef..."     // ← For OAuth login (see below)
   }
 }
 ```
@@ -207,7 +214,7 @@ http://localhost:8383/api/v1/health  # REST API health check
 ### Adding repos
 
 ```bash
-# Via CLI (run inside a container)
+# Via CLI, run inside a container
 docker compose exec serve aveloxis add-repo https://github.com/chaoss/augur
 
 # Via the web GUI
@@ -218,14 +225,17 @@ docker compose exec serve aveloxis add-repo https://github.com/chaoss/augur
 
 ```bash
 # View logs
-docker compose logs -f serve       # Follow scheduler logs
-docker compose logs -f web         # Follow web GUI logs
-docker compose logs migrate        # Check migration output
+# Follow scheduler logs
+docker compose logs -f serve
+# Follow web GUI logs
+docker compose logs -f web
+# Check migration output
+docker compose logs migrate
 
-# Stop (data is preserved in volumes)
+# Stop, data is preserved in volumes
 docker compose down
 
-# Stop AND delete all data (database + clones), which is destructive
+# Stop AND delete all data, database + clones, which is destructive
 docker compose down -v
 
 # Restart with different worker count
@@ -314,7 +324,7 @@ cp aveloxis.example.json aveloxis.json
 # Edit aveloxis.json with your database credentials and API tokens
 #
 # IMPORTANT for local development: set "dev_mode": true in the "web" section
-# so session cookies work over plain HTTP (without HTTPS).
+# so session cookies work over plain HTTP, without HTTPS.
 # See the "Development Mode" note below.
 
 # 2. Create the database schemas and tables
@@ -324,19 +334,19 @@ aveloxis migrate
 aveloxis add-key ghp_your_github_token --platform github
 aveloxis add-key glpat-your_gitlab_token --platform gitlab
 
-# 4. Add repos to the collection queue (CLI method)
+# 4. Add repos to the collection queue, CLI method
 aveloxis add-repo https://github.com/chaoss/augur https://gitlab.com/fdroid/fdroidclient
 
 # -- OR add repos and orgs through the web GUI after step 5: configure
-# OAuth credentials in aveloxis.json (see Configuration), open
+# OAuth credentials in aveloxis.json, see Configuration, open
 # http://localhost:8082, log in with GitHub/GitLab, create a group,
 # and add repos or orgs through the UI.
 
-# 5. Start the three processes (logs under ~/.aveloxis/)
+# 5. Start the three processes, logs under ~/.aveloxis/
 aveloxis start all
 
-# Open http://localhost:8082 (the web GUI, where the first account to sign in is the admin)
-# and http://127.0.0.1:5555 (the monitor of the scheduler) to watch collection progress.
+# Open http://localhost:8082, the web GUI, whose first account to sign in is the admin,
+# and http://127.0.0.1:5555, the monitor of the scheduler, to watch collection progress.
 # A public host: docs/getting-started/deployment.md
 ```
 
@@ -464,7 +474,7 @@ Requires OAuth app credentials in `aveloxis.json`. Create a GitHub OAuth app at 
 For ad-hoc collection of specific repos without the scheduler. Since v0.26.2 this delegates to the same **staged collection pipeline** `serve` uses (staging → processing), so one-shot runs and scheduled runs produce identical data. Best for testing or collecting a handful of repos.
 
 ```bash
-# Incremental (only data since last collection window)
+# Incremental, only data since last collection window
 aveloxis collect https://github.com/chaoss/augur
 
 # Full historical collection
@@ -487,10 +497,10 @@ Flags:
 ### `aveloxis add-repo` — Add repos to the queue
 
 ```bash
-# Add at default priority (100)
+# Add at default priority, 100
 aveloxis add-repo https://github.com/chaoss/augur
 
-# Add at high priority (lower number = collected sooner)
+# Add at high priority, where a lower number is collected sooner
 aveloxis add-repo --priority 10 https://gitlab.com/gitlab-org/gitlab
 
 # Add multiple repos at once
@@ -499,7 +509,7 @@ aveloxis add-repo \
   https://github.com/curl/curl \
   https://gitlab.com/fdroid/fdroidclient
 
-# Import all repos from an existing Augur installation (verifies each URL is alive)
+# Import all repos from an existing Augur installation, checking that each URL is alive
 aveloxis add-repo --from-augur
 ```
 
@@ -519,7 +529,7 @@ aveloxis add-key ghp_your_github_token --platform github
 # Store a GitLab token
 aveloxis add-key glpat-your_gitlab_token --platform gitlab
 
-# Bulk import all keys from Augur (duplicates are skipped)
+# Bulk import all keys from Augur, duplicates are skipped
 aveloxis add-key --from-augur
 ```
 
@@ -537,7 +547,8 @@ Also available via the monitor dashboard's "Boost" button at `/monitor`, or by c
 
 ```bash
 aveloxis recollect https://github.com/chaoss/augur
-aveloxis recollect https://github.com/a/b https://github.com/c/d   # batch
+# batch
+aveloxis recollect https://github.com/a/b https://github.com/c/d
 ```
 
 Sets `force_full_collect` on the named repos' queue rows. On each repo's next scheduler cycle the collector ignores `last_collected` and re-collects from the beginning of time; the flag clears itself on successful completion. Use this after a bugfix that invalidates collected data, or when you want to make sure a specific repo is fully refreshed.
@@ -591,11 +602,16 @@ Tools that are already installed are skipped. The command verifies each tool is 
 ### `aveloxis start` — Start background processes
 
 ```bash
-aveloxis start serve            # scheduler + monitor       → ~/.aveloxis/aveloxis.log
-aveloxis start web              # web GUI                   → ~/.aveloxis/web.log
-aveloxis start api              # REST API                  → ~/.aveloxis/api.log
-aveloxis start scancode-worker  # dedicated scancode worker → ~/.aveloxis/scancode-worker.log
-aveloxis start all              # serve + web + api (never the scancode worker)
+# scheduler + monitor, logs to ~/.aveloxis/aveloxis.log
+aveloxis start serve
+# web GUI, logs to ~/.aveloxis/web.log
+aveloxis start web
+# REST API, logs to ~/.aveloxis/api.log
+aveloxis start api
+# dedicated scancode worker, logs to ~/.aveloxis/scancode-worker.log
+aveloxis start scancode-worker
+# serve + web + api, never the scancode worker
+aveloxis start all
 ```
 
 Launches the specified component(s) as detached background processes. Output is appended to log files in `~/.aveloxis/`. PID files are written to `~/.aveloxis/aveloxis-{serve,web,api,scancode-worker}.pid` for reliable process tracking. If a component is already running, the command reports it and skips the launch.
@@ -603,12 +619,18 @@ Launches the specified component(s) as detached background processes. Output is 
 ### `aveloxis stop` — Stop background processes
 
 ```bash
-aveloxis stop serve            # stop only the scheduler
-aveloxis stop web              # stop only the web GUI
-aveloxis stop api              # stop only the REST API
-aveloxis stop scancode-worker  # stop the dedicated scancode worker
-aveloxis stop all              # stop serve + web + api (never the scancode worker)
-aveloxis stop                  # (no args) same as 'all'
+# stop only the scheduler
+aveloxis stop serve
+# stop only the web GUI
+aveloxis stop web
+# stop only the REST API
+aveloxis stop api
+# stop the dedicated scancode worker
+aveloxis stop scancode-worker
+# stop serve + web + api, never the scancode worker
+aveloxis stop all
+# with no argument, the same as all
+aveloxis stop
 ```
 
 Sends SIGTERM to the specified component(s) using PID files in `~/.aveloxis/`. For `serve`: in-flight API calls and statements are cancelled at once; workers get up to `collection.shutdown_grace_seconds` (default 10) to unwind (a completion reached at the cancel is stamped on a retry bounded by half the grace, at most 5 s), then queue locks are released; staging data is preserved. For `web` and `api`: the listener closes, in-flight requests get 10 s to finish, then the pool closes. The scancode worker has its own bounds (`collection.scancode_shutdown_grace_minutes`; see [docs/architecture/scancode.md §6](./docs/architecture/scancode.md#6-graceful-shutdown)). PID files are removed after a successful stop or when they are stale (process no longer running); a file the command could not read, whose process it could not signal, or that it could not remove (the message carries the error) is left in place for you to inspect; a stale file another `start` replaced meanwhile is left to that start.
@@ -627,7 +649,7 @@ aveloxis sbom 42 --format spdx
 # Write to file
 aveloxis sbom 42 -o sbom.json
 
-# Store in database (repo_sbom_scans table)
+# Store in database, repo_sbom_scans table
 aveloxis sbom 42 --store
 
 # Both file and database
@@ -1212,7 +1234,7 @@ aveloxis/
 ## Testing
 
 ```bash
-# Run all unit tests (no database required)
+# Run all unit tests, no database required
 go test ./...
 
 # Run with verbose output
@@ -1221,7 +1243,7 @@ go test -v ./...
 # Run a specific package
 go test ./internal/platform/...
 
-# Run integration tests (requires live PostgreSQL)
+# Run integration tests, requires live PostgreSQL
 # Set the connection string, then tests with t.Skip guards will run:
 AVELOXIS_TEST_DB="postgres://user:pass@localhost:5432/aveloxis_test" go test ./internal/db/...
 ```
@@ -1270,31 +1292,41 @@ aveloxis stop all && aveloxis migrate --skip-views && aveloxis start all
 
 ###### 2. Make sure the repos exist (lists attach to a repo's group):
 ```bash
-aveloxis load-foundation-core-repos        # one primary repo per Apache project
-aveloxis load-foundation-orgs --yes        # optional: track the whole apache org so sibling repos resolve
+# one primary repo per Apache project
+aveloxis load-foundation-core-repos
+# optional: track the whole apache org so sibling repos resolve
+aveloxis load-foundation-orgs --yes
 ```
 
 ###### 3. Register the per-PMC dev@/users@ lists:
 ```bash
-aveloxis load-apache-lists                 # --dry-run first to preview
+# --dry-run first to preview
+aveloxis load-apache-lists
 ```
 
 ###### 4. Turn the worker on in aveloxis.json, then restart serve:
-```json
-"collection": {
-  "mailing_list_enabled": true,
-  "mailing_list_polite_email": "you@example.org"   // sets the contact header
+```jsonc
+{
+  // ... the rest of aveloxis.json, unchanged
+  "collection": {
+    // ... the other collection settings, unchanged
+    "mailing_list_enabled": true,
+    "mailing_list_polite_email": "you@example.org"   // sets the contact header
+  }
 }
 ```
 
 ```bash
-aveloxis stop serve && aveloxis start serve        # the MailingListWorker spawns inside serve
+# the MailingListWorker spawns inside serve
+aveloxis stop serve && aveloxis start serve
 ```
 
 ###### 5. Watch it:
 ```bash
-aveloxis mailing-list-stats                        # coverage rollup
-aveloxis verify-mailing-list                       # PASS/EMPTY/DEFER branch table
+# coverage rollup
+aveloxis mailing-list-stats
+# PASS/EMPTY/DEFER branch table
+aveloxis verify-mailing-list
 ```
 
 The single thing that actually turns it on is mailing_list_enabled: true + a serve restart — the worker is a decoupled pool inside serve and claims its own list queue. It's off by default.

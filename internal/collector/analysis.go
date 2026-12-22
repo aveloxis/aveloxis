@@ -2381,6 +2381,21 @@ func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string
 	if err := xml.Unmarshal(body, &meta); err != nil {
 		return nil, fmt.Errorf("maven metadata for %s: %w", dep.Name, err)
 	}
+	if meta.XMLName.Local != "metadata" {
+		// 0.30.4: a 200 whose body parses as XML and is no metadata
+		// document (a sign-in page in XHTML, an XML error body) says
+		// nothing about the artifact, whatever elements it holds: the
+		// version fields below are read relative to any root, so the root
+		// is checked before them (Copilot's review of PR #273). It is a
+		// failure without an answer, asked again (SR-5; Packagist and Hex
+		// treat an unexpected shape the same way, 0.29.156), and never the
+		// repository's "not found". A repository's metadata always has the
+		// root metadata; a namespace does not change its local name.
+		// The URL (with several repositories configured, which host
+		// answered) and the root element, bounded, are named.
+		return nil, fmt.Errorf("maven metadata for %s at %s: the answer is not a Maven metadata document (its root element is %q)",
+			dep.Name, platform.RedactURLUserinfo(metadataURL), platform.TruncateForLog([]byte(meta.XMLName.Local), mavenRootNameLogBytes))
+	}
 	latestVersion := meta.Versioning.Release
 	if latestVersion == "" {
 		latestVersion = meta.Versioning.Latest
@@ -2389,18 +2404,6 @@ func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string
 		latestVersion = meta.Versioning.Versions[len(meta.Versioning.Versions)-1]
 	}
 	if latestVersion == "" {
-		if meta.XMLName.Local != "metadata" {
-			// 0.30.4: a 200 whose body parses as XML and is no metadata
-			// document (a sign-in page in XHTML, an XML error body) says
-			// nothing about the artifact. It is a failure without an
-			// answer, asked again (SR-5; Packagist and Hex treat an
-			// unexpected shape the same way, 0.29.156), and never the
-			// repository's "not found".
-			// The URL (with several repositories configured, which host
-			// answered) and the root element, bounded, are named.
-			return nil, fmt.Errorf("maven metadata for %s at %s: the answer is not a Maven metadata document (its root element is %q)",
-				dep.Name, platform.RedactURLUserinfo(metadataURL), platform.TruncateForLog([]byte(meta.XMLName.Local), mavenRootNameLogBytes))
-		}
 		return nil, fmt.Errorf("maven metadata for %s at %s lists no versions: %w", dep.Name, platform.RedactURLUserinfo(metadataURL), errRegistryNotFound)
 	}
 	pomDate := func(version string) (string, error) {

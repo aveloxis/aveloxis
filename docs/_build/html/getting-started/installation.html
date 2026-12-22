@@ -1118,6 +1118,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1981,9 +1982,12 @@
 <p>You also need at least one <strong>GitHub personal access token</strong> (with <code class="docutils literal notranslate"><span class="pre">repo</span></code> scope, or <code class="docutils literal notranslate"><span class="pre">public_repo</span></code> for public repositories only) and/or a <strong>GitLab personal access token</strong> (with <code class="docutils literal notranslate"><span class="pre">read_api</span></code> scope) to collect data from those platforms.</p>
 <section id="verify-prerequisites">
 <h3>Verify prerequisites<a class="headerlink" href="#verify-prerequisites" title="Link to this heading"></a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>go<span class="w"> </span>version<span class="w">        </span><span class="c1"># Should print go1.26 or later</span>
-psql<span class="w"> </span>--version<span class="w">    </span><span class="c1"># Should print 14.x or later</span>
-git<span class="w"> </span>--version<span class="w">     </span><span class="c1"># Any recent version</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Should print go1.26 or later</span>
+go<span class="w"> </span>version
+<span class="c1"># Should print 14.x or later</span>
+psql<span class="w"> </span>--version
+<span class="c1"># Any recent version</span>
+git<span class="w"> </span>--version
 </pre></div>
 </div>
 </section>
@@ -2044,7 +2048,8 @@ go<span class="w"> </span>build<span class="w"> </span>-o<span class="w"> </span
 </pre></div>
 </div>
 <p>Then reload your shell:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">source</span><span class="w"> </span>~/.zshrc<span class="w">   </span><span class="c1"># or ~/.bashrc</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># or ~/.bashrc</span>
+<span class="nb">source</span><span class="w"> </span>~/.zshrc
 </pre></div>
 </div>
 </section>
@@ -2079,7 +2084,7 @@ aveloxis<span class="w"> </span>version
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Check the binary</span>
 aveloxis<span class="w"> </span>version
 
-<span class="c1"># Check that scc is installed (optional)</span>
+<span class="c1"># Check that scc is installed, optional</span>
 which<span class="w"> </span>scc
 scc<span class="w"> </span>--version
 </pre></div>
@@ -2097,7 +2102,8 @@ scc<span class="w"> </span>--version
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nb">cd</span><span class="w"> </span>/path/to/aveloxis
 git<span class="w"> </span>pull
 go<span class="w"> </span>mod<span class="w"> </span>tidy
-go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis<span class="w">    </span><span class="c1"># or: go build -o bin/aveloxis ./cmd/aveloxis</span>
+<span class="c1"># or: go build -o bin/aveloxis ./cmd/aveloxis</span>
+go<span class="w"> </span>install<span class="w"> </span>./cmd/aveloxis
 </pre></div>
 </div>
 <p>A new binary is an upgrade: follow the four steps in

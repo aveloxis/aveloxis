@@ -390,7 +390,8 @@ type fenceLine struct {
 // arithmetic: a "<<" it misreads (a shift by a name, a quoted "a<<b") opens a
 // here-document whose delimiter does not come, and that is reported
 // (unclosed). It goes unseen only if a line holding only the misread word
-// (spaces around it allowed) follows in the same fence, which then closes it.
+// (white space around it allowed: the line is compared after
+// strings.TrimSpace) follows in the same fence, which then closes it.
 var heredocStart = regexp.MustCompile(`(?:^|[^<])<<-?\s*['"\\]?([A-Za-z_][A-Za-z0-9_-]*)['"]?`)
 
 // shellFenceCommandLines returns the command lines of the shell fences of

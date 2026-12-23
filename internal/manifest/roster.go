@@ -288,10 +288,27 @@ var roster = []Kind{
 		match:    func(_, path string) bool { return isWorkflowPath(path) },
 		gate:     func(o Options) bool { return o.GitHubActionsDeps },
 		declared: fromContent(parseWorkflowUses, nil)},
-	// A .NET project file, by extension.
-	{Name: "*.csproj", Language: ".NET", Ecosystem: "nuget",
-		match: func(base, _ string) bool { return strings.HasSuffix(base, ".csproj") },
-		names: namesOfErr(parseCsprojDeps), declared: fromContent(parseCsprojVersions, nil)},
+	// A .NET project file, by extension: C#, F# and Visual Basic projects
+	// are one MSBuild format, and their packages are <PackageReference>
+	// elements in each (the last two since 0.30.4).
+	dotnetProjectKind(".csproj"),
+	dotnetProjectKind(".fsproj"),
+	dotnetProjectKind(".vbproj"),
+}
+
+// dotnetProjectExtensions are the MSBuild project files read for packages.
+// isProjectPath uses the same list to tell a project reference from a
+// package id.
+var dotnetProjectExtensions = []string{".csproj", ".fsproj", ".vbproj"}
+
+// dotnetProjectKind is the manifest kind of one .NET project extension. The
+// match is on the exact suffix, as it always was for *.csproj: App.csproj.user
+// is no project file. The file is read by its <PackageReference> elements
+// (dotnet_project.go).
+func dotnetProjectKind(ext string) Kind {
+	return Kind{Name: "*" + ext, Language: ".NET", Ecosystem: "nuget",
+		match: func(base, _ string) bool { return strings.HasSuffix(base, ext) },
+		names: namesOf(dotnetProjectNames), declared: fromContent(dotnetProjectVersions, nil)}
 }
 
 // byName indexes the kinds with a fixed name; byPredicate keeps the others in
@@ -517,7 +534,7 @@ func isProjectPath(name string) bool {
 		return true
 	}
 	lower := strings.ToLower(name)
-	for _, ext := range []string{".csproj", ".fsproj", ".vbproj"} {
+	for _, ext := range dotnetProjectExtensions {
 		if strings.HasSuffix(lower, ext) {
 			return true
 		}

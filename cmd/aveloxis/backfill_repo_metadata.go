@@ -36,9 +36,10 @@ import (
 // pool's budget); GitLab repos cost a few REST calls each.
 //
 // Resumable via --after-repo-id (candidates page by repo_id keyset —
-// the v0.26.6 lesson; the summary line prints the last id processed).
-// Re-running from zero is safe: every write is the forge's current
-// truth, idempotent by construction.
+// the v0.26.6 lesson; the summary line's resume_hint, and the error of
+// an interrupted run, name the id to pass). Re-running from zero is
+// safe: every write is the forge's current truth, idempotent by
+// construction.
 
 func backfillRepoMetadataCmd(cfgPath *string) *cobra.Command {
 	var (
@@ -56,7 +57,8 @@ the same path the collector's Phase 0 uses. Primarily a launch
 accelerator for repos.forked_from (v0.27.78 fork capture) — the
 per-cycle forward path makes this command unnecessary in steady state.
 
-Resumable: on interruption, re-run with --after-repo-id <last logged id>.`,
+Resumable: on interruption, re-run with the --after-repo-id the run ends on
+(its last line and the summary's resume_hint name it).`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bootLog := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -140,6 +142,9 @@ func runBackfillRepoMetadata(ctx context.Context, store metadataRefreshStore, gh
 	var refusedOnce sync.Once
 	var lastID atomic.Int64
 	lastID.Store(afterRepoID)
+	// interrupted is the lowest repository an interrupt ended in flight (0:
+	// none). The resume hint starts below it (metadataResumeAfter).
+	var interrupted lowestRepoID
 
 	jobs := make(chan db.RepoMetadataBackfillTarget)
 	var wg sync.WaitGroup
@@ -161,6 +166,15 @@ func runBackfillRepoMetadata(ctx context.Context, store metadataRefreshStore, gh
 					client = glClient
 				}
 				info, err := client.FetchRepoInfo(ctx, t.Owner, t.Name)
+				if err != nil && ctx.Err() != nil {
+					// Interrupted with this repository's request in flight: not
+					// a failure of the repository. It is named, and noted so
+					// that the resume hint starts at or below it.
+					interrupted.note(t.RepoID)
+					logger.Info("metadata refresh interrupted — this repository was not refreshed", "repo_id", t.RepoID,
+						"owner", t.Owner, "repo", t.Name)
+					return
+				}
 				if err != nil {
 					if platform.ClassifyError(err) == platform.ClassSkip {
 						// 404/410/403 — renamed, deleted, private. The
@@ -178,6 +192,13 @@ func runBackfillRepoMetadata(ctx context.Context, store metadataRefreshStore, gh
 				forkedFrom := info.ForkedFrom()
 				if err := store.UpdateRepoMetadata(ctx, t.RepoID, info.Description, info.PrimaryLanguage,
 					info.Languages, info.Status == "Archived", forkedFrom, info.PlatformRepoID, info.CreatedAt, info.LastUpdated, info.Private); err != nil {
+					if ctx.Err() != nil {
+						// Interrupted during the write: as for the fetch above.
+						interrupted.note(t.RepoID)
+						logger.Info("metadata refresh interrupted — this repository was not refreshed", "repo_id", t.RepoID,
+							"owner", t.Owner, "repo", t.Name)
+						return
+					}
 					failed.Add(1)
 					logger.Warn("metadata refresh write failed", "repo_id", t.RepoID, "error", err)
 					continue
@@ -229,12 +250,48 @@ feed:
 	close(jobs)
 	wg.Wait()
 
+	resumeAfter := metadataResumeAfter(lastID.Load(), interrupted.lowest())
 	logger.Info("metadata refresh complete",
 		"dispatched", total, "processed", processed.Load(), "forks", forks.Load(),
 		"skipped", skipped.Load(), "skipped_gitlab_off_instance", skippedOffInstance.Load(), "failed", failed.Load(), "last_repo_id", lastID.Load(),
-		"resume_hint", fmt.Sprintf("--after-repo-id %d", lastID.Load()))
+		"resume_hint", fmt.Sprintf("--after-repo-id %d", resumeAfter))
 	if ctx.Err() != nil {
-		return fmt.Errorf("interrupted — resume with --after-repo-id %d", lastID.Load())
+		return fmt.Errorf("interrupted — resume with --after-repo-id %d", resumeAfter)
 	}
 	return nil
+}
+
+// metadataResumeAfter is the id to resume the sweep after. --after-repo-id
+// takes the repositories above it, so it is the last repository handed out,
+// or, when an interrupt ended repositories in flight, the id before the
+// lowest of them: with several workers a slow request can be far below the
+// last one handed out, and a hint above it would leave it out of the resumed
+// run. The repositories between the two that were already refreshed are
+// refreshed again, which every write allows.
+func metadataResumeAfter(lastHandedOut, lowestInFlight int64) int64 {
+	if lowestInFlight > 0 {
+		return lowestInFlight - 1
+	}
+	return lastHandedOut
+}
+
+// lowestRepoID keeps the lowest repository id noted, for workers that note
+// at the same time. Zero means none was noted: a repository id is positive.
+type lowestRepoID struct {
+	mu  sync.Mutex
+	low int64
+}
+
+func (l *lowestRepoID) note(id int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.low == 0 || id < l.low {
+		l.low = id
+	}
+}
+
+func (l *lowestRepoID) lowest() int64 {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.low
 }

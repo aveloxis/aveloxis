@@ -1127,12 +1127,8 @@ func TestXMLCommentsAreNotDeclarations(t *testing.T) {
 	assertDeps(t, "pom.xml versions", ParsePomXMLVersions(pom), []string{"g:live@1.0"})
 
 	csproj := "<Project>\n<PackageReference Include=\"Live\" Version=\"1.0\" />\n<!-- <PackageReference Include=\"Dead\" Version=\"9.9\" /> -->\n</Project>\n"
-	names, err := parseCsprojDeps(csproj)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertNames(t, "csproj inventory", names, []string{"Live"})
-	assertDeps(t, "csproj versions", parseCsprojVersions(csproj), []string{"Live@1.0"})
+	assertNames(t, "csproj inventory", dotnetProjectNames(csproj), []string{"Live"})
+	assertDeps(t, "csproj versions", dotnetProjectVersions(csproj), []string{"Live@1.0"})
 
 	cfg := "<packages>\n<package id=\"Live\" version=\"1.0\" />\n<!--\n<package id=\"Dead\" version=\"9.9\" />\n-->\n</packages>\n"
 	assertNames(t, "packages.config inventory", parseNuGetPackagesConfig(cfg), []string{"Live"})

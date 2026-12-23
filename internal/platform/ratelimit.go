@@ -98,8 +98,9 @@ type APIKey struct {
 	secondaryHits  int
 	// refusedUntil / graphQLRefusedUntil (2026-09-17): GitHub REFUSED this
 	// key for the bucket — 403 or 429 with X-RateLimit-Remaining: 0 and no
-	// Retry-After — until the refusal's own reset. Header updates cannot
-	// lift it; only time can. Distinct from Remaining/ResetAt because the
+	// Retry-After — until the refusal's own reset second has passed
+	// (refusalEnd). Header updates cannot lift it; only time can. Distinct
+	// from Remaining/ResetAt because the
 	// tracked window can disagree with the refusing one: on a production fleet the
 	// window guard filed a refusal whose reset was EARLIER than the
 	// tracked window as a stale response, the key kept a 4,310 balance,
@@ -1003,10 +1004,22 @@ func (kp *KeyPool) markSecondaryLimitedLocked(key *APIKey, retryAfter time.Durat
 // API has a separate 30 req/min limit — we must not let a search response's
 // low "remaining" value overwrite the core bucket's count, which would cause
 // the key pool to unnecessarily rotate keys.
-func (kp *KeyPool) UpdateFromResponse(key *APIKey, resp *http.Response) {
+//
+// It returns what the pool tracked for the answer's budget BEFORE the answer
+// changed anything (TrackedBudget), for the refusal log lines. Nothing in the
+// pool reads it.
+func (kp *KeyPool) UpdateFromResponse(key *APIKey, resp *http.Response) TrackedBudget {
 	kp.mu.Lock()
 	defer kp.mu.Unlock()
+	return kp.updateFromResponseLocked(key, resp, time.Now())
+}
 
+// updateFromResponseLocked is UpdateFromResponse at the instant now, which
+// every budget and refusal rule below is judged against. Production passes
+// time.Now(); a test passes its own clock, as it does to selectLocked and
+// refillLocked. The 401 bookkeeping keeps its own clock (authNow) and a
+// secondary-limit rest is timed from the real clock. Caller holds kp.mu.
+func (kp *KeyPool) updateFromResponseLocked(key *APIKey, resp *http.Response, now time.Time) TrackedBudget {
 	// A successful (2xx) response proves the token is valid, so clear any
 	// accumulated 401 strikes before the resource early-return below — this is
 	// what keeps a transient 401 here and there from ever reaching the
@@ -1046,28 +1059,33 @@ func (kp *KeyPool) UpdateFromResponse(key *APIKey, resp *http.Response) {
 	reset := firstHeader(resp, "X-RateLimit-Reset", "RateLimit-Reset")
 
 	refused := isPrimaryRefusal(resp)
+	// before is read ahead of the window guard and the refusal: both change
+	// what it reports.
+	var before TrackedBudget
 	switch resource {
 	case "", "core":
+		before = key.trackedBudget(ResourceCore)
 		if unifiedBudgetHeaders(resp) {
 			key.unifiedBudget = true
 		}
 		key.windowUnread = false                                // an answer ends the reading, with or without headers (see the field)
 		kp.noteResetAgreement("core", key.ResetAt, resp, reset) // before the guard moves the window
-		windowedBudgetUpdate(&key.Remaining, &key.ResetAt, remaining, reset, unifiedBudgetHeaders(resp), time.Now())
+		windowedBudgetUpdate(&key.Remaining, &key.ResetAt, remaining, reset, unifiedBudgetHeaders(resp), now)
 		if refused {
-			kp.markRefusedLocked(key, ResourceCore, reset, time.Now(), true)
+			kp.markRefusedLocked(key, ResourceCore, reset, now, true)
 		}
 	case "graphql":
+		before = key.trackedBudget(ResourceGraphQL)
 		kp.noteResetAgreement("graphql", key.GraphQLResetAt, resp, reset)
-		windowedBudgetUpdate(&key.GraphQLRemaining, &key.GraphQLResetAt, remaining, reset, false, time.Now())
+		windowedBudgetUpdate(&key.GraphQLRemaining, &key.GraphQLResetAt, remaining, reset, false, now)
 		if refused {
-			kp.markRefusedLocked(key, ResourceGraphQL, reset, time.Now(), true)
+			kp.markRefusedLocked(key, ResourceGraphQL, reset, now, true)
 		}
 	case "search":
 		// No balance is tracked (tracksBudget), but a refusal benches the
 		// key for search so the request rotates.
 		if refused {
-			kp.markRefusedLocked(key, ResourceSearch, reset, time.Now(), true)
+			kp.markRefusedLocked(key, ResourceSearch, reset, now, true)
 		}
 	default:
 		// Other resources (code_search, dependency_sbom, …) are untracked,
@@ -1107,6 +1125,7 @@ func (kp *KeyPool) UpdateFromResponse(key *APIKey, resp *http.Response) {
 	if resp.StatusCode == http.StatusUnauthorized {
 		kp.recordAuthFailureLocked(key)
 	}
+	return before
 }
 
 // isPrimaryRefusal is the ONE spelling (SR-17) of a primary rate-limit
@@ -1123,27 +1142,49 @@ func isPrimaryRefusal(resp *http.Response) bool {
 		firstHeader(resp, "X-RateLimit-Remaining", "RateLimit-Remaining") == "0"
 }
 
-// futureReset parses a reset header and reports it when it is a future
-// instant; absent, unparseable and already-past resets are all "unknown".
-func futureReset(reset string, now time.Time) (time.Time, bool) {
+// resetHeaderUnit is the resolution of a rate-limit reset header: one whole
+// epoch second.
+const resetHeaderUnit = time.Second
+
+// refusalEnd is the one spelling of when a refusal that names reset stops
+// standing: the first instant after the reset second, reported only while
+// the reset is still ahead of now. An absent or unparseable reset gives no
+// end, and neither does one whose second has begun or passed: the callers
+// then fall back to the probe window or a backoff, which bound how often a
+// key in an unknown state is asked.
+//
+// The header names a whole second and the forge refuses the exhausted
+// window through that second, so time.Unix(reset, 0), the start of it, is
+// one unit early. Measured on a production fleet over 20 hours: 152 of 663
+// primary refusals were answered in the second their own reset named, at
+// every tenth of it, the latest 0.03 s after it ended; 141 of them were on a
+// key benched until exactly that reset and leased again within a second of
+// the bench lifting. None of 511 benches was followed by such a refusal once
+// the second had passed. A key asked inside the second costs a refused
+// request, and that refusal names a reset no longer ahead, so the key then
+// sat out the probe window while holding a new, full budget.
+func refusalEnd(reset string, now time.Time) (time.Time, bool) {
 	epoch, err := strconv.ParseInt(reset, 10, 64)
 	if err != nil {
 		return time.Time{}, false
 	}
-	t := time.Unix(epoch, 0)
-	return t, t.After(now)
+	start := time.Unix(epoch, 0)
+	if !start.After(now) {
+		return time.Time{}, false
+	}
+	return start.Add(resetHeaderUnit), true
 }
 
-// markRefusedLocked benches key for res until the refusal's reset — the
-// reset header when it is a future instant, otherwise the probe window. It
-// never shortens a standing refusal. Deliberately NOT window-guarded: the
-// refusal is GitHub's answer for THIS key now, whatever window the pool is
-// tracking. count adds the response to the lifetime refusal count; the one
-// caller that re-marks a response UpdateFromResponse already counted (the
-// GraphQL belt) passes false, so one response is one refusal. Caller holds
-// kp.mu.
+// markRefusedLocked benches key for res until the refusal ends: the first
+// instant after the reset second when the reset is still ahead (refusalEnd),
+// otherwise the probe window. It never shortens a standing refusal.
+// Deliberately NOT window-guarded: the refusal is GitHub's answer for THIS
+// key now, whatever window the pool is tracking. count adds the response to
+// the lifetime refusal count; the one caller that re-marks a response
+// UpdateFromResponse already counted (the GraphQL belt) passes false, so one
+// response is one refusal. Caller holds kp.mu.
 func (kp *KeyPool) markRefusedLocked(key *APIKey, res Resource, reset string, now time.Time, count bool) {
-	until, ok := futureReset(reset, now)
+	until, ok := refusalEnd(reset, now)
 	if !ok {
 		until = now.Add(graphQLDepletedProbe)
 	}
@@ -1299,8 +1340,9 @@ func (kp *KeyPool) UnifiedBudgetInflightPerKey() int {
 // the checkout bucket: graphql on GitHub, core on GitLab, whose GraphQL
 // shares the unified budget (Copilot round 2 on PR #193, suppressed #2).
 //
-// The refusal is the bench: it ends at the response's reset when that is a
-// future instant, otherwise after the probe window. Before review round 1 on
+// The refusal is the bench: it ends after the response's reset second when
+// that reset is still ahead (refusalEnd), otherwise after the probe window.
+// Before review round 1 on
 // v0.29.55 the belt benched until the key's TRACKED window and zeroed the
 // balance, so a +3 m refusal on a key tracked on a +55 m window sat out 55
 // minutes (round 2 closed the same hole for a past or unparseable reset).
@@ -1316,9 +1358,9 @@ func (kp *KeyPool) MarkBudgetExhausted(key *APIKey, res Resource, resp *http.Res
 	defer kp.mu.Unlock()
 	now := time.Now()
 	count := !isPrimaryRefusal(resp)
-	// The refusal is the bench: until the response's reset when it is a
-	// future instant, otherwise (absent, past, unparseable) the probe
-	// window — markRefusedLocked decides.
+	// The refusal is the bench: until the response's reset second has
+	// passed when that reset is still ahead, otherwise (absent, begun or
+	// past, unparseable) the probe window — markRefusedLocked decides.
 	kp.markRefusedLocked(key, res, firstHeader(resp, "X-RateLimit-Reset", "RateLimit-Reset"), now, count)
 	// The balance is zeroed only when the pool tracks no future window for
 	// the bucket, and then with the refusal's end as its reset, so the zero

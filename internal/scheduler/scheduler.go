@@ -158,6 +158,12 @@ type Scheduler struct {
 	// count drops below the ShouldStartMatviewRebuild threshold — see
 	// matview_gate.go for the design rationale.
 	matviewPending atomic.Bool
+	// matviewLastRebuild is when this process last ended a rebuild attempt,
+	// in Unix nanoseconds; zero when it has ended none. The rebuild
+	// goroutine writes it and the run loop reads it at its hourly check, so
+	// it is atomic. An attempt that failed or panicked counts as one: see
+	// matviewRebuildOwed.
+	matviewLastRebuild atomic.Int64
 
 	// dbHealthy gates new collection on database availability. The
 	// runDBHealthMonitor goroutine probes the DB and flips this; fillWorkerSlots
@@ -605,11 +611,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 		// Track the worker's DB bookkeeping, not its return: Run also
 		// removes clone dirs (minutes on a spinning disk) which need no
 		// pool (pass 39).
-		s.background.Add(1)
-		safego.Go(s.logger, "scancode-bookkeeping-wait", func() {
-			defer s.background.Done()
-			<-scancodeWorker.BookkeepingDone()
-		})
+		s.goTracked("scancode-bookkeeping-wait", func() { <-scancodeWorker.BookkeepingDone() })
 	}
 
 	// v0.24.0 — DistributionWorker goroutine. Off by default; only
@@ -638,7 +640,6 @@ func (s *Scheduler) Run(ctx context.Context) {
 	// Collection is suspended during the rebuild.
 	matviewCheckTicker := time.NewTicker(1 * time.Hour)
 	defer matviewCheckTicker.Stop()
-	var lastMatviewRebuild time.Time
 
 	// Staging table cleanup: delete processed rows older than 7 days
 	// so the table doesn't accumulate bloat indefinitely. v0.18.15
@@ -985,14 +986,12 @@ func (s *Scheduler) Run(ctx context.Context) {
 			s.slots.log(s.logger) // worklist item 77: the slot ages, the facade's heartbeat
 
 		case <-matviewCheckTicker.C:
-			now := time.Now()
-			rebuildDay := s.cfg.Collection.MatviewRebuildWeekday()
 			// Mark the rebuild as owed; the poll loop starts it once the
 			// worker pool has naturally drained below the threshold. This
 			// replaces the previous inline call that drained the semaphore
 			// and blocked the main goroutine until every in-flight job
 			// finished (see matview_gate.go for the incident history).
-			if rebuildDay >= 0 && int(now.Weekday()) == rebuildDay && now.Sub(lastMatviewRebuild) > 20*time.Hour {
+			if s.matviewRebuildOwed(time.Now()) {
 				if s.matviewPending.CompareAndSwap(false, true) {
 					s.logger.Info("matview rebuild queued — will start once active workers drop below threshold",
 						"threshold_active_workers", s.cfg.Workers/3, "total_workers", s.cfg.Workers)
@@ -1027,7 +1026,7 @@ func (s *Scheduler) Run(ctx context.Context) {
 
 		case <-pollTicker.C:
 			s.fillWorkerSlots(ctx, sem)
-			s.maybeStartMatviewRebuild(ctx, sem, &lastMatviewRebuild)
+			s.maybeStartMatviewRebuild(ctx, sem)
 			s.maybeScanNewOrgs(ctx)
 		}
 	}
@@ -1522,9 +1521,19 @@ func (s *Scheduler) fillWorkerSlots(ctx context.Context, sem chan struct{}) {
 			}
 			claimed++
 			go func() {
-				defer safego.Recover(s.logger, "collection-job")
+				// The slot is deferred first, so it is freed last: the
+				// shutdown arm waits for the slots, then releases the
+				// locks, closes the pool and returns. A job that panicked
+				// has written its line by the time its slot is free, so a
+				// process that exits after the drain has the line.
 				defer func() { <-sem }()
-				s.runJob(ctx, job)
+				// A job that panics ran none of its failure path. What
+				// that path does for the next run is done here, before
+				// the slot is free: see jobPanicCleanup.
+				inHand := &jobPanicCleanup{}
+				jobLog := s.logger.With("repo_id", job.RepoID)
+				defer safego.RecoverWith(jobLog, "collection-job", func(any) { inHand.run() })
+				s.runJob(withJobPanicCleanup(ctx, inHand), job)
 			}()
 		default:
 			// All worker slots busy.
@@ -1533,6 +1542,50 @@ func (s *Scheduler) fillWorkerSlots(ctx context.Context, sem chan struct{}) {
 			}
 			return
 		}
+	}
+}
+
+// jobPanicCleanup is what a collection job has in hand that its panic must
+// not leave behind. runJob fills it in as the job goes. The goroutine that
+// runs the job uses it only when the job panicked, before it frees the
+// job's slot.
+//
+// A job that fails forgets its repository's cached listing ETags before it
+// is completed, so that the retry reads the listing pages again (runJob). A
+// job that panics has stored nothing of what it staged and has not moved
+// last_collected, so its retry lists the same window. With the ETags kept,
+// the same process is answered 304 for that listing: the retry sees nothing
+// new, succeeds, and moves last_collected past rows that were never
+// stored. So a panic forgets them too, through the hook the failed job
+// uses.
+//
+// Nothing else of the failure path runs after a panic. The job is not
+// completed: its queue row stays claimed until the stale-lock recovery
+// returns it to the queue, and last_collected does not move.
+type jobPanicCleanup struct {
+	forgetETags func() // nil until the job has its forge client
+}
+
+// run does what the job's panic left undone.
+func (c *jobPanicCleanup) run() {
+	if c.forgetETags != nil {
+		c.forgetETags()
+	}
+}
+
+type jobPanicCleanupKey struct{}
+
+// withJobPanicCleanup hands runJob the record to fill in.
+func withJobPanicCleanup(ctx context.Context, c *jobPanicCleanup) context.Context {
+	return context.WithValue(ctx, jobPanicCleanupKey{}, c)
+}
+
+// noteETagsToForget records the job's ETag hook for the case that the job
+// panics. A job that was handed no record (a test that calls runJob
+// itself) notes nothing.
+func noteETagsToForget(ctx context.Context, forget func()) {
+	if c, ok := ctx.Value(jobPanicCleanupKey{}).(*jobPanicCleanup); ok {
+		c.forgetETags = forget
 	}
 }
 
@@ -1643,7 +1696,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 		return
 	}
 
-	// The host guard (summary/77 §1 item 1; 0.31.0's decision of
+	// The host guard (summary/77 §1 item 1; the forge-instances release's decision of
 	// 2026-09-14): a GitLab repository whose host is not the configured
 	// GitLab instance is another server's, and its users' numbers must not
 	// be read as the configured server's (SR-6). Its git-only phases run;
@@ -1690,7 +1743,7 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 	// is asked again of the URL prelim left (a pure check; nil when nothing
 	// moved), and its refusal is the one above: no API phase, the git-only
 	// phases, not successful, force_full_collect, never gone (prelim has
-	// run; a 404 would have skipped the job before here). 0.31.0 chooses its
+	// run; a 404 would have skipped the job before here). The forge-instances release chooses its
 	// client after prelim (clientForRepo) for the same reason.
 	if hostErr == nil {
 		if hostErr = s.gitLabHostCheck(repo); hostErr != nil {
@@ -1738,6 +1791,8 @@ func (s *Scheduler) runJob(ctx context.Context, job *db.QueueJob) {
 						"repo_id", job.RepoID, "owner", repo.Owner, "repo", repo.Name, "etags", n)
 				}
 			}
+			// A job that panics from here on forgets them as well.
+			noteETagsToForget(ctx, forgetRepoETags)
 		}
 		s.slots.setPhase(job.RepoID, "api collection")
 		since := s.determineSince(job)
@@ -2051,10 +2106,18 @@ func (s *Scheduler) failJob(ctx context.Context, repoID int64, errMsg string) {
 
 // goTracked runs fn like safego.Go and registers it on s.background so
 // the shutdown arm can wait for it (pass 38).
+//
+// A panic in fn is logged before the goroutine leaves s.background: the
+// shutdown arm's wait cannot end, and the process cannot exit, ahead of the
+// line. safego.Go's own recover runs after every defer of the function it
+// is handed, Done included, so fn's panic is recovered here by a recover
+// deferred after Done, which runs before it. Go's recover is left with a
+// panic in Done itself.
 func (s *Scheduler) goTracked(name string, fn func()) {
 	s.background.Add(1)
 	safego.Go(s.logger, name, func() {
 		defer s.background.Done()
+		defer safego.Recover(s.logger, name)
 		fn()
 	})
 }
@@ -2320,15 +2383,22 @@ func (s *Scheduler) analysisPhases() *collector.AnalysisPhases {
 // rather than a failure, for the phase line's skip_reason: "" when the phase
 // ran (or failed). v0.29.10: collector.ErrScorecardNoToken — no usable GitHub
 // token and no clone — is "no_usable_token". 0.30.4:
-// collector.ErrScorecardRemoteSetKept — the remote attempt failed and the
-// local fallback was not run over a stored remote set — is
-// "remote_set_kept".
+// collector.ErrScorecardRemoteSetKept — a local run was due and was not made
+// over a stored remote set, on whichever arm turned to local mode (after a
+// failed remote attempt, with no token lent, on a base URL that is not public
+// GitHub, on a local-only platform) — is "remote_set_kept".
+// collector.ErrScorecardBackoff — the repository's last scorecard runs ended
+// at the time limit and its wait has not passed, so the phase started
+// nothing this cycle — is "backoff"; the phase line then also carries
+// failed_attempts and next_attempt_at.
 func scorecardSkipReason(err error) string {
 	switch {
 	case errors.Is(err, collector.ErrScorecardNoToken):
 		return "no_usable_token"
 	case errors.Is(err, collector.ErrScorecardRemoteSetKept):
 		return "remote_set_kept"
+	case errors.Is(err, collector.ErrScorecardBackoff):
+		return "backoff"
 	}
 	return ""
 }
@@ -2354,6 +2424,17 @@ func scorecardSkipReason(err error) string {
 // ACCOUNTED (KeyPool.LendTokens) and the subprocess count is bounded
 // by scorecardSem — the two things a subprocess cannot do for itself.
 //
+// The wait after timed-out runs: before anything else the phase asks
+// collector.CheckScorecardBackoff whether the repository's last scorecard
+// runs ended at the time limit and its wait has not passed. If so the phase
+// starts nothing this cycle: no slot, no loan, no subprocess, and one INFO
+// phase line with skip_reason=backoff (no WARN: a waiting repository is the
+// steady state; the WARN was logged when the run was counted). This is the
+// scheduler's only path to collector.RunScorecard, so no collection cycle
+// runs scorecard around the wait. The wait's unit is the collection cycle
+// (collection.days_until_recollect), on every platform alike. RunScorecard
+// itself keeps the count.
+//
 // The retained temp clone is cleaned up after scorecard finishes,
 // regardless of outcome.
 func (s *Scheduler) runScorecardPhase(ctx context.Context, repoID int64, repo *model.Repo, analysisClonePath string) {
@@ -2372,14 +2453,59 @@ func (s *Scheduler) runScorecardPhase(ctx context.Context, repoID int64, repo *m
 		}
 	}()
 
+	phaseStart := time.Now()
+
+	// phaseLine is the one "scorecard phase complete" line, for a phase
+	// that ran and for one that was skipped inside its wait.
+	//
+	// PHASE cost, as opposed to the per-attempt cost the collector
+	// logs. This is the number that answers "how long did scorecard
+	// hold this collection worker's slot" — remote attempt plus local
+	// fallback plus persistence — and it is what makes the cost
+	// checkable per repo instead of by inference.
+	phaseLine := func(scResult *collector.ScorecardResult, scErr error, slotWait time.Duration) {
+		mode, apiCalls, written := "none", int64(0), false
+		if scResult != nil {
+			mode, apiCalls, written = scResult.Mode, scResult.APICalls, !scResult.Discarded
+		}
+		attrs := []any{
+			"repo_id", repoID,
+			"ok", scErr == nil,
+			"mode", mode,
+			"written", written,
+			"skip_reason", scorecardSkipReason(scErr),
+			"api_calls_used", apiCalls,
+			"api_calls_basis", collector.ScorecardAPICallsBasis,
+			"phase_duration", time.Since(phaseStart), // includes slot_wait
+			"slot_wait", slotWait,
+		}
+		var backoff *collector.ScorecardBackoffError
+		if errors.As(scErr, &backoff) {
+			attrs = append(attrs, "failed_attempts", backoff.FailedAttempts, "next_attempt_at", backoff.NextAttemptAt.UTC())
+		}
+		s.logger.Info("scorecard phase complete", attrs...)
+	}
+
+	// The wait after timed-out runs, asked before the slot and the loan: a
+	// repository inside it must not queue for a subprocess slot (a phase
+	// has waited minutes for one) or hold tokens. A count that cannot be
+	// read is logged by the check, and the phase runs.
+	cycle := s.cfg.Collection.RecollectAfterDuration()
+	if waitErr := collector.CheckScorecardBackoff(ctx, s.store, repoID, cycle, s.logger); waitErr != nil {
+		if !errors.Is(waitErr, collector.ErrScorecardBackoff) {
+			return // the job is stopping: nothing started, nothing to report
+		}
+		phaseLine(nil, waitErr, 0)
+		return
+	}
+
 	// Subprocess ceiling (2026-09-12): wait for a slot BEFORE borrowing
 	// tokens, so tokens are never held by a phase that is only queued.
 	// The wait is inline in the job by design — a finished cycle is
-	// fully finished — and is INCLUDED in phase_duration below (the
-	// phase holds the worker while queued; PR #203 review) and reported
+	// fully finished — and is INCLUDED in phase_duration (the
+	// phase holds the worker while queued) and reported
 	// on its own as slot_wait.
-	phaseStart := time.Now()
-	semWait := phaseStart
+	semWait := time.Now()
 	select {
 	case s.scorecardSem <- struct{}{}:
 	case <-ctx.Done():
@@ -2425,42 +2551,21 @@ func (s *Scheduler) runScorecardPhase(ctx context.Context, repoID int64, repo *m
 		GithubToken:     token,
 		InstrumentToken: instrumentToken,
 		APIBaseURL:      s.ghAPIBase,
+		CollectionCycle: cycle,
 	}, s.logger)
 	if errors.Is(scErr, context.Canceled) {
 		return // shutdown, not a failure
 	}
 
-	// PHASE cost, as opposed to the per-attempt cost the collector
-	// logs. This is the number that answers "how long did scorecard
-	// hold this collection worker's slot" — remote attempt plus local
-	// fallback plus persistence — and it is what makes the 18%-of-
-	// capacity claim checkable per repo instead of by inference.
-	//
-	// The result was discarded before this (`_, scErr :=`), so mode
-	// and measured API spend never left the collector package even
-	// though ScorecardResult has carried them since v0.27.5.
-	mode, apiCalls, written := "none", int64(0), false
-	if scResult != nil {
-		mode, apiCalls, written = scResult.Mode, scResult.APICalls, !scResult.Discarded
-	}
-	s.logger.Info("scorecard phase complete",
-		"repo_id", repoID,
-		"ok", scErr == nil,
-		"mode", mode,
-		"written", written,
-		"skip_reason", scorecardSkipReason(scErr),
-		"api_calls_used", apiCalls,
-		"api_calls_basis", collector.ScorecardAPICallsBasis,
-		"phase_duration", time.Since(phaseStart), // includes slot_wait
-		"slot_wait", slotWait)
+	phaseLine(scResult, scErr, slotWait)
 
 	switch {
 	case errors.Is(scErr, collector.ErrScorecardNoToken):
 		// RunScorecard already logged the WARN naming the cause; the
 		// repository is retried on its next cycle.
 	case errors.Is(scErr, collector.ErrScorecardRemoteSetKept):
-		// Likewise (0.30.4): the remote failure and the kept set are in
-		// RunScorecard's WARN.
+		// Likewise (0.30.4): what led to local mode and the kept set are
+		// in RunScorecard's WARN.
 	case scErr != nil:
 		s.logger.Warn("scorecard failed", "repo_id", repoID, "error", scErr)
 	}
@@ -3048,7 +3153,11 @@ func (s *Scheduler) refreshGitLabGroup(ctx context.Context, g db.OrgGroup) int {
 // concurrently with any remaining in-flight collections — REFRESH
 // MATERIALIZED VIEW CONCURRENTLY doesn't block reads, and
 // MatviewRebuildActive prevents fillWorkerSlots from claiming new jobs.
-func (s *Scheduler) maybeStartMatviewRebuild(ctx context.Context, sem chan struct{}, lastRebuild *time.Time) {
+//
+// Every attempt records when it ended (matviewLastRebuild), whether it
+// completed, failed or panicked, so that the hourly check does not queue
+// another on the same rebuild day.
+func (s *Scheduler) maybeStartMatviewRebuild(ctx context.Context, sem chan struct{}) {
 	if !s.matviewPending.Load() {
 		return
 	}
@@ -3065,12 +3174,129 @@ func (s *Scheduler) maybeStartMatviewRebuild(ctx context.Context, sem chan struc
 		return
 	}
 	go func() {
-		defer safego.Recover(s.logger, "matview-rebuild")
+		// The two flags are deferred first, so they clear last: a rebuild
+		// that panicked has written its line before collection claims
+		// resume and before another rebuild can be queued.
 		defer MatviewRebuildActive.Store(false)
 		defer s.matviewPending.Store(false)
+		defer safego.RecoverWith(s.logger, "matview-rebuild", func(any) {
+			// A rebuild that panicked is this rebuild day's attempt, as
+			// one that failed is: rebuildMatviews logs a failure and
+			// returns, and its time is recorded below. Left unrecorded,
+			// the panic cleared the pending flag and the hourly check
+			// queued the rebuild again, every hour of the rebuild day.
+			ended := time.Now()
+			s.matviewLastRebuild.Store(ended.UnixNano())
+			// The first moment the hourly check owes a rebuild again, asked
+			// of the rule the check uses (matviewNotOwedBefore), so the line
+			// cannot say another thing than the check does.
+			retry := "never: rebuilds are disabled"
+			if notBefore, ok := s.matviewNotOwedBefore(ended); ok {
+				retry = notBefore.Format(time.RFC3339)
+			}
+			s.logger.Error("weekly matview rebuild panicked — recorded as the attempt of the day it ended on, as a rebuild that fails is; the hourly check queues the next one at its first check from retry_not_before on",
+				"retry_not_before", retry)
+		})
 		s.rebuildMatviews(ctx)
-		*lastRebuild = time.Now()
+		s.matviewLastRebuild.Store(time.Now().UnixNano())
 	}()
+}
+
+// matviewRebuildSpacing is how long after the end of a rebuild attempt the
+// hourly check leaves the next one unqueued, whatever day the attempt ended
+// on. It is a floor, not the whole rule: matviewRebuildOwed also allows a
+// rebuild day one attempt only.
+const matviewRebuildSpacing = 20 * time.Hour
+
+// lastMatviewRebuild is when this process last ended a rebuild attempt; the
+// zero time when it has ended none.
+func (s *Scheduler) lastMatviewRebuild() time.Time {
+	ns := s.matviewLastRebuild.Load()
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns)
+}
+
+// matviewRebuildOwed is the run loop's hourly check. The setting
+// collection.matview_rebuild_day names one day of the week, and means one
+// rebuild a week, on that day. A rebuild is owed at now when all three hold:
+//
+//   - now falls on the configured rebuild day. A deployment with rebuilds
+//     disabled has no rebuild day (the setting reads as -1, which is no
+//     day of the week) and owes none.
+//   - No attempt has ended on the calendar day of now. An attempt belongs
+//     to the day it ended on, whatever hour it ended and whenever it
+//     started, so a rebuild day gets at most one. The spacing below did
+//     not say that by itself: an attempt that ended before 04:00 was
+//     followed by a second one late the same day.
+//   - The last attempt ended more than matviewRebuildSpacing ago. This is
+//     what keeps an attempt that ended late on the day before the rebuild
+//     day from being followed within hours.
+//
+// An attempt is a rebuild that completed, failed or panicked. The day is
+// read in the location of now, as its weekday is: the run loop asks with
+// time.Now(), so both are the process's local time, not UTC.
+func (s *Scheduler) matviewRebuildOwed(now time.Time) bool {
+	return s.matviewOwedAt(s.lastMatviewRebuild(), now)
+}
+
+// matviewOwedAt is the rule of matviewRebuildOwed, with the end of the last
+// attempt given (the zero time when there was none): whether a rebuild is
+// owed at now.
+func (s *Scheduler) matviewOwedAt(last, now time.Time) bool {
+	if int(now.Weekday()) != s.cfg.Collection.MatviewRebuildWeekday() {
+		return false
+	}
+	last = last.In(now.Location())
+	lastYear, lastMonth, lastDay := last.Date()
+	year, month, day := now.Date()
+	endedToday := lastYear == year && lastMonth == month && lastDay == day
+	return !endedToday && now.Sub(last) > matviewRebuildSpacing
+}
+
+// matviewNotOwedBefore returns the first moment at which the hourly check
+// owes a rebuild after an attempt that ended at ended, in the location of
+// ended. It reports false when rebuilds are disabled: none is ever owed.
+//
+// It asks the rule (matviewOwedAt) and holds none of its own. After a given
+// attempt the rule turns from "not owed" to "owed" at two kinds of moment
+// only: the end of the spacing, and the start of a day. The spacing is under
+// a day, so the answer is the end of the spacing when that falls on a
+// rebuild day other than the attempt's own day, and otherwise the start of
+// the first rebuild day after the attempt's own day, which is at most seven
+// days later. Those eight moments are asked. At most one of them is owed,
+// and it is the answer. (A spacing of a day or more would need more day
+// starts; the test that walks the check minute by minute would fail.)
+func (s *Scheduler) matviewNotOwedBefore(ended time.Time) (time.Time, bool) {
+	moments := []time.Time{ended.Add(matviewRebuildSpacing + time.Nanosecond)}
+	for day, i := ended, 0; i < 7; i++ { // the day starts of a week
+		day = startOfNextDay(day)
+		moments = append(moments, day)
+	}
+	for _, at := range moments {
+		if s.matviewOwedAt(ended, at) {
+			return at, true
+		}
+	}
+	return time.Time{}, false
+}
+
+// startOfNextDay is the first moment of the calendar day after the day of
+// t, in the location of t.
+func startOfNextDay(t time.Time) time.Time {
+	year, month, day := t.Date()
+	next := time.Date(year, month, day+1, 0, 0, 0, 0, t.Location())
+	// Where the clocks skip midnight on that day there is no 00:00, and
+	// time.Date may answer with a moment of the day before. The day then
+	// starts at the first minute that is on it.
+	for range 24 * 60 {
+		if y, m, d := next.Date(); y != year || m != month || d != day {
+			break
+		}
+		next = next.Add(time.Minute)
+	}
+	return next
 }
 
 // rebuildMatviews refreshes the materialized views and the dm_ aggregate
@@ -3372,7 +3598,7 @@ func (s *Scheduler) refreshUserOrgs(ctx context.Context, onlyNeverScanned bool) 
 
 		// The listing and the ingest run together: what the forge lists is
 		// recorded as it arrives (the one lister per forge, the one ingest —
-		// stage 1 of summary/59). The error contract is v0.31's: a
+		// stage 1 of summary/59). The error contract is the forge-instances release's: a
 		// cancellation stamps nothing; a pool emptied mid-listing
 		// (ErrNoKeys) leaves the rows unstamped so they retry when keys exist
 		// (N8; the demand probe skips while the pool is empty, so this cannot

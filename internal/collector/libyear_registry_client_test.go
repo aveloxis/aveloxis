@@ -678,3 +678,20 @@ func TestRegistryRetryAfterRefusesOverflowingDeltaSeconds(t *testing.T) {
 		}
 	}
 }
+
+// A registry answer that is not a 2xx is named by the URL asked, with any
+// userinfo blanked. An "@" that is not userinfo stays: the Go proxy asks
+// /@latest and /@v/, and an npm scope starts with one.
+func TestRegistryStatusErrorNamesTheURLAsked(t *testing.T) {
+	for _, c := range []struct{ url, want string }{
+		{"https://proxy.golang.org/github.com/spf13/cobra/@latest", "registry https://proxy.golang.org/github.com/spf13/cobra/@latest: HTTP 404"},
+		{"https://proxy.golang.org/github.com/spf13/cobra/@v/v1.8.0.info", "registry https://proxy.golang.org/github.com/spf13/cobra/@v/v1.8.0.info: HTTP 404"},
+		{"https://registry.npmjs.org/@babel%2Fcore", "registry https://registry.npmjs.org/@babel%2Fcore: HTTP 404"},
+		{"https://repo1.maven.org/maven2/org/x/lib/maven-metadata.xml", "registry https://repo1.maven.org/maven2/org/x/lib/maven-metadata.xml: HTTP 404"},
+		{"https://deploy:s3cret@nexus.example/repository/maven-public/org/x/lib/maven-metadata.xml", "registry https://***@nexus.example/repository/maven-public/org/x/lib/maven-metadata.xml: HTTP 404"},
+	} {
+		if got := (&registryStatusError{url: c.url, status: http.StatusNotFound}).Error(); got != c.want {
+			t.Errorf("the status error for %s reads\n %q\nwant\n %q", c.url, got, c.want)
+		}
+	}
+}

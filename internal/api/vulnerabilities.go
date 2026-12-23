@@ -366,9 +366,12 @@ func vulnJSONOf(v *model.VulnerabilityRow) vulnJSON {
 func vulnCounts(rows []*model.VulnerabilityRow) map[string]int {
 	c := map[string]int{"current": 0, "resolved": 0, "critical": 0, "direct": 0, "transitive": 0,
 		"dev": 0, "runtime": 0, "self": 0, "unknown_version": 0, "unknown_version_critical": 0}
-	// "resolved" is every closed finding; its parts say which are fixes
-	// (resolved_unlabelled) and which closed for a reason that is not one.
-	// The parts always sum to it.
+	// "resolved" is every closed finding. Its parts say which closed for a
+	// reason that is not a fix (resolved_<reason>), and which closed with
+	// no reason (resolved_unlabelled). A closure with no reason is most
+	// often a fix or a removed dependency. It is also every closure made
+	// before its cause had a reason, since nothing is filled in afterwards.
+	// The parts always sum to "resolved".
 	c[vulnclass.ResolvedUnlabelledKey], c[vulnclass.ResolvedOtherReasonKey] = 0, 0
 	for _, reason := range vulnclass.ClosedReasons {
 		c[vulnclass.ResolvedCountKey(reason)] = 0

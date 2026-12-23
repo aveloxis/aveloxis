@@ -51,6 +51,42 @@ func TestJSONCFencesStripWithTheSharedGoStripper(t *testing.T) {
 	}
 }
 
+// jsoncExampleDefect says what is wrong with a jsonc example, or "" when it
+// parses. Two checks, because the stripper removes an unclosed "/*" comment
+// together with everything after it: what is left can be valid JSON while the
+// example a reader copies is not. So a known last line is added before
+// stripping, and it must still be there after: it is gone only when a comment
+// (or a string) that the example opened was never closed.
+func jsoncExampleDefect(src string) string {
+	if !json.Valid([]byte(srctest.StripGoComments(src))) {
+		return "does not parse once its comments are removed — no bare \"...\" placeholders or trailing commas; write a partial block inside its object with a comment for what is left out"
+	}
+	const last = `"the example's last line"`
+	if !strings.HasSuffix(strings.TrimSpace(srctest.StripGoComments(src+"\n"+last)), last) {
+		return "opens a /* comment that it does not close: everything after it is not part of the example a parser reads — close the comment"
+	}
+	return ""
+}
+
+// The planted inputs for the unclosed comment: without the second check each
+// of the first three passes, since the text before the comment is valid JSON.
+func TestAJSONCExampleWithAnUnclosedCommentIsADefect(t *testing.T) {
+	for in, wantDefect := range map[string]bool{
+		"{\"a\": 1} /* never closed":                     true,
+		"{\"a\": 1}\n/* never closed\n{\"b\": 2}":        true,
+		"{\n  \"a\": 1\n}\n/*":                           true,
+		"{\"a\": 1} /* closed */":                        false,
+		"{\"a\": \"/* inside a string\"}":                false,
+		"{\"a\": 1} // a line comment with /* in it":     false,
+		"{\n  /* one */ \"a\": 1 /* two */\n}":           false,
+		"{\"a\": 1} /* closed */ /* and one that is not": true,
+	} {
+		if got := jsoncExampleDefect(in) != ""; got != wantDefect {
+			t.Errorf("%q: defect = %v (%q), want %v", in, got, jsoncExampleDefect(in), wantDefect)
+		}
+	}
+}
+
 // Every json and jsonc fence of README.md and docs/ parses.
 func TestDocsJSONFencesParse(t *testing.T) {
 	root, files := docsMarkdownFiles(t)
@@ -77,8 +113,8 @@ func TestDocsJSONFencesParse(t *testing.T) {
 						}
 					case "jsonc":
 						read++
-						if !json.Valid([]byte(srctest.StripGoComments(src))) {
-							t.Errorf("%s:%d: this jsonc example does not parse once its comments are removed — no bare \"...\" placeholders or trailing commas; write a partial block inside its object with a comment for what is left out", rel, start)
+						if why := jsoncExampleDefect(src); why != "" {
+							t.Errorf("%s:%d: this jsonc example %s", rel, start, why)
 						}
 					}
 					marker = ""

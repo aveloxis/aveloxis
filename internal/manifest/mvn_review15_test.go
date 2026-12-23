@@ -256,14 +256,16 @@ func TestTheMachinesActivatorsThatAreDecided(t *testing.T) {
 			t.Errorf("<jdk>%s</jdk>: %v, want %v", v, got, want)
 		}
 	}
-	for family, want := range map[string]mvnTri{"zzz": mvnOff, "ZZZ": mvnOff, "!zzz": mvnOn, "unix": mvnUnknown, "Windows": mvnUnknown, "!mac": mvnUnknown} {
+	// No <os><family> is decided (TestNoOSFamilyIsDecided says why a text
+	// outside Maven's eleven names is the machine's too).
+	for family, want := range map[string]mvnTri{"zzz": mvnUnknown, "ZZZ": mvnUnknown, "!zzz": mvnUnknown, "unix": mvnUnknown, "Windows": mvnUnknown, "!mac": mvnUnknown} {
 		a := pomActivation{machine: true, osFamily: family}
 		if got := a.machineTruth(); got != want {
 			t.Errorf("<os><family>%s</family>: %v, want %v", family, got, want)
 		}
 	}
-	if (pomActivation{machine: true, osFamily: "zzz", osOther: true}).machineTruth() != mvnOff {
-		t.Error("an unknown family beside a name: the family does not hold, so the activator does not")
+	if (pomActivation{machine: true, osFamily: "zzz", osOther: true}).machineTruth() != mvnUnknown {
+		t.Error("a family beside a name: neither is decided")
 	}
 	if (pomActivation{machine: true}).machineTruth() != mvnUnknown {
 		t.Error("an activation that does not say what its machine activators are is not decided")

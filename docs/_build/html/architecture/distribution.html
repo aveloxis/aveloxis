@@ -526,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../guide/collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../guide/collection-pipeline.html#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#periodic-tasks">Periodic tasks</a></li>
@@ -551,6 +555,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#info-level-default">INFO level (default)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -785,7 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1118,6 +1128,7 @@
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
@@ -1137,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1161,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2106,70 +2126,151 @@ A <code class="docutils literal notranslate"><span class="pre">setup.py</span></
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pom.xml</span></code></p></td>
 <td><p>maven</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&lt;artifactId&gt;</span></code></p></td>
+<td><p>the project’s own <code class="docutils literal notranslate"><span class="pre">groupId:artifactId</span></code> (see below)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> / <code class="docutils literal notranslate"><span class="pre">.kts</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">go.mod</span></code></p></td>
+<td><p>go</p></td>
+<td><p>the <code class="docutils literal notranslate"><span class="pre">module</span></code> path</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">build.gradle</span></code> / <code class="docutils literal notranslate"><span class="pre">.kts</span></code></p></td>
 <td><p>maven</p></td>
-<td><p>best-effort; often absent</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Gemfile</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Gemfile</span></code></p></td>
 <td><p>rubygems</p></td>
 <td><p>n/a — no name in Gemfile</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">*.gemspec</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.gemspec</span></code></p></td>
 <td><p>rubygems</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">Gem::Specification.new</span></code> block <code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">composer.json</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">composer.json</span></code></p></td>
 <td><p>composer</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">name</span></code> field</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mix.exs</span></code></p></td>
-<td><p>hex</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">app:</span></code> in <code class="docutils literal notranslate"><span class="pre">project/0</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mix.exs</span></code></p></td>
+<td><p>elixir</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Package.swift</span></code></p></td>
-<td><p>swiftpm</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">name:</span></code> arg to Package()</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Package.swift</span></code></p></td>
+<td><p>swift</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pubspec.yaml</span></code></p></td>
-<td><p>pub</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">name:</span></code> field</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pubspec.yaml</span></code></p></td>
+<td><p>dart</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.csproj</span></code>/<code class="docutils literal notranslate"><span class="pre">.fsproj</span></code>/<code class="docutils literal notranslate"><span class="pre">.vbproj</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">*.csproj</span></code>/<code class="docutils literal notranslate"><span class="pre">.fsproj</span></code>/<code class="docutils literal notranslate"><span class="pre">.vbproj</span></code></p></td>
 <td><p>nuget</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">&lt;PackageId&gt;</span></code></p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">*.cabal</span></code></p></td>
-<td><p>hackage</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">name:</span></code> field</p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.cabal</span></code></p></td>
+<td><p>haskell</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">conanfile.{py,txt}</span></code></p></td>
-<td><p>conan</p></td>
-<td><p>best-effort</p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">conanfile.{py,txt}</span></code></p></td>
+<td><p>cpp</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">*.podspec</span></code></p></td>
-<td><p>cocoapods</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">Pod::Spec.new</span></code> block <code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.podspec</span></code></p></td>
+<td><p>swift</p></td>
+<td><p>not read: the declared name is empty</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">Project.toml</span></code> / <code class="docutils literal notranslate"><span class="pre">JuliaProject.toml</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Project.toml</span></code> / <code class="docutils literal notranslate"><span class="pre">JuliaProject.toml</span></code></p></td>
 <td><p>julia</p></td>
 <td><p>top-level <code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span> <span class="pre">&quot;...&quot;</span></code> (v0.25.0)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">DESCRIPTION</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">DESCRIPTION</span></code></p></td>
 <td><p>cran</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">Package:</span></code> line (v0.25.0)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">meta.yaml</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">meta.yaml</span></code></p></td>
 <td><p>conda</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">package.name</span></code> (v0.25.0)</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">recipe.yaml</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">recipe.yaml</span></code></p></td>
 <td><p>conda</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">package.name</span></code> (v0.25.0)</p></td>
 </tr>
 </tbody>
 </table>
+<section id="a-declared-name-that-cannot-be-stored-unchanged-0-30-4">
+<h4>A declared name that cannot be stored unchanged (0.30.4)<a class="headerlink" href="#a-declared-name-that-cannot-be-stored-unchanged-0-30-4" title="Link to this heading"></a></h4>
+<p>A declared name that holds a zero byte, another control character or bytes
+that are not UTF-8 is not a package name. It is never repaired: the manifest
+row is kept and the name is left empty, so the repository’s own-package list
+and the names left out of its scan gain no name that nobody declared. A
+registry row whose ecosystem or package name is such a value is not stored. A
+manifest path is stored with those characters removed. The scan logs one WARN,
+<code class="docutils literal notranslate"><span class="pre">distribution:</span> <span class="pre">values</span> <span class="pre">that</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">stored</span> <span class="pre">unchanged</span> <span class="pre">were</span> <span class="pre">withheld</span></code>, with
+<code class="docutils literal notranslate"><span class="pre">declared_names_withheld</span></code>, <code class="docutils literal notranslate"><span class="pre">registry_rows_withheld</span></code>, <code class="docutils literal notranslate"><span class="pre">paths_cleaned</span></code> and
+<code class="docutils literal notranslate"><span class="pre">sample_manifest</span></code>. Before 0.30.4 PostgreSQL refused the whole completion for a
+zero byte and the repository’s scan failed every time; a name with bytes that
+are not UTF-8 was stored with the replacement character, and one with another
+control character as it was.</p>
+</section>
+<section id="the-declared-name-of-a-pom-xml-0-30-4">
+<h4>The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)<a class="headerlink" href="#the-declared-name-of-a-pom-xml-0-30-4" title="Link to this heading"></a></h4>
+<p>The name is the <code class="docutils literal notranslate"><span class="pre">groupId:artifactId</span></code> of the project the pom describes, as Maven names it:</p>
+<ul class="simple">
+<li><p>The group is the project’s own <code class="docutils literal notranslate"><span class="pre">&lt;groupId&gt;</span></code>. A project that writes none has its parent’s, <code class="docutils literal notranslate"><span class="pre">&lt;parent&gt;&lt;groupId&gt;</span></code>. That is how a module of a multi-module build gets its group.</p></li>
+<li><p>The artifact is the project’s own <code class="docutils literal notranslate"><span class="pre">&lt;artifactId&gt;</span></code>. It is never inherited.</p></li>
+</ul>
+<p>Only the elements written directly under <code class="docutils literal notranslate"><span class="pre">&lt;project&gt;</span></code> are read. A <code class="docutils literal notranslate"><span class="pre">groupId</span></code> or an <code class="docutils literal notranslate"><span class="pre">artifactId</span></code> of a dependency, a managed dependency, a plugin, a profile, an exclusion or a relocation belongs to another package, and the parent’s <code class="docutils literal notranslate"><span class="pre">artifactId</span></code> is the parent’s.</p>
+<p><strong>Which poms are read.</strong> Only poms at the repository’s root or one directory below it are read (at most 50 directories). A module deeper in the tree has no manifest row and no declared name.</p>
+<p>A pom in UTF-16 is read when the file starts with a byte-order mark.</p>
+<p><strong>When the name is empty.</strong> The manifest row is kept and the name is left empty in the cases below. The word in brackets is the reason the scan logs.</p>
+<ul class="simple">
+<li><p>The pom has no <code class="docutils literal notranslate"><span class="pre">artifactId</span></code>, or it has no group of its own and no parent’s group. A <code class="docutils literal notranslate"><span class="pre">&lt;groupId&gt;</span></code> written empty is not inherited. (<code class="docutils literal notranslate"><span class="pre">no_coordinates</span></code>)</p></li>
+<li><p>The group or the artifact is written with a property (<code class="docutils literal notranslate"><span class="pre">${project.groupId}</span></code>, <code class="docutils literal notranslate"><span class="pre">${revision}</span></code>). Maven works such a value out from the whole build. The worker reads one file at a time, so it does not. (<code class="docutils literal notranslate"><span class="pre">property</span></code>)</p></li>
+<li><p>The two parts are not a Maven package name by the rules the dependency inventory uses: a template placeholder such as <code class="docutils literal notranslate"><span class="pre">&#64;project.groupId&#64;</span></code>, a space, a slash, a colon, a letter that is not ASCII, or an element inside the value. Maven refuses each of them. (<code class="docutils literal notranslate"><span class="pre">not_a_package_name</span></code>)</p></li>
+<li><p>The root element is not <code class="docutils literal notranslate"><span class="pre">&lt;project&gt;</span></code>. A namespace prefix on the root makes it another name. (<code class="docutils literal notranslate"><span class="pre">not_a_project_pom</span></code>)</p></li>
+<li><p>The file is not one well-formed XML document (<code class="docutils literal notranslate"><span class="pre">not_well_formed</span></code>):</p>
+<ul>
+<li><p>text stands before the root element;</p></li>
+<li><p>a tag, a comment, an instruction or a CDATA section does not end;</p></li>
+<li><p>an instruction has no name, as in <code class="docutils literal notranslate"><span class="pre">&lt;?&gt;</span></code>;</p></li>
+<li><p>an end tag does not close the element that is open, or the root never closes, as in a file cut short;</p></li>
+<li><p>something other than white space, comments and instructions follows the root: a second root element, words or a CDATA section.</p></li>
+</ul>
+</li>
+<li><p>An element the name is read from is written twice: a second <code class="docutils literal notranslate"><span class="pre">groupId</span></code> or <code class="docutils literal notranslate"><span class="pre">artifactId</span></code> of the project, a second <code class="docutils literal notranslate"><span class="pre">&lt;parent&gt;</span></code>, or a second <code class="docutils literal notranslate"><span class="pre">groupId</span></code> inside <code class="docutils literal notranslate"><span class="pre">&lt;parent&gt;</span></code>. Maven refuses such a pom, and which of the two is meant would be a guess. (<code class="docutils literal notranslate"><span class="pre">element_written_twice</span></code>)</p></li>
+<li><p>The file is in an encoding the reader cannot decide: UTF-16 without a byte-order mark, or UTF-32. (<code class="docutils literal notranslate"><span class="pre">not_decodable</span></code>)</p></li>
+<li><p>GitHub gave no content for the file: the file is larger than 1 MB, the file is empty, or the request for its content was answered 404 or 403, or was rejected. (<code class="docutils literal notranslate"><span class="pre">no_content</span></code>)</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span></code> shows an empty name as <code class="docutils literal notranslate"><span class="pre">(unparsed)</span></code>.</p>
+<p><strong>The log line.</strong> A scan that leaves a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> without a name logs one line at INFO. It gives the number of <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> files, the number left without a name, and a count for each reason that occurred:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=INFO msg=&quot;distribution: pom.xml files left without a declared name&quot; repo_id=7 owner=x repo=y poms=8 unnamed=6 not_well_formed=1 not_a_project_pom=1 element_written_twice=1 property=1 no_content=2
+</pre></div>
+</div>
+<p>A scan that names every pom logs no such line. A scan that fails logs none either, because it stores nothing. The reason is not stored in any column.</p>
+<p><strong>Known differences from Maven.</strong> Maven 3.10.3 was asked about each of these.</p>
+<p>Maven names the project, and the name is left empty here:</p>
+<ul class="simple">
+<li><p>A part of the name starts with a dot or a dash, or the name is longer than the dependency inventory accepts (<code class="docutils literal notranslate"><span class="pre">not_a_package_name</span></code>).</p></li>
+<li><p>A part is written with a property that the pom itself sets, or as <code class="docutils literal notranslate"><span class="pre">${project.parent.groupId}</span></code> (<code class="docutils literal notranslate"><span class="pre">property</span></code>).</p></li>
+<li><p>The document type has an internal subset that holds a <code class="docutils literal notranslate"><span class="pre">&gt;</span></code>, as in <code class="docutils literal notranslate"><span class="pre">&lt;!DOCTYPE</span> <span class="pre">project</span> <span class="pre">[</span> <span class="pre">&lt;!ENTITY</span> <span class="pre">e</span> <span class="pre">&quot;x&quot;&gt;</span> <span class="pre">]&gt;</span></code>. The reader takes a document type to end at its first <code class="docutils literal notranslate"><span class="pre">&gt;</span></code> and does not read a subset (<code class="docutils literal notranslate"><span class="pre">not_well_formed</span></code>).</p></li>
+<li><p>A UTF-8 file starts with two byte-order marks (<code class="docutils literal notranslate"><span class="pre">not_well_formed</span></code>).</p></li>
+<li><p>The file is UTF-16 without a byte-order mark (<code class="docutils literal notranslate"><span class="pre">not_decodable</span></code>).</p></li>
+</ul>
+<p>Maven refuses the pom, and a name is still given here. It is made only of what the project’s own elements say:</p>
+<ul class="simple">
+<li><p>The pom has an element Maven does not know, such as <code class="docutils literal notranslate"><span class="pre">&lt;GroupId&gt;</span></code>.</p></li>
+<li><p>The pom declares XML 1.1, or has empty lines before the XML declaration.</p></li>
+<li><p>Another element holds an entity Maven does not define.</p></li>
+<li><p>A comment holds two dashes. It is passed over to its own end.</p></li>
+<li><p>An element the name is not read from is written twice, such as <code class="docutils literal notranslate"><span class="pre">&lt;version&gt;</span></code>.</p></li>
+</ul>
+<p>Until 0.30.4 the name was the first <code class="docutils literal notranslate"><span class="pre">groupId</span></code> and the first <code class="docutils literal notranslate"><span class="pre">artifactId</span></code> anywhere in the file outside <code class="docutils literal notranslate"><span class="pre">&lt;parent&gt;</span></code>. A module that writes no group was named with the group of its first dependency or plugin: <code class="docutils literal notranslate"><span class="pre">org.slf4j:service</span></code> for the module <code class="docutils literal notranslate"><span class="pre">service</span></code> of the parent <code class="docutils literal notranslate"><span class="pre">com.example:parent</span></code>, whose first dependency is <code class="docutils literal notranslate"><span class="pre">org.slf4j:slf4j-api</span></code>. A pom whose own <code class="docutils literal notranslate"><span class="pre">artifactId</span></code> comes after its plugins took the first plugin’s. A group or an artifact written with a property was stored as the property’s text.</p>
+<p>The stored names change when a repository is scanned again, because a scan replaces the repository’s manifest rows (§5.3). The names stored before stay in <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest_history</span></code>, as every earlier snapshot does.</p>
+<p>A repository is scanned again when its last scan is older than <code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_interval_days</span></code> (180 by default). A scan that was left partial is repeated sooner (§5.4). Until its next scan a repository keeps the names it has. In three cases that takes longer, or does not happen:</p>
+<ul class="simple">
+<li><p>While the worker is off (<code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_enabled</span></code>, off by default), no repository is scanned.</p></li>
+<li><p>An archived repository is not scanned again (§10).</p></li>
+<li><p>After ten failed scans in a row a repository waits another full interval before it is tried again (§6.4).</p></li>
+</ul>
+<p>The vulnerability scan takes the repository’s own packages from these names. What the change means for findings is described under <a class="reference internal" href="vulnerability-and-sbom.html#the-repository-s-own-packages"><span class="std std-ref">The repository’s own packages</span></a>.</p>
+</section>
 </section>
 </section>
 <section id="the-headline-analysis-query">
@@ -2184,7 +2285,14 @@ A <code class="docutils literal notranslate"><span class="pre">setup.py</span></
 <span class="k">WHERE</span><span class="w"> </span><span class="n">d</span><span class="mf">.</span><span class="n">distribution_id</span><span class="w"> </span><span class="k">IS</span><span class="w"> </span><span class="k">NULL</span><span class="p">;</span>
 </pre></div>
 </div>
-<p>“Which repos declare packaging intent in a manifest but were never observed on a public registry?” Operator-side surfacing is <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span> <span class="pre">--orphans</span></code>.</p>
+<p>The join compares two vocabularies: <code class="docutils literal notranslate"><span class="pre">manifest_type</span></code> is the word in the table
+above, and <code class="docutils literal notranslate"><span class="pre">ecosystem</span></code> is the registry’s name as its source gave it. A
+manifest row matches only where the two words are the same. Where they
+differ, the manifest appears in this result whether or not its package is
+published. Examples, not a full list: <code class="docutils literal notranslate"><span class="pre">composer</span></code> against the registry’s
+<code class="docutils literal notranslate"><span class="pre">packagist</span></code>, <code class="docutils literal notranslate"><span class="pre">swift</span></code> against <code class="docutils literal notranslate"><span class="pre">swiftpm</span></code>, <code class="docutils literal notranslate"><span class="pre">haskell</span></code> against <code class="docutils literal notranslate"><span class="pre">hackage</span></code>, and
+<code class="docutils literal notranslate"><span class="pre">cran</span></code> against <code class="docutils literal notranslate"><span class="pre">bioconductor</span></code> for a Bioconductor package.</p>
+<p>“Which repos declare packaging intent in a manifest but were never observed on a public registry?” Operator-side surfacing is <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">distribution-stats</span> <span class="pre">--orphans</span></code>. It compares the two words in the same way as the query above, so a manifest whose type is not the registry’s word for its ecosystem (<code class="docutils literal notranslate"><span class="pre">composer</span></code>, <code class="docutils literal notranslate"><span class="pre">swift</span></code> and <code class="docutils literal notranslate"><span class="pre">haskell</span></code> among them) is listed as an orphan even when its package is published.</p>
 <p>Use cases for this query:</p>
 <ul class="simple">
 <li><p><strong>Maintainer engagement</strong>: a repo with <code class="docutils literal notranslate"><span class="pre">setup.py</span></code> declaring <code class="docutils literal notranslate"><span class="pre">name</span> <span class="pre">=</span> <span class="pre">&quot;foo&quot;</span></code> but no <code class="docutils literal notranslate"><span class="pre">pypi/foo</span></code> row is either (a) a private package, (b) abandoned packaging work, or (c) a name conflict that prevented release. All three are actionable signals for an OSS-health analyst.</p></li>
@@ -2291,7 +2399,7 @@ repo_distribution_manifest_history   — prior manifest snapshots
 <li><p><strong>Mark complete or record failure</strong>:</p>
 <ul class="simple">
 <li><p>A GitHub source (release assets, packages, the manifest listing including its first-level directories, or a manifest’s content) failed without an answer → the scan fails, and <code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> records it as below. Nothing is rotated or replaced. “Without an answer” means anything other than an answer about the repository (404, 410, 409 for an empty repository (v0.29.68), a 403 that is not a rate limit, 204, the pagination cap, a rejected request for one manifest’s content): for example retries exhausted, a body that did not decode, an empty key pool, a truncated root tree, an unsolicited 304 (the readers never solicit one, so it says nothing about the repository; v0.29.68), or ANY answer to the tree read after a capped listing (§3.5). A rejected request (400/422) on a WHOLE source — the root listing, the releases or the packages — is a non-answer since v0.29.68: it is the forge’s answer about the request, not about the repository’s distributions, and as an answer it emptied those GitHub-sourced rows and stamped the scan complete. A rejected listing of ONE first-level directory stays an answer for that directory (it is skipped and the scan completes without it) — the same boundary as the Contents API’s 1,000-entry cap above: a first-level directory loses at most its own manifests. Before v0.29.55 these errors were swallowed, so the stored manifest snapshot was replaced by whatever part was seen and the scan stamped complete for the 180-day cadence. Marking such a scan incomplete was rejected, because an incomplete row re-claims immediately with no backoff.</p></li>
-<li><p>All sources succeeded OR at least one returned clean data → <code class="docutils literal notranslate"><span class="pre">MarkDistributionComplete</span></code> rotates rows to history, inserts the fresh observations, stamps <code class="docutils literal notranslate"><span class="pre">scan_complete</span> <span class="pre">=</span> <span class="pre">TRUE</span></code> (or <code class="docutils literal notranslate"><span class="pre">FALSE</span></code> if any source was incomplete), commits.</p></li>
+<li><p>All sources succeeded OR at least one returned clean data → <code class="docutils literal notranslate"><span class="pre">MarkDistributionComplete</span></code> rotates rows to history, inserts the fresh observations, stamps <code class="docutils literal notranslate"><span class="pre">scan_complete</span> <span class="pre">=</span> <span class="pre">TRUE</span></code> (or <code class="docutils literal notranslate"><span class="pre">FALSE</span></code> if any source was incomplete), commits. If the completion write fails, what it had begun is undone and the scan is recorded as failed on the same claim (0.30.4); if that record cannot be written either, the claim is rolled back with nothing recorded. Before 0.30.4 a failed completion write rolled the claim back with nothing recorded, and the repository took every start of the worker for as long as the write kept failing.</p></li>
 <li><p>Every enabled source errored AND zero data collected → <code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> increments the failure counter, stamps <code class="docutils literal notranslate"><span class="pre">last_failed_at</span> <span class="pre">=</span> <span class="pre">NOW()</span></code>, commits. On the 10th consecutive failure, also stamps <code class="docutils literal notranslate"><span class="pre">last_run</span> <span class="pre">=</span> <span class="pre">NOW()</span></code> so the cadence gate sidelines the row. Retries back off quadratically in the failure count.</p></li>
 </ul>
 </li>
@@ -2313,7 +2421,7 @@ repo_distribution_manifest_history   — prior manifest snapshots
 </section>
 <section id="failure-backoff-v0-21-4-pattern">
 <h3>6.4 Failure backoff (v0.21.4 pattern)<a class="headerlink" href="#failure-backoff-v0-21-4-pattern" title="Link to this heading"></a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> uses the same quadratic backoff as the scancode worker:</p>
+<p><code class="docutils literal notranslate"><span class="pre">RecordDistributionFailure</span></code> uses the same quadratic backoff as the scancode worker. A scan that panics is recorded as a failed scan through the same call (0.30.4), and so is a scan whose completion write returns an error. A panic while the outcome is written releases the claim with nothing recorded:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span>backoff_window = 120s × max(failed_attempts, 1)²
 </pre></div>
 </div>

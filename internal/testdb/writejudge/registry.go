@@ -94,7 +94,7 @@ var Policies = []sqlscan.Registered{
 	// and the batch's relabel wrote a GitLab rename into gh_login.
 	{Table: "aveloxis_data.contributors", Column: "gl_username", Policy: sqlscan.AlwaysRefresh,
 		Reason: "the current-username mirror of the row's GitLab account, as gh_login is of its GitHub account: the latest observed username replaces the stored one (the batch's relabel of a renamed GitLab user), and the usernames a person has had are kept in contributor_login_history. The writers that do not refresh it are Exceptions: the mirror fills (an empty username only, or set together with an empty number) and the resolver's insert"},
-	// The other per-forge mirror columns (summary/77 §1, item 5; 0.31.0's
+	// The other per-forge mirror columns (summary/77 §1, item 5; the forge-instances release's
 	// mirror rule, the operator's choice of 2026-12-02: gh_* describe the
 	// row's github.com account, gl_* its account on any GitLab server, gl_id
 	// server 2's). Registered by what their writers do: every writer fills an
@@ -136,13 +136,13 @@ var Policies = []sqlscan.Registered{
 	{Table: "aveloxis_data.contributors", Column: "gh_state", Policy: sqlscan.InsertOnly,
 		Reason: "the v0.20.12 placeholder backfill's marker ('unresolved'), written with the row it inserts and by nothing else (summary/77)"},
 	{Table: "aveloxis_data.contributors", Column: "gl_web_url", Policy: sqlscan.FillEmptyOnly,
-		Reason: "a mirror of the row's account on a GitLab server (0.31.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+		Reason: "a mirror of the row's account on a GitLab server (the forge-instances release's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
 	{Table: "aveloxis_data.contributors", Column: "gl_avatar_url", Policy: sqlscan.FillEmptyOnly,
-		Reason: "a mirror of the row's account on a GitLab server (0.31.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+		Reason: "a mirror of the row's account on a GitLab server (the forge-instances release's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
 	{Table: "aveloxis_data.contributors", Column: "gl_full_name", Policy: sqlscan.FillEmptyOnly,
-		Reason: "a mirror of the row's account on a GitLab server (0.31.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+		Reason: "a mirror of the row's account on a GitLab server (the forge-instances release's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
 	{Table: "aveloxis_data.contributors", Column: "gl_state", Policy: sqlscan.FillEmptyOnly,
-		Reason: "a mirror of the row's account on a GitLab server (0.31.0's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
+		Reason: "a mirror of the row's account on a GitLab server (the forge-instances release's rule): filled from the identity when empty, a stored value kept; server 2 fills it on any row, another server only on a row whose gl_id holds no number (NULL or not positive), so a server-2 account's mirror is kept (gitLabMirrorOpenToObservedServerSQL; backfillDenormalizedIdentity, fillProvenMirror; summary/77)"},
 	{Table: "aveloxis_data.contributor_identities", Column: "platform_id", Policy: sqlscan.InsertOnly,
 		Reason: "R4: half of the row's unique key"},
 	{Table: "aveloxis_data.contributor_identities", Column: "platform_user_id", Policy: sqlscan.InsertOnly,

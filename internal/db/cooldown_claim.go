@@ -18,11 +18,15 @@ type cooldownClaim struct {
 	// where is the claim's own filter, without the due predicate.
 	where string
 	// col is the due column. It must have an index declared
-	// (col ASC NULLS FIRST), which both branches walk in order.
+	// (col ASC NULLS FIRST), which both branches walk in order. When the
+	// where keeps only some rows and many others sort ahead of them, a
+	// branch walks those others first: such a claim needs a partial index of
+	// the same order whose predicate its where implies (the history claim's
+	// priority pass has one).
 	col string
 }
 
-// cooldownClaimSQL renders c (0.30.4, worklist §20 item 7).
+// cooldownClaimSQL renders c.
 //
 // Until 0.30.4 each claim was one statement filtering
 // `col IS NULL OR col < NOW() - jittered cooldown`. The jitter is random()
@@ -39,22 +43,53 @@ type cooldownClaim struct {
 // shortest cooldown the jitter can draw (`col < NOW() - $2 * (1 - $3)`,
 // a necessary condition of the jittered filter, which still applies to each
 // row). Each branch is limited, and the final ORDER BY ... LIMIT merges them
-// in index order (NULLS FIRST). The merge opens both branches, so the due
-// branch is always read up to its first row, even when the NULL rows alone
-// fill the limit. That costs nothing where the first due row qualifies at
-// once (breadth, the activity check), but the history claim's priority pass
-// filters a class the index does not hold: with at least a limit of
-// never-backfilled active contributors waiting, it walks the due branch to
-// its first active row (about 3 s on production, where 0.30.3 stopped inside
-// the NULL rows). DECLINED in review round 2 of 0.30.4 (R2B1): that state was
-// absent on production (10 contributors passed the priority branch's NULL
-// filters on 2026-12-20, below its limit of 100; the count rises as the
-// activity check classifies new contributors), and the partial index on the
-// active classes (worklist §20) removes the walk for both shapes.
+// in index order (NULLS FIRST).
+//
+// The merge opens both branches, so the due branch is always read up to its
+// first row, even when the NULL rows alone fill the limit. That is a few
+// index entries when the oldest due entries of the index are rows the claim
+// takes. Breadth and the activity check take every class. The history
+// claim's priority pass takes the active classes only: on the index of every
+// class it walked every due row of the other classes that sorts before the
+// first due active row, on every claim, whichever branch filled the limit
+// (on production about 750 thousand entries, 3.1 to 3.4 s and 803 thousand
+// buffers, as often as once a minute). It scans
+// idx_contributors_history_active_due instead, a partial index of the active
+// classes whose predicate is the pass's own filter (historyActiveClassSQL),
+// so its oldest due entry is a due active row. The fallback pass takes the
+// other classes on the index of every class; it runs only when the priority
+// pass came back short, so the due active rows it steps over are the ones
+// that pass left (inside the jitter band, or never claimed).
+//
+// What a branch still reads beyond its limit is the rows its where drops. A
+// pass with fewer claimable never-done rows than its limit reads every NULL
+// entry of its index: for the history claim on production (2026-12-22) about
+// 1,900 for the priority pass and about 55 thousand for the fallback pass.
 //
 // Measured for the breadth claim on production with production's settings:
 // 564 ms instead of 8,947 ms, 107 thousand buffers instead of 3.34 million,
 // the same number of rows.
+//
+// The history claim's priority pass was measured on a seeded table, not on
+// production: production's row counts at one twentieth (168,720
+// contributors, of them 37,500 due quiet rows before the first due active
+// row and 95 never-backfilled active rows the claim cannot take), a limit
+// of 100, PostgreSQL 18. The rows were inserted in random order, so that a
+// row's stamp says nothing about where the row lies in the table (the
+// planner's correlation for the stamp was 0.003). With the index of the
+// active classes the pass read about 200 buffers in 0.14 ms when due rows
+// fill the limit, and about 100 buffers when never-backfilled rows fill it;
+// without that index it read about 39,700 buffers in 23 ms, and about 39,600
+// in 27 ms. The forced generic plan read the same as the custom plan in each
+// of the four.
+//
+// The layout decides the size of these numbers, though not which side wins.
+// On the index of every class each due quiet entry the pass steps over costs
+// a read of its row, to test the class. In a table filled in the order of the
+// stamp those rows lie together, dozens to a buffer; on production each is in
+// a buffer of its own (803 thousand buffers for about 750 thousand entries),
+// which the random order reproduces. A figure from a table filled in stamp
+// order understates the cost without the index many times over.
 func cooldownClaimSQL(c cooldownClaim) string {
 	return `
 		SELECT ` + c.outerCols + ` FROM (

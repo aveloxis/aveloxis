@@ -10,9 +10,9 @@ import (
 	"github.com/aveloxis/aveloxis/internal/model"
 )
 
-// A dependency on a module of the same build (0.30.4; summary/43 §20 item
-// 6). Maven resolves an artifact that a project of the reactor has from that
-// project (its ReactorReader, the build's workspace reader), and never asks a
+// A dependency on a module of the same build (0.30.4). Maven resolves an
+// artifact that a project of the reactor has from that project (its
+// ReactorReader, the build's workspace reader), and never asks a
 // package repository for it. Such a dependency is still a row, with the
 // version and the purl it always had, and it is still looked up: this only
 // says, on the row, that the version is the build's own
@@ -31,7 +31,24 @@ import (
 //     every reading of the pom (stagedRow.ask, mvnReactorAsk): with its
 //     <type> and <classifier> decided, no <classifier>, and a scope that
 //     is decided and not system (a system dependency is read from its
-//     systemPath), either
+//     systemPath). The scope is the one the dependency writes, or, when
+//     it writes none, the one the dependencyManagement entry that manages
+//     it gives it, where the reader reads that entry (valueRowsWith,
+//     mvnManagedAnswer): an entry whose scope is system, or is not
+//     decided, keeps the row unmarked, and so does an entry of a pom that
+//     was read when what it gives is not known (only a profile whose
+//     state is not known holds it, or its key or its version is written
+//     with a value that is not known). The scope is the one the
+//     declaring pom's own model gives: a module that inherits the
+//     declaration may be given another (stagedRows), and the one row is
+//     marked by the declaring pom's. The scope of an entry of a fetched
+//     pom is not decided (its stored copy does not keep it:
+//     mvnEffective.entryScope), so the row such an entry manages is not
+//     marked. A pom that could not be obtained is not seen, and neither
+//     is an imported pom that a dependency which writes its version would
+//     have to ask a repository for (mvnAsk.forScope): a system scope only
+//     such a pom would give does not keep the mark off (known
+//     differences, docs/architecture/analysis.md). Either
 //       - the plain jar (<type> not written, or jar), from a module whose
 //         own <packaging> is jar (not written, or written as jar with no
 //         reference; packaging is not inherited), or
@@ -42,8 +59,8 @@ import (
 //     classifier is served from the module's class folders before package
 //     and, from package on, only when the module builds it, and a pom
 //     request is answered with the module's own pom unless it has a
-//     classifier (Maven 3.10.3, 2026-12-21). Copilot's review of PR #273
-//     found the mark set on group, artifact and version alone;
+//     classifier (Maven 3.10.3). Group, artifact and version alone do
+//     not say that the reactor serves the request;
 //   - exactly one pom of the declaring pom's build (buildOf) has those
 //     coordinates (byCoordinates, the rule a BOM imported from the reactor is
 //     found by), and it is not the declaring pom itself;
@@ -54,7 +71,18 @@ import (
 //     all recorded);
 //   - the command line of each of those builds is read and builds every
 //     project its <modules> entries list (no -pl, -rf, -N, or -f naming a
-//     pom, in its maven.config);
+//     pom, in its maven.config). A BOM import alone is not held to -pl and
+//     -rf: Maven resolves an import while it reads the poms of the build,
+//     all of them, before a project list or a resume point leaves any out
+//     (Maven 3.10.3: with -pl or -rf, an import of a module left out
+//     builds, and one of a module that is not there fails "Non-resolvable
+//     import POM", in a module left out too). Under -N it reads no
+//     module's pom, so an import of a module fails. Under -f the build is
+//     the named pom's: an import of a module fails where that pom's build
+//     does not hold the module ("-f app2/pom.xml": "Non-resolvable import
+//     POM"), and is taken from the build where it does ("-rf :app2 -f
+//     pom.xml", which names the root pom itself, builds). Which of the
+//     two a -f is, is not worked out here: nothing is marked under -f;
 //   - the module's coordinates are the same in each of those builds: written
 //     as they are (no reference in its own or its parent element's group and
 //     version), or, when one rests on a property, worked out (byCoord) in a
@@ -63,18 +91,25 @@ import (
 // Anything else is not marked. A build Maven refuses outright (a <module>
 // naming a directory that is not there, a cycle of modules, a cycle of BOM
 // imports such as a pom importing a module whose parent it is: "The
-// dependencies of type=pom and with scope=import form a cycle") is not
-// modelled here: its modules are still marked (0.30.4 review round 3,
-// declined as the refused-build class).
+// dependencies of type=pom and with scope=import form a cycle", an empty
+// <type>) is not modelled here: its modules are still marked. A build
+// Maven refuses gives no answer to match.
 //
-// Cost: one map lookup per row, and per distinct module a pom's rows name,
-// one pass over the pom's roots and the module's (the per-pom memo below):
-// O(rows + modules named x (roots of the pom + roots of the module)) per
-// pom, bounded by indexRoots' own bounds on roots (mvnRootContexts a pom,
-// mvnRootEntries in all), which it has already walked. Measured in the
-// 0.30.4 review on hostile shapes (256 aggregators, 200 modules): the whole
-// read went from 4.87 s to 7.31 s, 1.4 to 1.5 times the reader's own cost.
-// Nothing is memoised across poms.
+// Cost: one map lookup per row (byCoordinates), and for each distinct module
+// a pom's rows name, one pass over the pom's roots and one over the
+// module's (inEveryReactorOf; the per-pom memo below keeps it to one per
+// module). A pom whose rows each name another module therefore costs its
+// rows times its roots: O(rows x roots) for a pom, summed over the poms,
+// and nothing is memoised across poms. indexRoots' bounds limit the roots
+// of ONE pom (mvnRootContexts); they do not bound this product, and nothing
+// here counts it. It is bounded as the rest of the Maven reader is, by the
+// limits on the process that reads the clone and by no count of its own
+// (pom_tree.go, "What bounds the reading of a build tree"). Measured on a
+// hostile shape, 200 modules that each depend on the 199 others (39,800
+// rows, every one marked): the read with the mark takes 1.4 times the read
+// without it under one aggregator (0.11 s to 0.16 s), 1.3 to 1.5 times
+// under 16 (0.46 s to 0.64 s), and 1.2 to 1.5 times under 256 (5 to 6.3 s
+// without, 7.5 to 9.4 s with).
 
 // markReactorModules sets ReactorVersion on each row of the pom at path that
 // names a module of its own build (reactorModule). A pom the tree could not
@@ -87,10 +122,11 @@ func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep, asks 
 	if t.model(path) == nil || len(asks) != len(deps) {
 		return deps
 	}
-	// By module path: whether the module is in the reactor of every build
-	// of this pom, with the same coordinates. The same for every row of the
-	// pom that names it.
-	inReactor := map[string]bool{}
+	// By module path, and by whether the row is a BOM import (which a
+	// project list does not keep from the build): whether the module is in
+	// the reactor of every build of this pom, with the same coordinates.
+	// The same for every such row of the pom that names it.
+	inReactor := map[mvnReactorMemo]bool{}
 	for i := range deps {
 		if t.reactorModule(path, deps[i], asks[i], inReactor) {
 			deps[i].ReactorVersion = deps[i].Version
@@ -109,7 +145,7 @@ func (t *pomTree) markReactorModules(path string, deps []model.LibyearDep, asks 
 // reference. byCoordinates refuses an empty part and a reference in any
 // part. model.LibyearDep.BuiltByTheRepository checks the version and the
 // reason again where the mark is used.
-func (t *pomTree) reactorModule(path string, dep model.LibyearDep, ask mvnReactorAsk, inReactor map[string]bool) bool {
+func (t *pomTree) reactorModule(path string, dep model.LibyearDep, ask mvnReactorAsk, inReactor map[mvnReactorMemo]bool) bool {
 	group, artifact, ok := strings.Cut(dep.Name, ":")
 	if !ok {
 		return false
@@ -123,12 +159,20 @@ func (t *pomTree) reactorModule(path string, dep model.LibyearDep, ask mvnReacto
 		// A pom that depends on itself: Maven refuses the build (a cycle).
 		return false
 	}
-	if answer, done := inReactor[modulePath]; done {
+	memo := mvnReactorMemo{module: modulePath, bomImport: dep.BOMImport}
+	if answer, done := inReactor[memo]; done {
 		return answer
 	}
-	answer := t.inEveryReactorOf(pomPath, module)
-	inReactor[modulePath] = answer
+	answer := t.inEveryReactorOf(pomPath, module, dep.BOMImport)
+	inReactor[memo] = answer
 	return answer
+}
+
+// mvnReactorMemo names one answer of inEveryReactorOf for the rows of a
+// pom: the module asked about, and whether the row is a BOM import.
+type mvnReactorMemo struct {
+	module    string
+	bomImport bool
 }
 
 // mvnReactorAsk is what a row asks the reactor for, as far as the mark goes
@@ -185,8 +229,10 @@ func producesAPlainJar(module *pomModel) bool {
 }
 
 // inEveryReactorOf reports whether the module is built, with the same
-// coordinates, by every build the pom at pomPath is read in.
-func (t *pomTree) inEveryReactorOf(pomPath string, module *pomModel) bool {
+// coordinates, by every build the pom at pomPath is read in. bomImport: the
+// row is a BOM import, which needs the module's pom read by the build and
+// not the module built by it (the rule above).
+func (t *pomTree) inEveryReactorOf(pomPath string, module *pomModel, bomImport bool) bool {
 	modulePath := filepath.Clean(module.path)
 	t.indexRoots()
 	if t.rootsPast[pomPath] {
@@ -222,7 +268,11 @@ func (t *pomTree) inEveryReactorOf(pomPath string, module *pomModel) bool {
 			return false
 		}
 		b := t.buildOfRoot(r)
-		if b.unread != "" || b.narrowsReactor != "" || len(b.altFile) > 0 {
+		// A project list or a resume point leaves projects out of a build
+		// whose poms were all read, so an import still finds the module;
+		// -N reads no module's pom.
+		narrowed := b.narrowsReactor != "" && (!bomImport || b.nonRecursive)
+		if b.unread != "" || narrowed || len(b.altFile) > 0 {
 			// Which projects the build started there holds is not known:
 			// its command line is not read, builds fewer projects than
 			// its <modules> entries list (-pl, -rf, -N), or starts at a

@@ -210,14 +210,14 @@ func TestParseCsprojDeps(t *testing.T) {
   </ItemGroup>
 </Project>
 `
-	deps, _ := parseCsprojDeps(content)
+	deps := dotnetProjectNames(content)
 	expected := map[string]bool{
 		"Newtonsoft.Json":              true,
 		"Microsoft.Extensions.Logging": true,
 		"NUnit":                        true,
 	}
 	if len(deps) != len(expected) {
-		t.Fatalf("parseCsprojDeps returned %d deps, want %d: %v", len(deps), len(expected), deps)
+		t.Fatalf("dotnetProjectNames returned %d deps, want %d: %v", len(deps), len(expected), deps)
 	}
 	for _, dep := range deps {
 		if !expected[dep] {
@@ -234,7 +234,7 @@ func TestParseCsprojVersions(t *testing.T) {
   </ItemGroup>
 </Project>
 `
-	deps := parseCsprojVersions(content)
+	deps := dotnetProjectVersions(content)
 	if len(deps) != 2 {
 		t.Fatalf("got %d deps, want 2: %v", len(deps), deps)
 	}
@@ -251,7 +251,7 @@ func TestParseCsprojVersions(t *testing.T) {
 }
 
 func TestParseCsprojEmpty(t *testing.T) {
-	deps, _ := parseCsprojDeps("")
+	deps := dotnetProjectNames("")
 	if len(deps) != 0 {
 		t.Errorf("empty returned %d deps", len(deps))
 	}

@@ -182,8 +182,12 @@ type registryStatusError struct {
 	status int
 }
 
+// Error names the URL asked with its userinfo blanked. No URL asked today
+// carries any (a configured repository is validated, and a declared one
+// with credentials is not fetched); this is the one place every non-2xx
+// answer is put into words, so it is where the guard belongs.
 func (e *registryStatusError) Error() string {
-	return fmt.Sprintf("registry %s: HTTP %d", e.url, e.status)
+	return fmt.Sprintf("registry %s: HTTP %d", platform.RedactURLUserinfo(e.url), e.status)
 }
 
 func (e *registryStatusError) Unwrap() error {
@@ -208,13 +212,33 @@ func isDefinitiveRegistryMiss(err error) bool {
 // registryAnsweredNotFound reports whether err is a registry's answer that
 // the package or version is not there: a 404 or 410, or a resolver's own
 // errRegistryNotFound (for Maven, from every configured repository asked:
-// resolveMavenLibyear). The libyear loop logs such a dependency at INFO, as
-// an answer, and every other error at WARN (0.30.4; summary/43 §20 item 6).
+// resolveMavenLibyear; for npm, also its document for an unpublished
+// package). The libyear loop counts such a dependency on an INFO line, as
+// an answer, and every other error on the failures WARN (0.30.4). It is
+// also what the loop compares with the stored inventory: when no lookup of
+// an ecosystem found a package and such a dependency had a registry's
+// answer stored, one WARN is raised (registriesThatStoppedAnswering).
 // Deliberately narrower than isDefinitiveRegistryMiss: a forge's definitive
 // answer (platform.IsDefinitiveAnswer, SwiftPM's path) covers more than a
 // 404, and keeps the WARN it always had.
 func registryAnsweredNotFound(err error) bool {
 	return errors.Is(err, errRegistryNotFound)
+}
+
+// registryAnswerNamesNoVersion is the error of a registry's 200 answer that
+// names no version of the package: no latest version and no version list.
+// Such a body is an error document served with a 200, a changed response
+// shape or a proxy's placeholder as easily as an empty package, and an
+// unexpected shape is not a "no" (SR-5; Packagist, Hex, Hackage, CRAN and
+// Maven have treated theirs so since 0.29.156). It is deliberately NOT
+// typed as "the package does not exist": it is a failure without an answer,
+// never cached, counted on the failures WARN, and its row is stored
+// lookup_failed and asked about again at the next analysis.
+//
+// The one spelling for the resolvers that had built a row from such a body
+// (npm, PyPI, the Go proxy, crates.io, RubyGems, NuGet, pub.dev).
+func registryAnswerNamesNoVersion(registry, name string) error {
+	return fmt.Errorf("%s answered for %s with a body that names no version", registry, name)
 }
 
 // isCacheableRegistryAnswer reports whether err is an answer, and so safe to
@@ -264,7 +288,9 @@ func doRegistryRequestBody(ctx context.Context, method, rawURL string, body []by
 		}
 		req, err := http.NewRequestWithContext(ctx, method, rawURL, reqBody)
 		if err != nil {
-			return nil, err
+			// net/url's error quotes the address as written, credentials
+			// included: it is named as a request that got no answer is.
+			return nil, requestErrorNamingAsked("registry request", rawURL, err)
 		}
 		// crates.io REJECTS anonymous default User-Agents with HTTP 403
 		// (its policy wants an identifying UA with a contact URL), which
@@ -478,7 +504,7 @@ func fetchRegistryLastModified(ctx context.Context, rawURL string) (string, erro
 	}
 	t, err := http.ParseTime(lm)
 	if err != nil {
-		return "", fmt.Errorf("registry %s: unparseable Last-Modified %q: %w", rawURL, lm, err)
+		return "", fmt.Errorf("registry %s: unparseable Last-Modified %q: %w", platform.RedactURLUserinfo(rawURL), lm, err)
 	}
 	return t.UTC().Format(time.RFC3339), nil
 }
@@ -541,6 +567,15 @@ func (c *ttlCache[V]) lease(key string) (val V, hit bool, wait, own *inflightCal
 	var zero V
 	return zero, false, nil, call, nil
 }
+
+// errWaitedLookupPanicked is what a caller that waited on another caller's
+// lookup of the same key is handed when that lookup panicked. The panic
+// itself goes to the caller that ran the lookup; a waiter learned nothing
+// about the key, and must not be handed the zero answer, which reads as an
+// answer (no row and no error from the libyear cache; from the licence
+// cache an empty licence, which means "the repository has none"). It is a
+// failure without an answer: never cached, and asked again.
+var errWaitedLookupPanicked = errors.New("the lookup this one waited for panicked in the analysis that ran it, so nothing was learned")
 
 // finish publishes an owned call's result to the waiters and clears it.
 // Storing the answer in the cache stays the caller's decision (only
@@ -646,15 +681,32 @@ func resolveLibyearCached(ctx context.Context, cache *ttlCache[*model.LibyearRow
 	// deliberately survivable and costs one job — but an in-flight entry
 	// cleared only on the success path would leave an unclosed channel
 	// behind, and every later caller for that dependency would block on it,
-	// holding a worker slot until `stop serve`. The panic still propagates;
-	// waiters are released with the zero answer and simply resolve again.
+	// holding a worker slot until `stop serve`. The panic still propagates
+	// to this caller's own recover. The callers that waited are released
+	// with errWaitedLookupPanicked: a failed lookup, counted and sampled
+	// as one. They do not resolve again themselves; the dependency is
+	// asked about at the next analysis.
 	var (
-		row *model.LibyearRow
-		err error
+		row      *model.LibyearRow
+		err      error
+		returned bool
 	)
-	defer func() { cache.finish(key, own, row, err) }()
+	defer func() {
+		if !returned {
+			cache.finish(key, own, nil, errWaitedLookupPanicked)
+			return
+		}
+		cache.finish(key, own, row, err)
+	}()
 
 	row, err = resolve(ctx, dep)
+	returned = true
+	if row == nil && err == nil {
+		// No resolver returns this. One that did said nothing, and nothing
+		// is an error for this caller and for every caller that waited: a
+		// lookup with no row and no error must never read as an answer.
+		err = errLibyearNoRowNoError
+	}
 	switch {
 	case err == nil && row != nil:
 		stored := *row
@@ -711,16 +763,36 @@ func githubModuleLicense(ctx context.Context, gh githubAPIGetter, cache *ttlCach
 		}
 	}
 	var (
-		lic    string
-		licErr error
+		lic      string
+		licErr   error
+		returned bool
 	)
 	// Deferred so a panic cannot strand the key and wedge every later
 	// caller for this module (the libyear cache learned this the same day).
-	defer func() { cache.finish(key, own, lic, licErr) }()
+	// The callers that waited on a lookup that panicked get
+	// errWaitedLookupPanicked, which the libyear loop counts on its licence
+	// WARN. Here the zero answer cannot be told from a real one by its
+	// value (an empty licence with no error is "the repository has none"),
+	// so whether the lookup returned is recorded.
+	defer func() {
+		if !returned {
+			cache.finish(key, own, "", errWaitedLookupPanicked)
+			return
+		}
+		cache.finish(key, own, lic, licErr)
+	}()
 
+	lic, licErr = lookupGitHubModuleLicense(ctx, gh, cache, key, owner, repo)
+	returned = true
+	return lic, licErr
+}
+
+// lookupGitHubModuleLicense asks GitHub for the licence of owner/repo and
+// caches an answer under key: the licence, or "" for a definitive "none".
+// A failure without an answer is returned and not cached.
+func lookupGitHubModuleLicense(ctx context.Context, gh githubAPIGetter, cache *ttlCache[string], key, owner, repo string) (string, error) {
 	if gh == nil {
-		licErr = errNoGitHubClient
-		return "", licErr
+		return "", errNoGitHubClient
 	}
 	var info struct {
 		License struct {
@@ -733,10 +805,9 @@ func githubModuleLicense(ctx context.Context, gh githubAPIGetter, cache *ttlCach
 			cache.put(key, "", nil)
 			return "", nil
 		}
-		licErr = fmt.Errorf("license for %s/%s: %w", owner, repo, err)
-		return "", licErr
+		return "", fmt.Errorf("license for %s/%s: %w", owner, repo, err)
 	}
-	lic = info.License.SpdxID
+	lic := info.License.SpdxID
 	if lic == "NOASSERTION" {
 		lic = ""
 	}

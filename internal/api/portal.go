@@ -937,8 +937,11 @@ func (s *Server) refreshHomeRepos(userID, limit int) {
 		return
 	}
 	go func() {
-		defer safego.Recover(s.logger, "home-repos-refresh")
+		// The refresh's mark is deferred first, so it is removed last: a
+		// refresh that panicked has written its line before the next
+		// stale request can start another.
 		defer s.homeCache.endRefresh(userID, limit)
+		defer safego.Recover(s.logger, "home-repos-refresh")
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		repos, err := s.homeLoader(ctx, userID, limit)

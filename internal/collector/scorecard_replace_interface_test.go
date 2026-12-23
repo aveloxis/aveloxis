@@ -36,7 +36,7 @@ func TestScorecardStoreIsOneFusedOperation(t *testing.T) {
 		}
 	}
 	// 0.30.4: the one reviewed read-only exception. StoredScorecardMode only
-	// decides whether a local fallback is worth running (its result would be
+	// decides whether a local run is worth making (its result would be
 	// refused); it must never decide a write. So ReplaceScorecard has exactly
 	// one caller in the package, persistScorecard, and its policy is always
 	// scorecardReplaceAllowed(mode), never a value derived from the probe.
@@ -52,6 +52,17 @@ func TestScorecardStoreIsOneFusedOperation(t *testing.T) {
 	pkg := srctest.StripGoComments(srctest.PackageSource(t, "internal/collector", 50))
 	if n := strings.Count(pkg, ".ReplaceScorecard("); n != 1 {
 		t.Errorf("ReplaceScorecard must have exactly one caller in the collector (persistScorecard), found %d", n)
+	}
+	// The read has one caller too, and it puts the question the persist
+	// asks: localResultRefused, in front of every local run. A second reader
+	// is a second spelling of "would a local result be refused".
+	if n := strings.Count(pkg, ".StoredScorecardMode("); n != 1 {
+		t.Errorf("StoredScorecardMode must have exactly one caller in the collector (localResultRefused), found %d", n)
+	}
+	asks := srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func localResultRefused("))
+	if !strings.Contains(asks, "store.StoredScorecardMode(ctx, repoID)") ||
+		!strings.Contains(asks, `!scorecardReplaceAllowed("local")(storedMode, storedFound)`) {
+		t.Error("localResultRefused must read the stored mode and answer with the persist's own rule, scorecardReplaceAllowed(\"local\")")
 	}
 	persist := srctest.StripGoComments(srctest.PackageFunc(t, "internal/collector", "func persistScorecard("))
 	if !strings.Contains(persist, "store.ReplaceScorecard(ctx, repoID, mode, rows, scorecardReplaceAllowed(mode))") {

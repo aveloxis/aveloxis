@@ -32,7 +32,8 @@ const (
 	LibyearNoTimeline = "no_timeline"
 	// LibyearBuiltInRepository (0.30.4): a module of the repository's own
 	// Maven build, asked for as its plain jar (a module packaged as a jar)
-	// or as its pom (any module; a BOM import included), at the version
+	// or as its pom (any module; a BOM import included, which is a row only
+	// in a Maven tree not read whole), at the version
 	// that build gives it (Maven resolves it from the reactor, not from a
 	// package repository), that every
 	// registry asked answered it does not have: what was not_on_registry

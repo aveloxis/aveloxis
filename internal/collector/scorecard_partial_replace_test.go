@@ -53,12 +53,12 @@ func runLocalFallback(t *testing.T, store *fakeScorecardStore) (*ScorecardResult
 // what happened (mode local, the attempt cost is real) so the phase log
 // stays honest.
 //
-// Since 0.30.4 the remote-primary arm asks the store first and does not run
-// a local fallback over a stored remote set at all (the next test). A local
-// run still reaches the persist when that probe FAILS (an error is not "no
-// prior set", SR-5, so the old path runs), which is how this test drives the
-// persist's own refusal: the invariant is the store's, whatever the caller
-// decided.
+// Since 0.30.4 RunScorecard asks the store first and does not make a local
+// run over a stored remote set at all (the next test for the fallback;
+// scorecard_local_arms_test.go for every arm). A local run still reaches the
+// persist when that probe FAILS (an error is not "no prior set", SR-5, so
+// the run is made), which is how this test drives the persist's own refusal:
+// the invariant is the store's, whatever the caller decided.
 func TestScorecardLocalRunNeverReplacesStoredRemoteSet(t *testing.T) {
 	store := &fakeScorecardStore{storedMode: "remote", storedFound: true, probeErr: errors.New("probe: connection reset")}
 	res, err := runLocalFallback(t, store)
@@ -78,12 +78,12 @@ func TestScorecardLocalRunNeverReplacesStoredRemoteSet(t *testing.T) {
 	}
 }
 
-// TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored (0.30.4,
-// worklist §20 item 2): when the remote attempt fails and the store already
-// holds a complete remote set, the local fallback could only be discarded
-// (scorecardReplaceAllowed refuses local over remote), so it is not run. In
-// the 2026-12-20 production log 24 of 25 finished local fallbacks were
-// discarded this way and 19 more spent the whole 15-minute cap first.
+// TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored (0.30.4): when
+// the remote attempt fails and the store already holds a complete remote
+// set, the local fallback could only be discarded (scorecardReplaceAllowed
+// refuses local over remote), so it is not run. In 20 hours of a production
+// log 24 of 25 finished local fallbacks were discarded this way and 19 more
+// spent the whole 15-minute cap first.
 // The remote failure is still reported, under its own sentinel, and nothing
 // is persisted.
 func TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored(t *testing.T) {
@@ -115,9 +115,9 @@ func TestScorecardSkipsTheLocalFallbackWhenARemoteSetIsStored(t *testing.T) {
 	}
 }
 
-// TestScorecardStopDuringTheProbeIsAStop (review round 1, A4): a shutdown
-// that arrives while the store is asked returns the stop, logs nothing, and
-// runs no local fallback, whatever the store holds.
+// TestScorecardStopDuringTheProbeIsAStop: a shutdown that arrives while the
+// store is asked returns the stop, logs nothing, and runs no local fallback,
+// whatever the store holds.
 func TestScorecardStopDuringTheProbeIsAStop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

@@ -7,13 +7,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/jackc/pgx/v5"
 )
 
-// TestClaimIndexesServeTheirQueries (0.30.4, worklist §20 item 7): each new
-// partial index is usable for the exact statement it was built for. With
+// TestClaimIndexesServeTheirQueries: each partial index of 0.30.4 is usable
+// for the exact statement it was built for. With
 // sequential scans priced out, the planner picks a partial index only if it
 // can PROVE the statement's WHERE implies the index's predicate; a predicate
 // spelled differently from the query (an operand order, a missing alias
@@ -46,11 +47,20 @@ func TestClaimIndexesServeTheirQueries(t *testing.T) {
 		}},
 		{"GitLab enrichment claim", "idx_contributors_thin_enrich_due", thinGitLabClaimSQL, "aveloxis_data.contributors", func(t *testing.T, tx pgx.Tx) []any {
 			// Thin contributors with a GitLab id, enriched within the
-			// cooldown, and three never enriched (review round 1, B1).
+			// cooldown, and three never enriched.
 			mustTx(t, tx, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, gl_id, cntrb_last_enriched_at, data_collection_date)
 				SELECT gen_random_uuid(), '_avcigl_'||i, 800000000 + i, CASE WHEN i <= 3 THEN NULL ELSE NOW() - INTERVAL '1 day' END, NOW()
 				FROM generate_series(1, $1) i`, n)
 			return []any{14000, int16(model.PlatformGitHub)}
+		}},
+		{"history claim, priority pass", historyActiveIndex, historyBackfillClaimSQL(historyPriorityFilter), "aveloxis_data.contributors", func(t *testing.T, tx pgx.Tx) []any {
+			// Quiet contributors whose history is due, and three active
+			// ones. (TestHistoryPriorityClaimReadsOnlyActiveRows holds the
+			// planner's own choice and what the plan reads.)
+			mustTx(t, tx, `INSERT INTO aveloxis_data.contributors (cntrb_id, cntrb_login, gh_login, gh_activity_class, gh_history_backfilled_at, data_collection_date)
+				SELECT gen_random_uuid(), '_avcih_'||i, '_avcih_'||i, CASE WHEN i <= 3 THEN 'private-active' ELSE 'dormant' END, NOW() - INTERVAL '200 days', NOW()
+				FROM generate_series(1, $1) i`, n)
+			return []any{50, (90 * 24 * time.Hour).String(), BreadthCooldownJitterFrac, githubSystemAccounts, HistoryFailureCooldown.String()}
 		}},
 		{"open pull requests", "idx_pull_requests_open", openPRNumbersSQL, "aveloxis_data.pull_requests", func(t *testing.T, tx pgx.Tx) []any {
 			repoID := seedTxRepo(t, tx, "_avci_prs")

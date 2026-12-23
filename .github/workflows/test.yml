@@ -69,8 +69,12 @@ jobs:
       # job instead: this job has no database, and it would only skip here
       # (review round 1 of 0.29.297, C1). About 30 s locally; the package
       # default timeout (10 minutes) is far above that.
+      # -v: TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits logs the
+      # reference work's time and the child's scaled CPU time only through
+      # t.Logf, so without it a passing run leaves no record of how near
+      # its line a runner was.
       - name: Run the collector's race-reduced tests (no race detector)
-        run: go test -count=1 -run '^(TestTheLockfileSpoolLeavesNothingBehind|TestLockfileParsersScaleLinearly|TestNoRepeatedUnitOfALockfileIsReadInSuperLinearTime|TestALockfileIsNotRefusedForTheLockfileReadBeforeIt|TestWhatStartingTheChildCosts|TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits|TestAnHonestLockfileIsHeldInAKnownMultipleOfItsSize|TestALockfileOfAMillionPackagesCrosses|TestManyLockfilesAreReadUnderALimitSmallerThanTheirSumAndKeptOnDisk)$' ./internal/collector/
+        run: go test -v -count=1 -run '^(TestTheLockfileSpoolLeavesNothingBehind|TestLockfileParsersScaleLinearly|TestNoRepeatedUnitOfALockfileIsReadInSuperLinearTime|TestALockfileIsNotRefusedForTheLockfileReadBeforeIt|TestWhatStartingTheChildCosts|TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits|TestAnHonestLockfileIsHeldInAKnownMultipleOfItsSize|TestALockfileOfAMillionPackagesCrosses|TestManyLockfilesAreReadUnderALimitSmallerThanTheirSumAndKeptOnDisk)$' ./internal/collector/
 
       # The Gradle reader's scaling guard judges wall time only without the
       # race detector, and the Run tests step runs this package under it, so a

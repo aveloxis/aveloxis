@@ -11,8 +11,21 @@ The API runs as a separate process alongside `aveloxis serve` (collection) and `
 
 ## Changes for API clients in 0.30.4
 
+- **`closed_reason` gains two values, and `counts` two keys** (`GET /api/v1/repos/{id}/vulnerabilities`). Both are for a package that moved between the repository's own packages and its dependencies; nothing was fixed in either case. `excluded_as_own`: a finding on a dependency, direct or transitive, closed because the scan now leaves that dependency out as one of the repository's own packages. `no_longer_own`: a finding about one of the repository's own packages (`class: self` while it was open) closed because the package is no longer asked about as the repository's own. The new count keys are `resolved_excluded_as_own` and `resolved_no_longer_own`, always present. Such a closure had no `closed_reason` until now and was counted in `resolved_unlabelled`; one made by 0.30.4 is counted under its new key, and the parts still sum to `resolved`. Closures made before 0.30.4 keep no reason and stay in `resolved_unlabelled`. A client that switches on `closed_reason` must expect the two values: show a value it does not know as closed for another reason, never as a fix. The wordings are "closed: its package is one of the repository's own" and "closed: its package is no longer one of the repository's own". See [The repository's own packages](../architecture/vulnerability-and-sbom.md#the-repositorys-own-packages).
+- **`time_to_close.by_reason` gains the same two keys.** A closure with `excluded_as_own` is no longer in the time-to-close measure and is counted in `by_reason.excluded_as_own`. `by_reason.no_longer_own` is always 0: the object counts no finding about the repository's own package. On the package answers (`GET /api/v1/supply-chain/packages` and one package's profile), a closure with `excluded_as_own` of a finding at a known version is counted in the package's `closed_with_reason` and is in none of its other figures, as every closure with a reason is; the figures move when the supply-chain views are next refreshed. A finding about a repository's own package is in no package figure, so `no_longer_own` changes nothing there.
+- **`first_detected_at` is kept across the two kinds of finding.** When a finding closes with one of the two new reasons and the same scan reports the same advisory for the same package on the other side (as a dependency's finding, or as the repository's own), the new finding has the older date. Before, it was first detected at that scan.
 - **`libyear_status` gains `built_in_repository`** (dependency libyear rows, and a direct dependency's vulnerability finding): a Maven dependency on a module of the repository's own build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included), at the version that build gives it, that every registry asked answered it does not have. Such rows were `not_on_registry` until now (a BOM import is a row only where the Maven tree cannot be read whole; elsewhere it is a `managed_unused` note, as before); `libyear` is null as before, and the version, the purl and every other field are unchanged. A module a registry has keeps the registry's answer (`resolved`, `no_release_date`), and a lookup that failed stays `lookup_failed`. It is not an unknown: a row is an unknown when `libyear` is null and the status is neither `no_timeline` nor `built_in_repository`. So the licences answer still leaves these rows out and counts them in `left_out`, and the upstream-dependencies snapshot no longer counts them in `libyear_unknown` or `dev_libyear_unknown`. A vulnerability finding carries `libyear_status` only when every inventory row of its package in the repository has the same status, so a package with one `built_in_repository` row and one `not_on_registry` row (a module of the build that a standalone example pom outside the build also declares) shows no status where 0.30.3 showed `not_on_registry`.
 - **A Maven dependency can now read `lookup_failed` where it read `not_on_registry` or had a libyear** (dependency libyear rows, and a direct dependency's vulnerability finding): when a Maven repository answers 200 with an XML body that is not a Maven metadata document (a sign-in page in XHTML, an XML error body). Such an answer says nothing about the artifact, so it is a failed lookup, asked again at the next analysis. Before, a body that parsed as XML was read as "not found", or, when it held version elements, as metadata.
+- **An npm, PyPI, Go, cargo, RubyGems, NuGet or pub dependency can now read `lookup_failed` where it read `no_release_date` or `no_version`** (the same two places): when its registry answered 200 with a body that names no version of the package. A NuGet dependency can read `lookup_failed` where it read `not_on_registry`: when a page the package's index lists was answered "not found".
+- **An unpublished npm package reads `not_on_registry`** where it read `no_release_date` or `no_version`: the npm registry answers 200 for a package whose every version was unpublished.
+- **`scope` of a Maven dependency row can change from `runtime` to `test` or `build`** (dependency libyear rows), and with it the `dependency_scope` of a finding on that dependency (`GET /api/v1/repos/{id}/vulnerabilities`) and the split of `counts` into `runtime` and `dev`. A Maven dependency that writes no `<scope>` now takes the scope of the `dependencyManagement` entry that manages it, where that entry is in a pom of the repository itself and the dependency is declared in a pom whose `<packaging>` is neither `pom` nor written with a property; until now it was `runtime` whatever the entry said. A dependency at Maven's `compile-only` scope is `build` too, where it was `runtime`. A dependency declared in a pom packaged `pom` (the only kind Maven accepts as a parent), and one managed by a parent or BOM fetched from a package repository, stay `runtime`. The finding stays open and keeps its dates. The SBOM answers follow: the component is a test or build dependency, and `scope=runtime` leaves it out. No field is added or renamed. See [the scope of a Maven dependency's finding](../architecture/vulnerability-and-sbom.md#direct-vs-transitive).
+- **A Maven `dependencyManagement` entry can be a dependency row again**: an entry for a dependency that a parent pom declares with no version, in a pom below that parent, or an entry that a dependency whose version could not be worked out may still take in some build. It was an inventory note (`managed_unused`), and findings on it closed as `never_applied`; it is a row now, and its findings are reported again.
+- **A Maven plugin's dependency can lose its version** (dependency libyear rows): one declared inside a `<plugin>` with no `<version>` had the version of a `dependencyManagement` entry; it has none now, as in Maven. A finding at that version closes.
+- **A Maven dependency can have a version where it had `version_reason` `value_not_read`**: one that writes its version, and a scope that several builds set differently. Its scope is `runtime`.
+- **A Maven dependency can lose its version to `version_reason` `profile_not_determined`** (dependency libyear rows): one whose version depends on a profile activated by an `<os><family>` outside Maven's own eleven names, or on a `<file>` profile of an imported BOM that is a file of the repository. Both were decided before, sometimes wrongly; neither is decided now.
+- **A .NET dependency can appear, or gain its version** (dependency libyear rows, and the vulnerability answers): a project file is read by its `<PackageReference>` elements, and F# and Visual Basic project files are read. A finding on a dependency that gains its version closes with `closed_reason` `version_determined` or `superseded`, and a finding at the version can open. A row can also go, and its findings close: one that came from an element of another name whose line held the word `PackageReference`, or from a tag that is not XML. A dependency whose element writes two different versions loses its version.
+- **The findings of a repository with Maven modules can change** (`GET /api/v1/repos/{id}/vulnerabilities`, and the vulnerability counts on the statistics answers), once its distribution has been scanned again. A module that inherits its group is now among the repository's own packages under its real name: its advisories are listed with `class: self` and counted in `counts.self`; a finding a dependency on that module had closes with `excluded_as_own`, so `counts.current` falls and `counts.resolved` rises by it; a finding that came from a made-up module name closes with `no_longer_own`; and a dependency that a made-up name had hidden is scanned, so `counts.current` can rise. No field is added or renamed. See [The repository's own packages](../architecture/vulnerability-and-sbom.md#the-repositorys-own-packages).
+- **Lockfile packages of a `package-lock.json` (lockfile versions 2 and 3) change at a repository's next analysis**: an npm alias is listed under the real package, and a directory of the repository and a package from git or from a local tarball are no longer listed. Findings and SBOM components follow, and `lockfile_certainty` `locked_packages`, a count of distinct package names, can fall. No field is added or renamed. See [What a `package-lock.json` entry is recorded as](../architecture/vulnerability-and-sbom.md#what-a-package-lockjson-entry-is-recorded-as-0304).
 
 ## Changes for API clients in 0.29.337
 
@@ -206,7 +219,8 @@ be relied on:
 - `profile_not_determined` (0.29.286): Maven. The version depends on a profile whose
   activation cannot be decided from the repository: one activated by the JDK, the
   operating system, a property of the machine that builds, or a file path that cannot be
-  followed inside the clone. It is given for what that profile would change and for what
+  followed inside the clone, and since 0.30.4 a `<file>` activator in a profile of an
+  imported BOM that is a file of the repository. It is given for what that profile would change and for what
   a default profile beside it sets, because Maven switches a default profile off when
   another profile of the same pom is active.
 - `platforms_disagree`: Gradle; more than one platform (or a platform and Spring's
@@ -329,12 +343,13 @@ count reads do. The list answer's top-level `scanned_at` keeps its meaning.
   `floating_ref` or `not_classified`.
 - A `closed` finding that did not close because of a fix carries **`closed_reason`**.
 - **`counts.resolved` is no longer "fixed".** It stays the total of closed findings, and
-  is now split: `resolved_unlabelled` (resolved in the ordinary sense) and
+  is now split: `resolved_unlabelled` (closed with no recorded reason: most are resolved in the ordinary sense, and the key also holds closures made before their cause had a reason) and
   `resolved_superseded`, `resolved_version_determined`, `resolved_version_lost`,
   `resolved_version_changed`, `resolved_never_applied`, `resolved_unsendable`, and
   `resolved_other_reason` (closed for a reason this release does not name; never a fix).
   The parts sum to `resolved`. A client that shows "N resolved" should show `resolved_unlabelled`
-  and name the others for what they are.
+  and name the others for what they are. 0.30.4 adds `resolved_excluded_as_own` and
+  `resolved_no_longer_own` (see above).
 
 ## Changes for API clients in 0.29.178
 
@@ -1835,7 +1850,8 @@ Token semantics:
   recorded for the repo, most critical first, CURRENT findings before
   resolved-historical ones. Rows are never deleted: when a complete
   scan stops reporting a finding it is stamped `resolved_at`
-  (dependency upgraded past it, or dropped) and kept as historical
+  (most often the dependency was upgraded past it, or dropped; a closure
+  that is not a fix carries `closed_reason`) and kept as historical
   record; a finding that reappears is un-resolved automatically.
   Each row carries `advisory_url` (osv.dev — resolves every id) and
   `cve_url` (app.opencve.io, only when a CVE id exists), plus
@@ -1871,7 +1887,10 @@ Token semantics:
   lockfile closure carry `dependency_kind: "transitive"` (direct
   declarations carry `"direct"`; `""` = pre-C1 row that heals on the
   repo's next scan) and a `dependency_scope` when the lockfile flags
-  the entry's scope. Since v0.27.46 DIRECT findings carry
+  the entry's scope. A package npm installed at more than one place is
+  flagged development-only only when every copy is (0.30.4): npm sets `dev`
+  on a package that is strictly part of the `devDependencies` tree, so a
+  package with one copy outside that tree is a runtime dependency. Since v0.27.46 DIRECT findings carry
   `dependency_scope` too, stamped from the manifest's own scope
   (`dev`/`test`/`build`/`optional`/`peer`; `"runtime"` explicit since
   v0.27.51 — legacy `""` rows read as runtime and heal to the word on

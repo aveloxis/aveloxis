@@ -1521,6 +1521,12 @@ func (c *Client) FetchRepoInfo(ctx context.Context, owner, repo string) (*model.
 		// and reads false for a members-only feature this token cannot
 		// see, where the honest answer is "unknown". issueStats stays zero.
 	} else if err := c.http.GetJSON(ctx, issueStatsPath, &issueStats); err != nil {
+		// A stop is not a count that is unavailable: no snapshot is
+		// returned, since every read after this one would run on a context
+		// that has ended, and the caller gets the error.
+		if ctx.Err() != nil {
+			return nil, err
+		}
 		// v0.28.18: mark unknown — the store carries the prior snapshot's
 		// counts forward; a fabricated 0 would rotate the accurate snapshot
 		// away and hide the repo from the gap healer's pr_count/issues_count
@@ -1546,6 +1552,10 @@ func (c *Client) FetchRepoInfo(ctx context.Context, owner, repo string) (*model.
 				mrCounts[state] = n
 				continue
 			}
+			// A stop, as for the issue statistics above.
+			if ctx.Err() != nil {
+				return nil, err
+			}
 			if errors.Is(err, errCountUnavailable) {
 				// GitLab's documented >10,000-record header omission: ask
 				// GraphQL, which counts every state in one query.
@@ -1553,6 +1563,10 @@ func (c *Client) FetchRepoInfo(ctx context.Context, owner, repo string) (*model.
 					mrCounts = gql
 					c.logger.Info("merge request counts above GitLab's X-Total limit — resolved via GraphQL",
 						"owner", owner, "repo", repo, "opened", gql["opened"], "closed", gql["closed"], "merged", gql["merged"])
+				} else if ctx.Err() != nil {
+					// A stop during the GraphQL count, as for the REST
+					// counts above.
+					return nil, gerr
 				} else {
 					prUnknown = true
 					c.logger.Info("merge request counts unavailable (above GitLab's 10,000-record X-Total limit and GraphQL count failed) — PR counts marked unknown, prior snapshot's counts carry forward",
@@ -1579,6 +1593,9 @@ func (c *Client) FetchRepoInfo(ctx context.Context, owner, repo string) (*model.
 
 	// Community profile files — detect CHANGELOG, CONTRIBUTING, CODE_OF_CONDUCT, SECURITY
 	// from the repository root via the /repository/tree endpoint.
+	// A stop during this read leaves it empty, and is returned by the
+	// languages read below, which fails on the context that has ended: no
+	// snapshot is built from it.
 	community := c.fetchCommunityFiles(ctx, pp)
 
 	// v0.23.0: language breakdown via /projects/:id/languages.
@@ -1591,6 +1608,11 @@ func (c *Client) FetchRepoInfo(ctx context.Context, owner, repo string) (*model.
 	var langRaw map[string]float64
 	langPath := fmt.Sprintf("/projects/%s/languages", pp)
 	if err := c.http.GetJSON(ctx, langPath, &langRaw); err != nil {
+		// A stop, as for the counts above: not a languages read that
+		// failed, and no snapshot without it.
+		if ctx.Err() != nil {
+			return nil, err
+		}
 		c.logger.Info("GitLab languages endpoint failed (non-fatal)",
 			"owner", owner, "repo", repo, "error", err)
 	} else if len(langRaw) > 0 {

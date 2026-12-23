@@ -13,15 +13,15 @@ import (
 // — GitHub or any GitLab instance — the SQL twin of model.Platform.IsForge
 // (pinned id-by-id by TestForgePlatformPredicateMatchesModel). Forge repos
 // resolve owner/repo case-insensitively and have an API; generic git (3)
-// stays byte-exact. v0.31.0: every site that used to spell
+// stays byte-exact. The forge-instances release: every site that used to spell
 // `platform_id IN (1, 2)` goes through here, so a GitLab instance id is
 // never left out (TestNoLiteralGitLabPlatformPredicates, which arrives with
-// 0.31.0).
+// the forge-instances release).
 //
 // Ported unchanged from feat/gitlab-multitenancy (summary/77 §1, item 3).
 // On this release the contributor rules read it (through
 // rowIDForgeIsAForgeSQL); the repository-level `platform_id IN (1, 2)`
-// sites move onto it with 0.31.0, which registers the instances.
+// sites move onto it with the forge-instances release, which registers the instances.
 func ForgePlatformPredicate(col string) string {
 	return fmt.Sprintf("(%s IN (%d, %d) OR %s)", col, model.PlatformGitHub, model.PlatformGitLab, gitLabInstancePlatformPredicate(col))
 }

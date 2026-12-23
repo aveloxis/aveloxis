@@ -155,13 +155,9 @@ func refreshRetryRest(failures int, scheduledEvery time.Duration) time.Duration 
 	if failures < 1 {
 		failures = 1
 	}
-	rest := time.Duration(failures*failures) * db.AdvisoryFetchBackoffUnit
 	limit := db.AdvisoryFetchBackoffCap
 	if scheduledEvery > 0 && scheduledEvery < limit {
 		limit = scheduledEvery
 	}
-	if rest > limit {
-		rest = limit
-	}
-	return rest
+	return db.QuadraticBackoff(failures, db.AdvisoryFetchBackoffUnit, limit)
 }

@@ -129,13 +129,6 @@ func (a pomActivation) propertyState(b *mvnBuild) mvnTri {
 // decided only when it holds, or does not, for every one of them.
 var mvnMinimumJava = []int{1, 8}
 
-// mvnOSFamilies are the operating system families Maven knows
-// (org.codehaus.plexus.util.Os of plexus-utils-3.6.2, its FAMILY_
-// constants, compared ignoring case). An <os><family> that is none of them
-// holds on no machine (probes F8 of batch 13: zzz, ZZZ were off, !zzz on).
-var mvnOSFamilies = map[string]bool{"dos": true, "mac": true, "netware": true, "os/2": true, "tandem": true, "unix": true,
-	"windows": true, "win9x": true, "z/os": true, "os/400": true, "openvms": true}
-
 // machineTruth is the truth of the machine's activators of a profile: the
 // <jdk>, the <os>, an element this reader does not know. Most are the
 // building machine's (mvnUnknown); these are decided (review 15a, F8):
@@ -144,8 +137,16 @@ var mvnOSFamilies = map[string]bool{"dos": true, "mac": true, "netware": true, "
 //     is inside ([1.8,) is on) or outside ([1.0,1.1), (,1.8) are off), and a
 //     prefix of "1." that no such Java's version begins with (1.4 is off,
 //     !1.4 is on), as Maven's JdkVersionProfileActivator compares them
-//     (probes F8 of batch 13; a list of intervals is not decided);
-//   - an <os> whose family is no family Maven knows: off (on with "!").
+//     (probes F8 of batch 13; a list of intervals is not decided).
+//
+// No part of an <os> is decided, a <family> included. Maven knows eleven
+// family names (org.codehaus.plexus.util.Os), and matches any other text
+// as a part of the machine's os.name: Maven 3.10.3 on macOS has the
+// profile of <family>os x</family> on and of <family>!os x</family> off,
+// so "linux" or "aix" hold wherever the name has the text. (A family
+// outside the eleven was taken for one that holds on no machine, on the
+// strength of a probe with "zzz", which is in no system's name; the
+// pom's own value was then stored where Maven gives the profile's.)
 func (a pomActivation) machineTruth() mvnTri {
 	if !a.hasJDK && a.osFamily == "" && !a.osOther && !a.other {
 		// An extract that does not say which: not decided.
@@ -160,22 +161,11 @@ func (a pomActivation) machineTruth() mvnTri {
 			truth = mvnUnknown
 		}
 	}
-	if a.other || a.osOther {
+	if a.other || a.osOther || a.osFamily != "" {
 		and(mvnUnknown)
 	}
 	if a.hasJDK {
 		and(mvnJDKTruth(a.jdk))
-	}
-	if a.osFamily != "" {
-		family, negated := strings.CutPrefix(a.osFamily, "!")
-		switch {
-		case mvnOSFamilies[strings.ToLower(family)]:
-			and(mvnUnknown)
-		case negated:
-			and(mvnOn)
-		default:
-			and(mvnOff)
-		}
 	}
 	return truth
 }
@@ -261,10 +251,19 @@ func mvnCompareParts(a, b []int) int {
 // parent's, not a child's, not another profile's, no other project.*;
 // Maven 3.10.0's ProfileActivationFilePathInterpolator, whose value
 // sources are in that order); a reference none of them sets stays in the
-// path as written. An imported pom has no directory and no <file>
-// activator of it holds (probes F2f to F2l, P8g).
+// path as written.
+//
+// An imported pom that comes from a package repository has no directory
+// (basedir ""), and no <file> activator of it holds (probes F2f to F2l).
+// One that is a file of the clone has one, and Maven decides the activator
+// there (Maven 3.10.3, a BOM that is a module of the build, its profile's
+// <exists>marker</exists> with the marker in the BOM's directory: the
+// profile's 2.0 over the BOM's 1.0). It is not decided here: with what the
+// path of an imported pom's profile is interpolated was not probed, and
+// the activator was taken for one that does not hold, which stored the
+// BOM's 1.0 in that build.
 func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, root, basedir string) mvnTri {
-	if role == mvnRoleImport {
+	if role == mvnRoleImport && basedir == "" {
 		return mvnOff
 	}
 	written, missing := a.fileExists, false
@@ -273,6 +272,9 @@ func (a pomActivation) fileState(b *mvnBuild, holder *pomModel, role mvnRole, ro
 	}
 	if written == "" {
 		return mvnOff
+	}
+	if role == mvnRoleImport {
+		return mvnUnknown
 	}
 	if root == "" || basedir == "" {
 		return mvnUnknown
@@ -991,8 +993,11 @@ func mvnBasedirDecides(m *pomModel) bool {
 func (t *pomTree) newEffective(m *pomModel, role mvnRole, b *mvnBuild) *mvnEffective {
 	chain, gap, unknown := t.stagedChain(m)
 	e := &mvnEffective{tree: t, b: b, role: role, chain: chain, tailGap: gap, tailUnknown: unknown, artifact: m.artifact}
+	// The directory of the pom being built; and of an imported pom that is
+	// a file of the clone, for which it says only that there is one
+	// (fileState): a pom from a package repository has none.
 	basedir := ""
-	if role == mvnRoleBuild && m.path != "" && !strings.HasPrefix(m.path, "remote:") {
+	if (role == mvnRoleBuild || role == mvnRoleImport) && m.path != "" && !strings.HasPrefix(m.path, "remote:") {
 		basedir = filepath.Dir(m.path)
 	}
 	e.layers = make([]*mvnInjected, len(chain))
@@ -1401,6 +1406,52 @@ func (e *mvnEffective) declared() []string {
 type mvnReading struct {
 	first   map[mvnListAt]*mvnFirstKeys
 	imports map[mvnImportAt]*mvnImportCoordinates
+	// takes: by the place of a row among the rows of the pom, what a
+	// dependency that writes no version, and was given none in this
+	// reading, may yet take of the entries of its tree (mvnTake). Only
+	// such rows have one.
+	takes map[int]mvnTake
+}
+
+// mvnTake is what a dependency that writes no version may take of the
+// dependencyManagement entries of its tree, in one reading of its pom or
+// in the readings of several builds joined (SettleMavenManaged keeps an
+// entry inventoried while a dependency left with no version may take it).
+type mvnTake struct {
+	// open: which entry manages the dependency is not known. It may take
+	// any entry of its name.
+	open bool
+	// version, has: an entry that was read would give it this version.
+	version string
+	has     bool
+	// more are the other versions the readings of other builds would give
+	// it (mvnRootsFold.takeIn); a single reading leaves none.
+	more []string
+}
+
+// gives reports that version is one the dependency may be given.
+func (t mvnTake) gives(version string) bool {
+	if t.has && t.version == version {
+		return true
+	}
+	for _, v := range t.more {
+		if v == version {
+			return true
+		}
+	}
+	return false
+}
+
+// take records what the row at place i may take (mvnTake). A reading that
+// is not kept (nil) records nothing.
+func (rd *mvnReading) take(i int, t mvnTake) {
+	if rd == nil {
+		return
+	}
+	if rd.takes == nil {
+		rd.takes = map[int]mvnTake{}
+	}
+	rd.takes[i] = t
 }
 
 // mvnListAt names one list of a pom's reference-keyed entries as one
@@ -1558,6 +1609,72 @@ type mvnAsk struct {
 	branched   bool
 	branchings int
 	steps      int
+	// scope is the <scope> of the entry the question ended at, as the model
+	// that holds the entry values it, and scopeIs what is known of it
+	// (entryScope). They ride beside the answer and decide nothing of it: a
+	// question whose ways give one version and several scopes still has that
+	// version (importEachWay).
+	scope   string
+	scopeIs mvnScopeState
+	// held: the question ended at an entry of a pom that was read which
+	// manages the coordinate in this model, whatever it can say of its
+	// version: an entry that answered, one that writes no version or one
+	// that nothing sets, or one whose version is a value that is not known.
+	// No other entry is the dependency's then. Not set where what ended the
+	// question may or may not be the dependency's entry (an entry keyed by
+	// a value that is not known, one only a profile of unknown state holds).
+	// A question asked each way of an uncertain import goes on with the
+	// first way's (importEachWay): the tree of such an import is not read
+	// whole, every entry of it stays, and nothing reads this there
+	// (SettleMavenManaged).
+	held bool
+	// forScope: the question is put for the scope alone, by a dependency
+	// that writes its version (managedScope). It asks no repository: it
+	// follows an import only into a pom of the clone that is read from
+	// files alone (pomTree.obtainUnasked), and it is over at the first
+	// import it cannot follow (ended): that import is not known to it, and
+	// nothing behind it gives a scope. It leaves nothing for the walk to
+	// remember of an import, and what the walk remembers of one that led
+	// nowhere says only that the question cannot follow it either
+	// (askImports).
+	forScope bool
+	ended    bool
+}
+
+// mvnScopeState is what is known of the scope of the entry that manages a
+// dependency.
+type mvnScopeState uint8
+
+const (
+	// mvnScopeNone: no entry answered. The zero value.
+	mvnScopeNone mvnScopeState = iota
+	// mvnScopeKnown: the entry's scope is a value ("" when it writes none).
+	mvnScopeKnown
+	// mvnScopeUndecided: the entry's scope is written with a value that is
+	// not known, that nothing sets, or that a profile whose state is not
+	// known may change; or the entry is a fetched pom's, whose scope is not
+	// kept.
+	mvnScopeUndecided
+)
+
+// mvnManagedAnswer is the answer of one question (managedEntry).
+type mvnManagedAnswer struct {
+	// version, found, stop, hosts, gap and before are managedVersion's.
+	version     string
+	found, stop bool
+	hosts       []string
+	gap, before string
+	// scope and scopeIs are the scope of the entry that answered, when one
+	// did: found, or stop at an entry that manages the dependency and
+	// cannot say at what version. It is what that entry gives a dependency
+	// that writes no <scope>. scopeIs is mvnScopeNone when no entry
+	// answered, or when what stopped the question is not known to be an
+	// entry for the dependency (before is then not "").
+	scope   string
+	scopeIs mvnScopeState
+	// held is the question's (mvnAsk.held): an entry that was read manages
+	// the dependency in this model, and no other does.
+	held bool
 }
 
 // mvnBranchings bounds the uncertain imports one question asks each way,
@@ -1594,9 +1711,71 @@ func (q *mvnAsk) pass(reason, unknown string) {
 // (SR-5: only a source known not to manage the coordinate is passed in
 // silence).
 func (e *mvnEffective) managedVersion(rd *mvnReading, group, artifact string, kind pomDepKind) (version string, found, stop bool, hosts []string, gap, before string) {
-	q := &mvnAsk{rd: rd, b: e.b, searched: map[*mvnEffective]bool{}, gap: e.tailGap}
-	version, found, hosts, stop = e.ask(q, group, artifact, kind, 0)
-	return version, found, stop, hosts, q.gap, q.before
+	a := e.managedEntry(rd, group, artifact, kind)
+	return a.version, a.found, a.stop, a.hosts, a.gap, a.before
+}
+
+// managedEntry is managedVersion's question with the whole answer: the
+// version, and the scope of the entry that gave it. Maven injects one
+// managed entry into a dependency, whole: its version where the dependency
+// writes none, and its scope where the dependency writes none (Maven
+// 3.10.3: a dependency with its own version and no <scope>, managed at
+// test, is "[test]" in the build's log; one that writes <scope/> stays
+// "[compile]"). So the one question answers for both, and a dependency
+// that writes a version asks it for the scope alone (valueRowsWith).
+func (e *mvnEffective) managedEntry(rd *mvnReading, group, artifact string, kind pomDepKind) mvnManagedAnswer {
+	return e.answer(&mvnAsk{rd: rd, b: e.b, searched: map[*mvnEffective]bool{}, gap: e.tailGap}, group, artifact, kind)
+}
+
+// managedScope is managedEntry's question put for the scope alone, by a
+// dependency that writes its version. It asks no package repository for
+// anything (mvnAsk.forScope): a dependency that writes no version has
+// always asked for its managing entry, and with it for the parents and
+// BOMs that question needs, but one that writes its version asked for
+// nothing before scopes were read, and reading a scope must change
+// neither which coordinates an analysis asks for nor when. (It did: a pom
+// whose dependencies all write their versions had its imported BOMs asked
+// for while it was read, ahead of the parents later poms need for their
+// versions, and a walk that reached its limit of coordinates then left a
+// parent unasked and a version withheld.)
+//
+// So the scope is given only where the entry is found in files of the
+// clone with no pom before it that would have to be asked for. An import
+// that is not followed is not known, and nothing behind it gives a scope.
+func (e *mvnEffective) managedScope(rd *mvnReading, group, artifact string, kind pomDepKind) mvnManagedAnswer {
+	return e.answer(&mvnAsk{rd: rd, b: e.b, searched: map[*mvnEffective]bool{}, gap: e.tailGap, forScope: true}, group, artifact, kind)
+}
+
+func (e *mvnEffective) answer(q *mvnAsk, group, artifact string, kind pomDepKind) mvnManagedAnswer {
+	version, found, hosts, stop := e.ask(q, group, artifact, kind, 0)
+	return mvnManagedAnswer{version: version, found: found, stop: stop, hosts: hosts, gap: q.gap, before: q.before,
+		scope: q.scope, scopeIs: q.scopeIs, held: q.held}
+}
+
+// entryScope is the scope the entry at place j of layer l gives, in this
+// model: the entry's own <scope>, interpolated as its version is. It is not
+// decided when it is written with a value that is not known or that nothing
+// sets (Maven refuses such a build: "Invalid Collect Request"), or when a
+// profile whose state is not known would put an entry of another scope in
+// its place. Nor is the scope of an entry of a fetched pom decided: the
+// stored copy of a fetched pom does not keep the scope of an entry
+// (pomManaged.scope), and Maven gives the dependency whatever that entry
+// writes (Maven 3.10.3, a parent fetched from a repository that manages
+// the dependency at test, at system: "[test]", "[system]").
+func (e *mvnEffective) entryScope(l *mvnInjected, j int) (string, mvnScopeState) {
+	if strings.HasPrefix(l.raw.path, "remote:") {
+		return "", mvnScopeUndecided
+	}
+	v, _ := e.value(l.entry(j).scope, nil)
+	if v.why != "" || strings.Contains(v.text, "${") {
+		return "", mvnScopeUndecided
+	}
+	for _, alt := range l.entryAlts[j] {
+		if av, _ := e.value(alt.scope, nil); av.why != "" || av.text != v.text {
+			return "", mvnScopeUndecided
+		}
+	}
+	return v.text, mvnScopeKnown
 }
 
 func (e *mvnEffective) ask(q *mvnAsk, group, artifact string, kind pomDepKind, depth int) (version string, found bool, hosts []string, stop bool) {
@@ -1646,6 +1825,11 @@ func (e *mvnEffective) ask(q *mvnAsk, group, artifact string, kind pomDepKind, d
 		}
 		v, _ := e.value(l.entry(best).version, nil)
 		if v.why != "" {
+			// The entry manages it, at a version that is not known (Maven
+			// 3.10.3, an entry at ${env.X} in the module and one at 4 in
+			// its parent: "g:m:jar:5" with X set to 5, and the pom refused
+			// with X not set; never the parent's 4).
+			q.held = true
 			return notKnown(v.why)
 		}
 		for _, alt := range l.entryAlts[best] {
@@ -1655,10 +1839,17 @@ func (e *mvnEffective) ask(q *mvnAsk, group, artifact string, kind pomDepKind, d
 				return notKnown(model.VersionReasonProfileNotDetermined)
 			}
 		}
+		// This entry manages it: its scope with its version. One that
+		// cannot say at what version (it writes none, or one that nothing
+		// sets) manages the artifact all the same, and gives its scope to a
+		// dependency that writes a version of its own (Maven 3.10.3, an
+		// entry of scope test with no <version>, or with <version>${nope}:
+		// "s1:lib:jar:1.0 [test]").
+		q.scope, q.scopeIs = e.entryScope(l, best)
+		q.held = true
 		if v.resolved() {
 			return v.text, true, nil, false
 		}
-		// It manages the artifact and cannot say at what version.
 		return v.text, false, nil, true
 	}
 	// No pom of the chain that was read manages it. One that could not be
@@ -1760,6 +1951,18 @@ func (e *mvnEffective) askImports(q *mvnAsk, li int, l *mvnInjected, group, arti
 		if unknown == "" && reason != "" && e.tree.remote != nil && e.unasked() {
 			unknown = model.VersionReasonInheritedNotFound
 		}
+		if q.forScope && reason != "" {
+			// An import the question for a scope cannot follow: one it
+			// tried, or one the walk remembers as leading nowhere for a
+			// question that asked (no pom of the clone has its
+			// coordinates, so this question cannot follow it either). That
+			// the repositories have no such pom is their answer to THAT
+			// question, and a question for a scope asks none: to it the
+			// import is not known, and the question is over, with no
+			// entry. Nothing behind the import gives a scope, and what the
+			// row is given does not turn on which question was put first.
+			q.ended = true
+		}
 		q.pass(reason, unknown)
 	}
 	// The pom's compacted list carries the reasons of the dead imports it
@@ -1774,6 +1977,21 @@ func (e *mvnEffective) askImports(q *mvnAsk, li int, l *mvnInjected, group, arti
 	}
 	maybePassed := l.importMaybeAt < 0 || (from > 0 && idx.pos(liveAt(from-1)) > l.importMaybeAt)
 	for k := from; k < liveLen(); k++ {
+		if q.forScope {
+			// Over at the first import it cannot follow, and that is true
+			// of an import the walk remembers as leading nowhere too: such
+			// a one is left out of the list walked here, and its reason
+			// stands before the next import (gapAt). Without this end a pom
+			// whose dependencies all write their versions, under imports
+			// no pom of the clone has, looks at every import for every
+			// dependency, since the question leaves nothing to remember
+			// (2,000 dependencies under 2,000 imports: four million steps;
+			// with it, one a dependency).
+			pass(gapAt(k))
+			if q.ended {
+				return "", false, nil, false, true
+			}
+		}
 		n := liveAt(k)
 		e.tree.importSteps++
 		if q.branched {
@@ -1892,11 +2110,21 @@ func (e *mvnEffective) askImports(q *mvnAsk, li int, l *mvnInjected, group, arti
 		// handed to the lookup: what is remembered of an import that led
 		// nowhere holds for every pom that inherits it (pass applies the
 		// verdict as the reason is taken).
-		bom, reason, unknown := e.tree.obtain(bg, ba, bv,
-			pomAsker{from: l.raw.path, reading: e.chain[0].path, declared: e.declared})
+		var bom *pomModel
+		var reason, unknown string
+		if q.forScope {
+			bom, reason, unknown = e.tree.obtainUnasked(bg, ba, bv, pomAsker{from: l.raw.path, reading: e.chain[0].path})
+		} else {
+			bom, reason, unknown = e.tree.obtain(bg, ba, bv,
+				pomAsker{from: l.raw.path, reading: e.chain[0].path, declared: e.declared})
+		}
 		if bom == nil {
 			pass(reason, unknown)
 			switch {
+			case q.forScope:
+				// Not followed, which says nothing of what a repository
+				// has: nothing is remembered of it, for the questions that
+				// ask.
 			case fixed:
 				// Another way's import: nothing is remembered of it.
 			case plain && !e.tree.inClone(bg, ba, bv):
@@ -1987,6 +2215,10 @@ func (e *mvnEffective) importEachWay(q *mvnAsk, li int, l *mvnInjected, group, a
 	// 26, F-3: one way per profile touching the place, each up to the
 	// bound, took 315 s for one walk).
 	steps := 0
+	// scopeSame: every way ended at an entry of one scope. It is no part of
+	// the answer being the same: ways that give one version and two scopes
+	// give that version, and a scope that is not decided.
+	scopeSame := true
 	for _, way := range ways {
 		w := *q
 		w.branched, w.steps = true, steps
@@ -2009,11 +2241,17 @@ func (e *mvnEffective) importEachWay(q *mvnAsk, li int, l *mvnInjected, group, a
 		if got.version != first.version || got.found != first.found || got.stop != first.stop || w.gap != first.q.gap || w.before != first.q.before {
 			return "", false, nil, false, false
 		}
+		if w.scope != first.q.scope || w.scopeIs != first.q.scopeIs {
+			scopeSame = false
+		}
 	}
 	// The question goes on as the first way left it, branched no more than
 	// it was before.
 	first.q.branched, first.q.steps = q.branched, q.steps
 	*q = first.q
+	if !scopeSame {
+		q.scope, q.scopeIs = "", mvnScopeUndecided
+	}
 	return first.version, first.found, first.hosts, first.stop, true
 }
 

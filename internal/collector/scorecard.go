@@ -9,7 +9,9 @@
 //
 // Execution modes (v0.27.5 — REMOTE-PRIMARY with local backstop):
 //
-//   - Remote mode (--repo <url>): scorecard clones the repo itself and runs
+//   - Remote mode (--repo <url>): scorecard fetches the repository's files
+//     itself (no --file-mode is passed, and scorecard v5.6.0's help gives
+//     "archive" as that flag's default: it downloads an archive) and runs
 //     the FULL check set (~18 checks on a moderate repo, including
 //     Code-Review, Maintained, Contributors, Branch-Protection, CI-Tests,
 //     CII-Best-Practices, Signed-Releases). Measured cost: ~40 API calls
@@ -22,11 +24,19 @@
 //     the API-dependent checks are skipped entirely. Used as the BACKSTOP
 //     when the remote attempt errors or times out (11 checks beat none),
 //     and as the ONLY mode for GitLab and generic-git repos (scorecard's
-//     GitLab remote support is immature).
+//     GitLab remote support is immature). A local run is never made over
+//     a stored remote set: its result could not replace that set (see
+//     RunScorecard and localResultRefused).
 //
 // The two modes' overall scores are NOT comparable (different check sets),
 // so every persisted row — checks and the __overall__ aggregate — carries a
 // scorecard_mode marker ('remote' or 'local').
+//
+// A run that ends at the per-attempt time limit with nothing stored is
+// counted for its repository (noteScorecardOutcome), and the collection
+// job's scorecard phase then waits longer after each such run before it
+// tries again (CheckScorecardBackoff). A stored result clears the count; no
+// repository is given up on.
 //
 // Multi-token: GITHUB_TOKEN may be a comma-separated token list; scorecard
 // round-robins the list per request. This is what makes remote mode viable
@@ -41,6 +51,7 @@
 package collector
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,6 +61,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -72,15 +84,20 @@ type ScorecardResult struct {
 	// written because a local (partial) set would have replaced a
 	// stored remote (complete) one — the 2026-09-12 operator rule. The
 	// attempt's cost is real, so the result still carries Mode, Checks
-	// and Duration for the phase log.
+	// and Duration for the phase log. RunScorecard asks the store before
+	// a local run and does not make one over a stored remote set
+	// (localResultRefused), so this is left for a stored-mode read that
+	// failed and for a remote set written while the local run was under
+	// way.
 	Discarded bool `json:"-"`
 	// APICalls is the instrumented GitHub API spend SAMPLE of the run:
 	// the core + graphql used-delta measured via /rate_limit on the
 	// instrument (first lent) token. Not attributable — it misses the
 	// other lent tokens and includes concurrent same-token callers; see
-	// rateLimitDelta. 0 for local mode (which makes no instrumented
-	// calls); -1 = unknown (a probe failed, or a rate-limit window reset
-	// between the probes).
+	// rateLimitDelta. 0 for a local run with no remote attempt before it
+	// (local mode makes no instrumented calls); a local fallback's result
+	// carries the failed remote attempt's sample; -1 = unknown (a probe
+	// failed, or a rate-limit window reset between the probes).
 	APICalls int64 `json:"-"`
 	// Duration is the wall-clock time of the whole run including any
 	// fallback attempt.
@@ -108,14 +125,31 @@ type scorecardStore interface {
 	// committed; a failed mode read is an error, never "no prior set"
 	// (SR-5). The collector never sequences check/rotate/insert itself
 	// — that is what let a local writer rotate a concurrent remote
-	// writer's complete set away (Copilot review on PR #203; SR-18).
+	// writer's complete set away (SR-18).
 	ReplaceScorecard(ctx context.Context, repoID int64, mode string, rows []db.ScorecardRow, allow func(storedMode string, found bool) bool) (written bool, err error)
 	// StoredScorecardMode is a read-only look at the mode ReplaceScorecard
 	// would read (found=false: no set stored). It decides nothing about a
 	// write (the persist re-reads under its lock); RunScorecard uses it only
-	// to skip a local fallback whose result the persist would refuse
-	// (0.30.4). An error is not "no prior set" (SR-5).
+	// to skip a local run whose result the persist would refuse
+	// (localResultRefused). An error is not "no prior set" (SR-5).
 	StoredScorecardMode(ctx context.Context, repoID int64) (mode string, found bool, err error)
+	// The failure count is its own surface: nothing in it reads or writes
+	// a scorecard row.
+	scorecardFailureStore
+}
+
+// scorecardFailureStore is the store surface of a repository's scorecard
+// failure count (db/scorecard_backoff_store.go): read it, add one, clear
+// it. *db.PostgresStore satisfies it.
+type scorecardFailureStore interface {
+	// ScorecardFailureState reads the count, the time of the last counted
+	// run and the store's clock. An error is not "no failures" (SR-5).
+	ScorecardFailureState(ctx context.Context, repoID int64) (db.ScorecardFailureState, error)
+	// RecordScorecardFailure adds one to the count, stamps the time and
+	// returns what it wrote.
+	RecordScorecardFailure(ctx context.Context, repoID int64) (db.ScorecardFailureState, error)
+	// ClearScorecardFailures puts the count back to none.
+	ClearScorecardFailures(ctx context.Context, repoID int64) error
 }
 
 // errScorecardModeProbe wraps a ReplaceScorecard failure so the phase
@@ -140,8 +174,7 @@ func scorecardReplaceAllowed(mode string) func(storedMode string, found bool) bo
 // synthesised URL names the wrong repository — and the synthesised
 // host/owner/name ONLY for a row that has none. Both consumers use it: the
 // scheduler's per-cycle phase and `aveloxis run-scorecard`, which had lost
-// the fallback and sent `--repo ""` for such a row (Copilot review
-// 5268977585).
+// the fallback and sent `--repo ""` for such a row.
 func ScorecardRepoURL(gitURL string, plat model.Platform, owner, name string) string {
 	if gitURL != "" {
 		return gitURL
@@ -179,8 +212,16 @@ type ScorecardOptions struct {
 	// (github.base_url). The API-spend probe below is an IN-PROCESS request
 	// carrying a pool token, so it follows this rather than public GitHub.
 	// Empty means public GitHub. The scorecard SUBPROCESS still resolves its
-	// own host — that half is worklist item 34.
+	// own host (remoteScorecardSupported).
 	APIBaseURL string
+	// CollectionCycle is how often the repository's collection job runs
+	// (collection.days_until_recollect). RunScorecard reads it for one thing:
+	// when a run is counted as timed out, the WARN says when the collection
+	// job will next try (scorecardNextAttempt). Zero: the caller gave no
+	// cycle; the run is counted all the same and the WARN leaves the time
+	// out. `aveloxis run-scorecard` gives the collection job's cycle and
+	// does not wait itself.
+	CollectionCycle time.Duration
 
 	// RateLimitURL overrides the probe endpoint (test seam);
 	// "" = scorecardRateLimitURLFor(APIBaseURL), the configured base's
@@ -210,17 +251,67 @@ const rateLimitWindowSeconds = 3600
 // retried on its next cycle.
 var ErrScorecardNoToken = errors.New("scorecard not run: no usable GitHub token lent (none configured, or every key quarantined, cooling down or refused) and no clone for local mode")
 
-// ErrScorecardRemoteSetKept is returned by RunScorecard when the remote
-// attempt failed and the local fallback was not run because the store holds
-// a complete remote set, which a local result may not replace
-// (scorecardReplaceAllowed). The stored set stays; the repository is tried
-// again on its next cycle. It wraps nothing; the error that carries it also
-// wraps the remote attempt's error. RunScorecard logs the WARN itself.
+// ErrScorecardRemoteSetKept is returned by RunScorecard when a local run was
+// due and was not made because the store holds a complete remote set, which
+// a local result may not replace (scorecardReplaceAllowed). Every arm that
+// turns to local mode can return it (scorecardLocalArm): after a failed
+// remote attempt, with no usable token lent, on a github.base_url that is
+// not public GitHub, and on a local-only platform. The stored set stays; the
+// repository is tried again on its next cycle. It wraps nothing; after a
+// failed remote attempt the error that carries it also wraps that attempt's
+// error. RunScorecard logs the WARN itself.
 //
-// Measured on 2026-12-20 (worklist §20 item 2): in 20 hours 24 of the 25
-// local fallbacks that finished were discarded for this reason, and 19 more
-// ran into the 15-minute cap first (4.8 worker-hours for one stored result).
-var ErrScorecardRemoteSetKept = errors.New("scorecard local fallback not run: a complete remote set is stored, which a local result may not replace")
+// Measured on a production fleet over 20 hours, while only the persist held
+// the rule: 24 of the 25 local fallbacks that finished were discarded for
+// this reason, and 19 more ran into the 15-minute cap first (4.8 worker-hours
+// for one stored result).
+var ErrScorecardRemoteSetKept = errors.New("scorecard local run skipped: a complete remote set is stored, which a local result may not replace")
+
+// scorecardLocalArm names how a run of RunScorecard reached local mode. The
+// one local path (runLocal in RunScorecard) words its log lines and its skip
+// error from it.
+type scorecardLocalArm int
+
+const (
+	// localOnlyPlatform is GitLab and generic git: local mode is the normal
+	// mode, and a run logs no line of its own.
+	localOnlyPlatform scorecardLocalArm = iota
+	// localNonPublicBase is a GitHub repository on a deployment whose
+	// github.base_url is not public GitHub: remote mode is refused there.
+	localNonPublicBase
+	// localNoToken is a GitHub repository with no usable token lent.
+	localNoToken
+	// localAfterRemoteFailure is a GitHub repository whose remote attempt
+	// failed.
+	localAfterRemoteFailure
+)
+
+// localResultRefused asks, in front of a local run, the question the persist
+// asks behind it: would a local result be refused because a complete remote
+// set is stored (scorecardReplaceAllowed)? A refused run is not worth
+// making: it can hold a subprocess slot for the whole per-attempt timeout,
+// and its result is thrown away.
+//
+// Only a definite answer skips a run. A read that fails says nothing about
+// the stored set (SR-5): it is logged, refused is false, and the persist
+// decides under its lock. A stop is judged on ctx alone and returns ctx's
+// error with nothing logged; a read error that says "canceled" while ctx is
+// alive is a failed read like any other.
+//
+// The read is one indexed lookup of the repository's stored rows (about
+// twenty), against a subprocess run of seconds to minutes.
+func localResultRefused(ctx context.Context, store scorecardStore, repoID int64, logger *slog.Logger) (refused bool, err error) {
+	storedMode, storedFound, probeErr := store.StoredScorecardMode(ctx, repoID)
+	if ctx.Err() != nil {
+		return false, ctx.Err() // a stop while the store was asked is not a failure
+	}
+	if probeErr != nil {
+		logger.Warn("scorecard: the stored set's mode could not be read — the local run is made and the persist decides whether its result is written",
+			"repo_id", repoID, "error", probeErr)
+		return false, nil
+	}
+	return !scorecardReplaceAllowed("local")(storedMode, storedFound), nil
+}
 
 // ScorecardAPICallsBasis labels every api_calls_used log value: a
 // /rate_limit used-delta on ONE token (the instrument token), which is a
@@ -235,12 +326,12 @@ const ScorecardAPICallsBasis = "instrument_token_sample"
 // The subprocess resolves its own host from the repo URL and its environment;
 // nothing we pass routes it. So on a deployment whose github.base_url is not
 // public GitHub, lending it a key would hand an Enterprise token to whatever
-// host it decides to call (v0.29.57, Copilot review 5260880711). Remote mode
+// host it decides to call (v0.29.57). Remote mode
 // is refused there instead, and a repo with an analysis clone still gets a
 // local run — the same treatment GitLab and generic-git repos already have.
 //
-// Teaching the subprocess about an Enterprise host is worklist item 34; it
-// needs that tool's env contract, which is not ours to assume.
+// Teaching the subprocess about an Enterprise host needs that tool's
+// environment contract, which is not ours to assume.
 func remoteScorecardSupported(baseURL string) bool {
 	return platform.IsPublicGitHubBase(baseURL)
 }
@@ -281,8 +372,7 @@ func ScorecardTokens(pool *platform.KeyPool, count int) (joined, first string, r
 
 // lentTokenHashes names the tokens lent to a scorecard attempt by the key
 // pool's token_hash (platform.TokenHash), never by any character of the
-// token (worklist item 79; CodeQL alert 201). joined is the
-// comma-separated GITHUB_TOKEN value.
+// token. joined is the comma-separated GITHUB_TOKEN value.
 func lentTokenHashes(joined string) []string {
 	if joined == "" {
 		return nil
@@ -305,8 +395,8 @@ func lentTokenHashes(joined string) []string {
 //   - RemotePrimary on a github.base_url that is not public GitHub: remote
 //     is never attempted and no token is lent in ANY mode (the subprocess
 //     resolves its own host — remoteScorecardSupported); a retained clone
-//     gets a local run without a token, no clone → nil, nil. The WARN
-//     fires either way.
+//     gets a local run without a token, no clone → nil, nil. A WARN says
+//     which of the two happened.
 //   - RemotePrimary (GitHub) with a lent token: remote attempt first; on
 //     error or per-attempt timeout, fall back to local mode when a clone
 //     path exists — 11 checks beat none. No clone → the remote error
@@ -317,11 +407,32 @@ func lentTokenHashes(joined string) []string {
 //   - Local-only (GitLab / generic git): local mode only. No clone →
 //     skipped with an INFO log (scorecard's GitLab remote support is
 //     immature; running --repo against non-GitHub hosts is not useful).
-func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts ScorecardOptions, logger *slog.Logger) (*ScorecardResult, error) {
+//
+// Whichever arm turns to local mode, the run goes through one path
+// (runLocal), which first asks the store whether a complete remote set is
+// stored (localResultRefused). The persist would refuse a local result over
+// such a set, so the run is not made: RunScorecard logs one WARN and returns
+// a nil result with an error wrapping ErrScorecardRemoteSetKept. A caller
+// reads that as a skip, not as a failure and not as a result.
+//
+// The failure count: on every way out, what the run came to is noted once
+// (noteScorecardOutcome). A result that was stored clears the repository's
+// count; a run in which an attempt ended at its time limit, with no
+// rate-limit wait announced by scorecard and with nothing stored, adds one
+// and logs one WARN. A stop, a skip and a failure that did not reach the
+// time limit change nothing. RunScorecard itself never looks at the count:
+// the collection job's phase asks CheckScorecardBackoff before it calls,
+// and `aveloxis run-scorecard`, a pass the operator starts by hand, runs
+// every repository it lists and is counted like any other run.
+func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts ScorecardOptions, logger *slog.Logger) (result *ScorecardResult, runErr error) {
+	// attempts is every subprocess run this call made, in order.
+	var attempts []scorecardAttempt
+	defer func() { noteScorecardOutcome(ctx, store, repoID, opts, result, attempts, logger) }()
+
 	// The URL goes to a subprocess as --repo, and into its logs. A URL
 	// carrying credentials is refused before the install check, so the
-	// contract does not depend on what is on PATH (v0.29.57, Copilot review
-	// 5261384568). The store refuses such a URL on write; this arm is for
+	// contract does not depend on what is on PATH (v0.29.57). The store
+	// refuses such a URL on write; this arm is for
 	// rows that predate that refusal, and FacadeCollector.CollectRepo has
 	// the same arm for the same rows.
 	if err := platform.RefuseURLUserinfo(opts.RepoURL); err != nil {
@@ -338,9 +449,9 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 	// The outbound-address rule (0.29.132), after the installed check so a
 	// host without scorecard logs nothing here: scorecard reaches the
 	// repository's forge host itself, a subprocess the check cannot pin,
-	// and whose own clone (go-git) follows redirects the rule never sees —
-	// the stated residual (SECURITY.md). WARN: prelim's ERROR already named
-	// the key for this job.
+	// and whose own fetch of the repository follows redirects the rule never
+	// sees — the stated residual (SECURITY.md). WARN: prelim's ERROR already
+	// named the key for this job.
 	if err := refuseWithRetry(ctx, opts.RepoURL); err != nil {
 		if ctx.Err() != nil {
 			return nil, err // a stop during the name's resolution is not a failure
@@ -349,7 +460,7 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 			logger.Warn("scorecard not run: repository host is a private address", "repo_id", repoID, "error", err)
 			return nil, fmt.Errorf("scorecard repo %d: %w", repoID, err)
 		}
-		// A resolver failure past the ladder is not a refusal (round 6): its
+		// A resolver failure past the ladder is not a refusal: its
 		// own text, and scorecard's own run would have failed the same way.
 		return nil, fmt.Errorf("scorecard repo %d: repository host did not resolve: %w", repoID, err)
 	}
@@ -372,33 +483,87 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 	// its API-dependent checks — so on a deployment whose github.base_url
 	// is not public GitHub, an Enterprise token would reach a process that
 	// picks its own host through the LOCAL arms too, not just remote mode
-	// (v0.29.57, Copilot review 5260961848). Decided once, here, for every
+	// (v0.29.57). Decided once, here, for every
 	// arm below; the pure-local checks need no token.
 	lentToken := opts.GithubToken
 	if !remoteScorecardSupported(opts.APIBaseURL) {
 		lentToken = ""
 	}
 
-	// runLocal is the one local-mode attempt shape (invoke on the clone,
-	// persist, no API instrumentation) shared by local-only platforms and
-	// the empty-loan arm below (SR-17).
-	runLocal := func() (*ScorecardResult, error) {
-		raw, localErr := invokeScorecard(ctx, scorecardPath, repoID, opts.RepoURL, opts.LocalPath, timeout, lentToken, logger)
+	// runLocal is the ONE path to a local run (SR-17): every arm below that
+	// turns to local mode calls it, and nothing else in this function runs
+	// scorecard on the clone. It asks first whether the persist would refuse
+	// a local result (localResultRefused), so no arm can spend a subprocess
+	// slot, up to the whole per-attempt timeout, on a result that is thrown
+	// away. Its log lines are written after that answer, so each says what
+	// was done. Every caller has checked that a clone exists.
+	//
+	// remoteErr and apiCalls are the failed remote attempt's error and its
+	// measured API spend (localAfterRemoteFailure); nil and 0 on the other
+	// arms, whose local runs make no instrumented calls.
+	runLocal := func(arm scorecardLocalArm, remoteErr error, apiCalls int64) (*ScorecardResult, error) {
+		refused, stopErr := localResultRefused(ctx, store, repoID, logger)
+		if stopErr != nil {
+			return nil, stopErr // a stop: nothing ran, nothing is logged
+		}
+		if refused {
+			// One return, after the switch: an arm with no line of its own
+			// takes the default line and still does not run.
+			kept := ErrScorecardRemoteSetKept
+			switch arm {
+			case localAfterRemoteFailure:
+				// The failed remote attempt's measured spend goes on this
+				// line: no result carries it to the phase line.
+				logger.Warn("scorecard remote attempt failed — local fallback not run: a complete remote set is stored, which a local result may not replace; the stored set is kept and the repository is tried again next cycle",
+					"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "error", remoteErr,
+					"api_calls_used", apiCalls, "api_calls_basis", ScorecardAPICallsBasis)
+				kept = fmt.Errorf("%w (remote attempt: %w)", ErrScorecardRemoteSetKept, remoteErr)
+			case localNoToken:
+				logger.Warn("scorecard: no usable GitHub token lent (none configured, or every key quarantined, cooling down or refused) — local mode not run in place of remote: a complete remote set is stored, which a local result may not replace; the stored set is kept and the repository is tried again next cycle",
+					"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
+			case localNonPublicBase:
+				logger.Warn("scorecard remote mode skipped — github.base_url is not public GitHub and the scorecard subprocess resolves its own host, so the API token is not lent to it in any mode; local mode not run either: a complete remote set is stored, which a local result may not replace; the stored set is kept",
+					"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "api_base", platform.RedactURLUserinfo(opts.APIBaseURL))
+			default:
+				// A local-only platform, and any arm added later: a skip is
+				// never silent.
+				logger.Warn("scorecard local run skipped: a complete remote set is stored, which a local result may not replace; the stored set is kept",
+					"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
+			}
+			return nil, kept
+		}
+		switch arm {
+		case localAfterRemoteFailure:
+			// Local backstop: 11 checks beat none. Fresh per-attempt timeout.
+			logger.Warn("scorecard remote attempt failed — falling back to local mode",
+				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "error", remoteErr)
+		case localNoToken:
+			logger.Warn("scorecard: no usable GitHub token lent (none configured, or every key quarantined, cooling down or refused) — running local mode on the retained clone instead of remote",
+				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
+		case localNonPublicBase:
+			logger.Warn("scorecard remote mode skipped — github.base_url is not public GitHub and the scorecard subprocess resolves its own host, so the API token is not lent to it in any mode; running local mode on the retained clone without it",
+				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "api_base", platform.RedactURLUserinfo(opts.APIBaseURL))
+		}
+		local, localErr := invokeScorecard(ctx, scorecardPath, repoID, opts.RepoURL, opts.LocalPath, timeout, lentToken, logger)
+		attempts = append(attempts, local)
 		if localErr != nil {
+			if arm == localAfterRemoteFailure {
+				return nil, fmt.Errorf("scorecard remote attempt failed (%v); local fallback also failed: %w", remoteErr, localErr)
+			}
 			return nil, localErr
 		}
-		return finishScorecard(ctx, store, repoID, raw, "local", 0, time.Since(start), logger)
+		return finishScorecard(ctx, store, repoID, local.Report, "local", apiCalls, time.Since(start), logger)
 	}
 
 	if opts.RemotePrimary && !remoteScorecardSupported(opts.APIBaseURL) {
 		// See remoteScorecardSupported: the subprocess would choose its own
 		// host for a token that belongs to this deployment's.
-		logger.Warn("scorecard remote mode skipped — github.base_url is not public GitHub and the scorecard subprocess resolves its own host, so the API token is not lent to it in any mode; a retained clone gets a local run without it (worklist 34)",
-			"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "api_base", platform.RedactURLUserinfo(opts.APIBaseURL))
 		if opts.LocalPath == "" {
+			logger.Warn("scorecard not run — github.base_url is not public GitHub and the scorecard subprocess resolves its own host, so remote mode is refused and the API token is not lent to it; there is no clone for local mode",
+				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "api_base", platform.RedactURLUserinfo(opts.APIBaseURL))
 			return nil, nil
 		}
-		return runLocal()
+		return runLocal(localNonPublicBase, nil, 0)
 	}
 
 	if !opts.RemotePrimary {
@@ -408,7 +573,7 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
 			return nil, nil
 		}
-		return runLocal()
+		return runLocal(localOnlyPlatform, nil, 0)
 	}
 
 	// v0.29.10: a remote-primary run needs a token. The caller's loan is
@@ -423,9 +588,7 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 				"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
 			return nil, ErrScorecardNoToken
 		}
-		logger.Warn("scorecard: no usable GitHub token lent (none configured, or every key quarantined, cooling down or refused) — running local mode on the retained clone instead of remote",
-			"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL))
-		return runLocal()
+		return runLocal(localNoToken, nil, 0)
 	}
 
 	// Remote-primary (GitHub): --repo first, instrumented.
@@ -434,14 +597,15 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 		rlURL = scorecardRateLimitURLFor(opts.APIBaseURL)
 	}
 	before := fetchRateLimitSnapshot(ctx, rlURL, opts.InstrumentToken, logger)
-	raw, remoteErr := invokeScorecard(ctx, scorecardPath, repoID, opts.RepoURL, "", timeout, lentToken, logger)
+	remote, remoteErr := invokeScorecard(ctx, scorecardPath, repoID, opts.RepoURL, "", timeout, lentToken, logger)
+	attempts = append(attempts, remote)
 	apiCalls := int64(0)
 	if opts.InstrumentToken != "" {
 		after := fetchRateLimitSnapshot(ctx, rlURL, opts.InstrumentToken, logger)
 		apiCalls = rateLimitDelta(before, after)
 	}
 	if remoteErr == nil {
-		return finishScorecard(ctx, store, repoID, raw, "remote", apiCalls, time.Since(start), logger)
+		return finishScorecard(ctx, store, repoID, remote.Report, "remote", apiCalls, time.Since(start), logger)
 	}
 
 	if opts.LocalPath == "" {
@@ -451,38 +615,9 @@ func RunScorecard(ctx context.Context, store scorecardStore, repoID int64, opts 
 	}
 
 	if errors.Is(remoteErr, context.Canceled) {
-		return nil, remoteErr // shutdown mid-remote: no fallback on a dead ctx (pass 35)
+		return nil, remoteErr // shutdown mid-remote: no fallback on a dead ctx
 	}
-	// 0.30.4 (worklist §20 item 2): a local result over a stored remote set
-	// is refused by the persist (scorecardReplaceAllowed, the same rule
-	// asked here), so the fallback runs only when the store holds a local set
-	// or none. A probe that fails says nothing (SR-5): the fallback runs as
-	// before and the persist decides under its lock.
-	// A stop is judged on ctx alone (review round 1, A6): a probe error that
-	// says Canceled while ctx is alive is a probe error like any other.
-	storedMode, storedFound, probeErr := store.StoredScorecardMode(ctx, repoID)
-	switch {
-	case ctx.Err() != nil:
-		return nil, ctx.Err() // a stop during the probe is not a failure
-	case probeErr == nil && !scorecardReplaceAllowed("local")(storedMode, storedFound):
-		// The failed remote attempt's measured spend goes on this line: no
-		// result carries it to the phase line (review round 1, A1).
-		logger.Warn("scorecard remote attempt failed — local fallback not run: a complete remote set is stored, which a local result may not replace; the stored set is kept and the repository is tried again next cycle",
-			"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "error", remoteErr,
-			"api_calls_used", apiCalls, "api_calls_basis", ScorecardAPICallsBasis)
-		return nil, fmt.Errorf("%w (remote attempt: %w)", ErrScorecardRemoteSetKept, remoteErr)
-	case probeErr != nil:
-		logger.Warn("scorecard: the stored set's mode could not be read — running the local fallback as before; the persist decides whether it is written",
-			"repo_id", repoID, "error", probeErr)
-	}
-	// Local backstop: 11 checks beat none. Fresh per-attempt timeout.
-	logger.Warn("scorecard remote attempt failed — falling back to local mode",
-		"repo_id", repoID, "url", platform.RedactURLUserinfo(safeRepoURL), "error", remoteErr)
-	raw, localErr := invokeScorecard(ctx, scorecardPath, repoID, opts.RepoURL, opts.LocalPath, timeout, lentToken, logger)
-	if localErr != nil {
-		return nil, fmt.Errorf("scorecard remote attempt failed (%v); local fallback also failed: %w", remoteErr, localErr)
-	}
-	return finishScorecard(ctx, store, repoID, raw, "local", apiCalls, time.Since(start), logger)
+	return runLocal(localAfterRemoteFailure, remoteErr, apiCalls)
 }
 
 // finishScorecard persists a successful attempt (subject to the
@@ -523,7 +658,12 @@ func finishScorecard(ctx context.Context, store scorecardStore, repoID int64, ra
 //
 // localPath selects the mode: non-empty = local (--local localPath),
 // empty = remote (--repo repoURL).
-func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, repoURL string, localPath string, timeout time.Duration, githubToken string, logger *slog.Logger) (out *scorecardOutput, invokeErr error) {
+//
+// The attempt it returns carries the report when there is one and, on every
+// way out, the two facts the failure count reads: whether the attempt
+// ended at its own time limit, and how many rate-limit waits scorecard
+// announced (rateLimitWaitCounter).
+func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, repoURL string, localPath string, timeout time.Duration, githubToken string, logger *slog.Logger) (attempt scorecardAttempt, invokeErr error) {
 	// Per-attempt wall-clock cap (v0.27.5). The pre-v0.27.5 remote
 	// mode could hang for DAYS: scorecard sleeps through rate-limit
 	// resets when its token is drained. On expiry cmd.Cancel SIGKILLs
@@ -531,7 +671,7 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 	attemptCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// Per-ATTEMPT outcome log (2026-09-11, F2). "scorecard complete"
+	// Per-ATTEMPT outcome log. "scorecard complete"
 	// fires once, only on success, for the whole remote-then-local
 	// sequence — so a repo that burned a full remote timeout before
 	// succeeding locally looked identical to one that succeeded
@@ -548,16 +688,26 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 	if localPath != "" {
 		attemptMode = "local"
 	}
+	attempt.Mode = attemptMode
+	// stderr keeps a bounded head and tail of scorecard's standard error
+	// for a failed attempt's error, and counts its rate-limit wait lines as
+	// they stream by. The count is on the attempt line for a successful
+	// attempt too: a run that slept and still finished is the same sleep.
+	stderr := newScorecardStderr()
 	attemptStart := time.Now()
 	defer func() {
+		timedOut := errors.Is(attemptCtx.Err(), context.DeadlineExceeded)
+		attempt.TimedOut = invokeErr != nil && timedOut
+		attempt.RateLimitWaits = stderr.RateLimitWaits()
 		logger.Info("scorecard attempt",
 			"repo_id", repoID,
 			"mode", attemptMode,
 			"ok", invokeErr == nil,
-			"timed_out", errors.Is(attemptCtx.Err(), context.DeadlineExceeded),
+			"timed_out", timedOut,
 			"duration", time.Since(attemptStart),
 			"timeout_cap", timeout,
-			"lent_tokens", lentTokenHashes(githubToken), // worklist item 79
+			"rate_limit_waits", attempt.RateLimitWaits,
+			"lent_tokens", lentTokenHashes(githubToken),
 			"error", invokeErr)
 	}()
 
@@ -573,7 +723,7 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 		// invoke half never silently switches modes.
 		if err := setRemoteOrigin(attemptCtx, localPath, repoURL); err != nil {
 			if errors.Is(err, context.Canceled) {
-				return nil, err // shutdown, not a failure (pass 36)
+				return attempt, err // a stop, not a failure
 			}
 			logger.Warn("failed to set remote origin for local scorecard — proceeding with local checks only",
 				"repo_id", repoID, "error", err)
@@ -594,35 +744,34 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 	// Scorecard's report names files of the repository in its details, so
 	// its size is the repository's to choose: taken up to
 	// scorecardOutputMaxBytes and refused past it (0.29.215). Its stderr is
-	// kept as a bounded head and tail.
+	// kept as a bounded head and tail (scorecardStderr).
 	stdout := &cappedOutput{max: scorecardOutputMaxBytes}
-	stderr := newBoundedCapture()
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	// Scorecard needs GITHUB_TOKEN for API-dependent checks. May be a
 	// comma-separated multi-token list (round-robined per request).
 	cmd.Env = append(cmd.Environ(), "GITHUB_TOKEN="+githubToken)
 
-	// v0.23.3: process-group cleanup. Same shape as scancode runOne.
-	// scorecard spawns its own git subprocess (in remote mode) plus
-	// various check probes that survive as orphans when only the
-	// immediate child is killed via ctx cancel. groupKilled puts the
-	// whole subprocess tree into its own pgid, kills the group on ctx
-	// cancel and bounds the post-cancel block (one shared block since
-	// v0.29.68 review round 14). Operator-reported on 2026-05-21:
-	// scorecard ghosts consume CPU and memory after aveloxis stop.
+	// v0.23.3: process-group cleanup, the same shape as a scancode run.
+	// Processes that scorecard started were seen to outlive it when only
+	// the immediate child was killed on a cancel: they went on using CPU
+	// and memory after `aveloxis stop`. Which processes a given version
+	// starts is not known (scorecard v5.6.0's help gives "archive" as the
+	// default file mode, so its remote run need not start git at all). groupKilled
+	// puts the whole subprocess tree into its own process group, kills the
+	// group when ctx is cancelled and bounds the wait after the kill
+	// (v0.29.68).
 	groupKilled(cmd)
 
 	// v0.23.7: split cmd.Run into Start + Wait so we have a PID for
 	// the deferred straggler kill. The v0.23.3 cmd.Cancel only fires
 	// on ctx-cancel while Wait is blocked; if scorecard exits
-	// normally before ctx cancels, its leftover children (git
-	// subprocess in remote mode, git-lfs, check-probe spawns)
-	// survive. defer syscall.Kill(-pid, SIGKILL) catches them on
+	// normally before ctx cancels, whatever it started and did not wait
+	// for survives. defer syscall.Kill(-pid, SIGKILL) catches them on
 	// function exit. Idempotent — ESRCH on an already-dead pgid is
 	// harmless.
 	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("starting scorecard: %w", err)
+		return attempt, fmt.Errorf("starting scorecard: %w", err)
 	}
 	pid := cmd.Process.Pid
 	defer syscall.Kill(-pid, syscall.SIGKILL)
@@ -633,7 +782,7 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 	// files), but still produces valid JSON with scores for successful checks.
 	// Only error if there's no parseable output at all.
 	if stdout.Over() {
-		return nil, fmt.Errorf("scorecard wrote more than %d bytes of report: %w", scorecardOutputMaxBytes, errOutputPastBound)
+		return attempt, fmt.Errorf("scorecard wrote more than %d bytes of report: %w", scorecardOutputMaxBytes, errOutputPastBound)
 	}
 	var raw scorecardOutput
 	if err := json.Unmarshal(stdout.Bytes(), &raw); err != nil {
@@ -642,11 +791,11 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 			// waits, a check retrying) right up to the SIGKILL, so it is
 			// the cheapest evidence available for the 4,608-repo
 			// timeout cohort.
-			return nil, fmt.Errorf("scorecard timed out after %v (wall-clock cap): %w: %s",
+			return attempt, fmt.Errorf("scorecard timed out after %v (wall-clock cap): %w: %s",
 				timeout, attemptCtx.Err(), tailForError(stderr.String()))
 		}
 		if runErr != nil {
-			return nil, fmt.Errorf("scorecard failed: %w: %s", execErr(attemptCtx, runErr), tailForError(stderr.String()))
+			return attempt, fmt.Errorf("scorecard failed: %w: %s", execErr(attemptCtx, runErr), tailForError(stderr.String()))
 		}
 		// Exit 0 with unparseable stdout — the 2,492-repo cohort of the
 		// 2026-09-11 analysis. This arm used to drop stderr on the
@@ -655,10 +804,353 @@ func invokeScorecard(ctx context.Context, scorecardPath string, repoID int64, re
 		// subprocess exiting 0 is exactly what makes stderr the only
 		// remaining witness. stdout_bytes disambiguates "produced
 		// nothing" from "produced something malformed".
-		return nil, fmt.Errorf("parsing scorecard output (stdout_bytes=%d): %w: %s",
+		return attempt, fmt.Errorf("parsing scorecard output (stdout_bytes=%d): %w: %s",
 			stdout.Len(), err, tailForError(stderr.String()))
 	}
-	return &raw, nil
+	attempt.Report = &raw
+	return attempt, nil
+}
+
+// scorecardAttempt is one run of the scorecard subprocess: its report when
+// it produced one, and the facts the failure count reads.
+type scorecardAttempt struct {
+	// Mode is "remote" or "local".
+	Mode string
+	// Report is scorecard's report; nil when the attempt failed.
+	Report *scorecardOutput
+	// TimedOut: the attempt failed and its own time limit had passed
+	// (the attempt's context deadline, not an error's text). A stop of the
+	// whole job is judged apart, on the job's context (noteScorecardOutcome).
+	TimedOut bool
+	// RateLimitWaits is how many lines of scorecard's standard error
+	// announced a rate-limit wait (announcesRateLimitWait).
+	RateLimitWaits int
+}
+
+// scorecardRateLimitWaitPhrases are the starts of the two messages scorecard
+// writes to its standard error when it is about to sleep on a GitHub rate
+// limit, as scorecard v5.6.0 prints them. Its binary holds the format
+// strings "Rate limit exceeded. Waiting %s to retry..." and
+// "Retry-After header set. Waiting %s to retry...", and a production host's
+// log holds both, for example
+//
+//	time="2026-12-19T22:24:48Z" level=info msg="Rate limit exceeded. Waiting 21m40.887956718s to retry..."
+//	time="2026-12-15T03:54:10Z" level=info msg="Retry-After header set. Waiting 1m0s to retry..."
+//
+// The first is a wait for a key's reset after an answer that left the key no
+// requests; the second obeys a Retry-After header. The line scorecard writes
+// after each sleep ("... Retrying...") announces nothing and matches
+// neither. The length of the wait is not read.
+var scorecardRateLimitWaitPhrases = [][]byte{
+	[]byte("Rate limit exceeded. Waiting "),
+	[]byte("Retry-After header set. Waiting "),
+}
+
+// scorecardRateLimitWaitPhraseMax is the length of the longest of them.
+var scorecardRateLimitWaitPhraseMax = func() int {
+	longest := 0
+	for _, phrase := range scorecardRateLimitWaitPhrases {
+		longest = max(longest, len(phrase))
+	}
+	return longest
+}()
+
+// announcesRateLimitWait reports whether b holds one of those phrases, in
+// the case scorecard prints it. This is the ONE place that reads the tool's
+// own wording, and it is read for two things only: the rate_limit_waits
+// count on an attempt's log line, and leaving out of a repository's failure
+// count an attempt that ended at its time limit after such an announcement
+// (scorecardVerdictOf). No subprocess is stopped, retried or skipped on it.
+//
+// If a later scorecard words these lines differently, the wait is not
+// recognised: the count reads 0, and an attempt that slept out a rate limit
+// is counted against its repository like any other that ended at the limit.
+// That repository then waits before its next attempt although it was only
+// unlucky with a key; the wait ends, the next stored result clears the
+// count, and the delay is all that is lost. No test can see the tool change
+// its words: the sign is rate_limit_waits reading 0 across a log in which
+// attempts still end at the limit.
+func announcesRateLimitWait(b []byte) bool {
+	for _, phrase := range scorecardRateLimitWaitPhrases {
+		if bytes.Contains(b, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// rateLimitWaitCounter is an io.Writer for a scorecard subprocess's standard
+// error, beside the bounded capture: it counts the LINES that announce a
+// rate-limit wait (announcesRateLimitWait) as they pass and keeps none of
+// them. Between writes it holds only the end of the line in progress, fewer
+// bytes than the longest phrase, so that a phrase the pipe cut in two is
+// still seen. A line is counted once, however often it holds a phrase.
+type rateLimitWaitCounter struct {
+	mu sync.Mutex
+	n  int
+	// carry is the end of the current line as far as it has been written:
+	// at most scorecardRateLimitWaitPhraseMax-1 bytes.
+	carry []byte
+	// counted: the current line has been counted.
+	counted bool
+}
+
+func (c *rateLimitWaitCounter) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	keep := max(scorecardRateLimitWaitPhraseMax-1, 0)
+	for rest := p; len(rest) > 0; {
+		segment, lineEnds := rest, false
+		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+			segment, lineEnds, rest = rest[:nl], true, rest[nl+1:]
+		} else {
+			rest = nil
+		}
+		if !c.counted && (announcesRateLimitWait(segment) || c.phraseSpansTheCut(segment, keep)) {
+			c.n++
+			c.counted = true
+		}
+		if lineEnds {
+			c.carry, c.counted = c.carry[:0], false
+			continue
+		}
+		// The line goes on in the next write: keep its last bytes.
+		if len(segment) >= keep {
+			c.carry = append(c.carry[:0], segment[len(segment)-keep:]...)
+			continue
+		}
+		c.carry = append(c.carry, segment...)
+		if over := len(c.carry) - keep; over > 0 {
+			c.carry = append(c.carry[:0], c.carry[over:]...)
+		}
+	}
+	return len(p), nil // never fail the child's write: it would hide its real exit
+}
+
+// phraseSpansTheCut reports whether a phrase began in the bytes carried over
+// from the last write and ends in the first bytes of segment.
+func (c *rateLimitWaitCounter) phraseSpansTheCut(segment []byte, keep int) bool {
+	if len(c.carry) == 0 {
+		return false
+	}
+	head := segment[:min(len(segment), keep)]
+	joined := make([]byte, 0, len(c.carry)+len(head))
+	joined = append(append(joined, c.carry...), head...)
+	return announcesRateLimitWait(joined)
+}
+
+// Count is how many such lines have passed.
+func (c *rateLimitWaitCounter) Count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
+}
+
+// scorecardStderr is where a scorecard subprocess's standard error goes: a
+// bounded head and tail of it, for a failed attempt's error
+// (boundedCapture), and the count of the rate-limit wait lines that pass
+// (rateLimitWaitCounter). Both keep a fixed amount whatever is written, so
+// what it holds does not depend on how much scorecard writes.
+type scorecardStderr struct {
+	capture *boundedCapture
+	waits   rateLimitWaitCounter
+}
+
+func newScorecardStderr() *scorecardStderr {
+	return &scorecardStderr{capture: newBoundedCapture()}
+}
+
+func (s *scorecardStderr) Write(p []byte) (int, error) {
+	_, _ = s.waits.Write(p) // counts only; it never refuses a write
+	return s.capture.Write(p)
+}
+
+// String is the kept head and tail.
+func (s *scorecardStderr) String() string { return s.capture.String() }
+
+// RateLimitWaits is how many rate-limit wait lines scorecard has written.
+func (s *scorecardStderr) RateLimitWaits() int { return s.waits.Count() }
+
+// ErrScorecardBackoff is what CheckScorecardBackoff answers for a repository
+// still inside the wait that follows its timed-out scorecard runs: the
+// collection job skips its scorecard phase this cycle. It is a skip, not a
+// failure. The error that carries it is a *ScorecardBackoffError.
+var ErrScorecardBackoff = errors.New("scorecard not run: its last runs for this repository ended at the time limit, and the wait before the next attempt has not passed")
+
+// ScorecardBackoffError is that skip with its two facts, for the phase line.
+type ScorecardBackoffError struct {
+	// FailedAttempts is the repository's stored count.
+	FailedAttempts int
+	// NextAttemptAt is when the wait ends. The first collection cycle that
+	// reaches the phase at or after it runs scorecard again.
+	NextAttemptAt time.Time
+}
+
+func (e *ScorecardBackoffError) Error() string {
+	return fmt.Sprintf("%v (%d in a row; next attempt at %s)", ErrScorecardBackoff, e.FailedAttempts, e.NextAttemptAt.UTC().Format(time.RFC3339))
+}
+
+// Unwrap makes errors.Is(err, ErrScorecardBackoff) true.
+func (e *ScorecardBackoffError) Unwrap() error { return ErrScorecardBackoff }
+
+// scorecardBackoffCap is the longest a repository waits, however many of its
+// runs in a row ended at the time limit: the tool update interval. A wait
+// with no end would give the repository up, and its cause can go away: the
+// likeliest end of a hang inside the tool is a new version of the tool, and
+// one is looked for every ToolUpdateInterval. With the wait capped there,
+// an attempt follows each such check by no more than that interval and the
+// cycle that reaches the phase.
+const scorecardBackoffCap = ToolUpdateInterval
+
+// scorecardNextAttempt is when the wait after a repository's counted runs
+// ends: the last of them plus the square of the count times one collection
+// cycle (db.QuadraticBackoff, the growing wait of this program's other
+// retry paths), at most scorecardBackoffCap. The unit is the cycle because
+// the phase runs once per cycle: a shorter wait would skip nothing. The
+// zero time means there is no wait: nothing is counted, the count has no
+// time, or the caller has no cycle.
+//
+// With the default cycle of one day the waits are 1, 4, 9, 16 and 25 days
+// and then 30; with a cycle of a week they are 7 and 28 days and then 30. A
+// cycle longer than the cap leaves nothing to skip: the phase then runs at
+// every cycle, which is as seldom as the cycle itself.
+func scorecardNextAttempt(state db.ScorecardFailureState, cycle time.Duration) time.Time {
+	wait := db.QuadraticBackoff(state.Failures, cycle, scorecardBackoffCap)
+	if wait <= 0 || state.LastFailedAt.IsZero() {
+		return time.Time{}
+	}
+	return state.LastFailedAt.Add(wait)
+}
+
+// CheckScorecardBackoff is what the collection job's scorecard phase asks
+// before it runs scorecard for a repository, and before it waits for a
+// subprocess slot or borrows a token: is the repository still inside the
+// wait that follows its timed-out runs?
+//
+//   - nil: run scorecard.
+//   - a *ScorecardBackoffError (errors.Is ErrScorecardBackoff): skip it this
+//     cycle. Nothing is logged here: a waiting repository is the steady
+//     state, and the phase line carries the skip.
+//   - ctx's error: the job is stopping. Nothing is logged.
+//
+// A count that cannot be read is neither "no failures" nor "wait" (SR-5):
+// the read error is logged and the answer is nil, because one attempt too
+// many is the cheaper mistake. cycle is the job's collection cycle
+// (collection.days_until_recollect); the clock is the store's.
+func CheckScorecardBackoff(ctx context.Context, store scorecardFailureStore, repoID int64, cycle time.Duration, logger *slog.Logger) error {
+	state, err := store.ScorecardFailureState(ctx, repoID)
+	if ctx.Err() != nil {
+		return ctx.Err() // a stop while the store was asked is not a failure
+	}
+	if err != nil {
+		logger.Warn("scorecard: the failure count could not be read — scorecard runs this cycle as if there were none",
+			"repo_id", repoID, "error", err)
+		return nil
+	}
+	next := scorecardNextAttempt(state, cycle)
+	if next.IsZero() || !state.Now.Before(next) {
+		return nil
+	}
+	return &ScorecardBackoffError{FailedAttempts: state.Failures, NextAttemptAt: next}
+}
+
+// scorecardVerdict is what one run of RunScorecard means for the
+// repository's failure count.
+type scorecardVerdict int
+
+const (
+	// scorecardNothingToCount: the count stays as it is.
+	scorecardNothingToCount scorecardVerdict = iota
+	// scorecardResultKept: a result was produced and stored. The count is
+	// cleared.
+	scorecardResultKept
+	// scorecardTimedOut: an attempt ended at its time limit, scorecard
+	// announced no rate-limit wait in it, and nothing was stored. One is
+	// added to the count.
+	scorecardTimedOut
+)
+
+// scorecardVerdictOf decides that from the run's result and its attempts,
+// and names the modes whose attempts are held against the repository.
+//
+//   - A stored result clears the count, in either mode, and also when the
+//     remote attempt before a stored local result had ended at its limit:
+//     that repository gets a result at every cycle, and a wait would
+//     withhold it. (Its remote attempt's time is not saved by this count.)
+//   - What is counted is the measured cost, an attempt that held a worker
+//     for the whole time limit. A failure short of the limit costs seconds
+//     and is not counted; it stores nothing either, so it clears nothing.
+//   - An attempt that ended at the limit after scorecard announced a
+//     rate-limit wait is not held against the repository: the lent key was
+//     refused, which says nothing about the repository
+//     (announcesRateLimitWait).
+//   - A result that was produced and not stored (the persist refused it) is
+//     not a stored result.
+//
+// A stop of the job is judged before this, on the job's context
+// (noteScorecardOutcome).
+func scorecardVerdictOf(result *ScorecardResult, attempts []scorecardAttempt) (verdict scorecardVerdict, timedOutModes []string) {
+	if result != nil && !result.Discarded {
+		return scorecardResultKept, nil
+	}
+	for _, a := range attempts {
+		if a.TimedOut && a.RateLimitWaits == 0 {
+			timedOutModes = append(timedOutModes, a.Mode)
+		}
+	}
+	if len(timedOutModes) > 0 {
+		return scorecardTimedOut, timedOutModes
+	}
+	return scorecardNothingToCount, nil
+}
+
+// noteScorecardOutcome keeps a repository's failure count: RunScorecard
+// defers it, so that every way out is noted once. A stored result clears
+// the count; a timed-out run (scorecardVerdictOf) adds one and logs the one
+// WARN of the mechanism, with the count, the modes and, when the caller
+// gave its collection cycle, when the collection job will try again. A stop
+// notes nothing: the run did not finish.
+//
+// Both writes are bookkeeping. One that fails is logged and changes neither
+// the run's result nor its error: a lost count costs one more attempt at
+// the next cycle, and a count left uncleared is cleared by the next stored
+// result (the cycle after a stored result is never inside a wait: the run
+// that stored it was made because the wait had passed).
+func noteScorecardOutcome(ctx context.Context, store scorecardFailureStore, repoID int64, opts ScorecardOptions, result *ScorecardResult, attempts []scorecardAttempt, logger *slog.Logger) {
+	if ctx.Err() != nil {
+		return // a stop is never counted
+	}
+	verdict, timedOutModes := scorecardVerdictOf(result, attempts)
+	switch verdict {
+	case scorecardResultKept:
+		if err := store.ClearScorecardFailures(ctx, repoID); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Warn("scorecard: the failure count could not be cleared after a stored result — the next stored result clears it",
+				"repo_id", repoID, "error", err)
+		}
+	case scorecardTimedOut:
+		state, err := store.RecordScorecardFailure(ctx, repoID)
+		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			logger.Warn("scorecard: a run that ended at its time limit could not be counted — the next cycle tries again",
+				"repo_id", repoID, "timed_out_modes", strings.Join(timedOutModes, ","), "error", err)
+			return
+		}
+		attrs := []any{
+			"repo_id", repoID,
+			"url", platform.RedactURLUserinfo(scrubLogValue(opts.RepoURL)),
+			"failed_attempts", state.Failures,
+			"timed_out_modes", strings.Join(timedOutModes, ","),
+		}
+		if next := scorecardNextAttempt(state, opts.CollectionCycle); !next.IsZero() {
+			attrs = append(attrs, "next_attempt_at", next.UTC())
+		}
+		logger.Warn("scorecard ran into its time limit and stored nothing — counted; the collection job waits before it runs scorecard for this repository again", attrs...)
+	}
 }
 
 // scorecardStderrTailBytes bounds how much of a failed attempt's stderr
@@ -781,7 +1273,7 @@ func fetchRateLimitSnapshot(ctx context.Context, url, token string, logger *slog
 		return rateLimitSnapshot{}
 	}
 	req.Header.Set("Authorization", "token "+token)
-	req.Header.Set("X-GitHub-Api-Version", platform.GitHubAPIVersion) // every GitHub REST request pins the version (worklist item 15)
+	req.Header.Set("X-GitHub-Api-Version", platform.GitHubAPIVersion) // every GitHub REST request pins the version
 	// v0.29.12: the probe carries a pool token and never follows a redirect
 	// — Go's default policy re-sends Authorization to the same domain AND its
 	// subdomains, including on an https→http downgrade, and the probe only
@@ -831,7 +1323,7 @@ func fetchRateLimitSnapshot(ctx context.Context, url, token string, logger *slog
 // contract), when a resource's rate-limit window rolled over between the
 // probes, or when the difference is negative.
 //
-// The window check (Copilot review round 2 on PR #203): GitHub's `used`
+// The window check: GitHub's `used`
 // counter restarts when the window resets, so a run straddling a reset
 // produced a negative number, or a plausible-looking wrong one. A
 // window is identified by its `reset` epoch. The one exception is a

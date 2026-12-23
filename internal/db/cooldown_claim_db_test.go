@@ -11,8 +11,8 @@ import (
 )
 
 // The three claims as 0.30.3 wrote them: the oracle cooldownClaimSQL must
-// agree with (0.30.4, worklist §20 item 7). Copied verbatim from the 0.30.3
-// tree; never edit them to make a test pass.
+// agree with. Copied verbatim from the 0.30.3 tree; never edit them to make
+// a test pass.
 const (
 	oldBreadthClaimSQL = `
 		SELECT cntrb_id::text, gh_login, COALESCE(gh_user_id, 0)
@@ -36,8 +36,17 @@ const (
 		LIMIT $1`
 )
 
+// The two class filters as GetContributorsForHistoryBackfill wrote them at its
+// calls in 0.30.3, verbatim. The old side of a comparison uses these, never
+// the constants the claim uses today: a change to those must show as a
+// difference, not move both sides.
+const (
+	oldHistoryPriorityFilter = `AND gh_activity_class IN ('public-active', 'private-active')`
+	oldHistoryFallbackFilter = `AND gh_activity_class NOT IN ('public-active', 'private-active')`
+)
+
 // oldHistoryClaimSQL is 0.30.3's historyBackfillClaimSQL, verbatim with its
-// SQL comment and its class-filter slot (review round 1, B5).
+// SQL comment and its class-filter slot.
 func oldHistoryClaimSQL(classFilter string) string {
 	return `
 			SELECT cntrb_id::text, gh_login
@@ -81,8 +90,8 @@ func TestCooldownClaimsAgreeWithTheOldStatements(t *testing.T) {
 		{"activity", "gh_activity_checked_at", oldActivityClaimSQL, activityCheckClaimSQL(), nil},
 		{"history", "gh_history_backfilled_at", oldHistoryClaimSQL(""), historyBackfillClaimSQL(""), []any{githubSystemAccounts, HistoryFailureCooldown.String()}},
 		// The two class filters GetContributorsForHistoryBackfill passes.
-		{"history_priority", "gh_history_backfilled_at", oldHistoryClaimSQL(historyPriorityFilter), historyBackfillClaimSQL(historyPriorityFilter), []any{githubSystemAccounts, HistoryFailureCooldown.String()}},
-		{"history_fallback", "gh_history_backfilled_at", oldHistoryClaimSQL(historyFallbackFilter), historyBackfillClaimSQL(historyFallbackFilter), []any{githubSystemAccounts, HistoryFailureCooldown.String()}},
+		{"history_priority", "gh_history_backfilled_at", oldHistoryClaimSQL(oldHistoryPriorityFilter), historyBackfillClaimSQL(historyPriorityFilter), []any{githubSystemAccounts, HistoryFailureCooldown.String()}},
+		{"history_fallback", "gh_history_backfilled_at", oldHistoryClaimSQL(oldHistoryFallbackFilter), historyBackfillClaimSQL(historyFallbackFilter), []any{githubSystemAccounts, HistoryFailureCooldown.String()}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := "_avcc_" + tc.name + "_"

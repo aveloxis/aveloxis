@@ -121,6 +121,12 @@ type pomTree struct {
 	mvnDirs     []string
 	// moduleListed are the poms some pom lists as a module (indexBuilds).
 	moduleListed map[string]bool
+	// filesAlone is readFromFilesAlone's answer for each pom asked about.
+	filesAlone map[*pomModel]bool
+	// mayTake is, by the path of a pom that was read, what its dependencies
+	// that were left with no version may yet take of the entries of their
+	// tree (noteTakes; SettleMavenManaged reads it).
+	mayTake map[string]*pomTakes
 }
 
 // What bounds the reading of a build tree (0.29.213).
@@ -365,7 +371,7 @@ func ParseRemotePom(content string) (*RemotePom, error) {
 			kind = pomDepKind{} // an import is told by Import
 		}
 		out.Managed = append(out.Managed, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
-			Type: kind.typ, Classifier: kind.classifier, Scope: e.scope})
+			Type: kind.typ, Classifier: kind.classifier, Scope: e.importScope()})
 	}
 	return out, nil
 }
@@ -389,7 +395,7 @@ func remoteRawOf(m *pomModel) *RemotePomRaw {
 		var out []RemoteManaged
 		for _, e := range list {
 			out = append(out, RemoteManaged{Group: e.group, Artifact: e.artifact, Version: e.version, Import: e.isImport,
-				Type: e.typ, Classifier: e.classifier, Scope: e.scope})
+				Type: e.typ, Classifier: e.classifier, Scope: e.importScope()})
 		}
 		return out
 	}
@@ -630,8 +636,10 @@ type pomModel struct {
 	props                    map[string]string
 	managed                  []pomManaged
 	// modules are the <modules> entries, as written; profileManagement is
-	// true when a <profile> holds dependencyManagement (which this reader
-	// does not apply, so a tree that has it is not read whole).
+	// true when a <profile> holds a dependencyManagement entry. The stages
+	// apply the entries of a profile that is part of the build; a tree
+	// that has such a profile is still not read whole, by decision
+	// (mvnProfileManagementLeavesTreeNotWhole).
 	modules           []string
 	profileManagement bool
 	// profiles are the pom's profiles as written, and activations their
@@ -1187,9 +1195,26 @@ type pomManaged struct {
 	// written: with the group and the artifact they are what it manages
 	// (pomDepKind).
 	typ, classifier string
-	// scope is the entry's <scope> as written. It is kept only for an entry
-	// that may be an import (maybeImport), the one use the reader has for it.
+	// scope is the entry's <scope> as written ("" for none): what tells an
+	// import (maybeImport), and the scope the entry gives a dependency
+	// that writes none (mvnEffective.entryScope). The text is the pom's
+	// own, so what is kept of it is bounded by the size of the file. An
+	// entry of a pom fetched from a repository has it only where it may
+	// make the entry an import (importScope: what the stored extract
+	// keeps); the scope such an entry gives a dependency is not decided
+	// (entryScope).
 	scope string
+}
+
+// importScope is the entry's scope where it may be what makes the entry an
+// import (maybeImport), and "" otherwise: what the stored extract of a
+// fetched pom keeps of it (RemoteManaged.Scope), unchanged since the extract
+// took its shape.
+func (e pomManaged) importScope() string {
+	if !e.maybeImport() {
+		return ""
+	}
+	return e.scope
 }
 
 // maybeImport reports an entry that is an import in a model where its type
@@ -1297,15 +1322,11 @@ type xmlPomDependency struct {
 	Scope      string `xml:"scope"`
 }
 
-// managed is the dependencyManagement entry d writes.
+// managed is the dependencyManagement entry d writes, its scope with it.
 func (d xmlPomDependency) managed() pomManaged {
-	e := pomManaged{group: mvnTrim(d.GroupID), artifact: mvnTrim(d.ArtifactID), version: mvnTrim(d.Version),
+	return pomManaged{group: mvnTrim(d.GroupID), artifact: mvnTrim(d.ArtifactID), version: mvnTrim(d.Version),
 		isImport: mvnTrim(d.Scope) == "import" && mvnTrim(d.Type) == "pom",
 		typ:      mvnTrim(d.Type), classifier: mvnTrim(d.Classifier), scope: mvnTrim(d.Scope)}
-	if !e.maybeImport() {
-		e.scope = ""
-	}
-	return e
 }
 
 // model reads and parses the pom at path once. nil: it is outside the
@@ -1489,9 +1510,12 @@ func unreadKey(artifact, group, version string) string {
 	return artifact + "\x01" + group + "\x01" + version
 }
 
-// pomXML10 is a pom's text with an XML 1.1 declaration read as 1.0. Maven
-// reads both; Go's decoder refuses 1.1, and nothing a pom says depends on
-// which it is.
+// pomXML10 is a pom's text with an XML 1.1 declaration read as 1.0. Go's
+// decoder refuses 1.1, and nothing a pom says depends on which it is.
+// Maven 3.10.3 does not read such a pom: for a project pom that declares
+// 1.1 it prints "only 1.0 is supported as <?xml version not '1.1'" and
+// builds nothing. The pom is read here all the same, for what its text
+// declares.
 func pomXML10(content string) string {
 	// Behind a byte-order mark too (round 9: the mark is not white space,
 	// and the declaration after it was not looked at).
@@ -1748,29 +1772,13 @@ func (t *pomTree) chainWhole(m *pomModel) (chain []*pomModel, gap, unknown strin
 	// question as its first turn does, and is never whole.
 	cur := m
 	for cur.parent != nil && len(out) < pomChainLimit {
-		var p *pomModel
-		if cur.parent.inTree {
-			at := filepath.Join(filepath.Dir(cur.path), filepath.FromSlash(cur.parent.relativePath))
-			if info, err := os.Lstat(at); err == nil && info.IsDir() {
-				at = filepath.Join(at, "pom.xml")
-			}
-			at = filepath.Clean(at)
-			// Verified by coordinates. The parent's own group and version
-			// may be inherited from ITS parent; what it states must agree.
-			c := t.model(at)
-			switch {
-			case c != nil && c.artifact == cur.parent.artifact &&
-				(c.group == "" || c.group == cur.parent.group) &&
-				(c.version == "" || strings.Contains(c.version, "${") || c.version == cur.parent.version):
-				p = c
-			case c == nil && t.unreadAt(at):
-				// The file the child points at is there and could not be
-				// read. It is the parent for all that is known, and what it
-				// says is not (round 8: it was treated as absent, the
-				// repositories answered "not found", and a later BOM's
-				// version was stored).
-				return out, model.VersionReasonInheritedLookupFailed, model.VersionReasonInheritedLookupFailed, false
-			}
+		p, unread := t.parentAtItsPlace(cur)
+		if unread {
+			// The file the child points at is there and could not be read.
+			// It is the parent for all that is known, and what it says is
+			// not (treated as absent, the repositories answer "not found"
+			// and a later BOM's version is stored).
+			return out, model.VersionReasonInheritedLookupFailed, model.VersionReasonInheritedLookupFailed, false
 		}
 		if p == nil {
 			// Not at the place the child names (or the child names none):
@@ -1798,6 +1806,35 @@ func (t *pomTree) chainWhole(m *pomModel) (chain []*pomModel, gap, unknown strin
 	// of exactly pomChainLimit poms that ended was called not whole: the
 	// count was compared and not the end.)
 	return out, "", "", true
+}
+
+// parentAtItsPlace is the parent of child where the child says it is: the
+// pom at its relativePath (a directory means the pom.xml in it), when that
+// pom has the coordinates the child names. unread: the file there is a pom
+// that could not be read. Neither: the parent is not at that place, or the
+// child names no place (an empty <relativePath/>) or no parent. Nothing is
+// asked of a repository.
+func (t *pomTree) parentAtItsPlace(child *pomModel) (p *pomModel, unread bool) {
+	if child.parent == nil || !child.parent.inTree {
+		return nil, false
+	}
+	at := filepath.Join(filepath.Dir(child.path), filepath.FromSlash(child.parent.relativePath))
+	if info, err := os.Lstat(at); err == nil && info.IsDir() {
+		at = filepath.Join(at, "pom.xml")
+	}
+	at = filepath.Clean(at)
+	// Verified by coordinates. The parent's own group and version may be
+	// inherited from ITS parent; what it states must agree.
+	c := t.model(at)
+	switch {
+	case c != nil && c.artifact == child.parent.artifact &&
+		(c.group == "" || c.group == child.parent.group) &&
+		(c.version == "" || strings.Contains(c.version, "${") || c.version == child.parent.version):
+		return c, false
+	case c == nil && t.unreadAt(at):
+		return nil, true
+	}
+	return nil, false
 }
 
 // obtain is the pom with these coordinates that is not at a place a pom
@@ -1852,6 +1889,53 @@ func (t *pomTree) obtain(group, artifact, version string, from pomAsker) (m *pom
 // reader takes the one pom of the build with the coordinates, which is what
 // it took before the stages.
 const mvnParentNotOnARepositoryIsTakenFromTheBuild = true
+
+// obtainUnasked is obtain for a question that may ask no repository (the
+// question for a scope, mvnAsk.forScope): the ONE pom of the asker's build
+// that has the coordinates, when it is read from files alone
+// (readFromFilesAlone). Any other is not known to that question, and both
+// reasons say so: a pom of a repository, coordinates no pom has or two
+// have, and a pom of the clone whose model needs a repository. Nothing is
+// asked, and nothing the walk remembers of a repository's answers is read.
+func (t *pomTree) obtainUnasked(group, artifact, version string, from pomAsker) (m *pomModel, reason, unknown string) {
+	in, _ := t.byCoordinates(group, artifact, version, from.from, from.reading)
+	if in == nil || !t.readFromFilesAlone(in) {
+		return nil, model.VersionReasonInheritedNotFound, model.VersionReasonInheritedNotFound
+	}
+	return in, "", ""
+}
+
+// readFromFilesAlone reports that working out the parents of the pom m
+// (chainWhole) asks no repository: each parent is at the place its child
+// names, up to a pom with no parent, a parent file that cannot be read
+// (which ends the chain there, unasked) or the length a chain is followed
+// to. A parent that is not at its place is asked of the repositories
+// before the build's own pom is taken (obtainParent). Worked out once for
+// each pom asked about: one entry a pom, and a climb of pomChainLimit
+// steps at most.
+func (t *pomTree) readFromFilesAlone(m *pomModel) bool {
+	if answer, done := t.filesAlone[m]; done {
+		return answer
+	}
+	answer := true
+	cur := m
+	for n := 1; cur.parent != nil && n < pomChainLimit; n++ {
+		p, unread := t.parentAtItsPlace(cur)
+		if unread {
+			break
+		}
+		if p == nil {
+			answer = false
+			break
+		}
+		cur = p
+	}
+	if t.filesAlone == nil {
+		t.filesAlone = map[*pomModel]bool{}
+	}
+	t.filesAlone[m] = answer
+	return answer
+}
 
 // obtainParent is the parent pom with these coordinates that is NOT at the
 // place its child names. Maven resolves it from a repository and does not

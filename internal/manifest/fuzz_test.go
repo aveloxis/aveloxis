@@ -104,8 +104,8 @@ func FuzzManifestParsers(f *testing.F) {
 		// Rewritten in v0.29.57 to strip `<!-- … -->` blocks.
 		_ = parsePomXML(content)
 		_ = ParsePomXMLVersions(content)
-		_, _ = parseCsprojDeps(content)
-		_ = parseCsprojVersions(content)
+		_ = dotnetProjectNames(content)
+		_ = dotnetProjectVersions(content)
 		_ = parseNuGetPackagesConfig(content)
 		_ = parseNuGetPackagesConfigVersions(content)
 		_, _ = parseDirectoryPackagesProps(content)

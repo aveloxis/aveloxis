@@ -10,14 +10,17 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/aveloxis/aveloxis/internal/model"
@@ -46,13 +49,12 @@ func parsePackageJSON(data []byte) ([]string, error) {
 	if err := json.Unmarshal(data, &pkg); err != nil {
 		return nil, err
 	}
+	// A JSON object is decoded into a map, and a map is ranged in a
+	// different order each time. The names are listed in name order, so
+	// that two readings of one manifest list them alike.
 	var deps []string
-	for name := range pkg.Dependencies {
-		deps = append(deps, name)
-	}
-	for name := range pkg.DevDependencies {
-		deps = append(deps, name)
-	}
+	deps = append(deps, slices.Sorted(maps.Keys(pkg.Dependencies))...)
+	deps = append(deps, slices.Sorted(maps.Keys(pkg.DevDependencies))...)
 	return deps, nil
 }
 
@@ -347,33 +349,93 @@ func parseGemfile(content string) []string {
 	return deps
 }
 
+// parsePomXML are the names the dependency-name inventory takes from a pom:
+// the artifactId of every <dependency> element of the document, in the
+// order written. They are decided as the pom's rows are. The rows of a
+// text the tree decodes (decodePom, the one question the tree asks of a
+// pom's text) are read by the staged reader, from the walk that stops at
+// markup that does not end (pomDependencies); the rows of a text it does
+// not decode, by the reader of a pom's text, from the walk that reads on
+// (pomTextOf). The names are taken from the same walk, chosen by the same
+// question, so every name is the artifactId of a <dependency> the row
+// reader read too.
+//
+// The question is asked of the text here, once for each call, because the
+// name reader of a manifest is handed the file's bytes and not the walk:
+// one more decoding of the pom, linear in its size, beside the one the
+// tree makes for the rows.
+//
+// (The names have been taken three other ways. By the walk that stops,
+// for every file: a file with a tag cut short had its row and no name. By
+// the walk that reads on, for every file: a dependency written in the
+// value of an entity of the document type, which the staged walk reads as
+// part of a tag, was a name with no row. By the walk that reads on
+// whenever the other stopped: the same, where the markup that does not end
+// stands behind the root element, which the tree's decoder does not read.)
+//
+// A name is the text of the dependency's own artifactId (pomValue): an
+// exclusion's artifactId is the excluded package's, what stands in a CDATA
+// section or a comment is no element, and an artifactId that is empty or
+// holds an element is no name.
+//
+// Until 0.30.4 the pom was read by line here: a pom written on one line
+// declared nothing, every artifactId between a line with <dependency> and
+// one with </dependency> was a name (an exclusion's too), and a line that
+// held more than the artifactId gave a name made of its markup.
+//
+// A text longer than MaxBuildFileBytes is not decoded here: a decoding
+// holds many times the text of a pom of small elements, and the name
+// reader is handed any pom the manifest read lets by. The tree decodes no
+// FILE longer than that (regularBuildFile, the file's bytes), and such a
+// pom has no rows at all, so for a UTF-8 pom the two bounds are one (but
+// for the three bytes of a byte order mark, where no rows exist). They
+// differ for a UTF-16 pom inside the bound whose text is over it as UTF-8
+// (at most one and a half times the bound): its rows are of the walk that
+// stops and its names of the walk that reads on. A known difference, on a
+// text written to be misread.
 func parsePomXML(content string) []string {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
 	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
+	stripped := stripXMLComments(content)
+	var found []pomDependency
+	if pomTreeDecodes(content) {
+		found, _, _ = pomDependencies(stripped)
+	} else {
+		found = pomTextOf(pomTextAsItsReaderWalksIt(content)).deps
+	}
 	var deps []string
-	// Simple extraction of <artifactId> within <dependency> blocks.
-	inDep := false
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.Contains(line, "<dependency>") {
-			inDep = true
-		}
-		if strings.Contains(line, "</dependency>") {
-			inDep = false
-		}
-		if inDep && strings.Contains(line, "<artifactId>") {
-			name := strings.TrimPrefix(line, "<artifactId>")
-			name = strings.TrimSuffix(name, "</artifactId>")
-			name = strings.TrimSpace(name)
-			if name != "" {
-				deps = append(deps, name)
-			}
+	for _, d := range found {
+		if name, ok := pomValue(d.children["artifactId"]); ok && name != "" {
+			deps = append(deps, name)
 		}
 	}
 	return deps
+}
+
+// pomTreeDecodes reports whether the tree reader decodes this text, which
+// decides which reader reads a pom's rows and so which walk gives its
+// names: within the tree's bound on a build file, and decoded by its
+// decoder.
+func pomTreeDecodes(content string) bool {
+	if int64(len(content)) > MaxBuildFileBytes {
+		return false
+	}
+	_, err := decodePom(content, "")
+	return err == nil
+}
+
+// pomTextAsItsReaderWalksIt is a pom's text as the reader of a pom's text
+// walks it (parsePomVersions): without its comments, and then without its
+// zero bytes. A zero byte is no character of a pom, and that reader stands
+// for a value it does not know with one (pomUnsureValue): a pom that writes
+// one could otherwise forge that reason (review 15b, F9). The names of such
+// a text are taken from the same text, so that a comment or a section
+// opener written with a zero byte in its middle hides the same elements
+// from both.
+func pomTextAsItsReaderWalksIt(content string) string {
+	return strings.ReplaceAll(stripXMLComments(content), "\x00", "")
 }
 
 // parsePyprojectDeps extracts dependency names from pyproject.toml.
@@ -1017,8 +1079,10 @@ func parseDirectoryPackagesProps(content string) ([]string, error) {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
-	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
+	// survived normalisation and reached the purl and the OSV scan). One
+	// written inside a CDATA section or a processing instruction is text,
+	// and no declaration either (xmlElementsOnly).
+	content = xmlElementsOnly(content)
 	var deps []string
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
@@ -1038,8 +1102,10 @@ func parseDirectoryPackagesPropsVersions(content string) []model.LibyearDep {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
-	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
+	// survived normalisation and reached the purl and the OSV scan). One
+	// written inside a CDATA section or a processing instruction is text,
+	// and no declaration either (xmlElementsOnly).
+	content = xmlElementsOnly(content)
 	var deps []model.LibyearDep
 	for _, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
@@ -1096,9 +1162,13 @@ func parsePackageJSONVersions(path string) ([]model.LibyearDep, error) {
 		return nil, err
 	}
 	var deps []model.LibyearDep
+	// Each section in name order, never in the map's own: the order of the
+	// dependencies is the order of the registry lookups, of the stored rows
+	// and of the samples on the log lines, and must be the same for two
+	// readings of one manifest.
 	add := func(m map[string]string, scope string) {
-		for name, requirement := range m {
-			if d, ok := npmManifestDep(name, requirement, scope); ok {
+		for _, name := range slices.Sorted(maps.Keys(m)) {
+			if d, ok := npmManifestDep(name, m[name], scope); ok {
 				deps = append(deps, d)
 			}
 		}
@@ -1501,40 +1571,54 @@ func decodeIfUTF16(data []byte) []byte {
 	return data
 }
 
-func utf16LEToUTF8(data []byte) []byte {
-	if len(data)%2 != 0 {
-		data = data[:len(data)-1] // drop trailing byte
-	}
-	var result []byte
-	for i := 0; i+1 < len(data); i += 2 {
-		ch := rune(data[i]) | rune(data[i+1])<<8
-		if ch < 0x80 {
-			result = append(result, byte(ch))
-		} else if ch < 0x800 {
-			result = append(result, byte(0xC0|(ch>>6)), byte(0x80|(ch&0x3F)))
-		} else {
-			result = append(result, byte(0xE0|(ch>>12)), byte(0x80|((ch>>6)&0x3F)), byte(0x80|(ch&0x3F)))
-		}
-	}
-	return result
-}
+// utf16LEToUTF8 is UTF-16 text, the low byte of a unit first and with no
+// byte-order mark, as UTF-8 (utf16ToUTF8).
+func utf16LEToUTF8(data []byte) []byte { return utf16ToUTF8(data, false) }
 
-func utf16BEToUTF8(data []byte) []byte {
-	if len(data)%2 != 0 {
-		data = data[:len(data)-1]
-	}
-	var result []byte
-	for i := 0; i+1 < len(data); i += 2 {
-		ch := rune(data[i])<<8 | rune(data[i+1])
-		if ch < 0x80 {
-			result = append(result, byte(ch))
-		} else if ch < 0x800 {
-			result = append(result, byte(0xC0|(ch>>6)), byte(0x80|(ch&0x3F)))
-		} else {
-			result = append(result, byte(0xE0|(ch>>12)), byte(0x80|((ch>>6)&0x3F)), byte(0x80|(ch&0x3F)))
+// utf16BEToUTF8 is the same for text with the high byte of a unit first.
+func utf16BEToUTF8(data []byte) []byte { return utf16ToUTF8(data, true) }
+
+// utf16ToUTF8 is UTF-16 text as UTF-8, by the standard library's decoding
+// (unicode/utf16): two units that are a surrogate pair are the one
+// character they encode, a character outside the basic plane; and a
+// surrogate with no partner is the replacement character U+FFFD. A last odd
+// byte is no unit, and is dropped.
+//
+// Until 0.30.4 every unit was written as a character of its own. The two
+// units of a pair became three bytes each that are no UTF-8, so a manifest
+// that held such a character (in a description, or in a name) was not valid
+// text, and the name was not the one written.
+//
+// The text is written as it is read, into one buffer that starts at a byte
+// a unit, which is what text in ASCII takes: no list of the units or of the
+// characters is held beside it.
+func utf16ToUTF8(data []byte, bigEndian bool) []byte {
+	units := len(data) / 2
+	unit := func(i int) rune {
+		if bigEndian {
+			return rune(data[2*i])<<8 | rune(data[2*i+1])
 		}
+		return rune(data[2*i]) | rune(data[2*i+1])<<8
 	}
-	return result
+	out := make([]byte, 0, units)
+	for i := 0; i < units; i++ {
+		r := unit(i)
+		if utf16.IsSurrogate(r) {
+			// The character of the pair this unit starts, or U+FFFD: for a
+			// unit that starts none (utf16.DecodeRune), and for the last
+			// unit of the text.
+			pair := utf8.RuneError
+			if i+1 < units {
+				pair = utf16.DecodeRune(r, unit(i+1))
+			}
+			if pair != utf8.RuneError {
+				i++ // the pair's second unit is read
+			}
+			r = pair
+		}
+		out = utf8.AppendRune(out, r)
+	}
+	return out
 }
 
 // ParseGoModVersions extracts deps with versions from go.mod.
@@ -2226,60 +2310,6 @@ func parseSetupCfgVersions(content string) []model.LibyearDep {
 	return deps
 }
 
-// parseCsprojDeps extracts dependency names from .csproj PackageReference elements.
-// Format: <PackageReference Include="Name" Version="1.0.0" />
-func parseCsprojDeps(content string) ([]string, error) {
-	// A declaration someone commented out is not one, and an XML comment
-	// spans lines, so the whole document is stripped before it is walked
-	// (v0.29.57 — the version inside such a block is valid-looking, so it
-	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
-	var deps []string
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.Contains(line, "PackageReference") || !strings.Contains(line, "Include=") {
-			continue
-		}
-		name := extractXMLAttr(line, "Include")
-		if name != "" {
-			deps = append(deps, name)
-		}
-	}
-	return deps, nil
-}
-
-// parseCsprojVersions extracts deps with versions from .csproj files.
-func parseCsprojVersions(content string) []model.LibyearDep {
-	// A declaration someone commented out is not one, and an XML comment
-	// spans lines, so the whole document is stripped before it is walked
-	// (v0.29.57 — the version inside such a block is valid-looking, so it
-	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
-	var deps []model.LibyearDep
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.Contains(line, "PackageReference") || !strings.Contains(line, "Include=") {
-			continue
-		}
-		name := extractXMLAttr(line, "Include")
-		version := extractXMLAttr(line, "Version")
-		// v0.27.44 (summary/19 P1): PrivateAssets="all" marks a
-		// build/analyzer-only package that never flows to consumers
-		// or the runtime output → build. Only the attribute form is
-		// visible to this line-based parser; the child-element form
-		// (<PrivateAssets>all</PrivateAssets>) spans lines and is a
-		// documented limitation.
-		scope := "runtime"
-		if strings.EqualFold(extractXMLAttr(line, "PrivateAssets"), "all") {
-			scope = model.ScopeBuild
-		}
-		if name != "" {
-			deps = append(deps, model.LibyearDep{Name: name, Version: version, Requirement: line, Type: scope, Manager: "nuget"})
-		}
-	}
-	return deps
-}
-
 // parseComposerJSON extracts dependency names from composer.json (PHP).
 func parseComposerJSON(data []byte) ([]string, error) {
 	var pkg struct {
@@ -2289,15 +2319,14 @@ func parseComposerJSON(data []byte) ([]string, error) {
 	if err := json.Unmarshal(data, &pkg); err != nil {
 		return nil, err
 	}
+	// In name order, as parsePackageJSON lists its names.
 	var deps []string
-	for name := range pkg.Require {
+	for _, name := range slices.Sorted(maps.Keys(pkg.Require)) {
 		if name != "php" && !strings.HasPrefix(name, "ext-") {
 			deps = append(deps, name)
 		}
 	}
-	for name := range pkg.RequireDev {
-		deps = append(deps, name)
-	}
+	deps = append(deps, slices.Sorted(maps.Keys(pkg.RequireDev))...)
 	return deps, nil
 }
 
@@ -2345,11 +2374,13 @@ func parseNuGetPackagesConfig(content string) []string {
 // A declaration someone commented out is not one, and an XML comment spans
 // lines, so the whole document is stripped of comments first (v0.29.57: the
 // version inside such a block is valid-looking, so it survived normalisation
-// and reached the purl and the OSV scan). The tag is matched without regard
+// and reached the purl and the OSV scan). An element written inside a CDATA
+// section or a processing instruction is text, and no element of the
+// document either (xmlElementsOnly). The tag is matched without regard
 // to case, and must be followed by white space, so `<packages>` is not one.
 // A `>` inside a quoted attribute value does not end the element.
 func packagesConfigElements(content string) []string {
-	content = stripXMLComments(content)
+	content = xmlElementsOnly(content)
 	lower := asciiLower(content)
 	const tag = "<package"
 	var out []string
@@ -2456,31 +2487,32 @@ func ParsePomXMLVersions(content string) []model.LibyearDep {
 }
 
 // parsePomVersions reads a pom BY ITS TEXT, with its profiles decided in
-// env: the reader of a file that is not well-formed XML, which the stages
-// cannot read (mvn_rows.go: readStaged, readPomAlone). A pom that Maven can
-// read is never read by it. kinds are the type and classifier of each dependency
-// returned, one for one: with the name they are what dependencyManagement
-// is asked for (pomDepKind).
+// env: the reader of a file the tree reader does not decode, which the
+// stages cannot read (mvn_rows.go: readStaged, readPomAlone). Most such
+// files are not well-formed XML, and Maven refuses them; one written in an
+// encoding the tree reader does not decode (GBK, with a character outside
+// ASCII) is a pom Maven reads. kinds are the type and classifier of each
+// dependency returned, one for one: with the name they are what
+// dependencyManagement is asked for (pomDepKind).
+//
+// The text is walked once (pomTextOf): the walk reads on behind markup that
+// does not end, and reads no element out of a CDATA section or an
+// instruction.
 func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDep, kinds []pomDepKind) {
 	// A declaration someone commented out is not one, and an XML comment
 	// spans lines, so the whole document is stripped before it is walked
 	// (v0.29.57 — the version inside such a block is valid-looking, so it
 	// survived normalisation and reached the purl and the OSV scan).
-	content = stripXMLComments(content)
-	// A NUL is no character of a pom, and this reader stands for a value it
-	// does not know with one (pomUnsureValue): a pom that writes one could
-	// otherwise forge that reason (review 15b, F9). It is taken out.
-	content = strings.ReplaceAll(content, "\x00", "")
+	// And a NUL is taken out (pomTextAsItsReaderWalksIt has why).
+	content = pomTextAsItsReaderWalksIt(content)
 	props := pomPropertiesOf(content, env)
-	// Process dependency blocks — works even when everything is on one line
-	// by scanning for <dependency>...</dependency> substrings.
-	rest := content
+	doc := props.text
 	// v0.29.178: a dependency declared inside a <plugin> is that plugin's
 	// own, build tooling. Its place in the document says so.
-	plugins := pomPluginSpans(content)
+	plugins := doc.spans("plugin")
 	// v0.29.183: an entry of dependencyManagement is marked as one; what is
 	// done with it is the tree's decision (SettleMavenManaged).
-	managed := pomElementSpans(content, "dependencyManagement")
+	managed := doc.spans("dependencyManagement")
 	// 0.29.277: what a profile that is ON declares replaces the pom's own
 	// declaration of the same thing (Maven merges a profile's dependencies
 	// into the pom's by group, artifact, type and classifier, the profile's
@@ -2493,20 +2525,10 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 		key string
 	}
 	var own []ownDeclaration
-	consumed := 0
-	for {
-		start := strings.Index(rest, "<dependency>")
-		if start < 0 {
-			break
-		}
-		end := strings.Index(rest[start:], "</dependency>")
-		if end < 0 {
-			break
-		}
-		block := rest[start : start+end+len("</dependency>")]
-		blockAt := consumed + start
-		consumed += start + end + len("</dependency>")
-		rest = rest[start+end+len("</dependency>"):]
+	// The dependency elements, wherever they stand in the text and however
+	// its lines are broken.
+	for _, d := range doc.deps {
+		blockAt := d.at
 
 		// v0.29.56: ${…} references resolve from the pom's <properties> and
 		// project coordinates (knative/func "${quarkus.platform.group-id}",
@@ -2517,33 +2539,29 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 		// the first <groupId> anywhere in the block was an <exclusion>'s
 		// when the exclusions are written first, which made a row of the
 		// excluded package (SR-6). One rule with the staged scanner
-		// (pomChildTexts, mvn_rows.go).
-		children := pomChildTexts(block)
+		// (pomDependencyScan and pomChildTexts, mvn_rows.go).
+		children := d.children
 		child := func(tag string) string { return pomCharData(children[tag]) }
 		groupID := props.resolve(child("groupId"), blockAt)
 		artifactID := props.resolve(child("artifactId"), blockAt)
 		written := child("version")
 		version := props.resolve(written, blockAt)
+		// A version that holds an element, a "<" or a ">" is not read
+		// (pomVersion): the row still writes one, and it is withheld below.
+		_, versionRead := pomVersion(children["version"])
 		// A coordinate written with a property that a profile whose state
 		// is not determined sets names nothing that is known, as an
 		// unresolved one does not.
 		if strings.Contains(groupID, "${") || strings.Contains(artifactID, "${") || pomUnsure(groupID+artifactID) {
 			continue
 		}
-		// v0.27.44 (summary/19 P1): Maven's own scope element.
-		// test → test; provided = compile-time-only, supplied by the
-		// runtime container → build. compile/runtime/absent → runtime.
-		depScope := "runtime"
-		switch child("scope") {
-		case "test":
-			depScope = model.ScopeTest
-		case "provided":
-			depScope = model.ScopeBuild
-		}
+		// The one mapping of a Maven scope (mvnRowScope), which the tree
+		// reader uses too: test is test; provided and compile-only are
+		// build tooling; a plugin's own dependency is build tooling whatever
+		// it writes; every other text is runtime. Until 0.30.4 this reader
+		// had a switch of its own that did not know compile-only.
 		inPlugin := plugins.contains(blockAt)
-		if inPlugin {
-			depScope = model.ScopeBuild
-		}
+		depScope := mvnRowScope(child("scope"), inPlugin)
 		if groupID != "" && artifactID != "" {
 			name := groupID + ":" + artifactID
 			isManaged := managed.contains(blockAt)
@@ -2557,6 +2575,13 @@ func parsePomVersions(content string, env pomProfileEnv) (deps []model.LibyearDe
 				// machine's, and is withheld.
 				dep.Version, dep.Requirement = "", name+":"
 				dep.VersionReason = model.VersionReasonProfileNotDetermined
+			}
+			if !versionRead {
+				// As the stages withhold it (valueRowsWith): no version, the
+				// requirement of a dependency whose version is not known,
+				// and the reason.
+				dep.Version, dep.Requirement = "", name+":"
+				dep.VersionReason = model.VersionReasonValueNotRead
 			}
 			if !isManaged && !inPlugin {
 				switch profile := props.profiles.at(blockAt); {
@@ -2618,6 +2643,8 @@ type pomProps struct {
 	// is not determined sets: their value is not known (pomUnsureValue).
 	states []pomProfileState
 	unsure map[string]bool
+	// text is the walk of the text the properties were read from.
+	text *pomText
 }
 
 // resolve substitutes the references of v for a declaration written at
@@ -2648,25 +2675,25 @@ func (p *pomProps) resolve(v string, offset int) string {
 // version, as Maven inherits them) and their parent.* forms.
 //
 // env is where the profiles are decided (pomProfileStates).
+//
+// The elements are found by one walk of the text (pomTextOf, which the
+// result keeps as text): an element that stands inside a CDATA section or
+// an instruction is none, and an element ends at its own end tag
+// (pomText.spans).
 func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
-	out := &pomProps{base: map[string]string{}, profiles: pomElementSpans(content, "profile")}
+	t := pomTextOf(content)
+	out := &pomProps{base: map[string]string{}, profiles: t.spans("profile"), text: t}
 	out.own = make([]map[string]string, len(out.profiles))
 	props := out.base
 	// What a <build> or <reporting> element holds is no direct child of a
 	// profile: a <properties> element in a plugin's configuration is the
-	// plugin's, and an <activation> there is not the profile's.
-	nested := append(pomElementSpans(content, "build"), pomElementSpans(content, "reporting")...)
-	sort.Slice(nested, func(i, j int) bool { return nested[i][0] < nested[j][0] })
-	rest, at := content, 0
-	for {
-		start := strings.Index(rest, "<properties>")
-		if start < 0 {
-			break
-		}
-		end := strings.Index(rest[start:], "</properties>")
-		if end < 0 {
-			break
-		}
+	// plugin's, and an <activation> there is not the profile's. One of the
+	// two may stand inside the other (a plugin's configuration with a
+	// <reporting> element): joined, so that the spans do not overlap, as
+	// pomSpans.at needs them. (Left apart, what stood behind the inner one
+	// was not found to be inside the outer.)
+	nested := pomSpansJoined(t.spans("build"), t.spans("reporting"))
+	for _, block := range t.spans("properties") {
 		into := props
 		// A profile's own <properties> only (0.29.217, review round 10: one
 		// nested in a default profile's plugin configuration was taken for
@@ -2678,19 +2705,17 @@ func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 		// and gave a value to a name the pom never sets, whether or not
 		// the profile is active; the tree's reader takes neither).
 		//
-		// Up to the first closing tag only: pomElementSpans ends a profile,
-		// a <build> and a <reporting> at the FIRST </profile>, </build> or
-		// </reporting> after it opens. A plugin configuration that itself
-		// holds a <build> element (fabric8 docker-maven-plugin:
-		// <images><image><build>) or a <profile> element
-		// (spring-boot-maven-plugin: <configuration><profiles><profile>)
-		// ends the span early, and a plugin-configuration <properties>
-		// written after it is still read: as the profile's own, or, past an
-		// inner </profile>, as the pom's. Same in 0.29.216 and 0.29.217; a
-		// known difference (review round 12), not changed here.
-		if i := out.profiles.at(at + start); i >= 0 {
-			if nested.at(at+start) >= 0 {
-				rest, at = rest[start+end:], at+start+end
+		// A profile, a <build> and a <reporting> end at their own end tags
+		// (pomText.spans). Until 0.30.4 each ended at the FIRST </profile>,
+		// </build> or </reporting> behind its opening tag, so a plugin
+		// configuration that itself holds a <build> element (fabric8
+		// docker-maven-plugin: <images><image><build>) or a <profile>
+		// element (spring-boot-maven-plugin:
+		// <configuration><profiles><profile>) ended the span early, and a
+		// plugin-configuration <properties> written behind it was read: as
+		// the profile's own, or, past an inner </profile>, as the pom's.
+		if i := out.profiles.at(block[0]); i >= 0 {
+			if nested.at(block[0]) >= 0 {
 				continue
 			}
 			if out.own[i] == nil {
@@ -2698,27 +2723,42 @@ func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 			}
 			into = out.own[i]
 		}
-		for _, m := range pomPropertyRe.FindAllStringSubmatch(rest[start:start+end], -1) {
-			if m[1] == m[3] {
-				if _, seen := into[m[1]]; !seen {
-					into[m[1]] = strings.TrimSpace(m[2])
-				}
+		text := content[block[0]:block[1]]
+		for _, m := range pomPropertyRe.FindAllStringSubmatchIndex(text, -1) {
+			// A property written inside a CDATA section or an instruction
+			// is text, and sets nothing.
+			name := text[m[2]:m[3]]
+			if name != text[m[6]:m[7]] || t.skipped.contains(block[0]+m[0]) {
+				continue
+			}
+			if _, seen := into[name]; !seen {
+				into[name] = strings.TrimSpace(text[m[4]:m[5]])
 			}
 		}
-		rest, at = rest[start+end:], at+start+end
 	}
 	acts := make([]pomActivation, len(out.profiles))
+	activations := t.tags["activation"]
 	for i, span := range out.profiles {
 		// The activation is the profile's own, wherever in the profile it
 		// is written (0.29.217: the text was cut at the first <properties>
 		// or <build>, so an activation written after one was not seen):
 		// the first <activation> element outside a <build> or <reporting>.
-		for _, act := range pomElementSpans(content[span[0]:span[1]], "activation") {
-			if nested.at(span[0]+act[0]) < 0 {
-				acts[i] = pomActivationOf(content[span[0]+act[0] : span[0]+act[1]])
+		// The tags are paired inside the profile: an activation that does
+		// not end in one profile takes no tag of the next.
+		for len(activations) > 0 && pomTagOffset(activations[0]) < span[0] {
+			activations = activations[1:]
+		}
+		inside := 0
+		for inside < len(activations) && pomTagOffset(activations[inside]) < span[1] {
+			inside++
+		}
+		for _, act := range pomTagSpans(activations[:inside]) {
+			if nested.at(act[0]) < 0 {
+				acts[i] = pomActivationOf(content[act[0]:act[1]])
 				break
 			}
 		}
+		activations = activations[inside:]
 	}
 	// As the tree's reader puts profiles into a pom (injectProfiles): in
 	// the order written, a profile that is on over what is there, and what
@@ -2744,52 +2784,230 @@ func pomPropertiesOf(content string, env pomProfileEnv) *pomProps {
 			}
 		}
 	}
+	// The project's own coordinates are the ones outside every nested
+	// block: the text without its first <parent> and without the blocks
+	// named here. (0.29.208 cut each kind of block in one pass; they are
+	// now all cut in one, from the spans of the walk.)
 	parent := ""
-	top := content
-	if ps := strings.Index(content, "<parent>"); ps >= 0 {
-		if pe := strings.Index(content[ps:], "</parent>"); pe >= 0 {
-			parent = content[ps : ps+pe]
-			top = content[:ps] + content[ps+pe:]
-		}
+	var cut []pomSpans
+	if parents := t.spans("parent"); len(parents) > 0 {
+		parent = content[parents[0][0]:parents[0][1]]
+		cut = append(cut, parents[:1])
 	}
-	// The project's own coordinates are the ones outside every nested block.
-	// One pass per kind of block (0.29.208): cutting each block out of the
-	// string in turn copied the rest of the document every time, the square
-	// of its size for a pom of many small blocks.
 	for _, block := range []string{"dependencyManagement", "dependencies", "build", "profiles", "reporting", "properties", "modules"} {
-		opening, closing := "<"+block+">", "</"+block+">"
-		if !strings.Contains(top, opening) {
-			continue
-		}
-		var kept strings.Builder
-		rest := top
-		for {
-			bs := strings.Index(rest, opening)
-			if bs < 0 {
-				break
-			}
-			be := strings.Index(rest[bs:], closing)
-			if be < 0 {
-				break
-			}
-			kept.WriteString(rest[:bs])
-			rest = rest[bs+be+len(closing):]
-		}
-		kept.WriteString(rest)
-		top = kept.String()
+		cut = append(cut, t.spans(block))
 	}
-	for _, key := range []string{"groupId", "artifactId", "version"} {
-		if v := extractXMLValue(parent, key); v != "" {
+	var kept strings.Builder
+	at := 0
+	for _, c := range pomSpansJoined(cut...) {
+		kept.WriteString(content[at:c[0]])
+		at = c[1]
+	}
+	kept.WriteString(content[at:])
+	keys := []string{"groupId", "artifactId", "version"}
+	inherited, own := pomTextValues(parent, keys), pomTextValues(kept.String(), keys)
+	for _, key := range keys {
+		if v := inherited[key]; v != "" {
 			props["parent."+key] = v
 			props["project.parent."+key] = v
 		}
-		v := extractXMLValue(top, key)
+		v := own[key]
 		if v == "" && key != "artifactId" {
-			v = extractXMLValue(parent, key)
+			v = inherited[key]
 		}
 		if v != "" {
 			props["project."+key] = v
 			props["pom."+key] = v
+		}
+	}
+	return out
+}
+
+// pomText is what the reader of a pom's text takes from one walk of the
+// text: its <dependency> elements, the tags of the elements whose spans it
+// asks for, and where its CDATA sections and instructions stand.
+//
+// The text is one the tree reader does not decode, and need not be well
+// formed: the walk (pomLooseMarkup) reads on behind markup that does not
+// end. What stands inside a CDATA section or an instruction is text, as
+// Maven reads it, and no element is read out of one. Looked for by their
+// text alone, a <dependency> in a section was a dependency of the project
+// (SR-6), a <properties> element in one set properties, and a <parent> or
+// a <groupId> in one gave the project a parent or a group.
+type pomText struct {
+	content string
+	// deps are the <dependency> elements (pomDependencyScan).
+	deps []pomDependency
+	// tags are the tags of the elements of pomTextNames, by name, in the
+	// order written: a plain opening tag as its offset, an end tag as the
+	// complement of its own (pomTagOffset).
+	tags map[string][]int
+	// skipped are the CDATA sections and the instructions, in the order
+	// written.
+	skipped pomSpans
+	// paired are the spans already asked for (spans).
+	paired map[string]pomSpans
+}
+
+// pomTextNames are the elements the reader of a pom's text asks the spans
+// of.
+var pomTextNames = map[string]bool{
+	"plugin": true, "dependencyManagement": true, "profile": true, "build": true, "reporting": true,
+	"properties": true, "activation": true, "parent": true, "dependencies": true, "profiles": true, "modules": true,
+}
+
+// pomTextOf walks a pom's text once. Time and memory are linear in it.
+func pomTextOf(content string) *pomText {
+	t := &pomText{content: content, tags: map[string][]int{}, paired: map[string]pomSpans{}}
+	deps := pomDependencyScan{content: content, at: -1}
+	walk := pomLooseMarkup{text: content}
+	for i := 0; ; {
+		m := walk.next(i)
+		if m.kind == pomNoMarkup {
+			t.deps = deps.found
+			return t
+		}
+		i = m.end
+		deps.tag(m)
+		switch m.kind {
+		case pomCDATA, pomInstruction:
+			t.skipped = append(t.skipped, [2]int{m.at, m.end})
+		case pomOpenTag:
+			// As a dependency's, the opening tag of each of these is a
+			// plain one: white space may stand behind the name, and a tag
+			// that writes an attribute opens none.
+			if pomTextNames[m.name] && pomPlainOpen(content, m) {
+				t.tags[m.name] = append(t.tags[m.name], m.at)
+			}
+		case pomEndTag:
+			if pomTextNames[m.name] {
+				t.tags[m.name] = append(t.tags[m.name], ^m.at)
+			}
+		}
+	}
+}
+
+// spans are the spans of the elements of one name of pomTextNames, each
+// from its opening tag to its end tag (pomTagSpans), in the order written.
+func (t *pomText) spans(name string) pomSpans {
+	spans, done := t.paired[name]
+	if !done {
+		spans = pomTagSpans(t.tags[name])
+		t.paired[name] = spans
+	}
+	return spans
+}
+
+// pomSpansJoined are the spans of several lists as one list in the order
+// written, two that overlap joined into one: no span of the result begins
+// inside another.
+func pomSpansJoined(lists ...pomSpans) pomSpans {
+	var all pomSpans
+	for _, list := range lists {
+		all = append(all, list...)
+	}
+	sort.Slice(all, func(i, j int) bool { return all[i][0] < all[j][0] })
+	var out pomSpans
+	for _, span := range all {
+		if n := len(out); n > 0 && span[0] < out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], span[1])
+			continue
+		}
+		out = append(out, span)
+	}
+	return out
+}
+
+// pomTagOffset is where a tag of pomText.tags stands.
+func pomTagOffset(tag int) int {
+	if tag < 0 {
+		return ^tag
+	}
+	return tag
+}
+
+// pomTagSpans pairs the tags of one name (pomText.tags) into the spans of
+// its elements.
+//
+// An element ends at its OWN end tag: one of the same name inside it ends
+// at an end tag of its own and is part of the span (pomOpenSpan). A
+// plugin's configuration may hold an element named plugin, and a profile's
+// plugin one named profile or build. Ended at the first end tag of the
+// name, the plugin lost the dependencies written behind the inner element
+// to the project, and the profile gave the pom a property of the plugin's
+// configuration.
+//
+// That holds for a text whose tags of the name pair up. When one is still
+// open where the text ends, they do not, and which end tag is whose is not
+// known: each element is then ended as it was before, at the first end tag
+// behind its opening tag, and an opening tag inside it opens nothing. (A
+// file like that is one Maven refuses.) An end tag with no element open is
+// passed over in both.
+func pomTagSpans(tags []int) pomSpans {
+	var own pomOpenSpan
+	for _, tag := range tags {
+		if tag >= 0 {
+			own.open(tag)
+		} else {
+			own.shut(^tag)
+		}
+	}
+	if own.depth == 0 {
+		return own.spans
+	}
+	var out pomSpans
+	open := -1
+	for _, tag := range tags {
+		switch {
+		case tag >= 0 && open < 0:
+			open = tag
+		case tag < 0 && open >= 0:
+			out, open = append(out, [2]int{open, ^tag}), -1
+		}
+	}
+	return out
+}
+
+// pomTextValues are the texts of the first element of each of names in
+// text, as written between its tags: from the first opening tag of the name
+// to the first end tag of the name, when that stands behind it, and ""
+// otherwise. The tags are found by the walk of a text that need not be well
+// formed (pomLooseMarkup), so one written inside a CDATA section or an
+// instruction is none. An opening tag may write an attribute, which Maven
+// passes over in an element that holds a text (until 0.30.4 the element was
+// looked for by its exact text, and one with an attribute was not found).
+//
+// A known difference, kept: a value written AS a CDATA section is left as
+// written, where Maven reads the section's text.
+func pomTextValues(text string, names []string) map[string]string {
+	type element struct{ openEnd, end int }
+	found := map[string]*element{}
+	for _, name := range names {
+		found[name] = &element{openEnd: -1, end: -1}
+	}
+	left := 2 * len(names)
+	walk := pomLooseMarkup{text: text}
+	for i := 0; left > 0; {
+		m := walk.next(i)
+		if m.kind == pomNoMarkup {
+			break
+		}
+		i = m.end
+		e := found[m.name]
+		switch {
+		case e == nil:
+		case m.kind == pomOpenTag && e.openEnd < 0:
+			e.openEnd = m.end
+			left--
+		case m.kind == pomEndTag && e.end < 0:
+			e.end = m.at
+			left--
+		}
+	}
+	out := map[string]string{}
+	for name, e := range found {
+		if e.openEnd >= 0 && e.end >= e.openEnd {
+			out[name] = strings.TrimSpace(text[e.openEnd:e.end])
 		}
 	}
 	return out
@@ -2834,17 +3052,21 @@ func parseComposerJSONVersionsIn(root, path string) ([]model.LibyearDep, error) 
 		// file is one that could not be read, and the reason names the part.
 		return nil, unread
 	}
+	// Each section in name order, as parsePackageJSONVersions lists its
+	// dependencies, and for the same reason.
 	var deps []model.LibyearDep
-	for name, version := range pkg.Require {
+	for _, name := range slices.Sorted(maps.Keys(pkg.Require)) {
 		if isComposerPlatformName(name) {
 			continue
 		}
+		version := pkg.Require[name]
 		deps = append(deps, model.LibyearDep{Name: name, Version: CleanVersion(version), Requirement: version, Type: "runtime", Manager: "packagist", NonRegistry: own[strings.ToLower(name)]})
 	}
-	for name, version := range pkg.RequireDev {
+	for _, name := range slices.Sorted(maps.Keys(pkg.RequireDev)) {
 		if isComposerPlatformName(name) {
 			continue
 		}
+		version := pkg.RequireDev[name]
 		deps = append(deps, model.LibyearDep{Name: name, Version: CleanVersion(version), Requirement: version, Type: "dev", Manager: "packagist", NonRegistry: own[strings.ToLower(name)]})
 	}
 	return deps, nil
@@ -2900,8 +3122,10 @@ func composerRepositoryPackages(root, dir string, raw json.RawMessage) (out map[
 		if json.Unmarshal(raw, &keyed) != nil {
 			return out, nil
 		}
-		for _, v := range keyed {
-			list = append(list, v)
+		// In key order: the error names the first unread file, and a map
+		// ranged as it comes named a different one at each reading.
+		for _, k := range slices.Sorted(maps.Keys(keyed)) {
+			list = append(list, keyed[k])
 		}
 	}
 	for _, v := range list {
@@ -3696,18 +3920,20 @@ func extractFirstVersion(s string) string {
 	return ""
 }
 
-// pomSpans are the [start, end) offsets of every <plugin>...</plugin> in a
-// pom.
+// pomSpans are spans of a pom's text, each from its start to before its
+// end, in the order written: the elements of one name (from the opening tag
+// to before the end tag), or the pieces of one kind.
 type pomSpans [][2]int
 
 func (s pomSpans) contains(offset int) bool { return s.at(offset) >= 0 }
 
 // at is the index of the span that holds offset, -1 when none does.
 func (s pomSpans) at(offset int) int {
-	// The spans are in document order and do not overlap (pomElementSpans
-	// moves past each one), so the one that could hold offset is found by
-	// halving (0.29.209). Every dependency block used to be compared with
-	// every span: a pom of n plugins and n dependencies, n squared.
+	// The spans are in document order and do not overlap (each begins
+	// behind the end of the one before), so the one that could hold offset
+	// is found by halving (0.29.209). Every dependency block used to be
+	// compared with every span: a pom of n plugins and n dependencies, n
+	// squared.
 	i := sort.Search(len(s), func(k int) bool { pomSpanSteps.Add(1); return s[k][1] > offset })
 	if i < len(s) && offset >= s[i][0] {
 		return i
@@ -3721,25 +3947,3 @@ func (s pomSpans) at(offset int) int {
 // Atomic: poms are read on several workers at once (see
 // composerEntriesLooked).
 var pomSpanSteps atomic.Int64
-
-func pomPluginSpans(content string) pomSpans { return pomElementSpans(content, "plugin") }
-
-// pomElementSpans are the spans of every <name>...</name> in a pom.
-func pomElementSpans(content, name string) pomSpans {
-	var out pomSpans
-	open, shut := "<"+name+">", "</"+name+">"
-	at := 0
-	for {
-		start := strings.Index(content[at:], open)
-		if start < 0 {
-			return out
-		}
-		start += at
-		end := strings.Index(content[start:], shut)
-		if end < 0 {
-			return out
-		}
-		out = append(out, [2]int{start, start + end})
-		at = start + end + len(shut)
-	}
-}

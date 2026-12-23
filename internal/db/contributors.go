@@ -375,7 +375,7 @@ func (r *ContributorResolver) Resolve(ctx context.Context, platformID int16, use
 			if userID > 0 {
 				var ghLogin, glUsername string
 				var ghUserID, glID any
-				// 0.31.0's mirror rule (summary/77): gh_* mirror github.com
+				// The forge-instances release's mirror rule (summary/77): gh_* mirror github.com
 				// alone; gl_username every GitLab server, gl_id server 2
 				// alone (a number means nothing without its server). It is
 				// inside the one rule for the gl_* mirror
@@ -688,6 +688,9 @@ type ThinContributor struct {
 // 0.30.4) is exactly this text without the alias, so the planner can prove
 // that both enrichment claims (GitHub and GitLab) imply it;
 // TestThinEnrichIndexPredicateIsTheClaimsFilter keeps the two in step.
+// A change to this text needs a new index name in the migrate step: a
+// database that has idx_contributors_thin_enrich_due keeps the predicate
+// it was built with.
 const thinContributorStaticSQL = `COALESCE(c.cntrb_deleted, 0) = 0
 			AND (c.cntrb_company = '' OR c.cntrb_company IS NULL)
 			AND (c.cntrb_location = '' OR c.cntrb_location IS NULL)`

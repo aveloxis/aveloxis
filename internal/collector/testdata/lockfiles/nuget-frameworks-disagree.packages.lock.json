@@ -1,0 +1,81 @@
+{
+  "version": 1,
+  "dependencies": {
+    ".NETFramework,Version=v4.8": {
+      "Example.Conditional": {
+        "type": "Direct",
+        "requested": "[3.0.0, )",
+        "resolved": "3.0.0",
+        "contentHash": "c1"
+      },
+      "Example.Logging": {
+        "type": "Direct",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "a1",
+        "dependencies": {
+          "Example.Collections": "4.0.11",
+          "Example.Net48Only": "1.0.0"
+        }
+      },
+      "Example.Pinned": {
+        "type": "Direct",
+        "requested": "[1.0.0, )",
+        "resolved": "1.0.0",
+        "contentHash": "e1"
+      },
+      "Example.Collections": {
+        "type": "Transitive",
+        "resolved": "4.0.11",
+        "contentHash": "b1"
+      },
+      "Example.Net48Only": {
+        "type": "Transitive",
+        "resolved": "1.0.0",
+        "contentHash": "d1"
+      }
+    },
+    "net8.0": {
+      "Example.Host": {
+        "type": "Direct",
+        "requested": "[8.0.0, )",
+        "resolved": "8.0.0",
+        "contentHash": "f1",
+        "dependencies": {
+          "Example.Conditional": "3.0.0",
+          "Example.Pinned": "2.0.0"
+        }
+      },
+      "Example.Logging": {
+        "type": "Direct",
+        "requested": "[2.5.0, )",
+        "resolved": "2.5.0",
+        "contentHash": "a1",
+        "dependencies": {
+          "Example.Collections": "4.3.0"
+        }
+      },
+      "Example.Collections": {
+        "type": "Transitive",
+        "resolved": "4.3.0",
+        "contentHash": "b2"
+      },
+      "Example.Conditional": {
+        "type": "Transitive",
+        "resolved": "3.0.0",
+        "contentHash": "c1"
+      },
+      "Example.Pinned": {
+        "type": "Transitive",
+        "resolved": "2.0.0",
+        "contentHash": "e2"
+      },
+      "example.project": {
+        "type": "Project",
+        "dependencies": {
+          "Example.Logging": "[2.5.0, )"
+        }
+      }
+    }
+  }
+}

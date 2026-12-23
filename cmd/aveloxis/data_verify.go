@@ -58,8 +58,8 @@ repos and compares stored values against the forge's answer (needs API keys).`,
 	cmd.Flags().IntVar(&sample, "sample", 200, "repos sampled by the drift/equality probes")
 	cmd.Flags().IntVar(&groundTruth, "ground-truth", 0, "re-fetch live GitHub metadata for N sampled repos (0 = skip; needs API keys)")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "emit findings as JSON")
-	cmd.Flags().Float64Var(&minIdentityFill, "min-identity-fill", 0, "WARN when identity fill %% falls below this floor (0 = report-only)")
-	cmd.Flags().Float64Var(&minSeverityKnown, "min-severity-known", 0, "WARN when severity-known %% falls below this floor (0 = report-only)")
+	cmd.Flags().Float64Var(&minIdentityFill, "min-identity-fill", 0, "WARN when identity fill % falls below this floor (0 = report-only)")
+	cmd.Flags().Float64Var(&minSeverityKnown, "min-severity-known", 0, "WARN when severity-known % falls below this floor (0 = report-only)")
 	cmd.Flags().BoolVar(&useAugurKeys, "augur-keys", false, "also load API keys from augur_operations.worker_oauth (ground-truth only)")
 	cmd.Flags().BoolVar(&deterministic, "deterministic-sample", false, "draw the sampled probes' repositories by a hash of the id, not at random (two copies of one database then compare exactly; data-test's snapshot mode)")
 	return cmd

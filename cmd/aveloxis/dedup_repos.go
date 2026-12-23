@@ -194,6 +194,13 @@ func runDedupRepos(cfgPath string, dryRun bool, batchSize, limit int) error {
 					"total_merged", merged, "error", err)
 				return err
 			}
+			if ctx.Err() != nil {
+				// An interrupt, not a failed batch: said as one, and the
+				// run still ends on the error (the work is not complete).
+				logger.Info("dedup interrupted — completed pairs are preserved; re-run to continue",
+					"batch_merged", batchMerged, "total_merged", merged)
+				return err
+			}
 			logger.Error("batch dedup errored mid-way — completed pairs are preserved",
 				"batch_merged", batchMerged, "total_merged", merged, "error", err)
 			return err
@@ -219,6 +226,10 @@ func runDedupRepos(cfgPath string, dryRun bool, batchSize, limit int) error {
 	// the per-round skip count, to be honest).
 	remaining, rerr := db.CountCaseVariantRepoDups(ctx, store)
 	switch {
+	case rerr != nil && ctx.Err() != nil:
+		// Interrupted before the count: not a failed count, and still not a
+		// completed run.
+		return fmt.Errorf("interrupted before the remaining duplicate groups were counted — re-run to verify: %w", rerr)
 	case rerr != nil:
 		// The remaining count IS the rerun-until-0 signal; losing it must
 		// not read as success to a script (v0.27.106: nonzero on

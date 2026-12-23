@@ -526,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#periodic-tasks">Periodic tasks</a></li>
@@ -551,6 +555,7 @@
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -785,7 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1118,6 +1128,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
@@ -1137,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1161,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/distribution.html#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2570,6 +2590,9 @@ are left as they are.</p>
 </ul>
 <p>Also performs a data cleanup pass that nullifies garbage timestamps (year &lt; 1970) across all tables, preventing BC-era dates from poisoning queries.</p>
 <p>Safe to run repeatedly. All DDL uses <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">...</span> <span class="pre">IF</span> <span class="pre">NOT</span> <span class="pre">EXISTS</span></code> and inserts use <code class="docutils literal notranslate"><span class="pre">ON</span> <span class="pre">CONFLICT</span> <span class="pre">DO</span> <span class="pre">NOTHING</span></code>. Does not touch Augur schemas if sharing a database.</p>
+<p><strong>Stopping a running migrate (0.30.4).</strong> Press Ctrl-C once, or send SIGTERM once. The migrate prints one line to the terminal, cancels the statement that is running on the database server, logs one WARN (<code class="docutils literal notranslate"><span class="pre">schema</span> <span class="pre">migration</span> <span class="pre">stopped</span> <span class="pre">before</span> <span class="pre">it</span> <span class="pre">finished</span></code>) and exits with status 1. The schema stamp is left as it was. Run the migrate again to finish: every step is safe to repeat. A second Ctrl-C ends the process at once and can leave the statement running on the server (see the orphaned-backend entry in <a class="reference internal" href="troubleshooting.html"><span class="std std-doc">Troubleshooting</span></a>).</p>
+<p>What a stop leaves: a schema statement is rolled back. A <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code> leaves an index marked INVALID, which the next migrate drops and builds again. A one-shot data step is not recorded as done and runs again. The 8Knot materialized views are rebuilt in one transaction: a stop leaves them as they were before the migrate, and the next plain migrate starts the rebuild over. Each supply-chain view is rebuilt in its own transaction. A stop while waiting for another migration ends the wait at once; nothing has run, and the error is <code class="docutils literal notranslate"><span class="pre">acquire</span> <span class="pre">advisory</span> <span class="pre">lock:</span> <span class="pre">context</span> <span class="pre">canceled</span></code>.</p>
+<p>The migrate usually returns in under a second. The cancel goes to the server on a separate connection; when the server is slow to take it, the migrate waits up to 15 seconds for it. When the server has stopped answering altogether, the migrate’s last step (releasing its migration lock) waits until the connection fails; a second Ctrl-C ends the process.</p>
 <p>Upgrading an existing deployment across many releases? <code class="docutils literal notranslate"><span class="pre">migrate</span></code> covers every schema change and one-shot SQL backfill, but a separate set of operator-run heal commands (API-calling or long-running repairs) is deliberately not a migration — see <a class="reference internal" href="../getting-started/upgrading.html"><span class="std std-doc">Upgrading</span></a> for the ordered list with the release that introduced each.</p>
 <section id="the-completed-backfill-ledger-v0-28-4">
 <h3>The completed-backfill ledger (v0.28.4)<a class="headerlink" href="#the-completed-backfill-ledger-v0-28-4" title="Link to this heading"></a></h3>
@@ -3508,8 +3531,18 @@ aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--
 </pre></div>
 </div>
 <p>Idempotent (every write is the forge’s current truth) and resumable —
-progress lines and the summary print the last repo_id processed;
-re-run with <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code> after an interruption. Repos that 404
+the summary’s <code class="docutils literal notranslate"><span class="pre">resume_hint</span></code>, and the error an interrupted run ends on,
+name the id to pass to <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code>. After an interruption that is the
+id before the lowest repository still in flight, so none is skipped; the few
+already refreshed above it are refreshed again. One exit is the exception: an
+interrupt that lands while the command reads its next page of candidates
+ends in an error that starts <code class="docutils literal notranslate"><span class="pre">paging</span> <span class="pre">candidates</span> <span class="pre">after</span> <span class="pre">repo_id</span> <span class="pre">N:</span></code> and ends in <code class="docutils literal notranslate"><span class="pre">context</span> <span class="pre">canceled</span></code>, with no
+summary line, and <code class="docutils literal notranslate"><span class="pre">N</span></code> is the last id handed out, not the lowest still in
+flight. That exit gives no id that is safe to resume from: <code class="docutils literal notranslate"><span class="pre">N</span></code> and ids
+near it can be above a repository that was still in flight. After that
+error, start the run again with the <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code> it was started with
+(or with none, if it had none). Every write is idempotent, so the
+repositories already refreshed are refreshed again and none is skipped. Repos that 404
 (renamed/deleted/private) are skipped and left to prelim’s normal
 rename/dead-repo handling. Does not run migrations (v0.21.5 policy).</p>
 </section>
@@ -3572,7 +3605,10 @@ with no owner or no name, a WARN: a URL that is not a repository’s, such as
 an organization page, stored by an earlier release’s add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge’s own account pages,
 also a WARN: a sign-in page stored as a redirect target; since 0.29.251
-<code class="docutils literal notranslate"><span class="pre">finding</span> <span class="pre">copies</span> <span class="pre">hold</span> <span class="pre">nothing</span> <span class="pre">the</span> <span class="pre">advisory</span> <span class="pre">store</span> <span class="pre">lacks</span></code>, described below),
+<code class="docutils literal notranslate"><span class="pre">finding</span> <span class="pre">copies</span> <span class="pre">hold</span> <span class="pre">nothing</span> <span class="pre">the</span> <span class="pre">advisory</span> <span class="pre">store</span> <span class="pre">lacks</span></code>, described below;
+since 0.30.4 <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">search</span> <span class="pre">index</span></code>, a WARN when
+<code class="docutils literal notranslate"><span class="pre">idx_repos_owner_name_trgm</span></code>, the index of the monitor’s repository search,
+is missing or INVALID: the migrate only warns when it cannot create or find the <code class="docutils literal notranslate"><span class="pre">pg_trgm</span></code> operator class, and builds nothing then),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector’s 5% line, batch-vs-single stats agreement), and fill rates
@@ -3902,9 +3938,16 @@ exact count. Runs whose sample is unknown (a probe failed, or the
 rate-limit window reset mid-run) are excluded and counted as
 <code class="docutils literal notranslate"><span class="pre">unknown</span></code>. Interrupting with Ctrl-C is safe; the
 oldest-first ordering makes a re-run resume where it left off.</p></li>
-<li><p>Requires GitHub API keys (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-key</span></code>). Does not run schema
-migrations (v0.21.5 contract) — run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> first when
-upgrading to v0.27.5 so the <code class="docutils literal notranslate"><span class="pre">scorecard_mode</span></code> column exists.</p></li>
+<li><p>It runs every repository it lists, including one the collection job
+is waiting on after runs that ended at the time limit (0.30.4). Its
+runs are counted and its stored results clear the count, as the
+collection job’s do; see <a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit"><span class="std std-ref">When scorecard keeps running into its time
+limit</span></a>.</p></li>
+<li><p>Requires GitHub API keys (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-key</span></code>). Like every command but
+<code class="docutils literal notranslate"><span class="pre">serve</span></code> and <code class="docutils literal notranslate"><span class="pre">migrate</span></code>, it does not migrate. Since 0.30.4, on a database
+whose schema stamp is behind the binary it refuses once, before it
+loads keys or runs a repository, with a message that names the deploy
+steps to run.</p></li>
 </ul>
 </section>
 <section id="aveloxis-staging-stats">

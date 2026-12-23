@@ -18,6 +18,7 @@ package db
 //     lesson — unmarked dead-enders would pin the queue head forever).
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -223,7 +224,11 @@ func seedActivityContributor(t *testing.T, store *PostgresStore, login, checkedA
 		t.Fatalf("seed %s: %v", login, err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors WHERE cntrb_login = $1`, login)
+		// A context of its own: the test's context is cancelled just before
+		// its cleanups run, and a DELETE on it removes nothing.
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cleanupExecRetry(cctx, store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_login = $1`, login)
 	})
 	return id
 }

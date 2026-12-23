@@ -110,6 +110,7 @@ var dataEntryFields = map[string][]string{
 var boundedWriters = map[string]bool{
 	"stderrCapture": true, "boundedCapture": true, "cappedOutput": true,
 	"capWriter": true, "tailBuffer": true, "headTailBuffer": true, "cappedBuffer": true,
+	"scorecardStderr": true,
 }
 
 // manifestUsesThatReadNothing are the functions of internal/manifest the
@@ -119,6 +120,9 @@ var manifestUsesThatReadNothing = map[string]bool{
 	"CleanVersion": true, "NormalizeParsedVersion": true, "ParseSwiftPackageURL": true,
 	"SplitNPMSpec": true, "IsRBasePackage": true, "ParseRemotePom": true,
 	"Roster": true, "DeclaredKind": true,
+	// The list of the reasons a Maven tree is not read whole: constants of
+	// the package, which the worker holds the child's reasons to.
+	"MavenTreeGapReasons": true,
 	// 0.29.294: the one reading of a gradle.lockfile's bytes, shared with
 	// the Gradle reader's lock stage; it is handed the bytes.
 	"ParseGradleLockfile": true,

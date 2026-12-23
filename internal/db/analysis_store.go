@@ -304,8 +304,8 @@ const storedScorecardModeSQL = `
 
 // StoredScorecardMode returns the mode ReplaceScorecard would read for the
 // repository now, outside any lock: found=false when no set is stored. It is
-// advice for a caller deciding whether a run is worth making (0.30.4: the
-// local fallback over a stored remote set); the persist still decides under
+// advice for a caller deciding whether a run is worth making (0.30.4: a
+// local scorecard run over a stored remote set); the persist still decides under
 // its lock. An error is returned as an error, never as "no prior set" (SR-5).
 func (s *PostgresStore) StoredScorecardMode(ctx context.Context, repoID int64) (mode string, found bool, err error) {
 	var stored *string

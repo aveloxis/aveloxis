@@ -203,6 +203,53 @@ func lockShapes() []lockShape {
 				return f(`,"node_modules/a%d":{"version":"npm:@s/real%d@1.0.0","dependencies":{"c":"1"}},"node_modules/g%d":{"version":"git+https://h/o/r.git#x"},"node_modules/r%d":{"version":">= 2 || < 1"}`, i, i, i, i)
 			})
 		}},
+		// A location is read for its last node_modules segment
+		// (npmInstalledName): keys of directories, of names that only end
+		// in node_modules, and one key as long as the file.
+		{"package-lock: directories and lookalike node_modules", "package-lock.json", func(n int) string {
+			return fill(n, `{"lockfileVersion":3,"packages":{"":{}`, "}}", func(i int) string {
+				return f(`,"packages/p%d":{"version":"1.0.0","dependencies":{"a":"1"}},"%sq%d":{"version":"1.0.0"},"node_modules/%sr%d":{"version":"1.0.0"}`, i, rep("xnode_modules/", 40), i, rep("ynode_modules/", 40), i)
+			})
+		}},
+		{"package-lock: one key of nothing but lookalike node_modules", "package-lock.json", func(n int) string {
+			return `{"lockfileVersion":3,"packages":{"":{},"node_modules/` + rep("xnode_modules/", n/14) + `p":{"version":"1.0.0"}}}`
+		}},
+		// What is read of an entry beside its version: "resolved" (a link's
+		// location, or a source that is not a registry), "name" (the
+		// package's own, under an alias) and a dependency declared as an
+		// alias. The locations links point at are found before the entries
+		// are read, one lookup for each link; a location a link points at
+		// costs one more lookup (npmHeldByALocation).
+		{"package-lock: links and the directories they point at", "package-lock.json", func(n int) string {
+			return fill(n, `{"lockfileVersion":3,"packages":{"":{}`, "}}", func(i int) string {
+				return f(`,"node_modules/l%d":{"resolved":"src/node_modules/t%d","link":true},"src/node_modules/t%d":{"version":"1.0.0","dependencies":{"a":"1"}}`, i, i, i)
+			})
+		}},
+		{"package-lock: every link to the one long key", "package-lock.json", func(n int) string {
+			target := "src/" + rep("node_modules/x/", 40) + "node_modules/t"
+			return fill(n, `{"lockfileVersion":3,"packages":{"":{},"`+target+`":{"version":"1.0.0"}`, "}}", func(i int) string {
+				return f(`,"node_modules/l%d":{"resolved":"%s","link":true}`, i, target)
+			})
+		}},
+		{"package-lock: one link to a key as long as the file", "package-lock.json", func(n int) string {
+			target := "src/" + rep("node_modules/x/", n/30) + "node_modules/t"
+			return `{"lockfileVersion":3,"packages":{"":{},"node_modules/l":{"resolved":"` + target + `","link":true},"` + target + `":{"version":"1.0.0"}}}`
+		}},
+		{"package-lock: every entry an alias, every dependency an alias", "package-lock.json", func(n int) string {
+			return fill(n, `{"lockfileVersion":3,"packages":{"":{}`, "}}", func(i int) string {
+				return f(`,"node_modules/a%d":{"name":"@s/real%d","version":"1.0.0","resolved":"https://registry.npmjs.org/@s/real%d/-/real%d-1.0.0.tgz","dependencies":{"b%d":"npm:@s/real%d@^1.0.0","c%d":"npm:@s/real%d@^1"}}`, i, i, i, i, i, i+1, i, i+1)
+			})
+		}},
+		{"package-lock v3: one package, every dependency an alias of one package", "package-lock.json", func(n int) string {
+			return fill(n, `{"lockfileVersion":3,"packages":{"node_modules/p":{"version":"1.0.0","dependencies":{"a":"1"`, "}}}}", func(i int) string {
+				return f(`,"c%d":"npm:real@^1"`, i)
+			})
+		}},
+		{"package-lock: every entry from git, by a long address", "package-lock.json", func(n int) string {
+			return fill(n, `{"lockfileVersion":3,"packages":{"":{}`, "}}", func(i int) string {
+				return f(`,"node_modules/g%d":{"name":"n%d","version":"1.0.0","resolved":"git+ssh://git@h/%sr%d.git#0123456789abcdef0123456789abcdef01234567","dependencies":{"c":"1"}}`, i, i, rep("o/", 40), i)
+			})
+		}},
 		{"yarn v1: a header of nothing but selectors", "yarn.lock", func(n int) string {
 			return fill(n, "", ":\n  version \"1.0.0\"\n", func(i int) string { return f("p@^%d, ", i) })
 		}},
@@ -215,6 +262,64 @@ func lockShapes() []lockShape {
 		{"yarn v1: one line", "yarn.lock", func(n int) string { return rep("a@,\" ", n/5) + ":" }},
 		{"yarn berry: a workspace that depends on everything", "yarn.lock", func(n int) string {
 			return fill(n, "__metadata:\n  version: 8\n\n\"app@workspace:.\":\n  version: 0.0.0-use.local\n  dependencies:\n", "", func(i int) string { return f("    \"@s/p%d\": ^1\n", i) })
+		}},
+		// An alias in a yarn.lock: a block's selectors are read for the one
+		// package they ask for (yarn 1), its header once more when its
+		// resolution is read (yarn 2 and later), and the dependencies of a
+		// package that declares an alias are sorted where they stand
+		// (npmSettleAliasEdges).
+		{"yarn v1: every block an alias, every dependency an alias", "yarn.lock", func(n int) string {
+			return fill(n, "# yarn lockfile v1\n\n", "", func(i int) string {
+				return f("\"a%d@npm:@s/real%d@^1.0.0\", \"@s/real%d@^1.0.0\":\n  version \"1.%d.0\"\n  resolved \"https://registry.yarnpkg.com/@s/real%d/-/real%d-1.%d.0.tgz#abc\"\n  dependencies:\n    b%d \"npm:@s/real%d@^1.0.0\"\n    c%d \"npm:@s/real%d@^1\"\n    \"@s/real%d\" \"^1\"\n\n", i, i, i, i, i, i, i, i, i+1, i, i+1, i+1)
+			})
+		}},
+		{"yarn v1: a header of nothing but alias selectors", "yarn.lock", func(n int) string {
+			return fill(n, "", ":\n  version \"1.0.0\"\n", func(i int) string { return f("\"a%d@npm:real@^%d\", ", i, i) })
+		}},
+		// A header whose selectors ask for two packages is read once more, for
+		// the block's FIRST resolved address only (yarnV1ResolvedPackage): a
+		// block with an address on every line must not read the header for
+		// each of them.
+		{"yarn v1: one long header of selectors that ask for two packages, and an address on every line", "yarn.lock", func(n int) string {
+			header := fill(n/2, "", ":\n  version \"1.0.0\"\n", func(i int) string { return f("kid@^%d, \"kid@npm:real@^%d\", ", i, i) })
+			return header + fill(n/2, "", "", func(int) string { return "  resolved \"http://127.0.0.1:4874/other/-/other-1.0.0.tgz#0\"\n" })
+		}},
+		{"yarn v1: one block, every dependency an alias of one package", "yarn.lock", func(n int) string {
+			return fill(n, "p@1:\n  version \"1\"\n  dependencies:\n", "", func(i int) string { return f("    c%d \"npm:real@^1\"\n", i) })
+		}},
+		{"yarn v1: one block, every dependency an alias of a package of its own", "yarn.lock", func(n int) string {
+			return fill(n, "p@1:\n  version \"1\"\n  dependencies:\n", "", func(i int) string { return f("    c%d \"npm:r%d\"\n", i, i) })
+		}},
+		{"yarn berry: every block an alias, every dependency an alias", "yarn.lock", func(n int) string {
+			return fill(n, "__metadata:\n  version: 8\n\n", "", func(i int) string {
+				return f("\"a%d@npm:@s/real%d@^1.0.0, @s/real%d@npm:^1.0.0\":\n  version: 1.%d.0\n  resolution: \"@s/real%d@npm:1.%d.0\"\n  dependencies:\n    b%d: \"npm:@s/real%d@^1.0.0\"\n    c%d: \"npm:@s/real%d@^1\"\n    \"@s/real%d\": \"npm:^1\"\n\n", i, i, i, i, i, i, i, i+1, i, i+1, i+1)
+			})
+		}},
+		// A header is read through, to its end when no selector is an alias,
+		// for the block's first resolution and for no other; and a block's
+		// entries and edges are renamed once.
+		{"yarn berry: one long header, and a resolution on every line", "yarn.lock", func(n int) string {
+			header := fill(n/2, "__metadata:\n  version: 8\n\n\"", "\":\n  version: 1.0.0\n", func(i int) string { return f("real@npm:^%d, ", i) })
+			return header + fill(n/2, "", "", func(int) string { return "  resolution: \"real@npm:1.0.0\"\n" })
+		}},
+		{"yarn berry: one alias block, a version and a resolution on every other line", "yarn.lock", func(n int) string {
+			return fill(n, "__metadata:\n  version: 8\n\n\"an-alias@npm:real@^1\":\n", "", func(i int) string {
+				return f("  version: 1.%d.0\n  resolution: \"real@npm:1.%d.0\"\n", i, i)
+			})
+		}},
+		{"yarn berry: one block, every dependency an alias of one package", "yarn.lock", func(n int) string {
+			return fill(n, "__metadata:\n  version: 8\n\n\"p@npm:^1\":\n  version: 1.0.0\n  resolution: \"p@npm:1.0.0\"\n  dependencies:\n", "", func(i int) string { return f("    c%d: \"npm:real@^1\"\n", i) })
+		}},
+		// A line is read by where it stands (0.30.4): a dependency, a command
+		// or a line of any depth named as a field.
+		{"yarn v1: one block, every dependency named version", "yarn.lock", func(n int) string {
+			return fill(n, "p@1:\n  version \"1\"\n  dependencies:\n", "", func(i int) string { return f("    version \"%d\"\n", i) })
+		}},
+		{"yarn berry: one block, every command named version", "yarn.lock", func(n int) string {
+			return fill(n, "__metadata:\n  version: 8\n\n\"p@npm:^1\":\n  version: 1.0.0\n  resolution: \"p@npm:1.0.0\"\n  bin:\n", "", func(i int) string { return f("    version: %d\n", i) })
+		}},
+		{"yarn v1: one block, every line deeper than the one before", "yarn.lock", func(n int) string {
+			return fill(n, "p@1:\n  version \"1\"\n  dependencies:\n", "", func(i int) string { return rep(" ", 4+i%64) + f("c%d \"1\"\n", i) })
 		}},
 		{"pnpm: keys as short as they come", "pnpm-lock.yaml", func(n int) string {
 			return fill(n, "packages:\n", "", func(i int) string { return f(" a@%d.0: {}\n", i) })
@@ -302,6 +407,14 @@ func lockShapes() []lockShape {
 		}},
 		{"packages.lock.json: frameworks", "packages.lock.json", func(n int) string {
 			return fill(n, `{"dependencies":{"f":{}`, "}}", func(i int) string { return f(`,"f%d":{"P":{"type":"Direct","resolved":"1"}}`, i) })
+		}},
+		// One answer for all target frameworks (0.30.4): a repeated edge keeps
+		// the range that sorts first, and the output is sorted.
+		{"packages.lock.json: every framework declares one edge by another range", "packages.lock.json", func(n int) string {
+			return fill(n, `{"dependencies":{"f":{}`, "}}", func(i int) string { return f(`,"f%d":{"P":{"resolved":"1","dependencies":{"C":"%d"}}}`, i, i) })
+		}},
+		{"packages.lock.json: one package, every dependency", "packages.lock.json", func(n int) string {
+			return fill(n, `{"dependencies":{"f":{"P":{"resolved":"1","dependencies":{"a":"1"`, "}}}}}", func(i int) string { return f(`,"c%d":"1"`, i) })
 		}},
 		{"renv.lock: requirement fields of every kind", "renv.lock", func(n int) string {
 			return fill(n, `{"Packages":{"p":{}`, "}}", func(i int) string {

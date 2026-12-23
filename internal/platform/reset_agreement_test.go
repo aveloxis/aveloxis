@@ -65,9 +65,11 @@ func TestResetAgreementCounts(t *testing.T) {
 	kp.UpdateFromResponse(key, resp("/repos/o/r/pulls/3", "core", base.Add(time.Hour)))   // later
 	kp.UpdateFromResponse(key, resp("/graphql", "graphql", base))                         // untracked (graphql)
 	got := kp.DrainResetAgreement()
+	// The four counts are what they were before earlier and later were
+	// split by distance. A minute earlier and an hour later are both far.
 	want := map[ResetAgreementKey]ResetAgreementCounts{
-		{Bucket: "core", Endpoint: "/repos/{owner}/{repo}/pulls/…"}: {Untracked: 1, Equal: 1, Later: 1},
-		{Bucket: "core", Endpoint: "/repos/{owner}/{repo}/issues"}:  {Earlier: 1},
+		{Bucket: "core", Endpoint: "/repos/{owner}/{repo}/pulls/…"}: {Untracked: 1, Equal: 1, Later: 1, LaterFar: 1},
+		{Bucket: "core", Endpoint: "/repos/{owner}/{repo}/issues"}:  {Earlier: 1, EarlierFar: 1},
 		{Bucket: "graphql", Endpoint: "/graphql"}:                   {Untracked: 1},
 	}
 	if len(got) != len(want) {

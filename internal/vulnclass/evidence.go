@@ -51,10 +51,15 @@ func Evidence(v *model.VulnerabilityRow) string {
 }
 
 // ClosedReasons are the reasons a finding closes that are not a fix, in the
-// order the API lists their counts.
+// order the API lists their counts. It is the one list of them: the store
+// accepts exactly these (db.closedReasonValues is built from it), the
+// counts and the time-to-close object have a key for each, and each has a
+// wording below. The last two (0.30.4) are for a package that moved between
+// the repository's own packages and its dependencies.
 var ClosedReasons = []string{
 	model.ClosedSuperseded, model.ClosedVersionDetermined, model.ClosedVersionLost,
 	model.ClosedVersionChanged, model.ClosedNeverApplied, model.ClosedUnsendable,
+	model.ClosedExcludedAsOwn, model.ClosedNoLongerOwn,
 }
 
 // closedReasonWordings is the one wording of each reason, on every surface.
@@ -66,6 +71,8 @@ var closedReasonWordings = map[string]string{
 	model.ClosedVersionChanged:    "now tracked at another version",
 	model.ClosedNeverApplied:      "never applied",
 	model.ClosedUnsendable:        "closed: its package name could not be sent",
+	model.ClosedExcludedAsOwn:     "closed: its package is one of the repository's own",
+	model.ClosedNoLongerOwn:       "closed: its package is no longer one of the repository's own",
 }
 
 // closedReasonUnknownWording is shown for a reason this release does not
@@ -73,8 +80,8 @@ var closedReasonWordings = map[string]string{
 const closedReasonUnknownWording = "closed for a reason this version does not name"
 
 // ClosedReasonWording is the wording of a closing reason; "" for no reason
-// (a closure with no reason is a fix or a removed dependency, which each
-// surface words as resolved).
+// (a closure with no reason is most often a fix or a removed dependency,
+// and each surface words it as resolved).
 //
 // No surface in this repository words a closed finding today (the built-in
 // pages list current ones; the API sends the reason's identifier and
@@ -92,7 +99,9 @@ func ClosedReasonWording(reason string) string {
 }
 
 // ResolvedUnlabelledKey counts the closed findings with no reason: the ones
-// that are resolved in the ordinary sense.
+// that are resolved in the ordinary sense (the dependency is gone, or was
+// moved past the advisory), and the ones that closed for a cause before
+// that cause had a reason (nothing is filled in afterwards).
 const ResolvedUnlabelledKey = "resolved_unlabelled"
 
 // ResolvedOtherReasonKey counts the closed findings whose reason this

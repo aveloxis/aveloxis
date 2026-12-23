@@ -163,9 +163,14 @@ func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 	}
 	check := func(name string, run *manifestRun, took, ref time.Duration) {
 		t.Helper()
+		// On a pass these figures are the only record of how near the line
+		// the run was: the CI step runs this test with -v so that they are
+		// in its log (a failure prints them through t.Errorf below).
 		measured := "not measured under the race detector"
 		if ref > 0 {
-			measured = fmt.Sprintf("%s of CPU here, %s where the margins are kept", ref.Round(time.Millisecond), honestCPUReferenceCost)
+			measured = fmt.Sprintf("%s of CPU here, %s where the margins are kept; the child's CPU in those terms: %s, against a line of %s (a %dth of the default limit, %s)",
+				ref.Round(time.Millisecond), honestCPUReferenceCost,
+				honestScaledCPU(run.cpu, ref).Round(time.Millisecond), (defaults.CPU / honestCPUMargin).Round(time.Millisecond), honestCPUMargin, defaults.CPU)
 		}
 		t.Logf("%s: %d manifests, %d declarations; the child used %s of CPU and at most %d MiB of heap, in %s by the clock; the reference work: %s",
 			name, run.decl.Found, len(run.decl.Deps), run.cpu.Round(time.Millisecond), run.heapPeak>>20, took.Round(time.Millisecond), measured)

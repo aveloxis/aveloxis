@@ -12,7 +12,7 @@
 //     the hard backstop against future case-variant duplicates. Created
 //     WARN-ONLY by ensureRepoGitCaseInsensitiveUnique, and ONLY once the
 //     fleet has zero case-dup groups (operators run `aveloxis
-//     dedup-repos` first). Per the CLAUDE.md schema-DDL-ordering rule,
+//     dedup-repos` first). Per standing rule SR-1 (dedup before unique),
 //     dedup unique indexes must NOT be declared in schema.sql — CREATE
 //     would fail on existing duplicate data.
 
@@ -143,6 +143,6 @@ func TestRepoGitCiUniqueIndexNotInSchemaSQL(t *testing.T) {
 	if strings.Contains(string(src), "uq_repos_repo_git_ci") {
 		t.Error("uq_repos_repo_git_ci must NOT be declared in schema.sql — CREATE UNIQUE " +
 			"INDEX fails on existing duplicate data; the migration function owns its " +
-			"creation after cleanup (CLAUDE.md schema-DDL-ordering rule).")
+			"creation after cleanup (standing rule SR-1, dedup before unique).")
 	}
 }

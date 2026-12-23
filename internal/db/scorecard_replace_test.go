@@ -210,8 +210,8 @@ func TestScorecardWritersCannotSkipRotation(t *testing.T) {
 				hits = append(hits, path)
 			}
 			// 0.30.4: StoredScorecardMode is the one reviewed read-only
-			// exception (it only decides whether a local fallback is worth
-			// running; the collector's guard pins that it decides no write).
+			// exception (it only decides whether a local scorecard run is
+			// worth making; the collector's guard pins that it decides no write).
 			for _, banned := range []string{
 				"func (s *PostgresStore) InsertScorecardResult(",
 				"func (s *PostgresStore) RotateScorecardToHistory(",

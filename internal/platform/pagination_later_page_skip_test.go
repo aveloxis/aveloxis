@@ -156,7 +156,7 @@ func gitlabNext(w http.ResponseWriter, _ string) { w.Header().Set("X-Next-Page",
 // 403 while the others read the repository, so truncating would fail a long
 // listing on every cycle. It ends the listing as the skip it was, and logs a
 // WARN whose error names the key, so a bad key can be found and removed.
-// The 403 for later pages is on the 0.31.0 worklist.
+// The 403 for later pages is on the worklist.
 func TestALaterPage403StaysASkipAndNamesItsKey(t *testing.T) {
 	for forge, f := range map[string]struct {
 		style AuthStyle

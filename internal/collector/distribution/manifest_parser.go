@@ -10,6 +10,8 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+
+	"github.com/aveloxis/aveloxis/internal/manifest"
 )
 
 // ParseManifestName returns the declared package name from the given
@@ -23,15 +25,46 @@ import (
 // filename is matched case-insensitively against well-known manifest
 // basenames AND a small set of suffix patterns (*.gemspec, etc.).
 func ParseManifestName(filename, content string) string {
-	if content == "" {
-		return ""
-	}
+	name, _ := parseManifestNameWhy(filename, content)
+	return name
+}
+
+// manifestBaseName is the name a manifest is recognised by: the file's own
+// name without its directories, in lower case.
+func manifestBaseName(filename string) string {
 	lower := strings.ToLower(filename)
-	// Strip directory prefix if a full path was passed.
 	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
 		lower = lower[idx+1:]
 	}
+	return lower
+}
 
+// pomManifestName is the base name of a Maven pom among the manifests.
+const pomManifestName = "pom.xml"
+
+// isPomManifest reports whether a manifest path is a pom.xml: the one
+// manifest whose reader says why it gives no name.
+func isPomManifest(filename string) bool {
+	return manifestBaseName(filename) == pomManifestName
+}
+
+// parseManifestNameWhy is ParseManifestName, with the reason a pom.xml has
+// no name. pomWhy is manifest.PomNamed for a pom that has one and for every
+// other manifest: only the pom reader says why.
+func parseManifestNameWhy(filename, content string) (name string, pomWhy manifest.PomNoName) {
+	if content == "" {
+		return "", manifest.PomNamed
+	}
+	lower := manifestBaseName(filename)
+	if lower == pomManifestName {
+		return parsePomXMLName(content)
+	}
+	return parseOtherManifestName(lower, content), manifest.PomNamed
+}
+
+// parseOtherManifestName is the declared name of a manifest that is no
+// pom.xml, by its base name in lower case.
+func parseOtherManifestName(lower, content string) string {
 	switch lower {
 	case "package.json":
 		return parseJSONName(content)
@@ -49,8 +82,6 @@ func ParseManifestName(filename, content string) string {
 		return parseSetupPyName(content)
 	case "setup.cfg":
 		return parseSetupCfgName(content)
-	case "pom.xml":
-		return parsePomXMLName(content)
 	case "go.mod":
 		return parseGoModName(content)
 	case "project.toml", "juliaproject.toml":
@@ -179,30 +210,30 @@ func parseSetupCfgName(content string) string {
 
 // ---- pom.xml (Maven) -------------------------------------------------
 
-// pomGroupIDPattern + pomArtifactIDPattern. We want the project's own
-// groupId/artifactId, NOT the parent's. Maven POMs put project ID
-// elements as direct children of <project>; parent ID elements live
-// inside <parent>. Conservative regex: capture the FIRST groupId/
-// artifactId that is not inside a <parent> ... </parent> block.
-var (
-	pomGroupIDPattern    = regexp.MustCompile(`(?s)<groupId>\s*([^<\s]+)\s*</groupId>`)
-	pomArtifactIDPattern = regexp.MustCompile(`(?s)<artifactId>\s*([^<\s]+)\s*</artifactId>`)
-	pomParentBlock       = regexp.MustCompile(`(?s)<parent>.*?</parent>`)
-)
-
-func parsePomXMLName(content string) string {
-	// Strip <parent> blocks so the FindStringSubmatch picks up the
-	// project's own ID elements.
-	stripped := pomParentBlock.ReplaceAllString(content, "")
-	g := pomGroupIDPattern.FindStringSubmatch(stripped)
-	a := pomArtifactIDPattern.FindStringSubmatch(stripped)
-	if len(g) != 2 || len(a) != 2 {
-		// Some POMs omit groupId and inherit from <parent>. Without
-		// the groupId, returning just the artifactId would be
-		// ambiguous; better to bail.
-		return ""
+// parsePomXMLName is the project's own "groupId:artifactId", as Maven
+// reads it: the group the project writes or, when it writes none, its
+// parent's (a module inherits its group), and the project's own
+// artifactId. The reading is the Maven reader's (manifest.PomOwnName),
+// by the direct children of <project>: a groupId or an artifactId of a
+// dependency, a plugin, a profile or a relocation is never the project's.
+//
+// The name is "" when the pom does not say, and why is the reader's reason
+// (manifest.PomNamed for a pom with a name): no artifactId, no group of its
+// own or of a parent; a part written with a property (${project.groupId},
+// ${revision}), which only the whole build decides; an element of the name
+// written twice; a file that is not one well-formed <project>. The scanner
+// keeps the manifest row with an empty name and counts the reasons.
+//
+// Until 0.30.4 this took the first <groupId> and the first <artifactId>
+// anywhere in the file outside a <parent> block. A module that writes no
+// group got the group of its first dependency or plugin beside its own
+// artifactId: a package that does not exist, or somebody else's.
+func parsePomXMLName(content string) (name string, why manifest.PomNoName) {
+	group, artifact, why := manifest.PomOwnName(content)
+	if why != manifest.PomNamed {
+		return "", why
 	}
-	return g[1] + ":" + a[1]
+	return group + ":" + artifact, manifest.PomNamed
 }
 
 // ---- go.mod (Go modules) ---------------------------------------------

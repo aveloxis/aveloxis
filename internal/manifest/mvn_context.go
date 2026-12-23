@@ -113,7 +113,11 @@ type mvnBuild struct {
 	// narrowsReactor is maven.config's first option that builds fewer
 	// projects than the <modules> entries list (mvnArguments.narrows); ""
 	// for none. It is in no signature: it changes no value of a model.
+	// nonRecursive: one of maven.config's options is -N, under which Maven
+	// reads no module's pom (mvnArguments.nonRecursive); in no signature
+	// either.
 	narrowsReactor string
+	nonRecursive   bool
 	// configDir is the directory whose .mvn applies; "" when none does.
 	configDir string
 	// rootUnknown: a merge of builds whose fallback root directories
@@ -916,7 +920,7 @@ func (s *mvnBuilds) read(dir, configDir string, state mvnTri) *mvnBuild {
 		return refused(errEmptyPropertyName.Error()+" (by "+strconv.Quote(args.emptyName)+")", "maven.config")
 	}
 	b.user, b.userUnsure, b.on, b.off = args.user, args.unsure, args.on, args.off
-	b.narrowsReactor = args.narrows
+	b.narrowsReactor, b.nonRecursive = args.narrows, args.nonRecursive
 	// Before the values are resolved (resolveUserValues drops a -D whose
 	// reference is not known from user).
 	var opaqueName, opaqueRef string
@@ -1416,6 +1420,9 @@ type mvnArguments struct {
 	// for none. It changes no model, and is recorded for the reactor
 	// (0.30.4, pomTree.inEveryReactorOf).
 	narrows string
+	// nonRecursive: one of its options, the first or a later one, is -N
+	// (mvnNonRecursiveOptions).
+	nonRecursive bool
 }
 
 // mvnReactorNarrowingOptions are the options of Maven's command line, by
@@ -1425,6 +1432,14 @@ type mvnArguments struct {
 var mvnReactorNarrowingOptions = map[string]bool{
 	"pl": true, "projects": true, "rf": true, "resume-from": true, "N": true, "non-recursive": true,
 }
+
+// mvnNonRecursiveOptions are, of those, the ones under which Maven does not
+// read the poms of the modules at all: a project list and a resume point
+// leave projects out of a build whose poms were all read, so a BOM import
+// of a module they leave out is still found in the build, and under -N it
+// is not (Maven 3.10.3: "Non-resolvable import POM";
+// pomTree.inEveryReactorOf).
+var mvnNonRecursiveOptions = map[string]bool{"N": true, "non-recursive": true}
 
 // mvnBuilders are the build strategies Maven 3.10.0 has without an
 // extension; another id, or another case, is refused (probe L2 of batch
@@ -1634,6 +1649,9 @@ func mvnConfigArguments(content string) (args mvnArguments, verdict int) {
 		if option, model := mvnModelOptions[name]; model || mvnFlagOptions[name] || mvnValueOptions[name] || mvnNoBuildOptions[name] || mvnRefusedOptions[name] {
 			if mvnReactorNarrowingOptions[name] && args.narrows == "" {
 				args.narrows = line
+			}
+			if mvnNonRecursiveOptions[name] {
+				args.nonRecursive = true
 			}
 			switch {
 			case mvnNoBuildOptions[name]:

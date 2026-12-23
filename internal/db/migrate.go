@@ -34,6 +34,20 @@ var schemaSQL string
 // chasing failures one at a time. Materialized view rebuild and
 // pg_trgm extension creation remain warn-only (they're derived
 // data / performance optimizations, not schema integrity).
+//
+// A stop is not a failure. When ctx is cancelled part-way, every step that
+// had not run yet fails on the cancelled context. Those failures are still
+// collected, so the run never reaches the schema stamp, but they are not
+// logged: the steps' logger goes quiet once ctx is cancelled
+// (quietOnceStopped), and the run ends with one WARN that says it was
+// stopped, and the cancellation as its error (stoppedMigration). A deadline
+// is not a stop: its failures are logged and returned like any other.
+//
+// The caller whose context a signal cancels is `aveloxis serve`, which
+// migrates at its start when the database is not at its version: a stop of
+// that serve (`aveloxis stop serve`, SIGTERM, Ctrl-C in its terminal) lands
+// here. `aveloxis migrate` passes one too (0.30.4): its first Ctrl-C or
+// SIGTERM cancels it, and a second ends the process where it stands.
 func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) error {
 	// F13 fast path (v0.27.131): with the stamp current, skip everything —
 	// BEFORE the advisory lock, deliberately: the stamp lands only after
@@ -189,6 +203,14 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 			logger.Warn("schema stamp unreadable — running the full migration", "error", verr)
 		}
 	}
+
+	// From here logger is the steps' logger: it writes nothing once ctx is
+	// cancelled, so a stop does not log every remaining step as a failure.
+	// verdict is the caller's logger, for the three lines that say how this
+	// run ended (stopped, failed, complete); those are written whatever ctx
+	// says.
+	verdict := logger
+	logger = slog.New(quietOnceStopped{Handler: verdict.Handler(), stopped: func() bool { return migrationStopped(ctx) }})
 
 	logger.Info("running schema migrations")
 
@@ -386,6 +408,13 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 		errs = append(errs, err)
 	}
 
+	// A stopped run ends here, before the verdict on its steps: the errors
+	// collected after the stop are the cancellation, once for each step that
+	// had not run. It is never stamped.
+	if migrationStopped(ctx) {
+		return stoppedMigration(ctx, verdict)
+	}
+
 	if len(errs) > 0 {
 		// Fail closed: surface every collected error so the operator
 		// sees the FULL list and can fix them all before retrying.
@@ -402,7 +431,7 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 		// partial schema stamped as complete (observed 2026-06-02 on
 		// the larger production database when the ALTER TABLE on contributors waited 1+
 		// day for a lock held by the running matview refresh).
-		logger.Error("schema migrations completed with errors — aveloxis serve will refuse to start until these are resolved",
+		verdict.Error("schema migrations completed with errors — aveloxis serve will refuse to start until these are resolved",
 			"count", len(errs))
 		return fmt.Errorf("schema migration had %d error(s):\n%w", len(errs), errors.Join(errs...))
 	}
@@ -427,8 +456,57 @@ func RunMigrations(ctx context.Context, pg *PostgresStore, logger *slog.Logger) 
 			"completed here and refuses to start: %w", err)
 	}
 
-	logger.Info("schema migrations complete", "schema_version", ToolVersion)
+	verdict.Info("schema migrations complete", "schema_version", ToolVersion)
 	return nil
+}
+
+// migrationStopped reports whether the migration's context was cancelled: a
+// stop (of a serve that migrates at its start; see RunMigrations). A deadline
+// that ran out is not a stop.
+func migrationStopped(ctx context.Context) bool {
+	return errors.Is(ctx.Err(), context.Canceled)
+}
+
+// quietOnceStopped is the log handler of the migration's steps. Once the
+// migration is stopped it drops every record: each step that has not run yet
+// fails on the cancelled context, and a line for each of them (several
+// hundred at ERROR, on a stop in an early stage) says nothing but that the
+// run was stopped. RunMigrations says that once, through the caller's own
+// logger. Until the stop every record passes unchanged.
+type quietOnceStopped struct {
+	slog.Handler
+	stopped func() bool
+}
+
+// Handle drops the record once the migration is stopped.
+func (h quietOnceStopped) Handle(ctx context.Context, r slog.Record) error {
+	if h.stopped() {
+		return nil
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// WithAttrs keeps the handler quiet once stopped for a logger made with With.
+func (h quietOnceStopped) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return quietOnceStopped{Handler: h.Handler.WithAttrs(attrs), stopped: h.stopped}
+}
+
+// WithGroup keeps the handler quiet once stopped for a logger made with
+// WithGroup.
+func (h quietOnceStopped) WithGroup(name string) slog.Handler {
+	return quietOnceStopped{Handler: h.Handler.WithGroup(name), stopped: h.stopped}
+}
+
+// stoppedMigration is how a stopped migration ends: one WARN, and an error
+// that is the context's own (context.Canceled), so a caller can tell a stop
+// from a failed migration. The schema is stamped with the binary's version
+// only by a migration that finishes, so after a stop the stamp still names
+// the version of the last finished one, and the next migration runs every
+// step again.
+func stoppedMigration(ctx context.Context, logger *slog.Logger) error {
+	logger.Warn("schema migration stopped before it finished; the next migration runs every step again (each is safe to repeat): run " + DeployStepsAdvice +
+		". The schema is stamped with this version only when a migration finishes")
+	return fmt.Errorf("schema migration stopped before it finished: %w", ctx.Err())
 }
 
 // migrateStage1CoreColumns — recent heals, msg_kind, tool_version defaults, libyear/users/queue/sbom columns, contributor cooldowns.
@@ -861,6 +939,12 @@ func migrateStage3ScancodeDistribution(ctx context.Context, pg *PostgresStore, l
 	// (kind, parent_token) and confirmation links hashed at rest.
 	addWebSessionColumns(ctx, pg, logger, errs)
 	deleteUnhashedEmailConfirmations(ctx, pg, logger, errs)
+	// 0.30.4: the scorecard phase's failure count and the time of the last
+	// failure (see schema.sql), beside the scancode and distribution workers'
+	// own. A constant default and a nullable column: both ALTERs change the
+	// catalogue only, and every existing row reads as "no failures".
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repos", "scorecard_failed_attempts", "INTEGER DEFAULT 0")
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.repos", "scorecard_last_failed_at", "TIMESTAMPTZ")
 }
 
 // addWebSessionColumns (0.29.102, N12/B2/B4): the session kind ('api' on
@@ -935,8 +1019,8 @@ func migrateStage4DedupAndIndexes(ctx context.Context, pg *PostgresStore, logger
 	// uq_repos_repo_git_ci (UNIQUE partial, WARN-ONLY) is the hard
 	// backstop against future case-variant duplicates. It can only be
 	// created once the fleet has zero case-dup groups — operators run
-	// `aveloxis dedup-repos` first, then re-run migrate. Per the
-	// CLAUDE.md schema-DDL-ordering rule the index is NOT declared in
+	// `aveloxis dedup-repos` first, then re-run migrate. Like every
+	// unique index over rows that may hold duplicates, it is NOT declared in
 	// schema.sql (CREATE UNIQUE INDEX fails on existing duplicates).
 	ensureRepoGitCaseInsensitiveUnique(ctx, pg, logger)
 
@@ -970,19 +1054,17 @@ func migrateStage4DedupAndIndexes(ctx context.Context, pg *PostgresStore, logger
 	// surfaced as a fatal error (a genuine schema problem). When it is
 	// absent entirely (extension not actually installed), we warn-and-skip
 	// rather than block serve startup over a perf index.
-	if _, err := pg.pool.Exec(ctx, `CREATE EXTENSION IF NOT EXISTS pg_trgm`); err != nil {
-		logger.Warn("failed to create pg_trgm extension; monitor search will use sequential scans",
-			"error", err,
-			"hint", "read the error: 'is not available', or 'could not open extension control file' with the reason 'No such file or directory', means the server lacks the extension's files (install the PostgreSQL contrib package); 'could not open extension control file' with another reason, such as 'Permission denied', means the server could not read the file (check the ownership and permissions of the file and its directories); 'permission denied to create extension' means the role needs the CREATE privilege on this database (pg_trgm is a trusted extension), or a superuser can run CREATE EXTENSION pg_trgm once; then re-run migrate")
-	} else if schema := ginTrgmOpsSchema(ctx, pg); schema == "" {
-		logger.Warn("pg_trgm operator class gin_trgm_ops not found; skipping idx_repos_owner_name_trgm (monitor search will use sequential scans)",
-			"hint", "CREATE EXTENSION reported success but no gin_trgm_ops opclass exists in any schema; "+
-				"verify pg_trgm is actually installed in this database (\\dx in psql), then re-run migrate")
-	} else {
-		execCreateIndexConcurrently(ctx, pg, logger, errs,
-			"aveloxis_data", "idx_repos_owner_name_trgm",
-			reposTrgmIndexSQL(schema))
-	}
+	//
+	// A read of the catalog that fails is neither of the two: only a read
+	// that answers with no rows means the class is absent. The failure is
+	// logged as a failed read, with its error and no claim about the
+	// extension, and the index is left to the next migrate. A cancelled
+	// context is a shutdown and is not logged, here or for CREATE EXTENSION.
+	// migrateReposTrgmIndex is the whole step; this call only hands it the
+	// pool and the index build for the schema it found.
+	migrateReposTrgmIndex(ctx, pg.pool, logger, func(schema string) {
+		execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_repos_owner_name_trgm", reposTrgmIndexSQL(schema))
+	})
 	// NOTE: the mailing-list projection's LINK-by-title fallback
 	// (`issue_title LIKE '%[KEY-N]%'`) does NOT need a trigram index — the query
 	// filters `repo_id` first (idx_issues_repo_id), so the LIKE only scans one
@@ -3057,7 +3139,7 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 		    AND r.platform_id = 2
 		    AND q.last_collected IS NOT NULL
 		    AND q.force_full_collect = FALSE`)
-	// 0.30.4 (worklist §20 item 7): partial indexes for three statements
+	// 0.30.4: partial indexes for three statements
 	// that read far more than they return (pg_stat_statements on production,
 	// 2026-11-05 to 2026-12-20). CONCURRENTLY, migration-owned (SR-2); each
 	// predicate is its statement's own filter, spelled from the same text
@@ -3065,10 +3147,22 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	// planner can use each for its statement).
 	//   - the enrichment claims (thinGitHubClaimSQL, thinGitLabClaimSQL): 8.5 s
 	//     and 4.2 s a run, each a full scan of contributors; the predicate is
-	//     their common static filter only (review round 1, B1);
+	//     their common static filter only;
 	//   - the open-item refresh's listings (openPRNumbersSQL,
 	//     openIssueNumbersSQL): every item of the repository read to find the
 	//     open ones, up to 56 s.
+	//
+	// A partial index keeps the predicate it was built with. On a database
+	// that has one of these indexes, CREATE INDEX CONCURRENTLY IF NOT EXISTS
+	// finds the name and changes nothing, so an edit to a predicate here
+	// reaches new databases only: everywhere else the old predicate stays,
+	// the changed statement may no longer imply it, and the planner goes back
+	// to the index it used before, without a word. A changed predicate
+	// therefore needs a NEW index name (and a step that drops the old index
+	// once the new one is valid, dropIndexOnceReplacementIsValid). The old
+	// name is never used again: its drop runs at every migrate (SR-4). This
+	// holds for idx_contributors_thin_enrich_due and for
+	// idx_contributors_history_active_due below.
 	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_contributors_thin_enrich_due",
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_contributors_thin_enrich_due
 		 ON aveloxis_data.contributors (cntrb_last_enriched_at ASC NULLS FIRST)
@@ -3081,6 +3175,27 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_issues_open",
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_issues_open
 		 ON aveloxis_data.issues (repo_id, issue_number) WHERE issue_state = 'open' AND platform_issue_id >= 0`)
+	// The history claim's priority pass (historyPriorityFilter) takes the
+	// active classes in the order of gh_history_backfilled_at. The index of
+	// every class (idx_contributors_history_backfilled) does not hold the
+	// class, so the pass walked every due row of the other classes that
+	// sorts before the first due active row, on every claim: on production
+	// about 750 thousand entries, 3.1 to 3.4 s and 803 thousand buffers, as
+	// often as once a minute. This index holds the active classes only. Its
+	// predicate is historyActiveClassSQL, the constant the pass filters
+	// with, so the planner can prove the filter implies it
+	// (TestHistoryPriorityClaimReadsOnlyActiveRows). The fallback pass keeps
+	// the index of every class. CONCURRENTLY, migration-owned (SR-2).
+	// Write cost: gh_activity_class becomes a column an index depends on, so
+	// an UPDATE that changes it cannot be a heap-only (HOT) update. Its one
+	// writer, UpdateContributorActivityBatch, also stamps
+	// gh_activity_checked_at, which is indexed already, so no statement loses
+	// HOT; an update of an active contributor that was not HOT before
+	// maintains one more index entry.
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_contributors_history_active_due",
+		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_contributors_history_active_due
+		 ON aveloxis_data.contributors (gh_history_backfilled_at ASC NULLS FIRST)
+		 WHERE `+historyActiveClassSQL)
 }
 
 // migrateAdvisoryStore runs the advisory store's migrate steps
@@ -3167,42 +3282,117 @@ func migrateAdvisoryStore(ctx context.Context, pg *PostgresStore, logger *slog.L
 // any stable int64 would do).
 const MigrateAdvisoryLockID int64 = 0x4156454C4F584953
 
-// execCreateIndexConcurrently wraps a CREATE INDEX CONCURRENTLY
-// statement with self-healing INVALID-index cleanup. CONCURRENTLY's
-// failure mode (interrupt mid-build, network blip, OOM) leaves an
-// INVALID index — `CREATE INDEX CONCURRENTLY IF NOT EXISTS` then
-// fails with "relation already exists" forever. This helper detects
-// the INVALID index via pg_index.indisvalid = false and DROPs it
-// before retrying the create, so operators don't have to manually
-// intervene.
+// trgmStepDB is what the pg_trgm step needs of the database: one statement
+// run and one row read. The pool is one, and so is a transaction.
+type trgmStepDB interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// createPgTrgmSQL installs the extension the monitor's search index needs.
+const createPgTrgmSQL = `CREATE EXTENSION IF NOT EXISTS pg_trgm`
+
+// migrateReposTrgmIndex is the pg_trgm step of the migrate, whole: it
+// installs the extension, reads from the catalog which schema holds the
+// gin_trgm_ops operator class, and hands build that schema; build creates
+// idx_repos_owner_name_trgm with the class of that schema
+// (reposTrgmIndexSQL). build is called only when the class was found. Each
+// other outcome is one warning and no build:
 //
-// The schema and indexName are passed separately (rather than parsing
-// from the SQL) because the helper needs them for the indisvalid
-// query.
+//   - CREATE EXTENSION failed: the error and the hint that explains it. The
+//     catalog is not read: the class of an extension that is not there cannot
+//     be built on.
+//   - The read failed: the error. Nothing is known about the class or the
+//     extension, so the line claims nothing about them, and an index an
+//     earlier migrate built stays as it is. A failed read is not "absent".
+//   - The read answered and no schema holds the class: "not found".
+//
+// All three are warn-only. The index serves the monitor's search and nothing
+// else, so none of them fails the migrate; `aveloxis data-verify` reports the
+// index when it is missing. A cancelled context is a shutdown, not a failure
+// of either statement, and logs nothing: the hints would be wrong advice for
+// it.
+//
+// The hint of a failed CREATE EXTENSION quotes parts of PostgreSQL's English
+// messages in single quotes, without the double quotes those messages carry:
+// the log's text handler escapes a double quote inside a value, so a search
+// of the log for a phrase with one in it finds nothing. The hint's own words
+// hold no apostrophe, so that the quoted phrases can be read back by their
+// pairs. The cases are explained at length in docs/guide/troubleshooting.md
+// ("Search keystrokes freeze the dashboard"); change the two together. A test
+// holds each message and hint whole, so a change to one is made on purpose.
+func migrateReposTrgmIndex(ctx context.Context, pg trgmStepDB, logger *slog.Logger, build func(schema string)) {
+	if _, err := pg.Exec(ctx, createPgTrgmSQL); err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		logger.Warn("failed to create pg_trgm extension; idx_repos_owner_name_trgm is not built in this run (monitor search uses sequential scans unless an earlier migrate built the index)",
+			"error", err,
+			"hint", "read the error: 'is not available', or 'could not open extension control file' with the reason 'No such file or directory', means the server did not find the files of the extension (install the PostgreSQL contrib package; if it is installed, PostgreSQL 18 also says 'is not available' when extension_control_path leaves out the directory of the files or the server cannot search that directory); 'could not open extension control file' with the reason 'Permission denied' means the server is not allowed to read the file (check the ownership and permissions of the file and its directories), and any other reason there is a problem on the database host that the reason names; 'permission denied to create extension' means the role needs the CREATE privilege on this database (pg_trgm is a trusted extension), or a superuser can run CREATE EXTENSION pg_trgm once; for any other error, go by its text; then re-run migrate")
+		return
+	}
+	schema, err := ginTrgmOpsSchema(ctx, pg)
+	if err != nil {
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		logger.Warn("could not read whether the pg_trgm operator class gin_trgm_ops exists; skipping idx_repos_owner_name_trgm for this run",
+			"error", err,
+			"hint", "the catalog read failed, so this says nothing about whether pg_trgm is installed; an index an earlier migrate built is untouched; re-run migrate")
+		return
+	}
+	if schema == "" {
+		logger.Warn("pg_trgm operator class gin_trgm_ops not found; skipping idx_repos_owner_name_trgm (monitor search will use sequential scans)",
+			"hint", "CREATE EXTENSION reported success, and the catalog read found no gin_trgm_ops operator class in any schema; "+
+				"verify that pg_trgm is installed in this database (\\dx in psql), then re-run migrate")
+		return
+	}
+	build(schema)
+}
 
 // ginTrgmOpsSchema returns the name of the schema that contains the
-// gin_trgm_ops operator class (for access method gin), or "" if no such
-// opclass exists in any schema. The idx_repos_owner_name_trgm DDL
-// schema-qualifies the operator class with this value so it resolves
-// regardless of the session search_path — pg_trgm's objects frequently
-// live in a schema (e.g. public) that isn't on the connecting role's
-// path (observed on a production fleet 2026-06-13, SQLSTATE 42704). Returns "" on
-// query error or when the opclass is absent (extension not actually
-// installed), which the caller treats as warn-and-skip.
-func ginTrgmOpsSchema(ctx context.Context, pg *PostgresStore) string {
-	var schema string
-	err := pg.pool.QueryRow(ctx, `
+// gin_trgm_ops operator class (for access method gin). The
+// idx_repos_owner_name_trgm DDL schema-qualifies the operator class with
+// this value so it resolves regardless of the session search_path — pg_trgm's
+// objects frequently live in a schema (e.g. public) that isn't on the
+// connecting role's path (observed on a production fleet 2026-06-13,
+// SQLSTATE 42704).
+//
+// It returns "" with no error when no schema holds the class (the extension
+// is not installed in this database), and the error of any read that did not
+// answer: a failed read is not "absent" (SR-5). migrateReposTrgmIndex is the
+// migrate's verdict on the two.
+func ginTrgmOpsSchema(ctx context.Context, pg lockQuerier) (string, error) {
+	return opclassSchema(ctx, pg, "gin", "gin_trgm_ops")
+}
+
+// opclassSchemaSQL reads the schema of an operator class ($2) of an access
+// method ($1). The catalog's tables are named with their schema, so a table
+// of the same name in a schema that the session's search_path puts ahead of
+// pg_catalog cannot stand in for them.
+const opclassSchemaSQL = `
 		SELECT n.nspname
-		FROM pg_opclass oc
-		JOIN pg_am am ON am.oid = oc.opcmethod
-		JOIN pg_namespace n ON n.oid = oc.opcnamespace
-		WHERE oc.opcname = 'gin_trgm_ops'
-		  AND am.amname = 'gin'
-		LIMIT 1`).Scan(&schema)
-	if err != nil {
-		return ""
+		FROM pg_catalog.pg_opclass oc
+		JOIN pg_catalog.pg_am am ON am.oid = oc.opcmethod
+		JOIN pg_catalog.pg_namespace n ON n.oid = oc.opcnamespace
+		WHERE oc.opcname = $2
+		  AND am.amname = $1
+		LIMIT 1`
+
+// opclassSchema is ginTrgmOpsSchema's read of the catalog: the schema of the
+// operator class of that name for that access method, "" when the catalog
+// has none. The two are arguments so that a test can ask a real catalog for
+// a class that does not exist. Only pgx.ErrNoRows means absent.
+func opclassSchema(ctx context.Context, q lockQuerier, method, opclass string) (string, error) {
+	var schema string
+	err := q.QueryRow(ctx, opclassSchemaSQL, method, opclass).Scan(&schema)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil // the read answered: no schema holds the class
 	}
-	return schema
+	if err != nil {
+		return "", err
+	}
+	return schema, nil
 }
 
 // quoteIdent wraps a PostgreSQL identifier in double quotes, escaping any
@@ -3220,24 +3410,42 @@ func dropInvalidIndexSQL(schema, indexName string) string {
 	return `DROP INDEX IF EXISTS ` + pgx.Identifier{schema, indexName}.Sanitize()
 }
 
+// invalidIndexLeftoverSQL reads whether the index $2 of schema $1 is INVALID
+// (true), valid (false), or not there (no row). The catalog's tables are
+// named with their schema, as in opclassSchemaSQL.
+const invalidIndexLeftoverSQL = `
+			SELECT NOT i.indisvalid
+			FROM pg_catalog.pg_index i
+			JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+			JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+			WHERE n.nspname = $1 AND c.relname = $2`
+
+// execCreateIndexConcurrently wraps a CREATE INDEX CONCURRENTLY
+// statement with self-healing INVALID-index cleanup. CONCURRENTLY's
+// failure mode (interrupt mid-build, network blip, OOM) leaves an
+// INVALID index. `CREATE INDEX CONCURRENTLY IF NOT EXISTS` then finds
+// the name taken, prints a NOTICE ("already exists, skipping") and
+// succeeds: the INVALID index stays, serves no query, and nothing says
+// so. This helper detects the INVALID index via
+// pg_index.indisvalid = false and DROPs it before the create, so
+// operators don't have to manually intervene.
+//
+// The schema and indexName are passed separately (rather than parsing
+// from the SQL) because the helper needs them for the indisvalid
+// query.
 func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error, schema, indexName, sql string) {
 	label := "create index " + indexName
-	// The invalid-index drop runs inside the retried unit (worklist item
-	// 37): a CONCURRENTLY build that lost a deadlock leaves an INVALID
-	// index behind, and the next attempt must drop it first.
+	// The invalid-index drop runs inside the retried unit: a CONCURRENTLY
+	// build that lost a deadlock leaves an INVALID index behind, and the
+	// next attempt must drop it first.
 	err := retryOnDeadlock(ctx, logger, label, func() error {
 		var isInvalid bool
-		err := pg.pool.QueryRow(ctx, `
-			SELECT NOT i.indisvalid
-			FROM pg_index i
-			JOIN pg_class c ON c.oid = i.indexrelid
-			JOIN pg_namespace n ON n.oid = c.relnamespace
-			WHERE n.nspname = $1 AND c.relname = $2`,
-			schema, indexName).Scan(&isInvalid)
+		err := pg.pool.QueryRow(ctx, invalidIndexLeftoverSQL, schema, indexName).Scan(&isInvalid)
 		// Only no rows means "no such index" (nothing to drop). Any other
-		// probe failure is the step's error, not "valid" (PR #218 review
-		// B8, SR-5/SR-16): building over an unseen INVALID leftover fails
-		// as "already exists", blamed on the wrong statement.
+		// probe failure is the step's error, not "valid" (SR-5, SR-16): a
+		// build over an unseen INVALID leftover is skipped as "already
+		// exists", and the step reports success over an index no query can
+		// use.
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("probe %s.%s for an invalid leftover: %w", schema, indexName, err)
 		}
@@ -3264,8 +3472,8 @@ func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger 
 	// takes a lock that blocks neither reads nor writes.
 	// A failed ANALYZE (or probe) is the step's error, as a failed build is:
 	// the migrate leaves no schema stamp, so the next serve or migrate walks
-	// the step again (declined as a policy change in the 0.29.142 review:
-	// statistics are what make the index usable at all).
+	// the step again. It is not a warning: statistics are what make the
+	// index usable at all.
 	analyzeLabel := "analyze for index " + indexName
 	err = retryOnDeadlock(ctx, logger, analyzeLabel, func() error {
 		tableSchema, tableName, err := expressionIndexTableWithoutStatistics(ctx, pg, schema, indexName)
@@ -3288,6 +3496,21 @@ func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger 
 	}
 }
 
+// expressionIndexWithoutStatisticsSQL reads the table of the VALID index $2 of
+// schema $1 when that index is on an expression and has no statistics yet (no
+// row otherwise). The catalog's tables and its pg_stats view are named with
+// their schema, as in opclassSchemaSQL.
+const expressionIndexWithoutStatisticsSQL = `
+		SELECT tn.nspname, t.relname
+		FROM pg_catalog.pg_index i
+		JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
+		JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+		JOIN pg_catalog.pg_class t ON t.oid = i.indrelid
+		JOIN pg_catalog.pg_namespace tn ON tn.oid = t.relnamespace
+		WHERE n.nspname = $1 AND c.relname = $2
+		  AND i.indisvalid AND i.indexprs IS NOT NULL
+		  AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_stats s WHERE s.schemaname = $1 AND s.tablename = $2)`
+
 // expressionIndexTableWithoutStatistics names, quoted, the table of a VALID
 // index on an expression that has no statistics yet, or "" when there is
 // nothing to do (a plain column index, an expression index with statistics,
@@ -3302,17 +3525,7 @@ func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger 
 // never gets statistics, so its expression index is analyzed at every
 // migrate, which costs nothing.
 func expressionIndexTableWithoutStatistics(ctx context.Context, pg *PostgresStore, schema, indexName string) (tableSchema, tableName string, err error) {
-	err = pg.pool.QueryRow(ctx, `
-		SELECT tn.nspname, t.relname
-		FROM pg_index i
-		JOIN pg_class c ON c.oid = i.indexrelid
-		JOIN pg_namespace n ON n.oid = c.relnamespace
-		JOIN pg_class t ON t.oid = i.indrelid
-		JOIN pg_namespace tn ON tn.oid = t.relnamespace
-		WHERE n.nspname = $1 AND c.relname = $2
-		  AND i.indisvalid AND i.indexprs IS NOT NULL
-		  AND NOT EXISTS (SELECT 1 FROM pg_stats s WHERE s.schemaname = $1 AND s.tablename = $2)`,
-		schema, indexName).Scan(&tableSchema, &tableName)
+	err = pg.pool.QueryRow(ctx, expressionIndexWithoutStatisticsSQL, schema, indexName).Scan(&tableSchema, &tableName)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", nil
 	}
@@ -4536,8 +4749,8 @@ func validIndexExists(ctx context.Context, pg *PostgresStore, schema, name strin
 // be case-sensitive, so they are excluded and stay byte-exact-unique via
 // the existing repos.repo_git UNIQUE constraint).
 //
-// Create-after-cleanup contract (mirrors deduplicateCommits, per the
-// CLAUDE.md schema-DDL-ordering rule): the index is NOT in schema.sql
+// Create-after-cleanup contract (mirrors deduplicateCommits: a unique
+// index is created only after its duplicates are gone): the index is NOT in schema.sql
 // and is only created once the fleet has ZERO case-dup groups. Unlike
 // deduplicateCommits this function does NOT delete the duplicates itself
 // — a duplicate repo pair carries full child-data trees whose merge is

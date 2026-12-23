@@ -471,6 +471,12 @@ Also performs a data cleanup pass that nullifies garbage timestamps (year < 1970
 
 Safe to run repeatedly. All DDL uses `CREATE ... IF NOT EXISTS` and inserts use `ON CONFLICT DO NOTHING`. Does not touch Augur schemas if sharing a database.
 
+**Stopping a running migrate (0.30.4).** Press Ctrl-C once, or send SIGTERM once. The migrate prints one line to the terminal, cancels the statement that is running on the database server, logs one WARN (`schema migration stopped before it finished`) and exits with status 1. The schema stamp is left as it was. Run the migrate again to finish: every step is safe to repeat. A second Ctrl-C ends the process at once and can leave the statement running on the server (see the orphaned-backend entry in [Troubleshooting](troubleshooting.md)).
+
+What a stop leaves: a schema statement is rolled back. A `CREATE INDEX CONCURRENTLY` leaves an index marked INVALID, which the next migrate drops and builds again. A one-shot data step is not recorded as done and runs again. The 8Knot materialized views are rebuilt in one transaction: a stop leaves them as they were before the migrate, and the next plain migrate starts the rebuild over. Each supply-chain view is rebuilt in its own transaction. A stop while waiting for another migration ends the wait at once; nothing has run, and the error is `acquire advisory lock: context canceled`.
+
+The migrate usually returns in under a second. The cancel goes to the server on a separate connection; when the server is slow to take it, the migrate waits up to 15 seconds for it. When the server has stopped answering altogether, the migrate's last step (releasing its migration lock) waits until the connection fails; a second Ctrl-C ends the process.
+
 Upgrading an existing deployment across many releases? `migrate` covers every schema change and one-shot SQL backfill, but a separate set of operator-run heal commands (API-calling or long-running repairs) is deliberately not a migration — see [Upgrading](../getting-started/upgrading.md) for the ordered list with the release that introduced each.
 
 ### The completed-backfill ledger (v0.28.4)
@@ -1410,8 +1416,18 @@ aveloxis backfill-repo-metadata --after-repo-id 51234
 ```
 
 Idempotent (every write is the forge's current truth) and resumable —
-progress lines and the summary print the last repo_id processed;
-re-run with `--after-repo-id` after an interruption. Repos that 404
+the summary's `resume_hint`, and the error an interrupted run ends on,
+name the id to pass to `--after-repo-id`. After an interruption that is the
+id before the lowest repository still in flight, so none is skipped; the few
+already refreshed above it are refreshed again. One exit is the exception: an
+interrupt that lands while the command reads its next page of candidates
+ends in an error that starts `paging candidates after repo_id N:` and ends in `context canceled`, with no
+summary line, and `N` is the last id handed out, not the lowest still in
+flight. That exit gives no id that is safe to resume from: `N` and ids
+near it can be above a repository that was still in flight. After that
+error, start the run again with the `--after-repo-id` it was started with
+(or with none, if it had none). Every write is idempotent, so the
+repositories already refreshed are refreshed again and none is skipped. Repos that 404
 (renamed/deleted/private) are skipped and left to prelim's normal
 rename/dead-repo handling. Does not run migrations (v0.21.5 policy).
 
@@ -1474,7 +1490,10 @@ with no owner or no name, a WARN: a URL that is not a repository's, such as
 an organization page, stored by an earlier release's add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge's own account pages,
 also a WARN: a sign-in page stored as a redirect target; since 0.29.251
-`finding copies hold nothing the advisory store lacks`, described below),
+`finding copies hold nothing the advisory store lacks`, described below;
+since 0.30.4 `repository search index`, a WARN when
+`idx_repos_owner_name_trgm`, the index of the monitor's repository search,
+is missing or INVALID: the migrate only warns when it cannot create or find the `pg_trgm` operator class, and builds nothing then),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector's 5% line, batch-vs-single stats agreement), and fill rates
@@ -1829,9 +1848,16 @@ Details:
   rate-limit window reset mid-run) are excluded and counted as
   `unknown`. Interrupting with Ctrl-C is safe; the
   oldest-first ordering makes a re-run resume where it left off.
-- Requires GitHub API keys (`aveloxis add-key`). Does not run schema
-  migrations (v0.21.5 contract) — run `aveloxis migrate` first when
-  upgrading to v0.27.5 so the `scorecard_mode` column exists.
+- It runs every repository it lists, including one the collection job
+  is waiting on after runs that ended at the time limit (0.30.4). Its
+  runs are counted and its stored results clear the count, as the
+  collection job's do; see [When scorecard keeps running into its time
+  limit](collection-pipeline.md#when-scorecard-keeps-running-into-its-time-limit).
+- Requires GitHub API keys (`aveloxis add-key`). Like every command but
+  `serve` and `migrate`, it does not migrate. Since 0.30.4, on a database
+  whose schema stamp is behind the binary it refuses once, before it
+  loads keys or runs a repository, with a message that names the deploy
+  steps to run.
 
 ## `aveloxis staging-stats`
 

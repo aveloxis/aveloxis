@@ -256,8 +256,9 @@ type LibyearDep struct {
 	// matched; empty when there is no such module, when the dependency asks
 	// for a kind the module does not serve (the reactor serves the plain jar
 	// of a module packaged as a jar and the pom of any module, a BOM import
-	// included, with no classifier) or its kind or scope is not decided or
-	// the scope is system, or when the
+	// included (a row only in a tree not read whole), with no classifier)
+	// or its kind or scope (its own, or the one its dependencyManagement
+	// entry gives it) is not decided or the scope is system, or when the
 	// dependency's version or the module's coordinates are not decided
 	// (manifest: markReactorModules and pomTree.reactorModule). It changes no lookup, only the
 	// status of a "not found" answer. Read through BuiltByTheRepository.

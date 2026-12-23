@@ -132,7 +132,7 @@ func TestParseRepoURL(t *testing.T) {
 
 func TestParseRepoURLWithHints(t *testing.T) {
 	// Self-hosted GitLab without "gitlab" in hostname (stage 1 of summary/59:
-	// the hint is the instance's web base, v0.31's signature; an install
+	// the hint is the instance's web base, the forge-instances release's signature; an install
 	// under a sub-path matches by prefix).
 	hints := []string{"https://code.internal.company.com", "https://code.example.edu/gitlab"}
 	got, err := ParseRepoURLWithHints("https://code.internal.company.com/infra/deploy-tools", hints)

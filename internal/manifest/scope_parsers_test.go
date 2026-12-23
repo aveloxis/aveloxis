@@ -203,7 +203,7 @@ func TestCsprojScopePrivateAssets(t *testing.T) {
     <PackageReference Include="Nerdbank.GitVersioning" Version="3.6.133" PrivateAssets="All" />
   </ItemGroup>
 </Project>`
-	deps := parseCsprojVersions(csproj)
+	deps := dotnetProjectVersions(csproj)
 	if got := scopeOf(t, deps, "Newtonsoft.Json"); got != "runtime" {
 		t.Errorf("plain PackageReference → %q, want runtime", got)
 	}

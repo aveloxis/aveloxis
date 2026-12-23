@@ -5,6 +5,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -54,13 +55,37 @@ var githubSystemAccounts = []string{
 // within days once GitHub's (diurnal) resolver load shifts.
 const HistoryFailureCooldown = 24 * time.Hour
 
+// historyActiveClassSQL is true of a contributor whose trailing-year class
+// shows activity. It is the one spelling of that test in SQL, built from the
+// model's class names: the priority filter is it, the fallback filter is
+// "not true of it", and the migrate builds idx_contributors_history_active_due
+// with it as the index predicate. PostgreSQL uses a partial index only for a
+// statement whose WHERE it can prove implies the predicate, so the priority
+// pass is served by that index for as long as both are this one text.
+//
+// Changing this text (a class added, removed or renamed) changes the index
+// predicate only on a database that does not have the index yet. Everywhere
+// else CREATE INDEX CONCURRENTLY IF NOT EXISTS finds the name and keeps the
+// index as it was built, the new filter no longer implies the old predicate,
+// and the priority pass goes back to the index of every class without a
+// word, as slow as before. A changed predicate needs a NEW index name in the
+// migrate step (and a step that drops the old index once the new one is
+// valid); the old name is never used again.
+const historyActiveClassSQL = `gh_activity_class IN ('` + model.ActivityPublicActive + `', '` + model.ActivityPrivateActive + `')`
+
 // historyPriorityFilter and historyFallbackFilter are the two class filters
 // GetContributorsForHistoryBackfill claims with: the active classes first,
-// then the rest. Constants so that the equivalence test runs exactly these
-// (0.30.4 review round 1, B5).
+// then every other row. Every row passes exactly one of them.
+//
+// The fallback is "IS NOT TRUE", not "NOT": for a row whose class is NULL the
+// test of the class is NULL, and so is its negation, so with "NOT" such a row
+// passed neither filter and its history was never collected. No writer
+// stores a NULL class (the column defaults to the empty string), so this is
+// a guard for a row written some other way; the fallback takes it as it
+// takes the empty class.
 const (
-	historyPriorityFilter = `AND gh_activity_class IN ('public-active', 'private-active')`
-	historyFallbackFilter = `AND gh_activity_class NOT IN ('public-active', 'private-active')`
+	historyPriorityFilter = `AND ` + historyActiveClassSQL
+	historyFallbackFilter = `AND (` + historyActiveClassSQL + `) IS NOT TRUE`
 )
 
 // historyBackfillClaimSQL is GetContributorsForHistoryBackfill's claim for
@@ -68,9 +93,11 @@ const (
 // function writes at its calls (the write-policy check runs this builder
 // for each).
 //
-// Since 0.30.4 the claim is rendered by cooldownClaimSQL (two ordered scans
-// of idx_contributors_history_backfilled with index conditions), so a
-// caught-up sweep no longer reads the whole index.
+// The claim is rendered by cooldownClaimSQL: two ordered index scans with
+// index conditions. The priority pass scans
+// idx_contributors_history_active_due, which holds the active classes only;
+// the fallback pass scans idx_contributors_history_backfilled, which holds
+// every contributor.
 func historyBackfillClaimSQL(classFilter string) string {
 	return cooldownClaimSQL(cooldownClaim{
 		innerCols: `cntrb_id::text AS cntrb_id, gh_login`,
@@ -97,7 +124,9 @@ func historyBackfillClaimSQL(classFilter string) string {
 // ('public-active' / 'private-active') prioritized ahead of the quiet
 // pool, because they're the rows the frontend renders. Same jittered
 // cooldown as breadth (the quarterly re-audit has the same cohort-echo
-// dynamics). Served by idx_contributors_history_backfilled.
+// dynamics). The active pass is served by
+// idx_contributors_history_active_due, the quiet pass by
+// idx_contributors_history_backfilled.
 //
 // v0.27.81: bot and GitHub system accounts are excluded — the
 // v0.27.69 three-marker predicate on gh_login (the claim's fetch key)
@@ -154,9 +183,55 @@ func (s *PostgresStore) GetContributorsForHistoryBackfill(ctx context.Context, l
 	return out, nil
 }
 
+// The history sweep keeps three columns on a contributor's row, and these two
+// statements are their only writers:
+//
+//   - gh_history_backfilled_at: when the contributor was last done. The claim
+//     orders and cools on it.
+//   - gh_history_failed_at: when the last fetch failed. The claim skips the
+//     contributor for HistoryFailureCooldown after it.
+//   - gh_history_failures: how many fetches in a row have failed. Nothing
+//     reads it to decide anything: it is there to be seen, in the sweep's log
+//     and by an operator's query. No claim names it and no index holds it.
+//
+// The count is the failure stamp's companion and is written only with it:
+// the statement that sets the stamp adds one, the statement that clears the
+// stamp sets 0. The two cannot drift apart. A row stamped before the column
+// existed keeps its stamp with a count of 0, so the count is of failures
+// since the column was added.
+//
+// Both statements address the row by id alone, so a row soft-deleted by a
+// merge between its claim and its stamp is written like any other; the claim
+// never takes it again.
+
+// historyDoneStampSQL stamps a contributor as done: its history was stored,
+// or the forge answered that there is none to fetch (the account is gone, or
+// has no contribution years). Either ends a run of failures, so the failure
+// stamp and its count are cleared together.
+const historyDoneStampSQL = `
+	UPDATE aveloxis_data.contributors
+	SET gh_history_backfilled_at = NOW(), gh_history_failed_at = NULL, gh_history_failures = 0
+	WHERE cntrb_id = $1::uuid`
+
+// historyFailedStampSQL stamps a failed fetch, counts it, and answers with
+// the count it wrote. The increment is in the UPDATE's own SET, so two
+// failures stamped at once both count: the second waits for the first's row
+// lock and adds to what it wrote. gh_history_backfilled_at is left alone: a
+// failure is not done.
+//
+// Neither column it writes is in an index, so PostgreSQL writes it as a
+// heap-only update, with no index entry
+// (TestTheHistoryFailureStampIsAHeapOnlyUpdate).
+const historyFailedStampSQL = `
+	UPDATE aveloxis_data.contributors
+	SET gh_history_failed_at = NOW(), gh_history_failures = gh_history_failures + 1
+	WHERE cntrb_id = $1::uuid
+	RETURNING gh_history_failures`
+
 // StoreContributorActivityHistory upserts a contributor's daily
 // history rows and calendar totals AND stamps gh_history_backfilled_at
 // in ONE transaction — data and its freshness stamp can never drift.
+// The stamp (historyDoneStampSQL) clears the failure stamp and its count.
 // Upserts overwrite on the natural keys so the quarterly re-audit
 // heals in place. Rows for days that disappeared upstream (deleted
 // repos, disclosure changes) are left as historical record.
@@ -191,7 +266,7 @@ func (s *PostgresStore) StoreContributorActivityHistory(ctx context.Context, cnt
 				fetched_at          = NOW()`,
 			cntrbID, dt.Day, dt.Total)
 	}
-	b.Queue(`UPDATE aveloxis_data.contributors SET gh_history_backfilled_at = NOW(), gh_history_failed_at = NULL WHERE cntrb_id = $1::uuid`, cntrbID)
+	b.Queue(historyDoneStampSQL, cntrbID)
 
 	br := tx.SendBatch(ctx, b)
 	for i := 0; i < len(days)+len(totals)+1; i++ {
@@ -209,10 +284,11 @@ func (s *PostgresStore) StoreContributorActivityHistory(ctx context.Context, cnt
 // MarkHistoryBackfilled stamps the claim column WITHOUT writing data —
 // the path for contributors whose meta/history fetch found no account
 // (deleted/renamed). Marking unconditionally keeps dead-enders off the
-// NULLS-FIRST claim head (the v0.20.17 lesson).
+// NULLS-FIRST claim head (the v0.20.17 lesson). Such an answer is not a
+// failure: the stamp (historyDoneStampSQL) clears the failure stamp and its
+// count.
 func (s *PostgresStore) MarkHistoryBackfilled(ctx context.Context, cntrbID string) error {
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE aveloxis_data.contributors SET gh_history_backfilled_at = NOW(), gh_history_failed_at = NULL WHERE cntrb_id = $1::uuid`, cntrbID); err != nil {
+	if _, err := s.pool.Exec(ctx, historyDoneStampSQL, cntrbID); err != nil {
 		return fmt.Errorf("mark history backfilled: %w", err)
 	}
 	return nil
@@ -220,13 +296,23 @@ func (s *PostgresStore) MarkHistoryBackfilled(ctx context.Context, cntrbID strin
 
 // MarkHistoryFetchFailed stamps gh_history_failed_at so the claim's
 // HistoryFailureCooldown retires a persistently-failing contributor from
-// the head of the queue between attempts (finding 3). Cleared by both
-// success stamps. Best-effort at the call site — a lost stamp just
-// means one extra retry.
-func (s *PostgresStore) MarkHistoryFetchFailed(ctx context.Context, cntrbID string) error {
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE aveloxis_data.contributors SET gh_history_failed_at = NOW() WHERE cntrb_id = $1::uuid`, cntrbID); err != nil {
-		return fmt.Errorf("mark history fetch failed %s: %w", cntrbID, err)
+// the head of the queue between attempts. Cleared by both done stamps.
+// Best-effort at the call site — a lost stamp just means one extra retry.
+//
+// The same statement counts the failure, and the answer is the count it
+// wrote: how many fetches in a row have now failed for this contributor (1
+// for a first failure). The count is for the log; see historyDoneStampSQL
+// for when it ends. An id no row has changes nothing and is no error: the
+// answer is 0, which no stamped row can have. Any other error is returned,
+// with 0.
+func (s *PostgresStore) MarkHistoryFetchFailed(ctx context.Context, cntrbID string) (int, error) {
+	var failures int
+	err := s.pool.QueryRow(ctx, historyFailedStampSQL, cntrbID).Scan(&failures)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // no such row: nothing was stamped
 	}
-	return nil
+	if err != nil {
+		return 0, fmt.Errorf("mark history fetch failed %s: %w", cntrbID, err)
+	}
+	return failures, nil
 }

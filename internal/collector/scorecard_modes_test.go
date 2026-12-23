@@ -118,10 +118,87 @@ type fakeScorecardStore struct {
 	// probeHook, when set, runs inside the probe and its error is returned
 	// (a stop arriving during the probe).
 	probeHook func(ctx context.Context) error
+
+	// The failure count (scorecard_backoff_test.go). failures and failedAt
+	// are the stored state; clock is the store's clock (nil: time.Now).
+	// stateErr, recordErr and clearErr fail the three calls; stateReads,
+	// records and clears count them. stateHook, when set, runs inside the
+	// read, and failureHook inside the record ("record") and the clear
+	// ("clear"): a stop arriving during the call.
+	failures    int
+	failedAt    time.Time
+	clock       func() time.Time
+	stateErr    error
+	recordErr   error
+	clearErr    error
+	stateReads  int
+	records     int
+	clears      int
+	stateHook   func()
+	failureHook func(op string)
 }
 
-// StoredScorecardMode models the read-only probe the remote-primary arm asks
-// before a local fallback (0.30.4): the same stored mode the persist reads.
+func (f *fakeScorecardStore) storeNow() time.Time {
+	if f.clock != nil {
+		return f.clock()
+	}
+	return time.Now()
+}
+
+// ScorecardFailureState models the read of the stored count.
+func (f *fakeScorecardStore) ScorecardFailureState(ctx context.Context, repoID int64) (db.ScorecardFailureState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stateReads++
+	if f.stateHook != nil {
+		f.stateHook()
+	}
+	if f.stateErr != nil {
+		return db.ScorecardFailureState{}, f.stateErr
+	}
+	return db.ScorecardFailureState{Failures: f.failures, LastFailedAt: f.failedAt, Now: f.storeNow()}, nil
+}
+
+// RecordScorecardFailure models the store's count-and-stamp.
+func (f *fakeScorecardStore) RecordScorecardFailure(ctx context.Context, repoID int64) (db.ScorecardFailureState, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.records++
+	if f.failureHook != nil {
+		f.failureHook("record")
+	}
+	if f.recordErr != nil {
+		return db.ScorecardFailureState{}, f.recordErr
+	}
+	f.failures++
+	f.failedAt = f.storeNow()
+	return db.ScorecardFailureState{Failures: f.failures, LastFailedAt: f.failedAt, Now: f.failedAt}, nil
+}
+
+// ClearScorecardFailures models the store's clear.
+func (f *fakeScorecardStore) ClearScorecardFailures(ctx context.Context, repoID int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.clears++
+	if f.failureHook != nil {
+		f.failureHook("clear")
+	}
+	if f.clearErr != nil {
+		return f.clearErr
+	}
+	f.failures, f.failedAt = 0, time.Time{}
+	return nil
+}
+
+// failureCalls is how many times each of the three was called.
+func (f *fakeScorecardStore) failureCalls() (stateReads, records, clears int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.stateReads, f.records, f.clears
+}
+
+// StoredScorecardMode models the read-only probe RunScorecard asks in front
+// of every local run: the same stored mode the persist reads.
 func (f *fakeScorecardStore) StoredScorecardMode(ctx context.Context, repoID int64) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

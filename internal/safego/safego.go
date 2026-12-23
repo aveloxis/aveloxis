@@ -25,13 +25,35 @@ import (
 	"runtime"
 )
 
-// Recover is the defer-form of Go for pre-existing `go func(){...}()`
-// closures — insert as the FIRST statement of the closure body:
+// Recover is the defer form of Go, for a goroutine written as
+// `go func() { ... }()`. It recovers a panic of the function that defers
+// it and logs the panic at ERROR with the name and a stack trace. It only
+// logs: a goroutine whose caller must learn of the failure uses
+// RecoverWith.
+//
+// Where to defer it. Go runs deferred calls last-in first-out. Defer
+// Recover after any wg.Done, channel close or slot release the caller
+// waits on, so that it runs before them and the panic's line is written
+// first:
 //
 //	go func() {
-//	    defer safego.Recover(logger, "heartbeat")
+//	    defer wg.Done()                        // deferred first, runs last
+//	    defer safego.Recover(logger, "worker") // deferred last, runs first
 //	    ...
 //	}()
+//
+// In the other order the release runs first:
+//
+//	go func() {
+//	    defer safego.Recover(logger, "worker")
+//	    defer wg.Done() // runs before the recover: the caller goes on
+//	    ...
+//	}()
+//
+// The caller's next step (a tick's summary, the end of a shutdown drain,
+// the exit of the process) then comes ahead of the panic's line, and a
+// process that exits at that moment loses the line. A goroutine that
+// releases nothing defers Recover as its first statement.
 //
 // (recover() only works when called directly by a deferred function,
 // which Recover is.)
@@ -56,6 +78,10 @@ func Recover(logger *slog.Logger, name string) {
 // read as success (a history window silently missing, a Wait that never
 // returns). Insert as `defer safego.RecoverWith(logger, name, onPanic)`;
 // recover() works because RecoverWith itself is the deferred call.
+//
+// Defer it after a wg.Done, channel close or slot release the caller waits
+// on, as Recover: it then runs before them, so the panic is logged and
+// onPanic has recorded the loss before the caller can read the result.
 func RecoverWith(logger *slog.Logger, name string, onPanic func(r any)) {
 	if r := recover(); r != nil {
 		buf := make([]byte, 64<<10)
@@ -77,6 +103,20 @@ func RecoverWith(logger *slog.Logger, name string, onPanic func(r any)) {
 // and logged at ERROR with the given name and a stack trace; fn's own
 // deferred functions run normally during the unwind (worker pools rely
 // on deferred wg.Done for slot accounting).
+//
+// fn's own deferred functions run BEFORE Go's recover logs. A release that
+// fn defers and its caller waits on (a wg.Done, a channel close, a slot)
+// therefore runs ahead of the panic's line. Where the caller must not go on
+// first, defer Recover inside fn, after the release:
+//
+//	safego.Go(logger, "tracked", func() {
+//	    defer wg.Done()
+//	    defer safego.Recover(logger, "tracked") // runs before Done
+//	    ...
+//	})
+//
+// Recover then logs a panic of fn's work before the release, and Go's own
+// recover is left with a panic in the release itself.
 func Go(logger *slog.Logger, name string, fn func()) {
 	go func() {
 		defer func() {

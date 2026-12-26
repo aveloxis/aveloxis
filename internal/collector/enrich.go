@@ -205,10 +205,7 @@ func (r *LookupRests) RestingCount() int {
 func (r *LookupRests) Unanswered(key string) time.Duration {
 	rest := r.rests[key]
 	rest.failures++
-	wait := time.Duration(rest.failures*rest.failures) * db.AdvisoryFetchBackoffUnit
-	if wait > db.AdvisoryFetchBackoffCap || wait <= 0 {
-		wait = db.AdvisoryFetchBackoffCap
-	}
+	wait := db.QuadraticBackoff(rest.failures, db.AdvisoryFetchBackoffUnit, db.AdvisoryFetchBackoffCap)
 	rest.until = r.now().Add(wait)
 	r.rests[key] = rest
 	return wait

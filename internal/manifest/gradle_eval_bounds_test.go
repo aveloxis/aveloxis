@@ -37,6 +37,44 @@ const (
 	gradleProbeHeapLimit = 512 << 20
 )
 
+// gradleProbesNotRunUnderTheDetector are the probes the race detector's run
+// leaves out, each named by the start of its name, with the seconds it took
+// under the detector with coverage, as CI's test job runs this package (an
+// Apple M-series machine, 2026-12-26): together 559 of the test's 726 s,
+// and the test was half of the 1,438 s go test gave for the package there
+// (885 s with these left out). A shared runner is
+// about three times slower (PR #273: 4,458 s for the package against a
+// timeout of 7,200 s). Nothing of these probes is judged only under the
+// detector: the time, the heap and what is read are judged without it on
+// every push and pull request (perPushTests), where the slowest probe took
+// 11 s of the 45 allowed on a shared runner (the weekly job of
+// 2026-12-21). A probe not named here runs under the detector as well.
+var gradleProbesNotRunUnderTheDetector = map[string]float64{
+	"review r3 G3-F7: ":                            100.3,
+	"review 46 B1b: ":                              77.5,
+	"review 46 B2: ":                               72.5,
+	"review 51 B7: ":                               72.4,
+	"a settings loop with a long body":             45.5,
+	"review 52 D: 366 projects, each 120 ":         42.5,
+	"review 55: ":                                  29.0,
+	"apply-from fan-out":                           25.4,
+	"a settings hook over 2,000 projects":          24.7,
+	"a 900 KB subprojects block over 400 projects": 24.1,
+	"4,000 names x 800 block-applied scripts":      24.0,
+	"review 52 D3: ":                               21.5,
+}
+
+// gradleProbeIsLeftToTheRunWithoutTheDetector reports whether name starts
+// as one of gradleProbesNotRunUnderTheDetector does.
+func gradleProbeIsLeftToTheRunWithoutTheDetector(name string) bool {
+	for start := range gradleProbesNotRunUnderTheDetector {
+		if strings.HasPrefix(name, start) {
+			return true
+		}
+	}
+	return false
+}
+
 type gradleProbe struct {
 	name  string
 	files map[string]string
@@ -778,9 +816,29 @@ func runGradleProbe(t *testing.T, p gradleProbe) (took time.Duration, heap uint6
 
 // TestTheGradleEvaluatorStaysInsideTheChildsLimits runs every probe. Each
 // either reads the build or refuses it whole (errGradleBuildTooCostly); none
-// takes more than a quarter of the child's limits.
+// takes more than a quarter of the child's limits. Under the race detector
+// the time is not judged and the slowest probes are not run
+// (gradleProbesNotRunUnderTheDetector); every probe is run and judged in
+// full without it.
 func TestTheGradleEvaluatorStaysInsideTheChildsLimits(t *testing.T) {
-	for _, p := range gradleBoundProbes() {
+	probes := gradleBoundProbes()
+	// Each start names one probe: a renamed probe must not come back into
+	// the detector's run, or leave it, unnoticed.
+	for start := range gradleProbesNotRunUnderTheDetector {
+		n := 0
+		for _, p := range probes {
+			if strings.HasPrefix(p.name, start) {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Errorf("gradleProbesNotRunUnderTheDetector: %q is the start of %d probes' names, want 1", start, n)
+		}
+	}
+	for _, p := range probes {
+		if raceEnabled && gradleProbeIsLeftToTheRunWithoutTheDetector(p.name) {
+			continue
+		}
 		size := 0
 		for k, b := range p.files {
 			if !strings.HasPrefix(k, gradleProbeLink) { // a link's target is no file's bytes

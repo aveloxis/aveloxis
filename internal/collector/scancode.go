@@ -29,6 +29,7 @@ package collector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -63,11 +64,25 @@ func decodeScancodeReport(outputPath string) (scancodeOutput, error) {
 	return raw, nil
 }
 
+// errScancodeResultNotStored marks an error of ingestScancodeOutput that
+// came from the write: the result was read and decoded, and the store
+// refused its rows or could not be reached. The result itself is good, and
+// another ingest of the same file can succeed. Every other error of the
+// ingest says the result could not be read (it is missing, past the size
+// bound, or does not decode), or that the context had ended before it began.
+//
+// A caller tells the two apart with errors.Is, never by the error's text.
+// The recovery of a result an earlier process left keeps the result on this
+// error and clears it on the others (recoverOrphans, monitorOrphan).
+var errScancodeResultNotStored = errors.New("the scancode result was read but could not be stored")
+
 // ingestScancodeOutput parses a scancode JSON output file and
 // writes scancode_scans + scancode_file_results, rotating any
 // previous results to the *_history tables first. Returns the
 // scancode binary version that produced the output (from the
 // JSON's headers).
+//
+// An error from the write wraps errScancodeResultNotStored.
 //
 // Safe to call from multiple goroutines on different repoIDs
 // because all writes target rows keyed by repoID with appropriate
@@ -152,7 +167,7 @@ func ingestScancodeOutput(ctx context.Context, store ScancodeStore, repoID int64
 		DurationSecs:      duration,
 	}, dbRows)
 	if err != nil {
-		return version, fmt.Errorf("replacing scancode snapshot: %w", err)
+		return version, fmt.Errorf("%w: replacing scancode snapshot: %w", errScancodeResultNotStored, err)
 	}
 	logger.Debug("scancode scan recorded", "repo_id", repoID, "scan_id", scanID)
 	return version, nil

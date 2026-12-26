@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Monitoring &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Monitoring &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -524,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#periodic-tasks">Periodic tasks</a></li>
@@ -548,6 +554,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1071,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -1113,6 +1128,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1131,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1155,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/distribution.html#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2157,6 +2183,38 @@ browser. The <code class="docutils literal notranslate"><span class="pre">curl</
 </pre></div>
 </div>
 </section>
+<section id="per-phase-times-on-the-job-complete-line-0-30-4">
+<h3>Per-phase times on the job-complete line (0.30.4)<a class="headerlink" href="#per-phase-times-on-the-job-complete-line-0-30-4" title="Link to this heading"></a></h3>
+<p>Each <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line carries the time the job spent in each phase it entered, under <code class="docutils literal notranslate"><span class="pre">phase.</span></code>, in the order the job entered them:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">INFO</span> <span class="n">job</span> <span class="n">complete</span> <span class="n">repo_id</span><span class="o">=</span><span class="mi">42</span> <span class="n">owner</span><span class="o">=</span><span class="n">chaoss</span> <span class="n">repo</span><span class="o">=</span><span class="n">augur</span> <span class="n">success</span><span class="o">=</span><span class="n">true</span> <span class="n">duration</span><span class="o">=</span><span class="mi">2</span><span class="n">m34s</span> <span class="n">issues</span><span class="o">=</span><span class="mi">234</span> <span class="n">prs</span><span class="o">=</span><span class="mi">189</span> <span class="n">phase</span><span class="o">.</span><span class="n">prelim</span><span class="o">=</span><span class="mf">1.2</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">api_collection</span><span class="o">=</span><span class="mf">41.3</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">facade_analysis</span><span class="o">=</span><span class="mi">1</span><span class="n">m38s</span> <span class="n">phase</span><span class="o">.</span><span class="n">commit_resolution</span><span class="o">=</span><span class="mf">12.4</span><span class="n">s</span> <span class="n">phase</span><span class="o">.</span><span class="n">sbom</span><span class="o">=</span><span class="mi">400</span><span class="n">ms</span> <span class="n">phase</span><span class="o">.</span><span class="n">vulnerability_scan</span><span class="o">=</span><span class="mi">900</span><span class="n">ms</span>
+</pre></div>
+</div>
+<p>The keys are the phase names of the <code class="docutils literal notranslate"><span class="pre">collection</span> <span class="pre">slots</span></code> line with spaces and slashes turned into underscores: <code class="docutils literal notranslate"><span class="pre">prelim</span></code> (from the job’s start until the API collection begins: the host check and the rename and gone check), <code class="docutils literal notranslate"><span class="pre">api_collection</span></code> (the staged collection, the open-item refresh and gap fill), <code class="docutils literal notranslate"><span class="pre">facade_analysis</span></code> (the clone or fetch, git log, dependency and libyear analysis, scc, and scorecard with its wait for a free scorecard slot), <code class="docutils literal notranslate"><span class="pre">commit_resolution</span></code>, <code class="docutils literal notranslate"><span class="pre">sbom</span></code> and <code class="docutils literal notranslate"><span class="pre">vulnerability_scan</span></code>. A phase entered twice is added up. The times end when the job’s <code class="docutils literal notranslate"><span class="pre">duration</span></code> ends, before the completion is recorded. A repository with no API collection (generic git, or a GitLab repository on a host other than the configured instance) has no <code class="docutils literal notranslate"><span class="pre">api_collection</span></code> key. A job skipped or failed before its phases (a repository found gone, for example) writes no <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line, so its prelim time is not shown. These are observations only: they change nothing, and they answer which jobs, rather than which phases in aggregate, hold the workers.</p>
+</section>
+<section id="contributors-whose-history-keeps-failing-0-30-4">
+<h3>Contributors whose history keeps failing (0.30.4)<a class="headerlink" href="#contributors-whose-history-keeps-failing-0-30-4" title="Link to this heading"></a></h3>
+<p>The contributor history sweep writes a WARN for a contributor whose history it could not fetch or store, and does not try that contributor again for 24 hours. The WARN says how many times in a row this has happened, as <code class="docutils literal notranslate"><span class="pre">consecutive_failures</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>WARN activity history: fetch failed — will retry on next claim login=someone windows=21 error=&quot;...&quot; consecutive_failures=3
+</pre></div>
+</div>
+<p>The sweep’s summary line says how many of the cycle’s failures were repeats (<code class="docutils literal notranslate"><span class="pre">failed_repeat</span></code>, a count above 1) and the highest count it saw (<code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code>):</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">INFO</span> <span class="n">activity</span> <span class="n">history</span> <span class="n">cycle</span> <span class="n">complete</span> <span class="n">claimed</span><span class="o">=</span><span class="mi">150</span> <span class="n">stored</span><span class="o">=</span><span class="mi">147</span> <span class="n">marked_no_data</span><span class="o">=</span><span class="mi">1</span> <span class="n">failed</span><span class="o">=</span><span class="mi">2</span> <span class="n">failed_repeat</span><span class="o">=</span><span class="mi">1</span> <span class="n">max_consecutive_failures</span><span class="o">=</span><span class="mi">3</span> <span class="n">window_days</span><span class="o">=</span><span class="mi">180</span> <span class="n">concurrency</span><span class="o">=</span><span class="mi">8</span> <span class="n">window_concurrency</span><span class="o">=</span><span class="mi">4</span> <span class="n">duration</span><span class="o">=</span><span class="mi">44</span><span class="n">m10s</span>
+</pre></div>
+</div>
+<p>A <code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> that grows by one a day means the same contributor fails every time it is tried.</p>
+<p>The count is kept in <code class="docutils literal notranslate"><span class="pre">contributors.gh_history_failures</span></code>. A stored history sets it back to 0. So does an answer that marks the contributor as done without a history: GitHub’s own answer about the account (not found or forbidden, for example), or an account with no contribution years. A shutdown counts nothing. Counting starts when the column is added, so failures from before the upgrade to 0.30.4 are not in it.</p>
+<p>These are observations only. The count changes nothing about which contributors the sweep claims, in what order, or how often.</p>
+<p>To list the contributors with the most failures in a row:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="n">gh_login</span><span class="p">,</span><span class="w"> </span><span class="n">gh_history_failures</span><span class="p">,</span><span class="w"> </span><span class="n">gh_history_failed_at</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">contributors</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">gh_history_failures</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">0</span>
+<span class="w">  </span><span class="k">AND</span><span class="w"> </span><span class="k">COALESCE</span><span class="p">(</span><span class="n">cntrb_deleted</span><span class="p">,</span><span class="w"> </span><span class="mf">0</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">gh_history_failures</span><span class="w"> </span><span class="k">DESC</span><span class="p">,</span><span class="w"> </span><span class="n">gh_history_failed_at</span><span class="w"> </span><span class="k">DESC</span>
+<span class="k">LIMIT</span><span class="w"> </span><span class="mf">50</span><span class="p">;</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">gh_history_failed_at</span></code> is the time of the last failure. No index holds the count, so the query reads the whole contributors table.</p>
+</section>
 <section id="debug-level">
 <h3>DEBUG level<a class="headerlink" href="#debug-level" title="Link to this heading"></a></h3>
 <p>At DEBUG level, you see individual API calls, staging writes, contributor resolution details, and SQL operations. Useful for troubleshooting but very verbose.</p>
@@ -2196,7 +2254,9 @@ logs go to the journal:</p>
 <span class="k">JOIN</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">repos</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">r</span><span class="mf">.</span><span class="n">repo_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">q</span><span class="mf">.</span><span class="n">repo_id</span>
 <span class="k">WHERE</span><span class="w"> </span><span class="n">q</span><span class="mf">.</span><span class="n">status</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="s1">&#39;collecting&#39;</span><span class="p">;</span>
 
-<span class="c1">-- Repos with errors</span>
+<span class="c1">-- Repos whose last job left a message: a failure, a skipped job&#39;s reason,</span>
+<span class="c1">-- or rows collected but not written. A job that succeeded can leave one,</span>
+<span class="c1">-- and the status is queued either way, so read the message.</span>
 <span class="k">SELECT</span><span class="w"> </span><span class="n">q</span><span class="mf">.</span><span class="n">repo_id</span><span class="p">,</span><span class="w"> </span><span class="n">r</span><span class="mf">.</span><span class="n">repo_owner</span><span class="p">,</span><span class="w"> </span><span class="n">r</span><span class="mf">.</span><span class="n">repo_name</span><span class="p">,</span><span class="w"> </span><span class="n">q</span><span class="mf">.</span><span class="n">last_error</span>
 <span class="k">FROM</span><span class="w"> </span><span class="n">aveloxis_ops</span><span class="mf">.</span><span class="n">collection_queue</span><span class="w"> </span><span class="n">q</span>
 <span class="k">JOIN</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">repos</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="k">ON</span><span class="w"> </span><span class="n">r</span><span class="mf">.</span><span class="n">repo_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">q</span><span class="mf">.</span><span class="n">repo_id</span>

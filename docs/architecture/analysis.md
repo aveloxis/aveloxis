@@ -38,6 +38,8 @@ rm -rf /tmp/checkout                 (deleted after analysis)
 
 The dependency scanner walks the full checkout looking for manifest files across 14 ecosystems (the table below shows the core set; Elixir, Dart, and C/C++ manifests are also covered). It also parses 19 lockfile formats for locked versions, the transitive dependency closure, and parent→child dependency edges (`vuln_scan_transitive`, default on since v0.27.136).
 
+Not everything a lockfile lists is a package from a registry. In a `package-lock.json`, a directory of the repository's own packages (a workspace member, a package installed by path) is not a lockfile entry, an npm alias is recorded under the real package, and a package taken from git or from a local tarball is left out (lockfile versions 2 and 3 since 0.30.4; version 1 since 0.29.175). See [Lockfile parsing](vulnerability-and-sbom.md#lockfile-parsing--19-formats).
+
 ### Supported ecosystems
 
 | Manifest File | Ecosystem | Parser |
@@ -47,13 +49,13 @@ The dependency scanner walks the full checkout looking for manifest files across
 | `go.mod` | Go | Parses `require` block |
 | `Cargo.toml` | Rust (Cargo) | TOML parser extracts `[dependencies]` + `[dev-dependencies]` |
 | `Gemfile` | Ruby (Bundler) | Parses `gem` declarations |
-| `pom.xml` | Java (Maven) | XML parser extracts `<dependency>` elements |
+| `pom.xml` | Java (Maven) | The `artifactId` of every `<dependency>` element of the document: the project's own, a plugin's, and the entries of `dependencyManagement` |
 | `pyproject.toml` | Python (PEP 621) | TOML parser extracts `[project.dependencies]` |
 | `setup.py` | Python (setuptools) | Regex parser for `install_requires` |
 | `build.gradle`, `build.gradle.kts` | Java (Gradle) | Reads every `dependencies` block (the build script's own included) as tokens, not by running it: each configuration; the string, map and Kotlin named-argument notations; `platform(...)`; versions held in a variable the file assigns. See "Gradle build files" below. |
 | `composer.json` | PHP (Composer) | JSON parser extracts `require` + `require-dev` |
 | `Package.swift` | Swift (SPM) | Parses `.package(url:)` declarations |
-| `*.csproj` | .NET (NuGet) | XML parser extracts `<PackageReference>` elements |
+| `*.csproj`, `*.fsproj`, `*.vbproj` | .NET (NuGet) | Reads the `<PackageReference>` elements of a C#, F# or Visual Basic project file (the last two since 0.30.4): each package named in an element's `Include`, with the version the element writes as `Version` or `VersionOverride`, in an attribute or in a child element |
 
 ### Output
 
@@ -192,19 +194,49 @@ The inventory says what a repository depends on. The manifest states that; the r
 
 | `libyear_status` | Meaning |
 |---|---|
-| `resolved` | The registry answered and libyear was computed. |
+| `resolved` | The registry answered with both dates the libyear needs (this version's and the latest release's), and libyear was computed. |
 | `no_version` | No version could be worked out for the dependency. |
-| `no_release_date` | The package is known; the registry gave no date for the version. |
+| `no_release_date` | The package is known, but a date the libyear needs is missing: this version's (also when the registry does not have this version at all; several registries cannot tell the two apart) or the latest release's. |
 | `not_on_registry` | The registry says there is no such package (a private package, a typo, a deleted one). |
-| `cannot_be_asked` | The coordinate is invalid, or the host is one the resolver does not support. |
-| `lookup_failed` | No answer this cycle (a timeout, a rate limit, a server error). Asked again at the next analysis. |
+| `cannot_be_asked` | The coordinate is invalid, the host is one the resolver does not support, or, for Maven, there is no repository to ask (none configured, or every configured one distrusted). |
+| `lookup_failed` | No answer this cycle (a timeout, a rate limit, a server error, an answer that names no version of the package). Asked again at the next analysis. |
 | `no_timeline` | The ecosystem has no registry timeline (GitHub Actions). |
+| `built_in_repository` | A module of the repository's own Maven build, asked for as its plain jar (a module packaged as a jar) or as its pom (a module of any packaging; a BOM imported from it included), at the version that build gives it, that every registry asked answered it does not have (0.30.4; such a row was `not_on_registry` until then). A BOM import, like any `dependencyManagement` entry, is a row only in a tree not read whole ("Maven: read as a tree" below). See below. Like `no_timeline`, it is not counted as an unknown libyear. |
 
 A row written before 0.29.162 has no status. Three kinds of dependency get no row, and since 0.29.164 each is recorded in `repo_inventory_notes` with its kind and counted under the same kind in `repo_dependency_coverage.dependencies_without_row`:
 
 - `non_registry`: it comes from a local path, a workspace, git or a URL, so it is not the registry package of the same name.
 - `no_namespace`: no purl can be built for it (a Maven or Gradle coordinate with no group, for example).
 - `name_rejected`: the declared name is not a package name. Each ecosystem has a name grammar (`pkgid.ValidName`); a name that fails it, holds a byte that cannot be stored, or is longer than 2,704 bytes gets no row, and the registry is not asked about it. Until 0.29.164 the registry was the only check, by answering for nothing else.
+
+### A module of the repository's own Maven build (0.30.4)
+
+Maven resolves an artifact that a project of the running build (the reactor) has from that project, and never asks a package repository for it. Asking Maven Central or a configured repository about a dependency on another module of the same build draws a 404 for every module the registries do not have at all (one that is published still has its metadata read, a SNAPSHOT version included). Such a dependency is still looked up exactly as any other, and every answer a registry gives is stored as before: a published module at a released version is `resolved`, with its latest version and libyear; a SNAPSHOT of a published module is `no_release_date`, with its latest version; a failure without an answer is `lookup_failed`. Only when every registry asked answers that it does not have it is the status `built_in_repository` instead of `not_on_registry`. The row keeps the version and the purl the manifest gives it, so the vulnerability scan and the SBOM see it exactly as before.
+
+A dependency is taken for a module of the build only where every part of Maven's rule is decided:
+
+- the dependency's group, artifact and version are values the reader gives (no property left unresolved, no version withheld);
+- the dependency asks for a kind of artifact the module serves from the build: its `<type>` and `<classifier>` decided, no `<classifier>`, at a scope that is decided and is not `system` (which Maven reads from its `systemPath`; the scope is the one the dependency writes or, when it writes none, the one its `dependencyManagement` entry gives it in the pom that declares it, see "A managed scope" under "Maven: read as a tree"), and in every build the pom is read in, either the module's plain jar (no `<type>`, or `jar`) from a module packaged as a jar (no `<packaging>`, or `jar`; packaging is not inherited), or the module's pom (`<type>pom</type>`, a BOM import included) from a module of any packaging. Maven takes from the reactor what the module produces: a jar dependency on a module packaged as `pom` fails to resolve, a `test-jar` or a classifier is served from the module's class folders before `package` and, from `package` on, only when the module builds it, and a pom is served from any module, but not with a classifier (a BOM import with one is a build Maven refuses) and not when written `POM`. Any other kind keeps `not_on_registry`;
+- exactly one pom of the declaring pom's own build (the poms its `<modules>` entries join) has exactly that group, artifact and version, and it is not the declaring pom;
+- that module is in the reactor of every build the declaring pom may be read in: each root pom that builds the declaring pom, for sure or through a profile whose activation is not known, builds the module for sure. A module of another build in the same repository, or one that only some of those roots build, is not the reactor's in every build; neither is any dependency of a pom reached in more contexts than the reader keeps (its roots are then not all known);
+- the command line of each of those builds is read and builds every project its `<modules>` entries list: a root whose `.mvn/maven.config` holds `-pl`/`--projects`, `-rf`/`--resume-from` or `-N`/`--non-recursive` (which build fewer projects) or `-f`/`--file` (which starts the build at the pom it names), or that this reader does not read, takes nothing for a module of the build. Neither does a root pom that the `.mvn/maven.config` of another directory names with `-f`: the build read for that root is the one started there. A BOM import alone is not held to `-pl` and `-rf`: Maven resolves an import while it reads the poms of the build, all of them, before a project list or a resume point leaves any project out, so the import is still taken from the build. Under `-N` Maven reads no module's pom, so an import of a module fails, and nothing is taken. Under `-f` the build is the named pom's: an import of a module fails where that pom's build does not hold the module, and is taken from the build where it does (a `-f` that names the root pom itself). The reader does not work out which of the two a `-f` is, and takes nothing under it;
+- the module's coordinates are the same in each of those builds: written out, or, where a part is written as a property (a CI-friendly `${revision}`), worked out in a build context equal to theirs. A module whose version rests on a property, in a repository with no `.mvn` directory, has its coordinates worked out in its own directory's context, which is not the context of the build started at the root, so it is not taken for one (Maven would serve it from the reactor).
+
+A `dependencyManagement` entry for a module of the build (a parent that manages its own modules at `${project.version}`) is matched by the same rule, and so is a dependency or a BOM import declared inside a profile. Such a declaration is a row whether or not its profile is part of the build, and it is matched as if the profile were on: with the profile on Maven takes it from the build, and with the profile off the declaration is no part of the build at all.
+
+Known differences, each only a label on a row whose registries do not have it. Some dependencies Maven does take from the build are not matched, and keep `not_on_registry` as in 0.30.3:
+
+- a `test-jar` or a classifier the module builds;
+- the jar of a module packaged otherwise than as `jar` (`ejb`, `bundle` and `maven-plugin` modules produce a jar too), and the jar of a module whose packaging is written as a property (its pom is matched);
+- any dependency under a root that a `maven.config` names with `-f`, its own or another directory's, though a `-f` that names the root pom itself builds the same projects;
+- in a repository whose poms are read in 32 or more different build contexts (each aggregator's command line is one, and so is each merge of the command lines that build one pom), a dependency whose kind or scope every build decides alike by a different route, one on its command line and another in the pom. Past that number a pom that several builds build is read once, in a context merged from theirs, which keeps what is held in memory, and the work of reading the poms it imports, from growing with the number of builds; a value the builds set in different places is not decided there;
+- a dependency whose managed scope is not decided, even where no scope it could have is `system`. The entry that manages it is held only by a profile the building machine activates, or its scope is written with a property such a profile sets, or a BOM import that such a profile would replace gives another scope, or the pom is read in a merged context (the bullet above) where one build's profile holds the entry, or the entry is in a parent or BOM fetched from a package repository, whose stored copy does not keep an entry's scope. Maven takes such a dependency from the build wherever its scope is not `system`; the reader does not work out which scopes are possible, and matches none of them.
+
+Two differences go the other way. A dependency declared in a pom packaged `pom`, which other poms may inherit from, is matched by the scope the declaring pom's own entry gives it. A module below that manages the dependency again may give it another scope: where the module's entry says `system`, Maven reads the module's copy from its `systemPath`, and the one row, which stands for every module, is still matched.
+
+The scope a `dependencyManagement` entry gives is read only where the reader reads the entry itself. An entry of a parent or BOM fetched from a package repository has no scope here, so a dependency it manages is not matched (the difference above). A parent or BOM that could not be obtained is not seen at all, and neither is an imported BOM that the reader does not look into for a dependency that writes its version ("A managed scope", under "Maven: read as a tree", says which). A dependency that writes no scope and would be given `system` by such a pom is still matched, though Maven reads it from its `systemPath`.
+
+And a build Maven refuses outright (a `<module>` naming a directory that is not there, a cycle of modules, a cycle of BOM imports such as a pom that imports a module whose parent it is, an empty `<type>`) still has its modules matched. This is about the label only, not about the versions the reader stores for such a build. The analysis counts these rows per repository in one INFO line (`libyear: dependencies built by the repository's own Maven build that the configured registries do not have`, with a sample), apart from the not-found line below.
 
 ### The inventory is replaced whole (0.29.157)
 
@@ -1108,7 +1140,112 @@ once, ever; a repository's "I have none" is asked again after a day. When asking
 fails, the stored answer stands, so a repository's bad hour does not change a dependency's
 version (and with it the dependency's findings). A dependency that still has no version
 because a pom could not be obtained says why in `version_reason`; one that is simply
-managed nowhere has no version and no reason. A dependency declared inside a `<plugin>` has build scope.
+managed nowhere has no version and no reason. A dependency declared inside a `<plugin>` has build scope. One that writes no version has none: `dependencyManagement` applies to a project's dependencies and never to a plugin's (Maven refuses such a pom).
+
+**A managed scope (0.30.4).** A dependency's scope is stored as `test` for Maven's `test`,
+`build` for `provided` and for `compile-only` (which Maven 3.10 accepts beside the classic
+scopes), and `runtime` for every other scope: `compile`, `runtime`, `system`, and any text
+Maven does not accept as a scope (it warns and builds on). `compile-only` is stored as
+`provided` is because Maven 3.10.3 treats the two alike where it was watched: both are on
+the classpath it compiles the main and the test sources with, and neither is in the runtime
+classpath it gives the jar plugin for a manifest's `Class-Path`. A run of the built program
+was not observed. A pom that cannot be read as a tree is read by its text alone. That reader maps the scope as it is written, by the same table: it does not put a property's value in the place of a `<scope>` written with one (such a scope is stored as `runtime`), and it gives a dependency that writes no scope none from `dependencyManagement`. A dependency that writes no
+`<scope>` takes the scope of the `dependencyManagement` entry that manages it, as Maven's
+effective model does. That is the one entry that would give it a version (the same group,
+artifact, type and classifier), in the pom itself, a parent, a profile that is on, or a BOM
+of the repository that one of them imports. The dependency takes that scope whether or not
+it writes its own version, and whether or not the entry gives a version: an entry with no
+`<version>`, or with one that nothing sets, still gives its scope to a dependency that
+writes its own version. A dependency that writes a `<scope>`, an empty one included,
+keeps it, and a dependency no entry manages has compile scope (`runtime`). Until 0.30.4
+such a dependency was stored at `runtime` scope whatever its entry said, so a test library
+that a parent manages at `<scope>test</scope>` counted as a runtime dependency.
+
+The managed scope is applied only where the reader reads the entry and can decide its
+scope, and only to a dependency of a pom that no pom can inherit from: one whose `<packaging>` is not `pom`. The dependency
+keeps the scope it had before (`runtime`) when:
+
+- the dependency is declared in a pom whose `<packaging>` is `pom`, or is written with a
+  property: only a pom packaged `pom` can be a parent (see "An inherited dependency" below);
+- the entry is in a parent or a BOM fetched from a package repository: the stored copy of
+  a fetched pom does not keep the scope of an entry, so the scope it gives is not known;
+- the dependency writes its own version, and its entry is not found in files of the
+  repository alone. Reading a scope asks no package repository. For such a dependency a BOM
+  that the pom or one of its parents imports is looked into only when it is a pom of the
+  repository in the same build (the poms that `<modules>` entries join), with each of its
+  own parents at the place its child names (`<relativePath>`, by default `../pom.xml`; a
+  parent file that cannot be read ends that chain). At the first imported BOM that is not,
+  the search is over, and nothing behind it gives a scope. A dependency that writes no
+  version is not held to this: it asks for its entry as it did before 0.30.4, parents and
+  BOMs from package repositories included, and takes the scope with the version where the
+  entry that answers is in a file of the repository;
+- a parent or BOM that comes before the entry could not be obtained, so that which entry
+  manages the dependency is not known;
+- the entry's scope is written as a property whose value is not known (a profile that the
+  building machine activates may set it) or that nothing sets;
+- which entry manages the dependency is not decided for another reason: the dependency's
+  `<type>` or `<classifier>`, the coordinates or the version of an entry, or a BOM import
+  rests on a value that is not known;
+- the pom is read by several builds (see "The build's command line" below) and they give
+  the entry different scopes;
+- the dependency is the pom's own declaration and a profile, on or of a state that is not
+  known, declares the same dependency: Maven puts the profile's declaration in its place.
+  Both declarations are rows, as every declaration of the document is (only the pom's own
+  declaration that writes a version is left out when a profile that is on declares the
+  dependency too). So where Maven's build has one dependency, the inventory can have two
+  rows of that name: the profile's, with the scope Maven gives it, and the pom's own, at
+  the scope it writes.
+
+A dependency that writes its own `<scope>` with a property keeps its version when several
+builds give that property different values (`-Ds=test` on one command line, `-Ds=provided`
+on another). Its scope is then not decided, and it is stored as `runtime`. Until 0.30.4
+such a dependency lost its version (`version_reason` `value_not_read`).
+
+Reading a managed scope asks no package repository for anything, and changes neither
+which parents and BOMs an analysis asks for nor when it asks for them. A dependency that
+writes no version has always asked for the entry that manages it, and for the parents and
+BOMs that question needs; its scope comes with the same answer. A dependency that writes
+its version asked for nothing before scopes were read, and asks for nothing now: its scope
+is looked for in files of the repository only (the list above says where that search
+stops). An analysis that reaches its limit of 1,000 parents and BOMs therefore stops where
+it stopped before 0.30.4.
+
+**An inherited dependency (0.30.4).** A module has the dependencies its parents declare.
+Aveloxis stores such a dependency once, as a row of the pom that declares it, with the
+version that pom gives it. The modules that inherit it get no rows of their own. So the
+one row stands for the declaring pom and for every module below it, and Maven does not
+always give them all the same scope: each module takes the scope its own effective
+`dependencyManagement` gives. With a parent that declares a library and manages it at
+`<scope>test</scope>`, Maven gives a module below `compile` scope, and the parent's other
+modules `test`, when a pom between them does any of these:
+
+- manages the library again, with no scope or another one;
+- sets the property the parent's entry writes its scope with;
+- imports a BOM that manages the library, where the parent's entry comes from a BOM too;
+- gives itself another `groupId`, where the parent's entry is keyed by `${project.groupId}`.
+
+The reader does not work out what the modules below do. A row of a pom that another pom
+can inherit from therefore keeps the scope it writes, as before 0.30.4: `runtime` when it
+writes none. What this withholds: where every module really has the library at `test` or
+`provided`, the row still says `runtime`, and a finding on it stays in the runtime view.
+A pom packaged `pom` that nothing inherits from keeps `runtime` too, as before 0.30.4.
+What it avoids: a row stored as `test` on the strength of the parent's entry, for a
+library that a module below has at compile scope.
+
+Which poms others can inherit from is told by the pom itself. Maven accepts as a parent
+only a pom whose `<packaging>` is written `pom`, and refuses the build of a child of any
+other (`Invalid packaging for parent POM ..., must be "pom" but is "jar"`). So a row of a
+pom packaged `pom` keeps the scope it writes, whether or not a pom that inherits from it
+is found in the repository, and so does a row of a pom whose packaging is written with a
+property, which is not decided here. A pom with any other packaging, or with none (which
+is `jar`), has no module below it in a build Maven runs, and its rows take the scope its
+entries give. The poms that name a pom as their parent are not looked for: an heir in an
+encoding the reader does not decode, one below such a pom, or one in a directory the
+reader does not walk (`vendor`) would not be found, and Maven builds all three.
+
+The version has the same limit, and it is older: a module below that manages the library
+at another version is built with that version, and no row says so. The entry that gives
+it is kept in the inventory (next section), so the version is still listed and scanned.
 
 **A `dependencyManagement` entry is not a dependency (0.29.183).** It says which version a
 dependency would get. Until this release each entry, and each BOM import's own
@@ -1119,19 +1256,72 @@ findings no module was exposed to. Now, in a tree read whole:
 - an entry whose version was applied to no dependency (unused, or used at a version that
   overrides it), and a BOM import's own coordinate, is recorded as a note
   (`repo_inventory_notes`, kind `managed_unused`); a finding recorded on it closes with the
-  reason `never_applied`.
+  reason `never_applied`;
+- an entry that a module may take for a dependency it inherits stays a row (0.30.4). That
+  is an entry in a pom below the pom that declares the dependency, where the declaration
+  writes no version of its own: the modules from the entry's pom down are built with the
+  entry's version, and no dependency row has it (see "An inherited dependency" above).
+  Until 0.30.4 such an entry was noted as unused, and findings on the version those
+  modules are built with closed as `never_applied`;
+- an entry that a dependency left with no version may yet take stays a row (0.30.4). In
+  some build of the repository Maven gives that dependency the entry's version: a profile
+  that the building machine activates declares the same dependency with a version (with
+  the profile off, the pom's own declaration takes the entry's), or the builds of the
+  repository give the dependency different versions (the entries at those versions stay),
+  or which entry manages it is not known (its `<type>` or `<classifier>` is a value of the
+  building machine, or an entry keyed by such a value stands before the others; every
+  entry of that group and artifact in the tree then stays). Until 0.30.4 such an entry was
+  noted as unused, and findings on it closed as `never_applied`.
+
+The inherited case is decided by name: a pom above the entry's pom, in its chain of
+parents, declares a dependency with the entry's group and artifact and with no version of
+its own (its version was managed, or could not be worked out). Known differences:
+
+- an entry of another `<type>` or `<classifier>` than the inherited declaration, and a
+  second entry of the same pom for the same dependency, stay rows too, though Maven
+  applies neither;
+- a declaration inside a profile counts whether or not the profile is on, as every
+  declaration of a profile is a row;
+- what a parent fetched from a package repository declares is not read, so an entry for a
+  dependency that only such a parent declares is still noted as unused;
+- a declaration that writes its own version keeps no entry, and neither does a plugin's
+  dependency that writes its version: Maven gives neither the entry's version. A plugin's
+  dependency that writes no version (a pom Maven refuses) counts as a declaration with no
+  version, so an entry for the same artifact in a pom below the plugin's pom stays a row;
+- an entry is still noted where no build of the repository gives it to the dependency: the
+  dependency's own nearer entry manages it at a version that cannot be read (none written,
+  a property nothing sets, a value of the building machine), the dependency asks for
+  another type or classifier, or a profile of the default build declares the dependency
+  with a version;
+- an entry is matched as a taken version is, by group, artifact and version anywhere in
+  the tree, so an entry at the same version in another pom of the tree stays too;
+- the versions held for one pom are bounded by twice its dependencies: past that, a
+  dependency that further builds give further versions keeps every entry of its name.
 
 A tree is a pom, the poms its `<modules>` name, and every pom whose parent chain reaches
-one of them. It is read whole unless a pom of it could not be read or parsed, a parent or
-an imported BOM could not be obtained, a BOM import matches more than one pom, or
-`dependencyManagement` sits inside a profile. In any of those cases a module that was not
-seen may be the user of an entry, so that tree's entries stay inventoried and
-`repo_dependency_coverage.maven_trees_not_whole` names the tree with the reason. Other
-trees of the repository are unaffected: a broken fixture pom is its own tree.
+one of them. It is read whole unless one of the reasons below holds for a pom of it. In
+any of those cases a module that was not seen may be the user of an entry, so that tree's
+entries stay inventoried and `repo_dependency_coverage.maven_trees_not_whole` names the
+tree with the reason. Other trees of the repository are unaffected: a broken fixture pom
+is its own tree.
+
+The reasons, as stored in `reason`. A tree with more than one reports one of them.
+
+| `reason` | When |
+|---|---|
+| `a pom could not be read or parsed` | A pom of the tree is there and could not be read, or is not a pom Maven's reader accepts. |
+| `a parent pom could not be obtained` | The parents of a pom were not followed to a pom with no parent: one is not in the repository and was not fetched, the file at its place could not be read, or the chain loops or is longer than the 32 poms the reader follows. |
+| `a module could not be read` | A `<modules>` entry names a pom that is not there or could not be read. |
+| `a profile holds dependencyManagement entries` | A pom of the tree has at least one `dependencyManagement` entry (a BOM import included) inside a profile, whether or not the profile is part of the build. The entries of a profile that is part of the build are applied to the versions and scopes stored; the tree is still treated as not read whole, so its entries stay rows. For a profile that the building machine activates, the reason given is `a profile's activation depends on the machine that builds`. Until 0.30.4 this reason read `dependencyManagement inside a profile is not applied`; a repository's stored reason keeps that text until a later analysis of it writes the column again. |
+| `the build's command line (.mvn) could not be read` | The build's `.mvn` files are there and could not be read whole, or hold something this reader does not model (a settings file they name, for example). |
+| `a profile's activation depends on the machine that builds` | A profile of a pom's parent chain is activated by the building machine (its JDK, operating system, environment) and would change something, or a BOM import is written with a value such a profile sets. |
+| `an imported BOM could not be obtained` | A BOM import's coordinates could not be worked out, or its pom is not in the repository and was not fetched. |
+| `a BOM import matches more than one pom of the repository` | Two or more poms of the build have the imported coordinates. |
+| `an imported BOM could not be read whole` | The imported pom was obtained, but what is behind it is not known whole: its own parent chain, a profile of it that the building machine activates or, for a BOM that is a file of the repository, one with a `<file>` activator, or a BOM it imports (imports are followed 32 deep). |
 
 ## The clone is read by a process of its own (0.29.213)
 
-Manifests and lockfiles are written by whoever owns the repository. A file can be shaped, by accident or on purpose, so that reading it takes minutes of processor time or gigabytes of memory, and four review rounds showed that counting work inside the readers does not find every such shape. So nothing in the collection worker reads what a repository's files say. Each analysis starts one child process (`aveloxis manifest-read`, the same program) and the child reads the clone.
+Manifests and lockfiles are written by whoever owns the repository. A file can be shaped, by accident or on purpose, so that reading it takes minutes of processor time or gigabytes of memory, and counting work inside the readers does not find every such shape. So nothing in the collection worker reads what a repository's files say. Each analysis starts one child process (`aveloxis manifest-read`, the same program) and the child reads the clone.
 
 **What the child does.** Three readings, each ending with its own completion message: the dependency names (with a list of the lockfile paths present, read from the directory, not from the files), the declarations with their versions (the walk the sections above describe, with Maven's and Gradle's trees and Go's test-only imports), and the lockfiles. Lockfiles are last because they are the only reading with no largest honest input.
 
@@ -1199,12 +1389,53 @@ A pom whose content is not known withholds: its lookup failed; its repository is
 | A pom read in more than 1,024 contexts, or past about a million pom-and-context pairs, profile decisions or poms visited in one analysis | The command line of the poms past the bound | The bounds keep a hostile repository inside the reader's limits |
 | A pom whose content is not known (its lookup failed; its repository is refused; it was never asked for, such as a snapshot or a version range) | What that pom decides | Its content is not known |
 | A managing entry that writes a version nothing gives | That dependency's version (`value_not_read`) | Nothing gives the value |
+| A dependency whose `<version>` holds an element, as in `<version><b>1.0</b></version>`, or whose version text holds a `<` or a `>` (written with a CDATA section or with `&lt;`) | That dependency's version (`value_not_read`). The row keeps its name and takes no managed version | Maven refuses such a pom, and markup is not a version |
+
+**Which elements of a pom are dependencies (0.30.4).** A `<dependency>` written inside a CDATA section, a processing instruction or a quoted attribute value is text, not a dependency; until 0.30.4 one inside a section was stored. A `<plugin>` or `<dependencyManagement>` written inside a section opens nothing. A plugin ends at its own end tag: a dependency after a configuration that holds an element named `plugin` is the plugin's, at build scope, whether that element writes an attribute or not; until 0.30.4 it was stored as a dependency of the project. An end tag may have white space after its name. A comment written inside a CDATA section or a processing instruction is that piece's text, as Maven reads it. A group or an artifact written as a section that holds a comment is read with the comment's text: it is no package name, and the dependency gets no row (`name_rejected`). Until 0.30.4 a comment written whole inside one section was taken out and the value read without it, and a comment's opener inside a processing instruction hid the elements behind the instruction, up to the end of the next comment. A file the tree reader does not decode is read by its text alone: one that is not well-formed XML, or one in an encoding the reader does not decode, such as GBK with a character outside ASCII. Since 0.30.4 the same rules hold there: what stands inside a CDATA section or a processing instruction is no dependency, plugin, `dependencyManagement`, profile, property, parent or coordinate of the project; a plugin, a profile, a `<build>`, a `<reporting>` and a `<properties>` element end at their own end tags; and a tag may have white space after its name. Until 0.30.4 that reader looked for each of these by its text. It reads on behind markup that does not end: a section, an instruction or a tag that is never closed is text there. Where an element of a name is never closed in such a file, each element of that name ends at the first end tag of the name, as before. Known differences from Maven remain here. A document type declaration (`<!DOCTYPE ...>`) is read as a tag, which ends at its first `>` outside quotes; Maven reads nothing of a declaration. So a `<dependency>` written in the quoted value of an entity there is no dependency in a file the tree reader decodes (until 0.30.4 it was stored as one). What stands behind that first `>` is read as the pom's own text, although it is still inside the declaration: a `<dependency>` there (in a processing instruction whose own text holds a `>` before it, say) can be read as a dependency, with its version, where Maven reads none, and an opening tag there opens its element for the pom behind the declaration too. An entity whose quoted value is a comment's opener (`<!--`) is taken for a comment that never ends, and nothing behind it is read. Texts of these last kinds are written to be misread, and no real pom with one is known; 0.30.3 misread such texts too, in these ways and in others. A `<dependency>` tag that writes an attribute with no colon in its name gives no row and no name; Maven refuses the pom (`Unknown attribute`). An attribute whose name has a colon (`xml:space`, an `xsi:` attribute, a namespace declaration such as `xmlns:q`) is passed over, as Maven passes over it, and the tag is read as a plain one; until 0.30.4 such a dependency had no row. The attributes must be set off by white space: a tag that writes two with none between them (`xml:space="preserve"xmlns:q="u"`), which Maven accepts, opens nothing here. A tag that writes one such attribute twice, which Maven refuses, is read as a plain one. In a file read by its text: a property or a coordinate of the project written as a CDATA section is left as written, where Maven reads the section's text, so a name or a version that refers to it is not resolved; a `<dependency>` inside the quoted value of an entity declaration in the document type is read as one, where Maven reads none; a `<properties>` element in a plugin's configuration outside every profile is read as the pom's, where Maven reads it as the plugin's; and of a property written twice the first is taken, where Maven takes the last. A `<plugin>` tag that writes an attribute with no colon in its name opens no plugin (Maven refuses the pom); inside a plugin it counts for where the plugin ends. One whose attributes all have a colon in their names opens a plugin. In a file read by its text, an element named `plugin` that writes an attribute, inside a plugin's configuration, still ends the plugin at its own end tag, and a dependency of the plugin written after it is stored as the project's, at `runtime` scope.
+
+**The names a `pom.xml` declares (0.30.4).** The name inventory (the names and counts of `repo_dependencies`) takes one name for each `<dependency>` element: the text of that dependency's own `<artifactId>`. The names are decided as the rows are. For a file the tree reader decodes they are taken by the walk that finds its rows, which stops at markup that does not end; for a file it does not decode, by the walk of the reader of a pom's text, which reads on behind such markup. So every name of a pom that has rows is the `artifactId` of a `<dependency>` element the row reader read too. A name can stand where no row does: a dependency whose group or artifact cannot be made out is no row, a name written with a property is stored as written, and a pom longer than the tree reader's bound on a build file (8 MiB) has no rows at all (the file is reported as not read) while its names are still taken. The bound is on the file's bytes for the rows and on its text for the names: a UTF-16 pom inside the bound whose text is longer than the bound as UTF-8 has its rows from the one walk and its names from the other. What the row reader misreads, the names misread with it: each difference about a document type declaration named above gives a name as well as a row. An `<exclusion>`'s `artifactId` is not a name; until 0.30.4 it was counted as a dependency. A pom written on one line declares its names; until 0.30.4 it declared none. An `artifactId` that is empty or holds an element gives no name. A name written with a property is stored as written. An `artifactId` written as a CDATA section is the section's text, a comment inside it included; until 0.30.4 the comment was taken out.
+
+**.NET project files (0.30.4).** An F# project (`*.fsproj`) and a Visual Basic project (`*.vbproj`) are read as a C# project (`*.csproj`) is: the three are one project format. Until 0.30.4 only `*.csproj` was read, so a package named only in an F# or Visual Basic project file had no dependency row and was not looked up or scanned, unless the repository also had a `packages.lock.json`, a `Directory.Packages.props` or a `packages.config`. The file's extension is matched exactly, in lower case, as `.csproj` always was. A project that names its packages with Paket (`paket.dependencies`, `paket.references`) and not with `<PackageReference>` is still not read.
+
+A project file is read by its `<PackageReference>` elements, wherever they stand and however they are laid out. Each package named in an element's `Include` is a dependency. Its version is what the element writes as `Version` or `VersionOverride`, in an attribute or in a child element (`<Version>1.2.3</Version>`). Until 0.30.4 the file was read one line at a time, and these valid forms lost a dependency or its version: a version in a child element, attributes on the lines after `<PackageReference`, a second element on one line, values in single quotes, spaces round the `=`, a `VersionOverride`, and several packages in one `Include` (`Include="A;B"` was one dependency named `A;B`). The line reader also took any line that held the word `PackageReference` and an `Include`, so an element of another name, such as `<None Include="UsesPackageReference.pfx" />`, was stored as a dependency. It is none now.
+
+MSBuild was not run to check this reading. Part of it is the rule of XML: where an element starts and ends, quotes of both kinds, white space round `=`, and that a comment, a CDATA section and a processing instruction hold no element. Three rules are taken from the documentation of MSBuild and NuGet and were not run: a child element of an item is its metadata, as an attribute of that name is; `Include` is a list separated by semicolons; `VersionOverride` is the version of a reference under central package management.
+
+What is not read, or is kept as written:
+
+- A property, item or metadata reference (`$(X)`, `@(X)`, `%(X)`) is not expanded. A version that holds one is not a version, and the dependency is stored without one. An `Include` that holds one is kept whole and is not a package name: it gets no row in the version inventory and no registry is asked. The name inventory (`repo_dependencies`) keeps it as written.
+- `Update` and `Remove` declare no dependency and are not applied: a version changed by an `Update` is not seen.
+- An `Exclude` is not applied. The `Include` of an element that writes one is kept whole, as written. One package written plainly is its dependency, as before; one whose `Include` is padded with white space or ends in a semicolon is kept so and is no package name. A list (`Include="A;B" Exclude="B"`) is not a package name either: it gets no row in the version inventory and no registry is asked. The name inventory (`repo_dependencies`) keeps it as written.
+- A project file in an encoding other than UTF-8 and UTF-16 is not decoded. What it writes in ASCII is read: a reference whose label or condition holds a letter outside ASCII is still a dependency, with its name and version. A name that itself holds such a letter is handed on with the bytes the file writes, never repaired: it is left out of the name inventory and counted there, as a name is that the text cleaning would change, and it gets no row in the version inventory. A version that holds one is not a version (what follows a space or a comma in a version is cut off first, as for any version). An attribute whose name holds one makes its element unreadable, and no dependency is stored for it. So does a character reference to a private-use character of the range U+F700 to U+F7FF (such as `&#xF741;`) in a tag that also holds a byte that is not UTF-8; the character written by itself is kept as written.
+- An element that is not closed by its own end tag keeps the version its start tag writes (none when the tag writes two that differ). A version in a child element of such an element is not read. A `<PackageReference>` written inside another one ends the outer one there in the same way: the outer keeps its start tag's version, whatever a child element before the inner one writes.
+- A `<PackageReference>` tag that is not XML (a value without quotes, a bare `&`, a control character XML forbids) is no element and no dependency; until 0.30.4 the line reader stored most such tags.
+- A `Condition` is not evaluated. A package referenced under two conditions is two dependencies.
+- Only an element named exactly `PackageReference` is read. `<GlobalPackageReference>` is another element and is not read; until 0.30.4 the line reader stored one written in a project file as a dependency, with its version. Whether NuGet takes that element from a project file was not checked.
+- `PackageReference`, `Include`, `Version`, `VersionOverride` and `PrivateAssets` are matched as written. An element or attribute in another case is not read.
+- When one element writes its version twice and the values differ, the dependency is stored without a version: two attributes (`Version` and `VersionOverride`) on any element, or an attribute and a child element on an element that is closed by its own end tag. So is one whose child version has a `Condition` or holds more than plain text.
+- `PrivateAssets="all"` marks a build-only package when it is an attribute. The child-element form is not read.
+- The packages of one `Include` list share at most 2,704 bytes of version text; a list past that is stored without versions.
+- The `requirement` of a dependency is its element's start tag as written. For a package of a list it is the package's name.
+- `Directory.Packages.props` is still read line by line: a `<PackageVersion>` whose attributes stand on later lines, that is written in single quotes or with white space round the `=`, or that is the second on its line is not read. In `packages.config` a `<package>` written in single quotes or with white space round the `=` is not read. None of the 355 `<PackageVersion>` elements in the real files this was checked against is written in one of those ways.
+
+In a .NET project file, `Directory.Packages.props` and `packages.config`, a package element written inside a CDATA section or a processing instruction is text and no dependency, as one inside a comment already was; until 0.30.4 it was stored as a dependency. A comment's opener inside a section or an instruction opens no comment. A section or an instruction that never ends is text, and what stands behind it is read.
 
 **Known differences of the staged reader (0.29.293).** Each was found against Maven 3.10.0 and is kept as a case for a later version. A build started inside a module that a root builds is not modelled: the reader answers for the build started at the root. A pom whose parent chain has a gap (a parent not found) has every property part of its coordinates treated as not known, even one the command line or the pom itself sets, so it can be withheld where Maven builds it. A build whose `maven.config` names a settings file is withheld (above). A build Maven refuses for a reason in a pom (a version written `${}`, a profile activated by a property with no name) is still answered. In `maven.config`: a value line written with three dashes before an option name (`---D=x`), or with only an opening quote (`"-Dv=3.0`), or following a `--` line, is read as a value where Maven takes it for an option and refuses the build; `-f` followed by `--` is read where Maven refuses; `-f` followed by `-pom.xml` reads `pom.xml` where Maven builds `-pom.xml`; `--color` followed by `-Dv=3.0` is withheld where Maven builds it (its argument is optional). A `<file>` activation through a `-D` that holds a session directory or `maven.multiModuleProjectDirectory` is withheld where Maven decides it on the building machine; `${project.rootDirectory}` followed by a name with no separator, at the top of the repository, names a directory beside the repository and is withheld. A pom that more than 1,024 tops with no `.mvn` list is past the context bound (each top is a context of its own by the directory it starts in) and its command line is withheld, where Maven gives its value. In `jvm.config`: a file of the start directory whose name a pattern of a `-D` matches (`-Db=${a*}` beside a file named `-Db=${a}`) changes what the shell hands the JVM; the reader reads the word as written, so a cycle such a file makes is not found and the version is given where Maven refuses the build; a `-D` of a property the JDK may set again (above) is withheld where the JDK the build runs on would give a value; a `-D` of `maven.config` that refers to `maven.version` or `maven.build.version` while `jvm.config` sets it is withheld where Maven gives `jvm.config`'s value (it resolves the `-D` before it sets its own); `-Djava.security.manager=disallow` (the last of the name) is withheld where a JDK of 12 or later builds; and where `jvm.config`'s JVM properties are not all read, a `-D` of `maven.config` that refers to a name an options file that is not read sets plainly, a name the JDK sets again, or a name a pattern's literal start begins when no file of the start directory matches the pattern (`-Db*`, `-Db=1 -D*`, `-D?b`: the reader compares the literal start alone), is withheld where Maven builds; and a flags file (`-XX:Flags`) outside the clone, a directory named as one, a flag the reader does not know every JDK takes (a flag with a value, a flag of 64-bit JVMs alone, one the JVM is told to ignore with `-XX:+IgnoreUnrecognizedVMOptions`), and one that switches a collector off with none on, withhold the build where Maven, on the machine the cases were run on, builds.
 
-**Profiles (0.29.216).** The build that is read is Maven's default build. A profile with `<activeByDefault>true</activeByDefault>` is applied as Maven applies it: its properties, its managed entries and its imports. Any other profile changes nothing, because which profiles a build activates (by property, JDK, operating system or file) is not known here. 0.29.215 withheld every version a profile might manage; those versions are back. `profile_managed` means one thing: a pom's own profile that is active by default declares the dependency with a version, so that pom's own declaration of it with no version is not given the managed version. A module below that declares the dependency itself is not affected (0.29.217; 0.29.215 and 0.29.216 withheld its version too). The `<modules>` of a default profile are not joined into the build, so a parent or BOM listed only there is not found by its coordinates. A `<properties>` element inside a profile's `<build>` or `<reporting>` is a plugin's: it is not the profile's and not the pom's, and is not read (0.29.218; 0.29.217 took it for a property of the pom, so it stood over the pom's own properties written after `<profiles>`). The reader of a single file finds where a profile, its `<build>` and its `<reporting>` end by the first closing tag of that name, so this holds up to that tag only (see the known differences). `<activeByDefault>` is read wherever it stands in the profile and in any case (0.29.217). Maven also deactivates default profiles when another profile of the same pom is activated; that cannot be known, and the default build is what is modelled.
+**Profiles (0.29.216).** The build that is read is Maven's default build. A profile with `<activeByDefault>true</activeByDefault>` is applied as Maven applies it: its properties, its managed entries and its imports. A profile that is not active by default is decided as Maven decides it, where the repository's own files say enough:
 
-Known differences from Maven: a pom listed by two aggregators joins both builds; a fetched pom finds nothing in the clone, where Maven's reactor would serve a module of the running build; profiles activated by JDK, operating system, file or property are taken as inactive; the modules a default profile lists are not part of the build; a pom of the repository whose file is not named `pom.xml` and that is reached only through a `relativePath` finds no parent or BOM in the repository by coordinates; where a plugin's configuration inside a profile's `<build>` itself holds a `<build>` element (the fabric8 docker-maven-plugin's `<images><image><build>`) or a `<profile>` element (the spring-boot-maven-plugin's `<configuration><profiles><profile>`), the reader of a single file takes the profile's build, or the profile, to end at that inner closing tag, and a plugin-configuration `<properties>` element written after it is still read as a property (the profile's, or the pom's), where Maven reads it as the plugin's.
+- the command line: a profile that `.mvn/maven.config` asks for with `-P` is on, and one it asks off (`-P !id`) is off. This holds for the poms of the build; a profile of an imported BOM is not switched by `-P`;
+- a `<property>` activator is looked up among the properties the command line sets (`-D` in `.mvn/maven.config`, then `.mvn/jvm.config`) and those every JVM sets, never among a pom's own `<properties>`. With a `<value>` it holds when the property has that value; with none, when the property is set and not empty; `!` negates either. A property every JVM sets to a value of the machine (`java.version`, `os.name`) decides an activator with no `<value>` and leaves one with a `<value>` not determined. An environment value (`env.X`) is not determined;
+- a `<file>` activator is decided by looking in the repository, from the directory of the pom being built (a parent's profile is decided again for each pom that inherits it), with `${basedir}`, `${project.rootDirectory}`, the properties of the pom that holds the profile and the command line's put into the path. It is not determined where the path rests on a value of the machine. A profile of an imported BOM that comes from a package repository has no directory, and its `<file>` activator does not hold. For an imported BOM that is a file of the repository, Maven decides the activator in the BOM's own directory; the reader does not decide it, and what such a profile manages is withheld (`profile_not_determined`);
+- a `<jdk>` activator is decided only where it gives one answer for every Java that runs Maven (1.8 and later): `[1.8,)` and `[1.5,)` are on, `(,1.8)` and `1.4` are off, `!1.4` is on. One that holds for some of those Javas and not for others (`[11,)`, `17`) is not determined;
+- an `<os>` activator is never decided: a family, a name, an architecture and a version are the building machine's. Maven knows eleven family names and matches any other text as a part of the machine's `os.name` (on macOS, `<family>os x</family>` is on), so a family is the machine's whatever it names;
+- a profile with several activators is on when all hold. A profile active by default is on when no other profile of the same pom is on, off when one is, and not determined when one may be.
+
+What a profile of a state that is not determined would set, manage or import is neither applied nor ignored: a version that depends on it is withheld (`version_reason` `profile_not_determined`), a scope that depends on it is not applied, and the tree is not read whole (`a profile's activation depends on the machine that builds`), so its managed entries stay rows. The dependencies such a profile declares are rows either way.
+
+0.29.215 withheld every version a profile might manage; those versions are back. `profile_managed` means one thing: a pom's own profile that is active by default declares the dependency with a version, so that pom's own declaration of it with no version is not given the managed version. A module below that declares the dependency itself is not affected (0.29.217; 0.29.215 and 0.29.216 withheld its version too). A `<properties>` element inside a profile's `<build>` or `<reporting>` is a plugin's: it is not the profile's and not the pom's, and is not read (0.29.218; 0.29.217 took it for a property of the pom, so it stood over the pom's own properties written after `<profiles>`). A file that is read by its text finds where a profile, its `<build>` and its `<reporting>` end by each one's own end tag (0.30.4; until then by the first end tag of that name, so the rule held up to that tag only). `<activeByDefault>` is read wherever it stands in the profile and in any case (0.29.217).
+
+Known differences from Maven: a pom listed by two aggregators joins both builds; a fetched pom finds nothing in the clone, where Maven's reactor would serve a module of the running build; a profile whose activation rests on the building machine (most `<jdk>` activators, every `<os>` activator, an environment value) is neither on nor off, and what depends on it is withheld, where Maven on a given machine decides it; the same holds for a `<file>` activator of a profile of an imported BOM that is a file of the repository; a pom of the repository whose file is not named `pom.xml` and that is reached only through a `relativePath` finds no parent or BOM in the repository by coordinates.
 
 **Gradle (0.29.215, corrected in 0.29.216).** Two mechanisms are told apart. *Platforms* (`platform`, `enforcedPlatform`): the highest recommended version wins, by Gradle's version ordering (numeric parts numerically, a number above a word, and `dev` < other words < `rc` < `snapshot` < `final` < `ga` < `release` < `sp`); one enforced version overrides; a platform that could not be obtained leaves a dependency with NO written version not determined. *The Spring dependency-management plugin* (`mavenBom` imports and Spring Boot's own BOM): BOMs apply in order, Boot's first, and the last that manages the artifact answers; explicit `dependency` entries override imports; only a BOM that is not known AFTER the answer withholds. When both mechanisms manage one artifact at different versions, or two versions cannot be ordered, the version is not determined (`platforms_disagree`). A value longer than is read gives `value_not_read`.
 
@@ -1314,7 +1545,23 @@ For a repo with a 500 MB bare clone, the analysis phase temporarily uses an addi
 
 - **Missing manifest files:** Silently skipped. Not all repos have dependencies.
 - **Malformed manifest files:** A warning is logged, but analysis continues with other manifests.
-- **Registry errors:** If a registry query fails (timeout, 404, rate limit), the dependency's libyear is not calculated. Other dependencies are still processed. Failures are counted per ecosystem and surfaced as one `libyear resolution failures for ecosystem` warning per repository, with a sample error. License lookups that fail without an answer get their own line (`libyear license lookups failed without an answer`); the row is still stored, without a license.
+- **Registry errors:** If a registry query fails without an answer (a timeout, a rate limit, a server error), the dependency's libyear is not calculated. Other dependencies are still processed. Failures are counted per ecosystem and surfaced as one `libyear resolution failures for ecosystem` warning per repository, with a sample error. A lookup that ends with no row and no error is one of them (its row is stored `lookup_failed`), and so is a lookup that waited for another analysis's lookup of the same dependency when that lookup panicked. A registry's 200 answer that names no version of the package (an error body served with a 200, a changed response shape) is a failure too, not the package's answer: since 0.30.4 npm, PyPI, the Go module proxy, crates.io, RubyGems, NuGet and pub.dev treat it so, as Packagist, Hex, Hackage, CRAN and Maven already did. So is a NuGet page that the package's own index lists and that is answered "not found". Since 0.30.4 a dependency that every registry asked answered "not found" for (HTTP 404 or 410; from a Maven repository, also a metadata document that lists no versions; from npm, also its document for a package whose every version was unpublished; for Maven, from every configured repository that is not distrusted) is an answer, not a failure (a SwiftPM package, read through GitHub's API, keeps its not-found answers on the warning): it is counted apart and logged as one INFO line per repository and ecosystem (`libyear: dependencies not on the configured registries (every registry asked answered not found)`, with the count and a sample), and the warning holds every other error (a 403, a 429, a server error, a timeout, a coordinate that cannot be asked, every configured Maven repository distrusted; a distrusted repository among others is skipped and the rest are asked). Its row is kept as before, with `libyear_status` `not_on_registry`; a module of the repository's own Maven build is counted on its own INFO line instead (`built_in_repository`, above). For Maven, a repository a build declares is never asked about a dependency's versions, so an artifact published only there is counted in that INFO line; add the repository to `collection.maven_repositories` to have it asked. For Maven with several repositories configured, the sample on that INFO line names each repository asked, with the address asked there and its answer. A Maven repository's 200 whose body is not a Maven metadata document (a sign-in page, an XML error body) is a failure without an answer, whatever elements it holds: not a "not found", and not metadata even when it carries version elements. License lookups that fail without an answer get their own line (`libyear license lookups failed without an answer`); the row is still stored, without a license. When the replace of the inventory fails (`failed to replace the dependency inventory — the previous inventory is kept`), the lines that count the analysis's lookups are still logged: the failures warning, the two INFO lines, and the lines for rejected names and for dependencies not from a registry. The licence line and the warning about a registry that stopped answering (below) are not, because nothing was stored.
+
+  **A registry that stops finding what it answered for (0.30.4).** One case of "not found" is raised as a warning: `libyear: dependencies a registry answered for before are answered not found now, and no dependency of this ecosystem was found (check the registry, and for Maven collection.maven_repositories, before the dependencies; the rows are stored as not on the registry and are looked up again when the cached answers expire)`. It is logged once per repository and ecosystem, after the inventory is stored, when two things hold for that ecosystem in one analysis: no lookup was answered with a package, and at least one dependency answered "not found" has a row in the stored inventory that a registry had answered for (`data_source` `package registry`; the stored inventory is the previous analysis's, read before it is replaced). It carries `not_found_deps` (the INFO line's count), `answered_before` (how many of those are of a name a registry had answered for; both count a dependency once per manifest that declares it), `sample_dep` (the first such name) and `sample_error` (the registry's answer about it; for Maven with several repositories, each repository asked, with its address and its answer). One false alarm is known: 0.30.3 stored a row from npm's answer for an unpublished package, and from 0.30.4 that answer is "not found", so at its first analysis after the upgrade a repository whose npm lookups find no package and that depends on an unpublished one raises the warning once with no change at the registry.
+
+  What causes it: a registry that answers "not found" for what it had, because its address in the configuration is wrong or a path changed; or the one package of that ecosystem the repository depends on being removed from its registry. A registry that is down does not cause it: timeouts and server errors are failed lookups, on the failures warning, and so is a registry that answers with a sign-in page or a 403. A repository whose packages were never published has no stored registry answer and stays on the INFO line.
+
+  Its limits:
+
+  - *Several Maven repositories.* The default `collection.maven_repositories` has two entries. The warning is raised only where no Maven dependency of the repository was found on any configured repository. If one of several repositories starts answering "not found", a repository that still finds another artifact on another one gets no warning; the artifacts it no longer finds are stored `not_on_registry` and counted on the INFO line.
+  - *Once.* It is raised by a repository's first analysis after the answers change. That analysis stores the rows as `not_on_registry`, so the next one has no registry answer to compare with and is silent, whether or not the registry has recovered. On a fleet the lines arrive over one recollection interval, one per repository, and then stop. To see whether the registry has recovered, read the INFO line's `deps`, or count rows by `libyear_status`.
+  - *Cached answers.* A registry's answers are reused for a day inside the collecting process. While a dependency of the ecosystem is still answered from that cache, its row is kept and no warning is raised; the dependencies whose answers have expired are stored `not_on_registry` at once. The warning comes at the first analysis in which nothing of the ecosystem is found.
+  - *Not raised* when the analysis before the change stored no registry answer for those dependencies: the repository is analysed for the first time, or every lookup of the ecosystem failed at the analysis before.
+  - *Raised again*, at every analysis, while a manifest that cannot be parsed keeps a row a registry had answered for and another manifest declares the same name, answered "not found", with nothing of the ecosystem found.
+  - *Raised one analysis late* when the replace of the inventory fails: nothing was stored, the line is not written, and the next analysis compares with the same inventory.
+  - A dependency's name is compared exactly as declared; one whose spelling changed between two analyses is not matched.
+
+  What is not counted: a module of the repository's own Maven build that no registry has is not counted as "not found" (one that a registry has counts as found); a lookup that failed without an answer counts as neither; a SwiftPM package is never warned about (its "not found" comes from GitHub's API and stays on the failures warning). The stored inventory is read once per analysis in which some ecosystem had no lookup answered with a package and at least one answered "not found", which includes every analysis of a repository whose packages of an ecosystem are all private; no registry gets an extra request. If that read fails, a warning says so (`libyear: the stored inventory could not be read, so this analysis's not-found answers were not compared with it`), nothing is claimed about the registry, and the analysis goes on to replace the inventory (a failure of that has its own ERROR). That repository's warning is then not raised, because the next analysis has nothing to compare with.
 - **scc failure:** If scc crashes or returns invalid JSON, a warning is logged and `repo_labor` is not populated for that repo.
 - **Disk full during checkout:** The checkout is cleaned up in a deferred function that runs even on error.
 

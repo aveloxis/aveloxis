@@ -98,7 +98,8 @@ func TestClosingStampsTheReason(t *testing.T) {
 		t.Errorf("after reappearing: open %v, reason %v; want open with the reason cleared", open, reason)
 	}
 
-	// A reason that is not one of the six is refused, and nothing closes.
+	// A reason that is not one of the listed ones is refused, and nothing
+	// closes.
 	if _, err := closeStaleUnderLock(ctx, t, store, repoID, nil, nil, false, map[string]string{"GHSA-d|pkg:npm/kept@1.0.0": "fixed"}, model.DecisionGuard{}); err == nil {
 		t.Error("an unknown reason must be refused")
 	}

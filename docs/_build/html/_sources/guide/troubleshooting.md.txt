@@ -36,10 +36,10 @@ This is a relatively new phenomena not experienced in our ten years building Aug
 **Confirm the fix is active:**
 
 ```bash
-# 1. Header shows the freshness indicator (visible in the browser):
+# 1. Header shows the freshness indicator, visible in the browser:
 #    "Auto-refreshes every 60s. Stats last refreshed 12s. Next refresh in 48s."
 #
-# 2. Postgres pg_stat_statements: COUNT(*) on pull_requests/issues/commits
+# 2. Postgres pg_stat_statements: the COUNT queries on pull_requests, issues and commits
 #    should drop dramatically after upgrade to v0.18.30.
 psql -d aveloxis -c "
   SELECT query, calls
@@ -65,10 +65,33 @@ The cache TTL (default 60 seconds) is set in `internal/monitor/monitor.go` as `D
 
 ```bash
 psql -d aveloxis -c "\\d aveloxis_data.repos" | grep -i trgm
-# Expected: idx_repos_owner_name_trgm gin (((repo_owner || '/' || repo_name)) gin_trgm_ops)
 ```
 
-If the index is missing, check `~/.aveloxis/aveloxis.log` for `failed to create pg_trgm extension`. The extension typically requires superuser or membership in `pg_create_extensions`. Grant the role and run `aveloxis migrate` again.
+Expected, a line like this one. The operator class is shown with its schema (`aveloxis_data.gin_trgm_ops` here) when the schema that holds the `pg_trgm` extension is not on your session's search path, and as plain `gin_trgm_ops` when it is:
+
+```text
+"idx_repos_owner_name_trgm" gin (((repo_owner || '/'::text) || repo_name) aveloxis_data.gin_trgm_ops)
+```
+
+If the index is missing, look for one of the three warnings below in the output of the process that ran the migration. After an upgrade that is `aveloxis migrate`, which writes them to its terminal: `aveloxis serve` skips the migration when the database is already at its version. Serve's log (`~/.aveloxis/aveloxis.log` under `aveloxis start`) holds them only when serve ran the migration itself (a new installation, or a database that was not at the binary's version). With `log_level` set to `error`, a warning is not written at all.
+
+- `failed to create pg_trgm extension`. Read the `error=` part of that line, not the `hint=` part after it: the hint repeats the phrases of several cases, so a search of the whole line matches them whatever the error was. The log escapes the double quotes inside the error (`extension \"pg_trgm\"`), so none of the phrases below contains one:
+  - `is not available` (PostgreSQL 15 and later) means the database server did not find the extension's files. If they are not installed, install your distribution's PostgreSQL contrib package on the database host. PostgreSQL 18 gives the same message when the files are installed and it cannot find them: its `extension_control_path` setting (a superuser reads it with `SHOW extension_control_path;`) leaves out their directory, or the server's user cannot search that directory.
+  - `could not open extension control file` is followed by the file's name and then the reason it could not be opened. `No such file or directory` (how PostgreSQL 14 reports a missing extension) means the files are missing: install the contrib package as above. `Permission denied` means the server's user is not allowed to read the file: check the ownership and permissions of the file and of the directories above it on the database host. Any other reason is a problem on the database host that the reason names.
+  - `permission denied to create extension` means Aveloxis's role cannot create it. `pg_trgm` is a trusted extension, so the `CREATE` privilege on the database is enough: grant it (`GRANT CREATE ON DATABASE aveloxis TO aveloxis;`, with your database and role names), or have a superuser run `CREATE EXTENSION pg_trgm;` in the database once. The extension then goes into the schema that superuser's session creates objects in, usually `public`. If Aveloxis's role may not use that schema, the next migrate fails with `permission denied for schema`, described below.
+  - On a managed PostgreSQL service, the extension may also have to be allowed in the service's settings first.
+  - These are not the only errors `CREATE EXTENSION` can give. For any other one, such as `no schema has been selected to create in` (the session's `search_path` names no schema that exists and that Aveloxis's role may use: on a database where `USAGE` on `public` was revoked, the message comes although `public` exists), go by the error's own text.
+  - A database server whose `lc_messages` setting is not English can write these messages in its own language, and then the phrases above do not appear. The code at the end of the error is the same in every language: `is not available` carries `(SQLSTATE 0A000)`, and both permission cases carry `(SQLSTATE 42501)`, of which only the control file's message names a file (`pg_trgm.control`).
+- `pg_trgm operator class gin_trgm_ops not found` (it carries a hint, not an error): `CREATE EXTENSION` reported success, and the read of the catalog found no `gin_trgm_ops` operator class in any schema. Check with `\dx` in psql that `pg_trgm` is installed in this database.
+- `could not read whether the pg_trgm operator class gin_trgm_ops exists` (since 0.30.4; it carries the error): the read of the catalog failed, so the line says nothing about whether `pg_trgm` is installed, and an index that an earlier migrate built is untouched. Before 0.30.4 a failed read was reported as the warning above.
+
+Then run `aveloxis migrate` again.
+
+One more line about this index is an error, not a warning, and it fails the migrate:
+
+- `schema migration error` with `step="create index idx_repos_owner_name_trgm"`, whose error says `permission denied for schema`, then the name of a schema, and ends in `(SQLSTATE 42501)`. The extension is installed, in a schema that Aveloxis's role may not use. The index is built with the operator class of that schema, and the role needs `USAGE` on the schema to name it. This is what happens on a database where `USAGE` on `public` was revoked, once a superuser has run `CREATE EXTENSION pg_trgm;` there as advised above. The three warnings above do not appear. Have a superuser grant it (`GRANT USAGE ON SCHEMA public TO aveloxis;`, with the schema the error names and your role name) and run `aveloxis migrate` again. Until then every `aveloxis migrate` fails at this step. A migrate that fails does not record the database as migrated, so after an upgrade `aveloxis serve` refuses to start.
+
+`aveloxis data-verify` reports the index as well (since 0.30.4). Its check `repository search index` is a WARN when the index is missing or INVALID. A missing index does not fail the run: the index serves the search and nothing else. An INVALID one also fails the `invalid indexes` check, as any INVALID index does; the next migrate drops it and builds it again.
 
 ---
 
@@ -80,7 +103,7 @@ If the index is missing, check `~/.aveloxis/aveloxis.log` for `failed to create 
 
 **Solution (v0.18.30):** `/api/queue` now mirrors the dashboard's pagination contract. Accepts `?page=N&page_size=M&q=search` with the same `parsePageParams` helper used by `handleDashboard`. Default page size is 100, capped at 500. Response envelope is now:
 
-```json
+```jsonc
 {
   "total": 100000,
   "page": 1,
@@ -146,14 +169,35 @@ often the same URL several times in a row. Collection steps fail with
 **Cause (fixed in v0.29.55):** the key pool kept one tracked window per key
 and ignored a refusal whose reset was earlier than that window, so it kept
 leasing the refused key. Since v0.29.55 a refusal benches the key for every
-collector until the refusal's reset, and the collector immediately takes
+collector until its reset second has passed (since 0.30.4; until the reset
+itself before), and the collector immediately takes
 another key (see [Key pool contract](../architecture/platform-layer.md#key-pool-contract)).
 On the REST client, a refusal the pool benched for the request's own budget
 (`core`, or `search` on a `/search/` request) logs `rotating_to_another_key=true`,
 and the same key should not repeat for the same URL. A refusal on any other
 resource, or on a budget that does not match the request, logs
-`rotating_to_another_key=false` with a `wait` until its reset. GraphQL refusals log
+`rotating_to_another_key=false` with a `wait` until its reset second has passed. GraphQL refusals log
 `graphql rate limit exhausted` (no such field) and rotate the same way.
+
+**What the pool believed (since 0.30.4):** each `rate limit exhausted` line
+ends with `tracked_remaining` and `tracked_reset`, the balance and the reset
+(epoch seconds, like `reset`; the three GraphQL lines write their `reset` as a time) the pool held for that key and that `resource`
+just before the refusal, and `tracked_reset_delta_seconds`, the line's
+`reset` minus `tracked_reset`. A negative difference next to a high
+`tracked_remaining` is a key refused on one window while the pool tracked a
+later one and counted the key as nearly full. `0` means the pool was
+tracking the window that refused. `-1` after an earlier refusal of the same
+window means the same: a refused key is held until one second after the
+reset its refusal named, and that later second is what the pool then holds
+as the window's end. What is not known is left out, never
+written as 0: a `search` refusal, or one on a resource the pool keeps no
+balance for, carries none of the three; a key with no tracked window carries
+`tracked_remaining` alone; a refusal that names no reset carries no
+difference. `graphql rate limit exhausted` and `graphql in-body rate limit`
+carry the same three fields for the budget GraphQL requests are leased from
+(`graphql` on GitHub, where `tracked_remaining` already has one point taken
+off for the refused request; the one budget on GitLab). There they are left
+out for a refusal that does not name that budget.
 
 **Checking key budgets:** read the response headers, not `GET /rate_limit`.
 GitHub recommends the headers. On 2026-09-17, for the same token,
@@ -178,8 +222,17 @@ These only report; nothing acts on them.
   each bucket (`core`, `graphql`), how many responses reported a rate-limit
   reset `earlier` than, `equal` to or `later` than the window the pool was
   tracking, or had no tracked window (`untracked`), plus the endpoints that
-  disagreed. It is the data needed before the pool's window model
-  changes.
+  disagreed. A response counted as `earlier` did not update the tracked
+  balance. Since 0.30.4, `earlier` and `later` are each split by how far the
+  reset was from the tracked one: `earlier_near` and `later_near` count the
+  resets within `near_within` (2 seconds) of it, `earlier_far` and
+  `later_far` the ones further away. A reset within two seconds of the
+  tracked one is counted as the same window read twice (the header is a
+  whole second); one further away is another window. Near or far, an
+  `earlier` response did not update the tracked balance. `earlier` and
+  `later` are still the totals, and each entry of `disagreeing_endpoints`
+  lists its `earlier_far` and `later_far` after them. It is the data needed
+  before the pool's window model changes.
 - **`transaction-ID status`** (INFO, hourly): `frozen_xid_age` (the age
   of the database's `datfrozenxid`), `autovacuum_freeze_max_age`,
   `pct_of_freeze_max_age` and the current transaction ID. A percentage climbing toward
@@ -198,7 +251,12 @@ These only report; nothing acts on them.
   appears only when a new maximum is set: a handful per source in practice,
   one per request only if a source's sizes keep rising.
 - **Scorecard's attempt line** carries `lent_tokens`: the `token_hash` of
-  each key lent to that run.
+  each key lent to that run. Since 0.30.4 it also carries `rate_limit_waits`:
+  how many lines scorecard itself wrote announcing a wait on a GitHub rate
+  limit during that attempt (`Rate limit exceeded. Waiting ... to retry...`
+  or `Retry-After header set. Waiting ... to retry...`). `timed_out=true`
+  with `rate_limit_waits` above 0 is an attempt that slept out a limit on a
+  lent key. See [Rate-limit waits inside scorecard](collection-pipeline.md#rate-limit-waits-inside-scorecard).
 - **Keys are named by `token_hash`** (0.29.70; it replaces `token_prefix`,
   which showed the first 8 characters of the token): the token's public
   type (`ghp_`, `github_pat_`, `glpat-`, …), `#`, and the first 8 hex
@@ -750,7 +808,8 @@ step this database still needs and the migrate to run; with none, it is only:
 
 ```bash
 aveloxis stop all
-aveloxis migrate --skip-views     # moves the schema stamp
+# moves the schema stamp
+aveloxis migrate --skip-views
 aveloxis start all
 ```
 
@@ -816,18 +875,20 @@ The host's system `libmagic` database is corrupt or incompatible. On Linux that'
 ```bash
 # 1. Make scancode use its bundled libmagic instead of the broken system one.
 #    This is the primary, OS-independent fix:
-aveloxis upgrade-tools           # injects typecode-libmagic into the scancode venv
+# injects typecode-libmagic into the scancode venv
+aveloxis upgrade-tools
 
-# (Fallback — repair the OS library/package, depending on platform.)
+# Fallback — repair the OS library/package, depending on platform.
 #   Linux:  sudo apt-get install --reinstall libmagic-mgc libmagic1 file
 #   macOS:  brew reinstall libmagic
 
-# 2. Reclaim disk from the warning-spam stderr files. (v0.25.28+ caps each new
-#    file at ~1.25 MB head+tail, but pre-fix files can be many GB each.)
-rm /mnt/spinner/scancode/repo_*_stderr.log   # adjust path to your scancode_clone_dir
+# 2. Reclaim disk from the warning-spam stderr files. v0.25.28+ caps each new
+#    file at about 1.25 MB head+tail, but pre-fix files can be many GB each.
+# adjust path to your scancode_clone_dir
+rm /mnt/spinner/scancode/repo_*_stderr.log
 
 # 3. Restart serve. The startup preflight should now log "scancode preflight: healthy"
-#    and aveloxis_status.status flip to 'ok'.
+#    and aveloxis_status.status flip to ok.
 aveloxis stop all && aveloxis start all
 ```
 
@@ -865,9 +926,9 @@ sudo journalctl -u postgresql@17-main --since "yesterday" | grep -iE "stop|start
 # Scheduled jobs that could be doing it:
 systemctl list-timers --all | grep -iE "apt|postgres|backup"
 sudo crontab -l; ls -la /etc/cron.d /etc/cron.daily
-# Ubuntu auto-updates + needrestart (a common culprit — needrestart restarts
+# Ubuntu auto-updates + needrestart, a common culprit — needrestart restarts
 # services whose shared libs, e.g. openssl/libc, were patched, WITHOUT changing
-# the version of postgres itself):
+# the version of postgres itself:
 cat /var/log/unattended-upgrades/unattended-upgrades.log
 grep -i restart /etc/needrestart/needrestart.conf
 ```
@@ -879,15 +940,15 @@ Typical culprits on Ubuntu 24.04: `unattended-upgrades` + `needrestart` restarti
 Pick whichever matches your trigger:
 
 ```bash
-# A. Stop needrestart from auto-restarting services (most common cause).
+# A. Stop needrestart from auto-restarting services, most common cause.
 #    List-only mode: needrestart reports what *would* restart but never does it,
 #    so a library update no longer bounces postgresql under a live fleet.
 sudo sed -i "s/^#\?\$nrconf{restart}.*/\$nrconf{restart} = 'l';/" /etc/needrestart/needrestart.conf
 #    Or, to keep auto-restart for everything EXCEPT postgresql, add the
 #    blacklist entry shown after this block to the same file instead.
 
-# B. Or move the unattended-upgrade window to a true idle time (default ~06:00 UTC,
-#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet):
+# B. Or move the unattended-upgrade window to a true idle time, default about 06:00 UTC,
+#    and 09:00 below stands for whatever is genuinely low-traffic for your fleet:
 sudo systemctl edit apt-daily-upgrade.timer
 #    [Timer]
 #    OnCalendar=
@@ -895,11 +956,14 @@ sudo systemctl edit apt-daily-upgrade.timer
 #    RandomizedDelaySec=30m
 
 # C. Or, if you do not want unattended security upgrades restarting anything at all:
-sudo dpkg-reconfigure -plow unattended-upgrades   # disable, and patch on your own schedule
+# disable, and patch on your own schedule
+sudo dpkg-reconfigure -plow unattended-upgrades
 
 # Verify nothing restarts postgresql automatically afterward:
-sudo needrestart -r l        # 'l' = list only; should NOT show postgresql being restarted
-systemctl list-timers --all  # confirm the apt-daily-upgrade window moved
+# -r l lists only, and the list should NOT show postgresql being restarted
+sudo needrestart -r l
+# confirm the apt-daily-upgrade window moved
+systemctl list-timers --all
 ```
 
 The blacklist entry for option A, a line of Perl in `/etc/needrestart/needrestart.conf` (not a shell command):
@@ -1703,7 +1767,7 @@ Faster (e.g. `15`) catches up enrichment sooner; slower (e.g. `60`) leaves more 
 
 ```bash
 grep "enriching thin contributor profiles" ~/.aveloxis/aveloxis.log | head -5
-# v0.18.29: should appear at most twice per hour (default 30-min interval),
+# v0.18.29: should appear at most twice per hour, default 30-min interval,
 # not 120 times within a few seconds after a restart.
 ```
 
@@ -1766,18 +1830,24 @@ msg="case-variant duplicate repos present; skipping unique index uq_repos_repo_g
 **Fix sequence (v0.25.32+):**
 
 ```bash
-aveloxis deploy-checklist --pending # first: the deploy steps not done yet, if any
-                                    # (the migrate creates the LOWER(repo_git)
-                                    # lookup index and WARNs + skips the unique
-                                    # index while dups remain. With no checklist:
-                                    # stop all, migrate --skip-views, start all)
-aveloxis stop serve                 # optional — dedup-repos skips mid-flight
-                                    # pairs, but a quiet window drains all in one run
-aveloxis dedup-repos --dry-run      # review the plan
-aveloxis dedup-repos --limit 50     # canary, then:
-aveloxis dedup-repos                # full run — repeat until "0 pairs"
-aveloxis migrate --skip-views       # after the deploy steps: builds uq_repos_repo_git_ci
-aveloxis refresh-views              # matviews stop double-counting immediately
+# first: the deploy steps not done yet, if any.
+# The migrate creates the lower-case repo_git lookup index, and WARNs
+# and skips the unique index while duplicates remain. With no checklist:
+# stop all, migrate --skip-views, start all
+aveloxis deploy-checklist --pending
+# optional — dedup-repos skips mid-flight pairs,
+# but a quiet window drains all in one run
+aveloxis stop serve
+# review the plan
+aveloxis dedup-repos --dry-run
+# canary, then:
+aveloxis dedup-repos --limit 50
+# full run — repeat until it reports 0 pairs
+aveloxis dedup-repos
+# after the deploy steps: builds uq_repos_repo_git_ci
+aveloxis migrate --skip-views
+# matviews stop double-counting immediately
+aveloxis refresh-views
 aveloxis start all
 ```
 
@@ -1813,6 +1883,11 @@ the query that finds them).
 >
 > This runbook remains for **pre-v0.27.25 binaries** and for termination
 > paths no signal handler can help with (SIGKILL, OOM-kill, power loss).
+>
+> From 0.30.4 `aveloxis migrate` handles its first Ctrl-C or SIGTERM the same
+> way: it cancels its statement on the server and exits. A migrate can still
+> leave an orphan when the process is killed (a second Ctrl-C, SIGKILL) or
+> when the cancel cannot reach the server.
 >
 > **Is it safe to terminate the backfill UPDATE specifically?** Yes —
 > transactionally. It is a single atomic statement: `pg_terminate_backend`
@@ -2148,10 +2223,69 @@ SELECT c.repo_id, c.last_attempt_result, c.last_attempt_at, c.lockfiles_unread_r
 - *The log says "the lockfile snapshot has more rows than are kept for one repository".* Since 0.29.216 a repository's lockfiles may store at most 4,000,000 rows in all (lockfiles, packages, edges, the Go module closure): four times the largest repository of the fleets the number was sized on. A reading over it is refused whole. The repository keeps its previous lockfile rows and `lockfiles_failed`, the reason recorded is `lockfile_rows_over_limit` (since 0.29.306; `lockfiles_too_large` before), and the caution stays on the page, dated as for any other reason: by the last reading that completed (or, when none is recorded, by when the stored rows were written); after a `lockfiles_too_large` reading some stored rows are newer than that date. Lockfiles too large for memory that the refused reading may also have skipped are not listed anywhere. There is no setting for this limit. Please report the repository's URL: the limit is provisional.
 - *A manifest too large for the memory left.* That file alone is not read; the log names it, and it shows as one manifest that could not be read. The rest of the repository is read.
 - *After an upgrade: is the reader working?* At start `serve` logs `manifest reader ok` with the program, its version and build, and the limits. That line is logged at INFO, so with `"log_level": "warn"` or `"error"` it is not written: at those levels the check is that the log does NOT have `manifest reader self-test FAILED`, which is logged at ERROR and says why and what to do. At `info` or `debug`, a log with neither line means the start did not reach the test. The `ok` line says the reader started and answered at this version; it is not proof that the file on disk was replaced by the upgrade (`aveloxis version` is). The self-test has 30 seconds; a reader that does not answer in that time fails it with "the reader did not answer about an empty directory within 30s", and `serve` goes on.
-- *Processor time.* The largest honest builds measured use about a second of the 180, and the largest lockfiles tested about 34 seconds. A repository that reaches the limit has files built to be slow to read, or a shape the readers handle badly: please report it with the repository's URL. Raising `collection.manifest_read_cpu_seconds` is safe (the limit is per analysis) but is rarely the answer.
+- *Processor time.* The largest honest builds measured use about two seconds of the 180 on an Apple M-series machine (a Gradle build of 3,000 projects; a Maven reactor of 2,000 modules uses under one second) and about twice that on a slower machine (3.6 seconds on a hosted CI runner), and the largest lockfiles tested about 34 seconds. A repository that reaches the limit has files built to be slow to read, or a shape the readers handle badly: please report it with the repository's URL. Raising `collection.manifest_read_cpu_seconds` is safe (the limit is per analysis) but is rarely the answer.
 - *`manifest_read_failed`.* The child could not be started, crashed, or sent something the analysis refused. The log line carries the detail. On a system other than Linux, the commonest cause is an `aveloxis` file replaced on disk while `serve` was running: the child is started from the file on disk and refuses a request from another version. The log then says once, at ERROR: "the manifest reader is another version of aveloxis — no repository's manifests or lockfiles are read until serve is restarted". Restart `serve`. The same refusal follows a change of the file's time alone (a `touch`, or a copy of the same build over itself): on these systems the reader takes the file's length and time as its build, so restart `serve` after it. On Linux the child is started from the running program itself, and neither replacing the file nor a `touch` has any effect until the restart.
 
 The reading is tried again at the repository's next collection. A repository that is stopped every time holds one worker for at most the clock allowance (one minute plus four times the processor limit: 13 minutes at the default, plus the time spent answering its requests for remote poms) once per collection.
+
+## `scorecard phase complete` with `skip_reason=backoff` (0.30.4)
+
+*What you see.* The INFO line `scorecard phase complete` of a repository carries `skip_reason=backoff`, with `ok=false`, `mode=none`, `failed_attempts` and `next_attempt_at`. No WARN is written at that cycle.
+
+*What it means.* The repository's last scorecard runs each ended at the time limit (`collection.scorecard_timeout_minutes`) with nothing stored, and the wait before the next attempt has not passed. Nothing is wrong with the job: the collection job skipped only its scorecard phase and ran everything else. Each counted run wrote one WARN when it ended, `scorecard ran into its time limit and stored nothing — counted; the collection job waits before it runs scorecard for this repository again`.
+
+*What happens next.* The first collection cycle that reaches the phase at or after `next_attempt_at` runs scorecard again, and a stored result puts the count back to 0. No repository is given up on. The rules, the query that lists the counted repositories and the way to have one tried at its next cycle are under [When scorecard keeps running into its time limit](collection-pipeline.md#when-scorecard-keeps-running-into-its-time-limit).
+
+*One cause that was traced.* Scorecard 5.6.0 was run in local mode on one small Maven repository whose runs always ended at the limit. Run one at a time, every check ended within a second except `Vulnerabilities`, which did not end in the 25 seconds it was given; the whole run did not end in 150 seconds. The repository's `pom.xml` declared two package repositories (`<repositories>`) on a host that accepted no connection and did not refuse one either. With those two entries taken out of a copy of the `pom.xml`, the check ended in five seconds. So that check can wait, with no limit of its own, on a package repository the pom declares. Aveloxis cannot shorten that wait: the growing wait between attempts is what bounds its cost. Other causes are possible, and this one was traced on one repository only.
+
+## `max_consecutive_failures` grows on the `activity history cycle complete` line (0.30.4)
+
+A `max_consecutive_failures` that grows by one a day means that the same contributor's history fails every time the sweep tries it (a contributor whose fetch fails is tried again after 24 hours). Nothing is set aside automatically, and the sweep's claims are unchanged. [Contributors whose history keeps failing](monitoring.md#contributors-whose-history-keeps-failing-0304) has the query that lists them, and the WARN for each failure carries its error.
+
+## Libyear: "not on the configured registries" and "built by the repository's own Maven build" (0.30.4)
+
+Since 0.30.4 the WARN `libyear resolution failures for ecosystem` no longer counts a registry's "not found". It counts every other error: a 403, a 429, a server error, a timeout, an answer that is not one (a 200 that names no version of the package, such as an error body or a changed shape; a Maven repository's 200 that is not a metadata document, such as a sign-in page; a NuGet page that the package's own index lists and that is answered "not found"), a coordinate that cannot be asked about, a lookup that ended with no row and no error or that waited for a lookup that panicked, and, for Maven, every configured repository being distrusted (a distrusted repository among others is skipped, and the rest are asked). Investigate those; one ecosystem failing on every repository is an outage, not missing packages. When the replace of the inventory fails (`failed to replace the dependency inventory — the previous inventory is kept`), this WARN and the INFO lines below are still logged for that analysis: they count its lookups, not what was stored.
+
+Two INFO lines carry the "not found" answers (a SwiftPM package, read through GitHub's API, keeps its not-found answers on the WARN):
+
+- `libyear: dependencies not on the configured registries (every registry asked answered not found)`: every registry asked answered 404 or 410 (or, from a Maven repository, a metadata document that lists no versions; or, from npm, its document for a package whose every version was unpublished). Typical causes are private packages, typing mistakes, test fixtures, a proprietary driver, a package removed from its registry, or an artifact published only to a repository the build declares (Aveloxis never asks such a repository about a dependency's versions). The rows are kept with the status `not_on_registry`. Nothing to do, unless you trust that repository: then add it to `collection.maven_repositories`. `sample_error` is the answer about one of the dependencies; for Maven with several repositories configured it names each repository asked, with the address asked there and its answer. If this line names nearly every dependency of one ecosystem on every repository, check that registry's address in the configuration. The WARN below is raised too for a repository in which no dependency of that ecosystem was found and one of them had a registry's answer stored.
+- `libyear: dependencies built by the repository's own Maven build that the configured registries do not have`: a Maven dependency on a module of the same build, asked for as its plain jar (a module packaged as a jar) or as its pom (any module; a BOM import included, which is a row only where the Maven tree is not read whole), at the version that build gives it, that every registry asked answered it does not have. Maven takes such a dependency from the build itself, so a registry not having it is expected. It was looked up as any other dependency; the row is kept with the status `built_in_repository` (it was `not_on_registry` before 0.30.4), its purl unchanged, and no libyear. A module that a registry has keeps the registry's answer.
+
+### "dependencies a registry answered for before are answered not found now"
+
+*What you see.* One WARN per repository and ecosystem:
+
+`libyear: dependencies a registry answered for before are answered not found now, and no dependency of this ecosystem was found (check the registry, and for Maven collection.maven_repositories, before the dependencies; the rows are stored as not on the registry and are looked up again when the cached answers expire)`
+
+with `manager`, `not_found_deps` (the dependencies of the ecosystem answered "not found" in this analysis: the INFO line's count), `answered_before` (how many of them are of a name a registry had answered for at the previous analysis), `sample_dep` (the first such name) and `sample_error` (the answer about it; for Maven with several repositories, each repository asked with its address and answer). Both counts take a dependency once per manifest that declares it, so `answered_before` equal to `not_found_deps` means all of them.
+
+*What it means.* In this analysis no lookup of that ecosystem found a package, and at least one dependency that a registry had answered for at the previous analysis was answered "not found". Private packages alone do not cause it: no registry ever answered for them.
+
+*What to check.* Start with the registry, not the dependencies. Many repositories at once: the registry answers "not found" for what it had. Check its address. For Maven, look for an entry of `collection.maven_repositories` that is wrong or was removed, or a host that was distrusted (the INFO line `maven repositories in use (a configured one is distrusted)`), and ask each address in `sample_error` for `sample_dep`. A registry that is down looks different: its timeouts and server errors are on `libyear resolution failures for ecosystem`. One repository alone: `sample_dep` may have been removed from the registry and be the only dependency of that ecosystem there.
+
+*What happens to the data.* The rows are stored as `not_on_registry` with no libyear. "Not found" answers are reused for a day; after that each analysis asks again, and a row gets its answer back at the first analysis after the registry answers for it. No command has to be run for that.
+
+*Its limits.*
+
+- With several Maven repositories (the default list has two), it is raised only where no Maven dependency of the repository was found on any of them. One repository of several that stops answering raises nothing in a repository that still finds another artifact elsewhere; read the INFO line there.
+- It is raised once, by a repository's first analysis after the answers change. Later analyses are silent whether or not the registry recovered, because the stored inventory then holds no registry answer to compare with. On a fleet the lines arrive over one recollection interval, one per repository, and then stop. Their absence later says nothing. To see recovery, watch the INFO line's `deps` fall, or count rows by status (the query is for Maven; name another ecosystem in `package_manager` for its rows):
+
+  ```sql
+  SELECT libyear_status, count(*)
+  FROM aveloxis_data.repo_deps_libyear
+  WHERE package_manager = 'maven'
+  GROUP BY 1
+  ORDER BY 1;
+  ```
+
+- At a repository's first analysis after an upgrade from 0.30.3 it can be raised once with no change at the registry: 0.30.3 stored a row from npm's answer for an unpublished package, and from 0.30.4 that answer is "not found". It needs a repository whose npm lookups find no package at all and that depends on an unpublished one.
+
+- Answers are reused for a day. While a dependency of the ecosystem is still answered from that cache, the repository is not warned about; the dependencies whose answers have expired are already stored `not_on_registry`. The warning comes at the first analysis in which nothing of the ecosystem is found.
+- It is not raised for a repository analysed for the first time, nor when every lookup of the ecosystem failed at the analysis before (that analysis stored no registry answer).
+- It is raised again at every analysis while a manifest that cannot be parsed keeps a row a registry had answered for and another manifest declares the same name.
+- When the replace of the inventory fails, the line is not written; the next analysis raises it.
+
+`libyear: the stored inventory could not be read, so this analysis's not-found answers were not compared with it` (WARN, with `managers` and `error`): the read for that comparison failed. Nothing was claimed about the registry, and the analysis went on to replace the inventory; a failure of that has its own ERROR. Seen once, it needs nothing, though that repository's warning above is then not raised. Seen often, look at the database.
 
 ## After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data
 

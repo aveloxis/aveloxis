@@ -111,10 +111,10 @@ Multiple `aveloxis serve` instances can share the same queue for horizontal scal
    refuses to start without the flag:
 
 ```bash
-# Instance 1 (on server A)
+# Instance 1, on server A
 aveloxis serve --workers 4 --monitor 127.0.0.1:5555
 
-# Instance 2 (on server B)
+# Instance 2, on server B
 aveloxis serve --workers 4 --monitor 127.0.0.1:5555 --allow-second-serve
 ```
 

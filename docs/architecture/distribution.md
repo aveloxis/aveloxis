@@ -90,22 +90,107 @@ Recognized manifest files (v0.25.0 adds Julia, R/CRAN/Bioconductor, conda):
 | `setup.py` | pypi | `setup(name=...)` arg (regex-based) |
 | `setup.cfg` | pypi | `[metadata] name` |
 | `pyproject.toml` | pypi | PEP 621 `[project].name` OR Poetry `[tool.poetry].name` |
-| `pom.xml` | maven | `<artifactId>` |
-| `build.gradle` / `.kts` | maven | best-effort; often absent |
+| `pom.xml` | maven | the project's own `groupId:artifactId` (see below) |
+| `go.mod` | go | the `module` path |
+| `build.gradle` / `.kts` | maven | not read: the declared name is empty |
 | `Gemfile` | rubygems | n/a — no name in Gemfile |
 | `*.gemspec` | rubygems | `Gem::Specification.new` block `name` |
 | `composer.json` | composer | `name` field |
-| `mix.exs` | hex | `app:` in `project/0` |
-| `Package.swift` | swiftpm | `name:` arg to Package() |
-| `pubspec.yaml` | pub | `name:` field |
-| `*.csproj`/`.fsproj`/`.vbproj` | nuget | `<PackageId>` |
-| `*.cabal` | hackage | `name:` field |
-| `conanfile.{py,txt}` | conan | best-effort |
-| `*.podspec` | cocoapods | `Pod::Spec.new` block `name` |
+| `mix.exs` | elixir | not read: the declared name is empty |
+| `Package.swift` | swift | not read: the declared name is empty |
+| `pubspec.yaml` | dart | not read: the declared name is empty |
+| `*.csproj`/`.fsproj`/`.vbproj` | nuget | not read: the declared name is empty |
+| `*.cabal` | haskell | not read: the declared name is empty |
+| `conanfile.{py,txt}` | cpp | not read: the declared name is empty |
+| `*.podspec` | swift | not read: the declared name is empty |
 | `Project.toml` / `JuliaProject.toml` | julia | top-level `name = "..."` (v0.25.0) |
 | `DESCRIPTION` | cran | `Package:` line (v0.25.0) |
 | `meta.yaml` | conda | `package.name` (v0.25.0) |
 | `recipe.yaml` | conda | `package.name` (v0.25.0) |
+
+#### A declared name that cannot be stored unchanged (0.30.4)
+
+A declared name that holds a zero byte, another control character or bytes
+that are not UTF-8 is not a package name. It is never repaired: the manifest
+row is kept and the name is left empty, so the repository's own-package list
+and the names left out of its scan gain no name that nobody declared. A
+registry row whose ecosystem or package name is such a value is not stored. A
+manifest path is stored with those characters removed. The scan logs one WARN,
+`distribution: values that cannot be stored unchanged were withheld`, with
+`declared_names_withheld`, `registry_rows_withheld`, `paths_cleaned` and
+`sample_manifest`. Before 0.30.4 PostgreSQL refused the whole completion for a
+zero byte and the repository's scan failed every time; a name with bytes that
+are not UTF-8 was stored with the replacement character, and one with another
+control character as it was.
+
+#### The declared name of a `pom.xml` (0.30.4)
+
+The name is the `groupId:artifactId` of the project the pom describes, as Maven names it:
+
+- The group is the project's own `<groupId>`. A project that writes none has its parent's, `<parent><groupId>`. That is how a module of a multi-module build gets its group.
+- The artifact is the project's own `<artifactId>`. It is never inherited.
+
+Only the elements written directly under `<project>` are read. A `groupId` or an `artifactId` of a dependency, a managed dependency, a plugin, a profile, an exclusion or a relocation belongs to another package, and the parent's `artifactId` is the parent's.
+
+**Which poms are read.** Only poms at the repository's root or one directory below it are read (at most 50 directories). A module deeper in the tree has no manifest row and no declared name.
+
+A pom in UTF-16 is read when the file starts with a byte-order mark.
+
+**When the name is empty.** The manifest row is kept and the name is left empty in the cases below. The word in brackets is the reason the scan logs.
+
+- The pom has no `artifactId`, or it has no group of its own and no parent's group. A `<groupId>` written empty is not inherited. (`no_coordinates`)
+- The group or the artifact is written with a property (`${project.groupId}`, `${revision}`). Maven works such a value out from the whole build. The worker reads one file at a time, so it does not. (`property`)
+- The two parts are not a Maven package name by the rules the dependency inventory uses: a template placeholder such as `@project.groupId@`, a space, a slash, a colon, a letter that is not ASCII, or an element inside the value. Maven refuses each of them. (`not_a_package_name`)
+- The root element is not `<project>`. A namespace prefix on the root makes it another name. (`not_a_project_pom`)
+- The file is not one well-formed XML document (`not_well_formed`):
+  - text stands before the root element;
+  - a tag, a comment, an instruction or a CDATA section does not end;
+  - an instruction has no name, as in `<?>`;
+  - an end tag does not close the element that is open, or the root never closes, as in a file cut short;
+  - something other than white space, comments and instructions follows the root: a second root element, words or a CDATA section.
+- An element the name is read from is written twice: a second `groupId` or `artifactId` of the project, a second `<parent>`, or a second `groupId` inside `<parent>`. Maven refuses such a pom, and which of the two is meant would be a guess. (`element_written_twice`)
+- The file is in an encoding the reader cannot decide: UTF-16 without a byte-order mark, or UTF-32. (`not_decodable`)
+- GitHub gave no content for the file: the file is larger than 1 MB, the file is empty, or the request for its content was answered 404 or 403, or was rejected. (`no_content`)
+
+`aveloxis distribution-stats` shows an empty name as `(unparsed)`.
+
+**The log line.** A scan that leaves a `pom.xml` without a name logs one line at INFO. It gives the number of `pom.xml` files, the number left without a name, and a count for each reason that occurred:
+
+```text
+level=INFO msg="distribution: pom.xml files left without a declared name" repo_id=7 owner=x repo=y poms=8 unnamed=6 not_well_formed=1 not_a_project_pom=1 element_written_twice=1 property=1 no_content=2
+```
+
+A scan that names every pom logs no such line. A scan that fails logs none either, because it stores nothing. The reason is not stored in any column.
+
+**Known differences from Maven.** Maven 3.10.3 was asked about each of these.
+
+Maven names the project, and the name is left empty here:
+
+- A part of the name starts with a dot or a dash, or the name is longer than the dependency inventory accepts (`not_a_package_name`).
+- A part is written with a property that the pom itself sets, or as `${project.parent.groupId}` (`property`).
+- The document type has an internal subset that holds a `>`, as in `<!DOCTYPE project [ <!ENTITY e "x"> ]>`. The reader takes a document type to end at its first `>` and does not read a subset (`not_well_formed`).
+- A UTF-8 file starts with two byte-order marks (`not_well_formed`).
+- The file is UTF-16 without a byte-order mark (`not_decodable`).
+
+Maven refuses the pom, and a name is still given here. It is made only of what the project's own elements say:
+
+- The pom has an element Maven does not know, such as `<GroupId>`.
+- The pom declares XML 1.1, or has empty lines before the XML declaration.
+- Another element holds an entity Maven does not define.
+- A comment holds two dashes. It is passed over to its own end.
+- An element the name is not read from is written twice, such as `<version>`.
+
+Until 0.30.4 the name was the first `groupId` and the first `artifactId` anywhere in the file outside `<parent>`. A module that writes no group was named with the group of its first dependency or plugin: `org.slf4j:service` for the module `service` of the parent `com.example:parent`, whose first dependency is `org.slf4j:slf4j-api`. A pom whose own `artifactId` comes after its plugins took the first plugin's. A group or an artifact written with a property was stored as the property's text.
+
+The stored names change when a repository is scanned again, because a scan replaces the repository's manifest rows (§5.3). The names stored before stay in `repo_distribution_manifest_history`, as every earlier snapshot does.
+
+A repository is scanned again when its last scan is older than `collection.distribution_tracking_interval_days` (180 by default). A scan that was left partial is repeated sooner (§5.4). Until its next scan a repository keeps the names it has. In three cases that takes longer, or does not happen:
+
+- While the worker is off (`collection.distribution_tracking_enabled`, off by default), no repository is scanned.
+- An archived repository is not scanned again (§10).
+- After ten failed scans in a row a repository waits another full interval before it is tried again (§6.4).
+
+The vulnerability scan takes the repository's own packages from these names. What the change means for findings is described under [The repository's own packages](vulnerability-and-sbom.md#the-repositorys-own-packages).
 
 ## 4. The headline analysis query
 
@@ -121,7 +206,15 @@ LEFT JOIN aveloxis_data.repo_distribution d
 WHERE d.distribution_id IS NULL;
 ```
 
-"Which repos declare packaging intent in a manifest but were never observed on a public registry?" Operator-side surfacing is `aveloxis distribution-stats --orphans`.
+The join compares two vocabularies: `manifest_type` is the word in the table
+above, and `ecosystem` is the registry's name as its source gave it. A
+manifest row matches only where the two words are the same. Where they
+differ, the manifest appears in this result whether or not its package is
+published. Examples, not a full list: `composer` against the registry's
+`packagist`, `swift` against `swiftpm`, `haskell` against `hackage`, and
+`cran` against `bioconductor` for a Bioconductor package.
+
+"Which repos declare packaging intent in a manifest but were never observed on a public registry?" Operator-side surfacing is `aveloxis distribution-stats --orphans`. It compares the two words in the same way as the query above, so a manifest whose type is not the registry's word for its ecosystem (`composer`, `swift` and `haskell` among them) is listed as an orphan even when its package is published.
 
 Use cases for this query:
 
@@ -231,7 +324,7 @@ The partial-reclaim branch applies only below the strike limit (v0.29.68). The t
 3. **Scanner runs**: the CompositeScanner consults all five sources sequentially. Per-source errors are tracked (v0.25.0 per-source-class accounting); the scanner returns a partial result if any sources succeeded, with one exception (v0.29.55): a GitHub source that failed **without an answer** fails the whole scan.
 4. **Mark complete or record failure**:
    - A GitHub source (release assets, packages, the manifest listing including its first-level directories, or a manifest's content) failed without an answer → the scan fails, and `RecordDistributionFailure` records it as below. Nothing is rotated or replaced. "Without an answer" means anything other than an answer about the repository (404, 410, 409 for an empty repository (v0.29.68), a 403 that is not a rate limit, 204, the pagination cap, a rejected request for one manifest's content): for example retries exhausted, a body that did not decode, an empty key pool, a truncated root tree, an unsolicited 304 (the readers never solicit one, so it says nothing about the repository; v0.29.68), or ANY answer to the tree read after a capped listing (§3.5). A rejected request (400/422) on a WHOLE source — the root listing, the releases or the packages — is a non-answer since v0.29.68: it is the forge's answer about the request, not about the repository's distributions, and as an answer it emptied those GitHub-sourced rows and stamped the scan complete. A rejected listing of ONE first-level directory stays an answer for that directory (it is skipped and the scan completes without it) — the same boundary as the Contents API's 1,000-entry cap above: a first-level directory loses at most its own manifests. Before v0.29.55 these errors were swallowed, so the stored manifest snapshot was replaced by whatever part was seen and the scan stamped complete for the 180-day cadence. Marking such a scan incomplete was rejected, because an incomplete row re-claims immediately with no backoff.
-   - All sources succeeded OR at least one returned clean data → `MarkDistributionComplete` rotates rows to history, inserts the fresh observations, stamps `scan_complete = TRUE` (or `FALSE` if any source was incomplete), commits.
+   - All sources succeeded OR at least one returned clean data → `MarkDistributionComplete` rotates rows to history, inserts the fresh observations, stamps `scan_complete = TRUE` (or `FALSE` if any source was incomplete), commits. If the completion write fails, what it had begun is undone and the scan is recorded as failed on the same claim (0.30.4); if that record cannot be written either, the claim is rolled back with nothing recorded. Before 0.30.4 a failed completion write rolled the claim back with nothing recorded, and the repository took every start of the worker for as long as the write kept failing.
    - Every enabled source errored AND zero data collected → `RecordDistributionFailure` increments the failure counter, stamps `last_failed_at = NOW()`, commits. On the 10th consecutive failure, also stamps `last_run = NOW()` so the cadence gate sidelines the row. Retries back off quadratically in the failure count.
 
 ### 6.3 Per-call vs source-level circuit breakers (v0.25.0)
@@ -249,7 +342,7 @@ Per-call short-circuit alone wasn't enough. Under v0.24.x semantics, an outage w
 
 ### 6.4 Failure backoff (v0.21.4 pattern)
 
-`RecordDistributionFailure` uses the same quadratic backoff as the scancode worker:
+`RecordDistributionFailure` uses the same quadratic backoff as the scancode worker. A scan that panics is recorded as a failed scan through the same call (0.30.4), and so is a scan whose completion write returns an error. A panic while the outcome is written releases the claim with nothing recorded:
 
 ```
 backoff_window = 120s × max(failed_attempts, 1)²

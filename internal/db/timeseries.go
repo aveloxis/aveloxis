@@ -179,12 +179,15 @@ func normalizeLicense(license string) string {
 // outside the universe for the same reason: nothing was asked about its
 // license, so "Unknown" would be a claim about a question never put. Before
 // that release such a dependency had no row at all, so the bucket does not
-// grow. A row with no status recorded, and a Go row that has its license
+// grow. 0.30.4: built_in_repository is what not_on_registry is for a module
+// of the repository's own Maven build (every registry asked answered "not
+// found"; until 0.30.4 such a row was not_on_registry), and is left out the
+// same way. A row with no status recorded, and a Go row that has its license
 // from the forge, stay in.
 const licenseRowUniverseSQL = `
 		  AND ($2 = FALSE OR COALESCE(type, '') NOT IN ('dev','test','build','optional','peer'))
 		  AND package_manager <> 'githubactions'
-		  AND NOT (COALESCE(libyear_status, '') IN ('not_on_registry', 'cannot_be_asked', 'lookup_failed')
+		  AND NOT (COALESCE(libyear_status, '') IN ('not_on_registry', 'cannot_be_asked', 'lookup_failed', 'built_in_repository')
 		           AND TRIM(COALESCE(license, '')) = '')`
 
 // licenseLeftOutSQL selects the rows the licence universe leaves out because
@@ -195,7 +198,7 @@ const licenseRowUniverseSQL = `
 const licenseLeftOutSQL = `
 		  AND ($2 = FALSE OR COALESCE(type, '') NOT IN ('dev','test','build','optional','peer'))
 		  AND package_manager <> 'githubactions'
-		  AND (COALESCE(libyear_status, '') IN ('not_on_registry', 'cannot_be_asked', 'lookup_failed')
+		  AND (COALESCE(libyear_status, '') IN ('not_on_registry', 'cannot_be_asked', 'lookup_failed', 'built_in_repository')
 		       AND TRIM(COALESCE(license, '')) = '')`
 
 // CountRepoLicenseRowsLeftOut is how many of a repository's dependencies

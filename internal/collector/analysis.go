@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -88,6 +89,19 @@ type AnalysisCollector struct {
 	// nil when no GitHub keys are loaded: those lookups then fail and are
 	// counted in the libyear WARNs, never sent anonymously.
 	GitHubAPI githubAPIGetter
+
+	// libyearStored, when set, is asked instead of the store for the names a
+	// registry answered for in the stored inventory
+	// (registriesThatStoppedAnswering).
+	libyearStored libyearStoredAnswers
+}
+
+// libyearStoredAnswers reads, from a repository's stored dependency
+// inventory, the names a registry answered for with a package, per package
+// manager. The store the analysis writes to has it
+// (db.RepoLibyearNamesARegistryAnswered).
+type libyearStoredAnswers interface {
+	RepoLibyearNamesARegistryAnswered(ctx context.Context, repoID int64, managers []string) (map[string][]string, error)
 }
 
 // NewAnalysisCollector creates an analysis collector.
@@ -463,6 +477,20 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 	// shared across the process for registryCacheTTL (resolveLibyearCached).
 	resolveFailures := map[string]int{}
 	resolveSample := map[string]error{}
+	// 0.30.4 (summary/43 §20 item 6): a dependency every registry asked
+	// answered "not found" for is an answer, not a failure. It is counted
+	// here and logged at INFO; resolveFailures, and the WARN, hold every
+	// other error.
+	notOnRegistries := map[string]int{}
+	notOnRegistriesSample := map[string]error{}
+	// 0.30.4: a module of the repository's own Maven build that every
+	// registry asked answered "not found" for (built_in_repository), counted
+	// apart from notOnRegistries.
+	builtInRepository := 0
+	builtInRepositorySample := ""
+	// What the registries said this analysis, per package manager, for the
+	// comparison with the stored inventory (registriesThatStoppedAnswering).
+	cycle := newLibyearCycleAnswers()
 	licenseFailures := 0
 	nonRegistry := 0
 	var licenseSample error
@@ -573,6 +601,11 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 			}
 		} else {
 			lb, err = resolveLibyearCached(ctx, libyearRowCache, dep, resolve)
+			if err == nil && lb != nil {
+				// A registry answered with the package, whatever its dates
+				// say: such a row is stored as a registry's answer.
+				cycle.answeredWithPackage(dep.Manager)
+			}
 		}
 		if errors.Is(err, context.Canceled) {
 			return err
@@ -584,7 +617,13 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 			// the registry only annotates; dropping the row made a registry
 			// outage, a typo or a private package invisible to the
 			// vulnerability scan and to the SBOM.
-			kept, hasPurl := unansweredLibyearRow(dep, err)
+			//
+			// The status is decided once (libyearStatus; there is no row
+			// here to read dates from). The row is stored with it, and the
+			// log lines below count by it, so a count and the stored
+			// statuses cannot disagree.
+			status := libyearStatus(dep, nil, err)
+			kept, hasPurl := unansweredLibyearRow(dep, status)
 			if kept != nil && errors.Is(err, errRepositoryDistrusted) && dep.VersionReason == "" {
 				// Its only repositories are distrusted. Said as that, and
 				// never as "not on a registry", which would be false.
@@ -596,14 +635,41 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 			// manager and surface an aggregate WARN below — a per-dep
 			// WARN would flood on big manifests, but silence is how
 			// this stayed invisible for the product's whole life.
-			if err != nil {
+			//
+			// 0.30.4: a registry's "not found" from every registry asked is
+			// an answer and is counted apart, for one INFO line; a 403, a
+			// 5xx, a timeout, a coordinate that cannot be asked and every
+			// other error keep the WARN. A module of the repository's own
+			// Maven build that the registries do not have is counted on its
+			// own INFO line (built_in_repository). Which line a dependency
+			// is counted on is libyearMissLineOf's answer for its status. A
+			// lookup that returned no row and no error said nothing: its
+			// row is stored lookup_failed, and it is counted as a failure
+			// like any other.
+			failure := err
+			if failure == nil {
+				failure = errLibyearNoRowNoError
+			}
+			switch libyearMissLineOf(status, err) {
+			case libyearMissBuiltInRepository:
+				builtInRepository++
+				if builtInRepositorySample == "" {
+					builtInRepositorySample = textclean.Sanitize(dep.Name)
+				}
+			case libyearMissNotOnRegistries:
+				notOnRegistries[dep.Manager]++
+				if notOnRegistriesSample[dep.Manager] == nil {
+					notOnRegistriesSample[dep.Manager] = err
+				}
+				cycle.answeredNotFound(dep.Manager, dep.Name, err)
+			default:
 				resolveFailures[dep.Manager]++
 				if resolveSample[dep.Manager] == nil {
-					resolveSample[dep.Manager] = err
+					resolveSample[dep.Manager] = failure
 				}
-				ac.logger.Debug("libyear resolution failed", "dep", dep.Name, "manager", dep.Manager,
-					"reason", libyearStatus(dep, lb, err), "error", err)
 			}
+			ac.logger.Debug("libyear resolution failed", "dep", dep.Name, "manager", dep.Manager,
+				"reason", status, "error", failure)
 			if !hasPurl || !storableLibyearRow(kept) {
 				// Unreachable: both were decided before the lookup. Kept as
 				// the same record a dependency with no purl gets, so the
@@ -655,44 +721,114 @@ func (ac *AnalysisCollector) scanLibyear(ctx context.Context, repoID int64, work
 		cov.DeclaredRepositories = append(cov.DeclaredRepositories, model.DeclaredRepository{
 			ManifestPath: d.ManifestPath, URL: d.URL, Host: hostOf(d.URL), Kind: d.Kind, NotFetched: d.NotFetched})
 	}
+	// Read BEFORE the replace: the stored inventory is still the previous
+	// analysis's, which is what this one's "not found" answers are compared
+	// with. Reported after the replace, and only when it succeeded.
+	stopped := ac.registriesThatStoppedAnswering(ctx, repoID, cycle)
+
+	// logLookups writes the lines that count this analysis's lookups. They
+	// say what was looked up and what the registries answered, and nothing
+	// about what was stored, so they are true whether or not the replace
+	// below succeeds, and are logged either way: a replace that failed used
+	// to take every one of them with it, the failures WARN included.
+	logLookups := func() {
+		if nameRejected > 0 {
+			ac.logger.Warn("libyear: declared names that are not package names were given no row and not looked up",
+				"repo_id", repoID, "deps", nameRejected, "sample_name_sanitized", nameRejectedSample)
+		}
+		if nonRegistry > 0 {
+			// Every manager whose reader marks such an entry (npm and cargo
+			// first; Dart, Elixir, Ruby, Go, Composer, R and NuGet since).
+			// Not Python: it drops a VCS/URL/path requirement while
+			// parsing (manifest.IsNonRegistryPyRequirement, applied in
+			// manifest.ParseRequirementsTxtVersions and manifest.ParsePyRequirement), because such
+			// a line names no PyPI package to look up, so it never reaches this
+			// counter. Its INVENTORY row survives when the entry point is one
+			// the inventory walk parses (requirements.txt lines other than
+			// pip's option lines, PEP 621 dependencies, install_requires), with
+			// the requirement line itself as the dependency name
+			// (docs/architecture/analysis.md).
+			ac.logger.Info("libyear: dependencies not from a registry were not looked up",
+				"repo_id", repoID, "deps", nonRegistry)
+		}
+		for _, manager := range managersInOrder(resolveFailures) {
+			ac.logger.Warn("libyear resolution failures for ecosystem",
+				"repo_id", repoID, "manager", manager, "failed_deps", resolveFailures[manager],
+				"sample_error", resolveSample[manager])
+		}
+		for _, manager := range managersInOrder(notOnRegistries) {
+			// An answer, not a failure. For Maven, "every registry asked" is
+			// the configured repositories less the distrusted ones, and the
+			// sample names each of them; a repository a build declares is
+			// recorded and never asked (v0.29.184), so an artifact published
+			// only there is counted here (add the repository to
+			// collection.maven_repositories to have it asked).
+			ac.logger.Info("libyear: dependencies not on the configured registries (every registry asked answered not found)",
+				"repo_id", repoID, "manager", manager, "deps", notOnRegistries[manager],
+				"sample_error", notOnRegistriesSample[manager])
+		}
+		if builtInRepository > 0 {
+			// Looked up as any other; Maven takes them from the reactor, so
+			// no registry having them is expected.
+			ac.logger.Info("libyear: dependencies built by the repository's own Maven build that the configured registries do not have",
+				"repo_id", repoID, "deps", builtInRepository, "sample_dep", builtInRepositorySample)
+		}
+	}
+
 	if err := ac.store.ReplaceRepoLibyear(ctx, repoID, rows, notes, cov); err != nil {
-		// A cancelled context is a `stop serve`, not a defect.
+		// A cancelled context is a `stop serve`, not a defect: nothing is
+		// logged, the lookup lines included.
 		if !errors.Is(err, context.Canceled) {
 			ac.logger.Error("failed to replace the dependency inventory — the previous inventory is kept",
 				"repo_id", repoID, "rows", len(rows), "error", err)
 			ac.recordInventoryAttempt(ctx, repoID, model.InventoryAttemptReplaceFailed)
+			logLookups()
 		}
 		return fmt.Errorf("replace dependency inventory: %w", err)
 	}
 	result.LibyearDeps = len(rows)
-	if nameRejected > 0 {
-		ac.logger.Warn("libyear: declared names that are not package names were given no row and not looked up",
-			"repo_id", repoID, "deps", nameRejected, "sample_name_sanitized", nameRejectedSample)
-	}
+	logLookups()
 
-	if nonRegistry > 0 {
-		// Every manager whose reader marks such an entry (npm and cargo
-		// first; Dart, Elixir, Ruby, Go, Composer, R and NuGet since).
-		// Not Python: it drops a VCS/URL/path requirement while
-		// parsing (manifest.IsNonRegistryPyRequirement, applied in
-		// manifest.ParseRequirementsTxtVersions and manifest.ParsePyRequirement), because such
-		// a line names no PyPI package to look up, so it never reaches this
-		// counter. Its INVENTORY row survives when the entry point is one
-		// the inventory walk parses (requirements.txt lines other than
-		// pip's option lines, PEP 621 dependencies, install_requires), with
-		// the requirement line itself as the dependency name
-		// (docs/architecture/analysis.md).
-		ac.logger.Info("libyear: dependencies not from a registry were not looked up",
-			"repo_id", repoID, "deps", nonRegistry)
-	}
+	// The two lines below say something was STORED, so they are written
+	// only here, after a replace that succeeded. The next analysis repeats
+	// the licence lookups, and still has the previous inventory to compare
+	// its "not found" answers with, so neither is lost by a failed replace.
 	if licenseFailures > 0 {
 		ac.logger.Warn("libyear license lookups failed without an answer — rows stored without a license, retried on the next analysis",
 			"repo_id", repoID, "manager", "go", "failed_deps", licenseFailures, "sample_error", licenseSample)
 	}
-	for manager, n := range resolveFailures {
-		ac.logger.Warn("libyear resolution failures for ecosystem",
-			"repo_id", repoID, "manager", manager, "failed_deps", n,
-			"sample_error", resolveSample[manager])
+	for _, s := range stopped {
+		// The one case in which "not found" is not left at INFO: the answers
+		// changed for dependencies that did not, and nothing of the
+		// ecosystem was found. A registry that moved, or a wrong address
+		// for it, answers "not found" for everything; so does a registry
+		// for the one package it had and removed, which is why the line
+		// says where to look first and claims no more. One line per
+		// ecosystem, never one per dependency; both counts are of
+		// declarations, as the INFO line's is.
+		//
+		// What it does not see (stoppedAnswering has the reasons):
+		//   - Several Maven repositories (the default list has two): it is
+		//     raised only where NO Maven dependency of the repository was
+		//     found on any configured repository. One repository of several
+		//     that starts answering "not found" is not warned about in a
+		//     repository that still finds another artifact elsewhere; its
+		//     artifacts are counted on the INFO line. Saying which
+		//     repository stopped would take a record per repository.
+		//   - It is raised by the first analysis after the answers change,
+		//     and not again: that analysis stores the rows as not on the
+		//     registry, so the next has no registry answer to compare with.
+		//     It is therefore not raised at all when the analysis before
+		//     the change stored no registry answer (every lookup of it
+		//     failed), and it is raised again, at every analysis, for as
+		//     long as a manifest that cannot be parsed keeps a row a
+		//     registry had answered for while another manifest declares the
+		//     same name.
+		ac.logger.Warn("libyear: dependencies a registry answered for before are answered not found now, and no dependency of this ecosystem was found "+
+			"(check the registry, and for Maven collection.maven_repositories, before the dependencies; the rows are stored as not on the registry "+
+			"and are looked up again when the cached answers expire)",
+			"repo_id", repoID, "manager", s.manager, "not_found_deps", notOnRegistries[s.manager],
+			"answered_before", s.answeredBefore, "sample_dep", textclean.Sanitize(s.sampleDep), "sample_error", s.sampleErr)
 	}
 
 	return nil
@@ -793,11 +929,29 @@ func resolveNPMLibyear(ctx context.Context, dep model.LibyearDep) (*model.Libyea
 		// with an unpublish record, "unpublished" to an OBJECT (2026-09-23
 		// log review: that entry failed the whole decode). Values are read
 		// one by one below; non-string entries are skipped.
-		Time    map[string]json.RawMessage `json:"time"`
-		License json.RawMessage            `json:"license"`
+		Time map[string]json.RawMessage `json:"time"`
+		// versions is read only for whether the document lists any.
+		Versions map[string]jsonValuePresent `json:"versions"`
+		License  json.RawMessage             `json:"license"`
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, err
+	}
+	if info.DistTags.Latest == "" {
+		// A document that names no latest version is one of three things.
+		if when, unpublished := npmUnpublishedAt(info.Time); unpublished {
+			// Every version was unpublished: the registry answers 200 with
+			// no dist-tags, no versions and an unpublish record. That is the
+			// registry saying the package is gone, so it is its "not found"
+			// (npm's own client reads this document as a 404).
+			return nil, fmt.Errorf("the npm registry answered that %s was unpublished%s: %w", dep.Name, when, errRegistryNotFound)
+		}
+		if len(info.Versions) == 0 && !npmTimeNamesAVersion(info.Time) {
+			// It names no version at all: no answer about the package.
+			return nil, registryAnswerNamesNoVersion("the npm registry", dep.Name)
+		}
+		// It lists versions: the registry has the package. The row is kept,
+		// with no latest version, as it always was.
 	}
 	timeOf := func(version string) string {
 		var s string
@@ -841,6 +995,46 @@ func resolveNPMLibyear(ctx context.Context, dep model.LibyearDep) (*model.Libyea
 	}, nil
 }
 
+// jsonValuePresent decodes any JSON value and keeps none of it: for a key
+// whose presence is all that is read.
+type jsonValuePresent struct{}
+
+// UnmarshalJSON accepts every value.
+func (*jsonValuePresent) UnmarshalJSON([]byte) error { return nil }
+
+// npmUnpublishedAt reports whether an npm document's time map holds an
+// unpublish record: an object under "unpublished" (a string or a null there
+// is no record). when is the record's time as words for an error (" on
+// <time>"), and empty unless that time is a date: text from a registry's
+// body reaches an error only once it is known to be short.
+func npmUnpublishedAt(times map[string]json.RawMessage) (when string, unpublished bool) {
+	raw := strings.TrimSpace(string(times["unpublished"]))
+	if !strings.HasPrefix(raw, "{") {
+		return "", false
+	}
+	var record struct {
+		Time string `json:"time"`
+	}
+	if json.Unmarshal([]byte(raw), &record) == nil {
+		if _, dated := parseLibyearDate(record.Time); dated {
+			when = " on " + record.Time
+		}
+	}
+	return when, true
+}
+
+// npmTimeNamesAVersion reports whether an npm document's time map dates any
+// version: an entry other than the document's own created and modified
+// times and its unpublish record.
+func npmTimeNamesAVersion(times map[string]json.RawMessage) bool {
+	for key := range times {
+		if key != "created" && key != "modified" && key != "unpublished" {
+			return true
+		}
+	}
+	return false
+}
+
 // resolvePyPILibyear checks PyPI for the latest version.
 func resolvePyPILibyear(ctx context.Context, dep model.LibyearDep) (*model.LibyearRow, error) {
 	body, err := fetchRegistryJSON(ctx,
@@ -867,6 +1061,11 @@ func resolvePyPILibyear(ctx context.Context, dep model.LibyearDep) (*model.Libye
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, err
+	}
+	if info.Info.Version == "" && len(info.Releases) == 0 {
+		// It names no latest version and lists no release: no answer about
+		// the package (registryAnswerNamesNoVersion).
+		return nil, registryAnswerNamesNoVersion("PyPI", dep.Name)
 	}
 
 	currentDate := ""
@@ -958,6 +1157,11 @@ func resolveGoLibyear(ctx context.Context, dep model.LibyearDep) (*model.Libyear
 	if err := json.Unmarshal(latestBody, &latestInfo); err != nil {
 		return nil, err
 	}
+	if latestInfo.Version == "" {
+		// This endpoint holds the latest version and nothing else, so an
+		// answer without it names no version (registryAnswerNamesNoVersion).
+		return nil, registryAnswerNamesNoVersion("the Go module proxy", dep.Name)
+	}
 
 	currentDate := ""
 	if dep.Version != "" {
@@ -1032,6 +1236,13 @@ func resolveCargoLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, err
 	}
+	namesAVersion := info.Crate.NewestVersion != ""
+	for _, v := range info.Versions {
+		namesAVersion = namesAVersion || v.Num != ""
+	}
+	if !namesAVersion {
+		return nil, registryAnswerNamesNoVersion("crates.io", dep.Name)
+	}
 
 	currentDate := ""
 	onRegistry := false
@@ -1085,6 +1296,14 @@ func joinRegistryLicenseList(list []string) string {
 	return spdx.JoinExpressions("OR", list)
 }
 
+// rubygemsVersion is one entry of the list rubygems.org answers with for a
+// gem: one version.
+type rubygemsVersion struct {
+	Number    string   `json:"number"`
+	CreatedAt string   `json:"created_at"`
+	Licenses  []string `json:"licenses"`
+}
+
 // resolveRubyGemsLibyear checks rubygems.org for gem versions.
 func resolveRubyGemsLibyear(ctx context.Context, dep model.LibyearDep) (*model.LibyearRow, error) {
 	body, err := fetchRegistryJSON(ctx,
@@ -1092,13 +1311,14 @@ func resolveRubyGemsLibyear(ctx context.Context, dep model.LibyearDep) (*model.L
 	if err != nil {
 		return nil, err
 	}
-	var versions []struct {
-		Number    string   `json:"number"`
-		CreatedAt string   `json:"created_at"`
-		Licenses  []string `json:"licenses"`
-	}
+	var versions []rubygemsVersion
 	if err := json.Unmarshal(body, &versions); err != nil {
 		return nil, err
+	}
+	if !slices.ContainsFunc(versions, func(v rubygemsVersion) bool { return v.Number != "" }) {
+		// An empty list, or a list of something else. No answer about the
+		// gem (registryAnswerNamesNoVersion).
+		return nil, registryAnswerNamesNoVersion("RubyGems", dep.Name)
 	}
 
 	latestVersion := ""
@@ -1253,9 +1473,11 @@ func manifestPurl(dep model.LibyearDep) (purl string, ok bool) {
 
 // unansweredLibyearRow builds the inventory row of a dependency its registry
 // did not answer for: what the manifest declares, no libyear, and the reason
-// (not on the registry; cannot be asked; no answer this cycle). ok is false
-// when the dependency has no purl, in which case it gets no row.
-func unansweredLibyearRow(dep model.LibyearDep, err error) (row *model.LibyearRow, ok bool) {
+// (not on the registry; cannot be asked; no answer this cycle). status is
+// that reason, from libyearStatus: the caller decides it once and counts its
+// log lines by the same value. ok is false when the dependency has no purl,
+// in which case it gets no row.
+func unansweredLibyearRow(dep model.LibyearDep, status string) (row *model.LibyearRow, ok bool) {
 	purl, ok := manifestPurl(dep)
 	if !ok {
 		return nil, false
@@ -1263,7 +1485,7 @@ func unansweredLibyearRow(dep model.LibyearDep, err error) (row *model.LibyearRo
 	return &model.LibyearRow{
 		Name: dep.Name, Requirement: dep.Requirement, Type: dep.Type, PackageManager: dep.Manager,
 		CurrentVersion: dep.Version, Purl: purl, NoLibyear: true, ManifestPath: dep.ManifestPath,
-		Status: libyearStatus(dep, nil, err),
+		Status: status,
 	}, true
 }
 
@@ -1316,8 +1538,9 @@ func storableLibyearRow(row *model.LibyearRow) bool {
 //
 // The order is the order of certainty. An ecosystem with no timeline has none
 // whatever was looked up. An error is the resolver's own account: the
-// registry's definitive "no such package", a coordinate that cannot be asked
-// about, or (everything else, a row-less answer with no error included) no
+// registry's definitive "no such package" (built_in_repository since 0.30.4
+// for a module of the repository's own Maven build), a coordinate that
+// cannot be asked about, or (everything else, a row-less answer with no error included) no
 // answer this cycle. Then the row's dates, asked of calcLibyear's OWN parser
 // and not of emptiness (v0.29.57): a date the parser cannot read is a missing
 // date. With no usable pair of dates, a dependency that declares no version
@@ -1333,6 +1556,12 @@ func libyearStatus(dep model.LibyearDep, row *model.LibyearRow, err error) strin
 		return model.LibyearNoTimeline
 	}
 	switch {
+	case err != nil && registryAnsweredNotFound(err) && dep.BuiltByTheRepository():
+		// 0.30.4: a module of the repository's own Maven build (Maven
+		// takes it from the reactor) that every registry asked answered
+		// "not found" for. Every other answer about such a module is what
+		// it is for any dependency.
+		return model.LibyearBuiltInRepository
 	case err != nil && isDefinitiveRegistryMiss(err):
 		return model.LibyearNotOnRegistry
 	case err != nil && errors.Is(err, errRegistryCannotBeAsked):
@@ -1350,6 +1579,237 @@ func libyearStatus(dep model.LibyearDep, row *model.LibyearRow, err error) strin
 	default:
 		return model.LibyearNoReleaseDate
 	}
+}
+
+// libyearMissLine is the log line that counts a dependency its registry
+// gave no row for, once the inventory is stored.
+type libyearMissLine int
+
+const (
+	// libyearMissFailed: no answer. The WARN "libyear resolution failures
+	// for ecosystem".
+	libyearMissFailed libyearMissLine = iota
+	// libyearMissNotOnRegistries: every registry asked answered "not
+	// found". An INFO line.
+	libyearMissNotOnRegistries
+	// libyearMissBuiltInRepository: the same answer about a module of the
+	// repository's own Maven build. Its own INFO line.
+	libyearMissBuiltInRepository
+)
+
+// libyearMissLineOf says which line counts a dependency whose row is stored
+// with status, the answer libyearStatus gave for err. The status decides, so
+// the counts on the log lines and the statuses of the stored rows are one
+// decision: a change to libyearStatus moves both.
+//
+// One status needs a second fact. not_on_registry is also the status of a
+// forge's definitive answer (SwiftPM, read through GitHub's API), which
+// covers more than a 404 and keeps the WARN it always had. Only a registry's
+// own "not found" (registryAnsweredNotFound) is counted on the INFO line.
+func libyearMissLineOf(status string, err error) libyearMissLine {
+	switch {
+	case status == model.LibyearBuiltInRepository:
+		return libyearMissBuiltInRepository
+	case status == model.LibyearNotOnRegistry && registryAnsweredNotFound(err):
+		return libyearMissNotOnRegistries
+	default:
+		return libyearMissFailed
+	}
+}
+
+// managersInOrder lists the managers of a per-manager count in name order,
+// so the lines logged for several ecosystems come in one order at every
+// analysis (a map ranged as it comes gave a different order each time).
+func managersInOrder(counts map[string]int) []string {
+	return slices.Sorted(maps.Keys(counts))
+}
+
+// errLibyearNoRowNoError stands in the failure WARN's sample for a lookup
+// that returned neither a row nor an error. No resolver returns that, and
+// resolveLibyearCached gives a lookup that ends so this error itself; the
+// loop keeps its own guard, so that such a lookup can never be read as "the
+// registry answered with a package".
+var errLibyearNoRowNoError = errors.New("the lookup returned no row and no error")
+
+// libyearCycleAnswers is what the registries said during one analysis, per
+// package manager: how many lookups were answered with a package, and which
+// dependencies every registry asked answered "not found" for. It is the
+// analysis's half of the comparison with the stored inventory
+// (stoppedAnswering).
+//
+// A lookup answered from the process's registry cache is counted as any
+// other: a cached answer is a registry's answer of the last day
+// (registryCacheTTL), and it is what the row is stored with. A module of the
+// repository's own Maven build that no registry has is not counted as "not
+// found" here (the caller counts it on its own line), and a lookup that
+// failed without an answer is counted in neither.
+type libyearCycleAnswers struct {
+	withPackage map[string]int
+	// notFound holds, per manager, each dependency name answered "not
+	// found". A manager has an entry only once it has such a name.
+	notFound map[string]map[string]*libyearNotFound
+}
+
+// libyearNotFound is one dependency name answered "not found" during an
+// analysis.
+type libyearNotFound struct {
+	// err is the first such answer about the name.
+	err error
+	// declarations is how many declarations of the name were answered so:
+	// a name declared by three manifests is three. It is the unit of the
+	// INFO line's count, so the WARN's two counts can be read against each
+	// other.
+	declarations int
+}
+
+func newLibyearCycleAnswers() *libyearCycleAnswers {
+	return &libyearCycleAnswers{withPackage: map[string]int{}, notFound: map[string]map[string]*libyearNotFound{}}
+}
+
+// answeredWithPackage counts a lookup a registry answered with a package.
+func (c *libyearCycleAnswers) answeredWithPackage(manager string) { c.withPackage[manager]++ }
+
+// answeredNotFound records one declaration of a dependency every registry
+// asked answered "not found" for.
+func (c *libyearCycleAnswers) answeredNotFound(manager, name string, err error) {
+	if c.notFound[manager] == nil {
+		c.notFound[manager] = map[string]*libyearNotFound{}
+	}
+	answer := c.notFound[manager][name]
+	if answer == nil {
+		answer = &libyearNotFound{err: err}
+		c.notFound[manager][name] = answer
+	}
+	answer.declarations++
+}
+
+// candidates are the managers worth comparing with the stored inventory, in
+// name order: no lookup was answered with a package, and at least one was
+// answered "not found". For every other manager the registry answered, or
+// was not asked, or only failed (which has its own WARN).
+func (c *libyearCycleAnswers) candidates() []string {
+	var out []string
+	for manager := range c.notFound {
+		if c.withPackage[manager] == 0 {
+			out = append(out, manager)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// libyearStoppedAnswering is one ecosystem whose registries answered "not
+// found" for dependencies a registry had answered for before, while
+// answering with a package for none.
+type libyearStoppedAnswering struct {
+	manager string
+	// answeredBefore is how many of the declarations answered "not found"
+	// are of a name the stored inventory holds a registry's answer for. It
+	// counts what the INFO line counts (a name declared by three manifests
+	// is three), so it is never more than that line's count, and equals it
+	// when every dependency answered "not found" had been answered for.
+	answeredBefore int
+	// sampleDep is the first of those names; sampleErr is its answer.
+	sampleDep string
+	sampleErr error
+}
+
+// stoppedAnswering compares this analysis's "not found" answers with
+// stored, the names a registry had answered for in the stored inventory per
+// manager (db.RepoLibyearNamesARegistryAnswered, read before the replace).
+// It returns, in name order, each candidate manager with at least one
+// dependency that was answered for before and is answered "not found" now.
+//
+// The comparison is by dependency, not by ecosystem. A repository whose
+// packages were never published has no stored answer and is not reported.
+// Nor is one whose answered dependency was replaced by a private one, or
+// whose answered dependencies failed this time beside a private one that
+// was answered "not found" as always: the registry changed no answer there.
+//
+// A name is compared exactly, byte for byte. The registries do not agree on
+// which spellings are one name, and the stored name is the declared one, so
+// folding here would be a rule of its own; a name whose spelling changed
+// between two analyses is not reported, which is the safe side (a missed
+// line, never a false one).
+//
+// It needs no threshold and no state: the stored inventory is the memory.
+// That also bounds it, in four ways.
+//
+//   - It reports the first analysis after the answers change; that analysis
+//     stores the rows as not on the registry, so the next one has nothing to
+//     compare with. (An analysis whose replace fails stores nothing and
+//     reports nothing; the next one compares with the same inventory and
+//     reports.)
+//   - An analysis in which every lookup of the ecosystem failed without an
+//     answer stores no registry answer either, so a registry that answers
+//     "not found" for everything after such an analysis is not reported.
+//   - A manifest that cannot be parsed keeps its rows from the last time it
+//     could, registry answers included. While another manifest declares one
+//     of those names and it is answered "not found", with nothing of the
+//     ecosystem found, the ecosystem is reported again at every analysis.
+//     Telling those rows apart needs the stored rows' manifests, which this
+//     comparison is not given.
+//   - "Nothing of the ecosystem was found" is per repository, not per
+//     registry. Maven asks several repositories; one of them that starts
+//     answering "not found" is reported only by a repository none of whose
+//     Maven dependencies is found on another.
+func (c *libyearCycleAnswers) stoppedAnswering(stored map[string][]string) []libyearStoppedAnswering {
+	var out []libyearStoppedAnswering
+	for _, manager := range c.candidates() {
+		before := map[string]bool{}
+		for _, name := range stored[manager] {
+			before[name] = true
+		}
+		var changed []string
+		declarations := 0
+		for name, answer := range c.notFound[manager] {
+			if before[name] {
+				changed = append(changed, name)
+				declarations += answer.declarations
+			}
+		}
+		if len(changed) == 0 {
+			continue
+		}
+		slices.Sort(changed)
+		out = append(out, libyearStoppedAnswering{
+			manager: manager, answeredBefore: declarations,
+			sampleDep: changed[0], sampleErr: c.notFound[manager][changed[0]].err,
+		})
+	}
+	return out
+}
+
+// registriesThatStoppedAnswering reads the stored inventory, when this
+// analysis has a candidate, and returns the ecosystems whose registries
+// stopped finding what they had answered for (stoppedAnswering). It must run
+// before the inventory is replaced.
+//
+// A failed read is not "no stored answers": it is logged, and no claim is
+// made either way. A stop is neither logged nor claimed on, whatever error
+// the read ended with once the analysis was stopped.
+func (ac *AnalysisCollector) registriesThatStoppedAnswering(ctx context.Context, repoID int64, cycle *libyearCycleAnswers) []libyearStoppedAnswering {
+	candidates := cycle.candidates()
+	if len(candidates) == 0 {
+		return nil
+	}
+	var stored libyearStoredAnswers = ac.store
+	if ac.libyearStored != nil {
+		stored = ac.libyearStored
+	}
+	before, err := stored.RepoLibyearNamesARegistryAnswered(ctx, repoID, candidates)
+	if err != nil && (errors.Is(err, context.Canceled) || ctx.Err() != nil) {
+		return nil
+	}
+	if err != nil {
+		// Written before the replace is tried: it says what is known here,
+		// and nothing about what becomes of the inventory (a failed replace
+		// has its own ERROR).
+		ac.logger.Warn("libyear: the stored inventory could not be read, so this analysis's not-found answers were not compared with it",
+			"repo_id", repoID, "managers", candidates, "error", err)
+		return nil
+	}
+	return cycle.stoppedAnswering(before)
 }
 
 // settleLibyear gives a resolved row its status and makes the stored libyear
@@ -2276,7 +2736,8 @@ func resolveMavenLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 	if len(bases) == 0 {
 		return nil, errRepositoryDistrusted
 	}
-	var miss, failure error
+	var misses []error
+	var failure error
 	for _, base := range bases {
 		row, err := resolveMavenLibyearAt(ctx, base, groupID, artifactID, dep)
 		switch {
@@ -2285,7 +2746,7 @@ func resolveMavenLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 		case errors.Is(err, context.Canceled) || ctx.Err() != nil:
 			return nil, err
 		case isDefinitiveRegistryMiss(err):
-			miss = err
+			misses = append(misses, err)
 		case failure == nil:
 			failure = err
 		}
@@ -2293,17 +2754,52 @@ func resolveMavenLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 	if failure != nil {
 		return nil, failure
 	}
-	return nil, miss
+	if len(misses) == 1 {
+		// One repository asked: its own answer, in its own words.
+		return nil, misses[0]
+	}
+	return nil, &mavenNotFoundOnAll{misses: misses}
 }
+
+// mavenNotFoundOnAll is resolveMavenLibyear's miss when it asked more than
+// one repository: every one of them answered "not found", and each answer is
+// kept, in the order asked. Its text names every repository (each answer
+// carries the URL asked there), so a log line that samples it says where the
+// artifact was looked for, and never one repository for all of them. It is
+// the registry's "not found" (errors.Is finds errRegistryNotFound through
+// each answer).
+type mavenNotFoundOnAll struct{ misses []error }
+
+func (e *mavenNotFoundOnAll) Error() string {
+	answers := make([]string, len(e.misses))
+	for i, miss := range e.misses {
+		answers[i] = miss.Error()
+	}
+	return "every Maven repository asked answered not found: " + strings.Join(answers, "; ")
+}
+
+// Unwrap gives every repository's answer.
+func (e *mavenNotFoundOnAll) Unwrap() []error { return e.misses }
+
+// mavenRootNameLogBytes bounds the root element name an error quotes from a
+// repository's answer that is not a metadata document. The names such an
+// answer has a reason to carry are short ("metadata", "html", "error"); ten
+// times "metadata" keeps every real one whole and a hostile one off the log
+// line.
+const mavenRootNameLogBytes = 10 * len("metadata")
 
 // resolveMavenLibyearAt asks one Maven repository about one artifact.
 func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string, dep model.LibyearDep) (*model.LibyearRow, error) {
 	artifactBase := base + "/" + strings.ReplaceAll(groupID, ".", "/") + "/" + url.PathEscape(artifactID)
-	body, err := fetchRegistryJSON(ctx, artifactBase+"/maven-metadata.xml")
+	metadataURL := artifactBase + "/maven-metadata.xml"
+	body, err := fetchRegistryJSON(ctx, metadataURL)
 	if err != nil {
 		return nil, err
 	}
 	var meta struct {
+		// XMLName is the document's root element: "metadata" for a
+		// repository's answer (0.30.4, below).
+		XMLName    xml.Name
 		Versioning struct {
 			Latest   string   `xml:"latest"`
 			Release  string   `xml:"release"`
@@ -2313,6 +2809,23 @@ func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string
 	if err := xml.Unmarshal(body, &meta); err != nil {
 		return nil, fmt.Errorf("maven metadata for %s: %w", dep.Name, err)
 	}
+	if meta.XMLName.Local != "metadata" {
+		// 0.30.4: a 200 whose body parses as XML and is no metadata
+		// document (a sign-in page in XHTML, an XML error body) says
+		// nothing about the artifact, whatever elements it holds: the
+		// version fields below are read relative to any root, so the root
+		// is checked before them (Copilot's review of PR #273). It is a
+		// failure without an answer, asked again (SR-5; Packagist and Hex
+		// treat an unexpected shape the same way, 0.29.156), and never the
+		// repository's "not found". A repository's metadata always has the
+		// root metadata; a namespace does not change its local name.
+		// The URL (with several repositories configured, which host
+		// answered) and the root element, bounded, are named. The URL's
+		// userinfo is blanked here and in the error below as a second
+		// guard: a configured repository is validated and carries none.
+		return nil, fmt.Errorf("maven metadata for %s at %s: the answer is not a Maven metadata document (its root element is %q)",
+			dep.Name, platform.RedactURLUserinfo(metadataURL), platform.TruncateForLog([]byte(meta.XMLName.Local), mavenRootNameLogBytes))
+	}
 	latestVersion := meta.Versioning.Release
 	if latestVersion == "" {
 		latestVersion = meta.Versioning.Latest
@@ -2321,7 +2834,7 @@ func resolveMavenLibyearAt(ctx context.Context, base, groupID, artifactID string
 		latestVersion = meta.Versioning.Versions[len(meta.Versioning.Versions)-1]
 	}
 	if latestVersion == "" {
-		return nil, fmt.Errorf("maven metadata for %s lists no versions: %w", dep.Name, errRegistryNotFound)
+		return nil, fmt.Errorf("maven metadata for %s at %s lists no versions: %w", dep.Name, platform.RedactURLUserinfo(metadataURL), errRegistryNotFound)
 	}
 	pomDate := func(version string) (string, error) {
 		return fetchRegistryLastModified(ctx,
@@ -2388,7 +2901,7 @@ func resolvePackagistLibyear(ctx context.Context, dep model.LibyearDep) (*model.
 		// changed response shape or a differently spelled key would produce
 		// as well. An unexpected shape is not a "no" (SR-5), so it stays a
 		// failure that says nothing and is asked again.
-		return nil, fmt.Errorf("not found on Packagist: %s", dep.Name)
+		return nil, registryAnswerNamesNoVersion("Packagist", dep.Name)
 	}
 	// First entry is the latest version.
 	latest := versions[0]
@@ -2447,7 +2960,7 @@ func resolveHexLibyear(ctx context.Context, dep model.LibyearDep) (*model.Libyea
 		// changed response shape or a differently spelled key would produce
 		// as well. An unexpected shape is not a "no" (SR-5), so it stays a
 		// failure that says nothing and is asked again.
-		return nil, fmt.Errorf("not found on Hex: %s", dep.Name)
+		return nil, registryAnswerNamesNoVersion("Hex", dep.Name)
 	}
 	latest := info.Releases[0]
 	currentDate := ""
@@ -2534,8 +3047,17 @@ func resolveNuGetLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 			// resolution's failure (SR-5) — a partial version list would
 			// produce a wrong "latest", not a missing one.
 			pbody, perr := fetchRegistryJSON(ctx, page.ID)
+			if isDefinitiveRegistryMiss(perr) {
+				// The index answered 200 and lists this page, so "not found"
+				// for the page is the registry failing to serve what it says
+				// it has. It is no answer about the package: the cause is
+				// kept as text only (%v), so nothing downstream reads it as
+				// the registry's "not found", stores the package as not on
+				// the registry or caches it.
+				return nil, fmt.Errorf("a nuget registration page the package's index lists was answered not found: %v", perr)
+			}
 			if perr != nil {
-				return nil, fmt.Errorf("nuget registration page %s: %w", page.ID, perr)
+				return nil, fmt.Errorf("nuget registration page %s: %w", platform.RedactURLUserinfo(page.ID), perr)
 			}
 			if err := json.Unmarshal(pbody, &page); err != nil {
 				return nil, fmt.Errorf("nuget registration page %s: %w", page.ID, err)
@@ -2546,6 +3068,13 @@ func resolveNuGetLibyear(ctx context.Context, dep model.LibyearDep) (*model.Liby
 		}
 	}
 
+	if !slices.ContainsFunc(entries, func(e nugetCatalogEntry) bool { return e.Version != "" }) {
+		// No page, or pages that hold no version: no answer about the
+		// package (registryAnswerNamesNoVersion). A package whose versions
+		// are all unlisted has entries, and keeps its row with no latest
+		// version.
+		return nil, registryAnswerNamesNoVersion("NuGet", dep.Name)
+	}
 	latestVersion, latestDate, license := "", "", ""
 	currentDate := ""
 	onRegistry := false
@@ -2614,6 +3143,13 @@ func resolvePubDevLibyear(ctx context.Context, dep model.LibyearDep) (*model.Lib
 	}
 	if err := json.Unmarshal(body, &info); err != nil {
 		return nil, err
+	}
+	namesAVersion := info.Latest.Version != ""
+	for _, v := range info.Versions {
+		namesAVersion = namesAVersion || v.Version != ""
+	}
+	if !namesAVersion {
+		return nil, registryAnswerNamesNoVersion("pub.dev", dep.Name)
 	}
 	latestVersion := info.Latest.Version
 	latestDate := info.Latest.Published
@@ -2738,7 +3274,7 @@ func resolveHackageLibyear(ctx context.Context, dep model.LibyearDep) (*model.Li
 		// changed response shape or a differently spelled key would produce
 		// as well. An unexpected shape is not a "no" (SR-5), so it stays a
 		// failure that says nothing and is asked again.
-		return nil, fmt.Errorf("no versions found on Hackage: %s", dep.Name)
+		return nil, registryAnswerNamesNoVersion("Hackage", dep.Name)
 	}
 	latestVersion := info.NormalVersion[0] // First is the latest.
 

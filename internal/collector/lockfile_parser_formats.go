@@ -7,9 +7,11 @@
 package collector
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/aveloxis/aveloxis/internal/manifest"
@@ -432,9 +434,31 @@ func parsePackageResolved(data []byte) (parsedLockfileData, error) {
 // ============================================================
 
 // parseDotnetPackagesLock handles NuGet's packages.lock.json:
-// "dependencies" → target framework → package → {type, resolved}.
-// type "Direct" vs "Transitive" distinguishes direct deps; entries are
-// deduped across target frameworks (Direct anywhere wins).
+// "dependencies" → target framework → package → {type, resolved,
+// dependencies}. NuGet lists what it resolved once for each target framework
+// of the project, and once more for each runtime of a framework
+// ("net6.0/win-x64"). The lists are folded into one set of entries and one
+// set of edges. The frameworks come out of a map, in another order on every
+// reading, so each thing folded follows a rule that does not depend on which
+// framework is read first:
+//
+//   - An entry is a package at a resolved version. Two frameworks that
+//     resolve one package to two versions installed two packages, and both
+//     are entries.
+//   - type: "Direct" says the project itself asks for the package under that
+//     framework. An entry is direct when any framework says so of that
+//     version.
+//   - An edge is a parent at its version and a child. A package declares its
+//     dependencies per framework, so two frameworks may give one edge two
+//     ranges; the edge is stored once, and the range kept is the one that
+//     sorts first, which is the rule the snapshot's rows follow for an edge
+//     declared twice (rowsOfLockfile). An edge only some frameworks declare
+//     is an edge.
+//   - A package with no resolved version is a project of the repository
+//     ("type": "Project"): no entry, and no edges from it.
+//
+// Entries come out by name and then version, edges by parent, its version
+// and then child: two readings of one lockfile are the same.
 func parseDotnetPackagesLock(data []byte) (parsedLockfileData, error) {
 	var doc struct {
 		Dependencies map[string]map[string]struct {
@@ -447,8 +471,21 @@ func parseDotnetPackagesLock(data []byte) (parsedLockfileData, error) {
 		return parsedLockfileData{}, err
 	}
 	type key struct{ name, version string }
-	seen := map[key]bool{} // key → direct
-	edgeSeen := map[string]bool{}
+	// What is kept of an installed package while the frameworks are read:
+	// a number of its own, which stands for it in an edge's key, and
+	// whether some framework asks for it itself. (The number is the count
+	// of packages met before it. Four bytes hold it: the file is read whole
+	// into memory, and a package takes more than one byte of it.)
+	type seenPackage struct {
+		id     int32
+		direct bool
+	}
+	type edgeKey struct {
+		parent int32 // the parent's seenPackage.id
+		child  string
+	}
+	seen := map[key]seenPackage{}
+	edgeAt := map[edgeKey]int{} // an edge -> where it is in out.Edges
 	var out parsedLockfileData
 	for _, framework := range doc.Dependencies {
 		for name, pkg := range framework {
@@ -456,22 +493,36 @@ func parseDotnetPackagesLock(data []byte) (parsedLockfileData, error) {
 				continue
 			}
 			k := key{name, pkg.Resolved}
-			seen[k] = seen[k] || strings.EqualFold(pkg.Type, "Direct")
-			// v0.27.133 C2: per-package dependency maps, deduped across
-			// target frameworks.
+			parent, again := seen[k]
+			if !again {
+				parent.id = int32(len(seen))
+			}
+			parent.direct = parent.direct || strings.EqualFold(pkg.Type, "Direct")
+			seen[k] = parent
+			// v0.27.133 C2: per-package dependency maps, one edge for the
+			// frameworks that declare it.
 			for child, constraint := range pkg.Dependencies {
-				ek := name + "@" + pkg.Resolved + ">" + child
-				if edgeSeen[ek] {
+				ek := edgeKey{parent.id, child}
+				if at, again := edgeAt[ek]; again {
+					// Declared again, by another framework: the range
+					// that sorts first is kept, whichever was read first.
+					out.Edges[at].Constraint = min(out.Edges[at].Constraint, constraint)
 					continue
 				}
-				edgeSeen[ek] = true
+				edgeAt[ek] = len(out.Edges)
 				out.Edges = append(out.Edges, LockfileEdge{ParentName: name, ParentVersion: pkg.Resolved, ChildName: child, Constraint: constraint})
 			}
 		}
 	}
-	for k, direct := range seen {
-		out.Entries = append(out.Entries, LockfileEntry{Name: k.name, Version: k.version, Direct: direct})
+	for k, pkg := range seen {
+		out.Entries = append(out.Entries, LockfileEntry{Name: k.name, Version: k.version, Direct: pkg.direct})
 	}
+	slices.SortFunc(out.Entries, func(a, b LockfileEntry) int {
+		return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version))
+	})
+	slices.SortFunc(out.Edges, func(a, b LockfileEdge) int {
+		return cmp.Or(strings.Compare(a.ParentName, b.ParentName), strings.Compare(a.ParentVersion, b.ParentVersion), strings.Compare(a.ChildName, b.ChildName))
+	})
 	out.DirectKnown = true
 	return out, nil
 }

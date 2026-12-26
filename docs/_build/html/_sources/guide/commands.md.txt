@@ -57,10 +57,10 @@ See [`configuration.md` -> scancode worker](../getting-started/configuration.md)
 ### Examples
 
 ```bash
-# Start with defaults (collection.workers, default 12, and the dashboard on 127.0.0.1:5555)
+# Start with the defaults: collection.workers, which is 12, and the dashboard on 127.0.0.1:5555
 aveloxis serve
 
-# Start with 4 workers and a custom dashboard address (8082 is the port of the web GUI)
+# Start with 4 workers and a custom dashboard address, 8082 is the port of the web GUI
 aveloxis serve --workers 4 --monitor 127.0.0.1:5556
 
 # Start using the API keys of Augur
@@ -114,7 +114,7 @@ The `web` command has no CLI flags. All settings come from the `web` section of 
 ### Examples
 
 ```bash
-# Start the web GUI (uses settings from aveloxis.json)
+# Start the web GUI, uses settings from aveloxis.json
 aveloxis web
 
 # Then open http://localhost:8082 in your browser
@@ -133,8 +133,10 @@ Augur-compatible metric endpoints. The web GUI's charts and the
 comparison page load their data from this process.
 
 ```bash
-aveloxis api                        # 127.0.0.1:8383, or api.addr from the config
-aveloxis api --addr 0.0.0.0:9383    # override for this invocation
+# 127.0.0.1:8383, or api.addr from the config
+aveloxis api
+# override for this invocation
+aveloxis api --addr 0.0.0.0:9383
 ```
 
 | Flag | Type | Default | Description |
@@ -289,7 +291,7 @@ The phases use the same settings as `serve` (`collection.vuln_scan_transitive`, 
 ### Examples
 
 ```bash
-# Incremental collection (only new data since last run)
+# Incremental collection, only new data since last run
 aveloxis collect https://github.com/chaoss/augur
 
 # Full collection, then dependency analysis, SBOMs and the vulnerability scan
@@ -327,11 +329,11 @@ aveloxis add-repo [flags] <url> [<url> ...]
 # Single GitHub repo
 aveloxis add-repo https://github.com/chaoss/augur
 
-# Single GitLab repo (including nested subgroups)
+# Single GitLab repo, including nested subgroups
 aveloxis add-repo https://gitlab.com/group/subgroup/project
 
-# GitHub organization: registered as an org group; serve lists its
-# repositories on its next org refresh (collection.org_refresh_hours)
+# GitHub organization: registered as an org group, and serve lists its
+# repositories on its next org refresh, collection.org_refresh_hours
 aveloxis add-repo https://github.com/chaoss
 
 # Multiple repos at once
@@ -422,7 +424,8 @@ Sets the `force_full_collect` flag on each named repo's `aveloxis_ops.collection
 
 ```bash
 aveloxis recollect https://github.com/chaoss/augur
-aveloxis recollect https://github.com/a/b https://github.com/c/d     # multiple
+# multiple
+aveloxis recollect https://github.com/a/b https://github.com/c/d
 ```
 
 Use this command:
@@ -468,6 +471,12 @@ Also performs a data cleanup pass that nullifies garbage timestamps (year < 1970
 
 Safe to run repeatedly. All DDL uses `CREATE ... IF NOT EXISTS` and inserts use `ON CONFLICT DO NOTHING`. Does not touch Augur schemas if sharing a database.
 
+**Stopping a running migrate (0.30.4).** Press Ctrl-C once, or send SIGTERM once. The migrate prints one line to the terminal, cancels the statement that is running on the database server, logs one WARN (`schema migration stopped before it finished`) and exits with status 1. The schema stamp is left as it was. Run the migrate again to finish: every step is safe to repeat. A second Ctrl-C ends the process at once and can leave the statement running on the server (see the orphaned-backend entry in [Troubleshooting](troubleshooting.md)).
+
+What a stop leaves: a schema statement is rolled back. A `CREATE INDEX CONCURRENTLY` leaves an index marked INVALID, which the next migrate drops and builds again. A one-shot data step is not recorded as done and runs again. The 8Knot materialized views are rebuilt in one transaction: a stop leaves them as they were before the migrate, and the next plain migrate starts the rebuild over. Each supply-chain view is rebuilt in its own transaction. A stop while waiting for another migration ends the wait at once; nothing has run, and the error is `acquire advisory lock: context canceled`.
+
+The migrate usually returns in under a second. The cancel goes to the server on a separate connection; when the server is slow to take it, the migrate waits up to 15 seconds for it. When the server has stopped answering altogether, the migrate's last step (releasing its migration lock) waits until the connection fails; a second Ctrl-C ends the process.
+
 Upgrading an existing deployment across many releases? `migrate` covers every schema change and one-shot SQL backfill, but a separate set of operator-run heal commands (API-calling or long-running repairs) is deliberately not a migration — see [Upgrading](../getting-started/upgrading.md) for the ordered list with the release that introduced each.
 
 ### The completed-backfill ledger (v0.28.4)
@@ -505,11 +514,16 @@ that approver. This command fills an approval whose identity
 arrived only afterwards.
 
 ```bash
-aveloxis backfill-identities --dry-run          # candidate counts, no writes
-aveloxis backfill-identities                    # all phases
-aveloxis backfill-identities --phase 1          # assignment joins + pr_meta owners + pr_repo owners (SQL only)
-aveloxis backfill-identities --phase 2          # closed_by from issue events (SQL only)
-aveloxis backfill-identities --phase 3          # closed_by GraphQL timeline sweep (needs API keys)
+# candidate counts, no writes
+aveloxis backfill-identities --dry-run
+# all phases
+aveloxis backfill-identities
+# assignment joins + pr_meta owners + pr_repo owners, SQL only
+aveloxis backfill-identities --phase 1
+# closed_by from issue events, SQL only
+aveloxis backfill-identities --phase 2
+# closed_by GraphQL timeline sweep, needs API keys
+aveloxis backfill-identities --phase 3
 ```
 
 Flags: `--dry-run`, `--batch-size` (primary-key window width per UPDATE batch, default
@@ -549,9 +563,12 @@ budget, storage, and double-counted analytics).
 Like every command but `serve` and `migrate`, it does not migrate: on a database whose schema stamp is behind the binary, a run that writes refuses before reading anything, with a message naming the deploy steps; `--dry-run` still previews (0.29.140).
 
 ```bash
-aveloxis dedup-repos --dry-run      # show the plan (first 20 pairs)
-aveloxis dedup-repos --limit 50     # canary batch
-aveloxis dedup-repos                # full run — re-run until "0 pairs"
+# show the plan, the first 20 pairs
+aveloxis dedup-repos --dry-run
+# canary batch
+aveloxis dedup-repos --limit 50
+# full run — re-run until it reports 0 pairs
+aveloxis dedup-repos
 ```
 
 ### Flags
@@ -605,10 +622,11 @@ Once the pending deploy steps are done (so the views already carry the
 release's definitions):
 
 ```bash
-aveloxis migrate --skip-views   # builds uq_repos_repo_git_ci — the permanent
-                                # DB-level backstop (skipped with a WARN while
-                                # duplicates remain)
-aveloxis refresh-views          # matviews stop double-counting immediately
+# builds uq_repos_repo_git_ci — the permanent DB-level backstop,
+# skipped with a WARN while duplicates remain
+aveloxis migrate --skip-views
+# matviews stop double-counting immediately
+aveloxis refresh-views
 ```
 
 Generic-git repos (platform 3) are never touched: unknown hosts may
@@ -624,9 +642,12 @@ One-shot opt-in data migration (v0.22.2): rewrites contributors whose
 child tables via the v0.22.1 `ON UPDATE CASCADE` FKs.
 
 ```bash
-aveloxis migrate-cntrb-ids --dry-run     # show the plan
-aveloxis migrate-cntrb-ids               # execute (batched transactions)
-aveloxis migrate-cntrb-ids --limit 10000 # incremental run
+# show the plan
+aveloxis migrate-cntrb-ids --dry-run
+# execute, in batched transactions
+aveloxis migrate-cntrb-ids
+# incremental run
+aveloxis migrate-cntrb-ids --limit 10000
 ```
 
 | Flag | Default | Description |
@@ -695,9 +716,12 @@ aveloxis merge-cntrb-collisions
 ## `aveloxis heal-collection-gaps`
 
 ```bash
-aveloxis heal-collection-gaps --dry-run          # list candidates + gap sizes
-aveloxis heal-collection-gaps --repo-id 49290    # heal one repo
-aveloxis heal-collection-gaps --workers 4        # the fleet pass
+# list candidates + gap sizes
+aveloxis heal-collection-gaps --dry-run
+# heal one repo
+aveloxis heal-collection-gaps --repo-id 49290
+# the fleet pass
+aveloxis heal-collection-gaps --workers 4
 ```
 
 The isolated healer (v0.27.140) for issues/PRs lost to the
@@ -756,10 +780,14 @@ this command, then `aveloxis refresh-views` once the heal settles.
 Manually refreshes the materialized views this database has — both sets, or one.
 
 ```bash
-aveloxis refresh-views                     # both sets (--set all)
-aveloxis refresh-views --set 8knot         # the 20 views in matviews.sql (8Knot / analytics)
-aveloxis refresh-views --set supply-chain  # the three supply-chain views (seconds)
-aveloxis refresh-views --aggregates        # + the dm_repo_* / dm_repo_group_* aggregate tables
+# both sets, the same as --set all
+aveloxis refresh-views
+# the 20 views in matviews.sql, for 8Knot and analytics
+aveloxis refresh-views --set 8knot
+# the three supply-chain views, in seconds
+aveloxis refresh-views --set supply-chain
+# + the dm_repo and dm_repo_group aggregate tables
+aveloxis refresh-views --aggregates
 ```
 
 Uses `REFRESH MATERIALIZED VIEW CONCURRENTLY` where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. `aveloxis serve` refreshes the 8Knot set weekly (default Saturday; `collection.matview_rebuild_day`, which can also disable it) and the three supply-chain views every `collection.supply_chain_refresh_hours` (default 24; `0` disables the schedule). A refresh keeps each view's definition: a release that changes an 8Knot view needs a plain `aveloxis migrate`, which re-creates that set; every migrate re-creates the three supply-chain views.
@@ -837,11 +865,16 @@ processes stopped, before the start.
 Launches aveloxis components as detached background processes with log output redirected to files in `~/.aveloxis/`.
 
 ```bash
-aveloxis start serve            # scheduler + monitor        → ~/.aveloxis/aveloxis.log
-aveloxis start web              # web GUI                    → ~/.aveloxis/web.log
-aveloxis start api              # REST API                   → ~/.aveloxis/api.log
-aveloxis start scancode-worker  # dedicated scancode worker  → ~/.aveloxis/scancode-worker.log
-aveloxis start all              # serve + web + api (never the scancode worker)
+# scheduler + monitor, logs to ~/.aveloxis/aveloxis.log
+aveloxis start serve
+# web GUI, logs to ~/.aveloxis/web.log
+aveloxis start web
+# REST API, logs to ~/.aveloxis/api.log
+aveloxis start api
+# dedicated scancode worker, logs to ~/.aveloxis/scancode-worker.log
+aveloxis start scancode-worker
+# serve + web + api, never the scancode worker
+aveloxis start all
 ```
 
 PID files are written to `~/.aveloxis/aveloxis-{serve,web,api,scancode-worker}.pid`. If a component is already running, the command reports it and skips the launch. `scancode-worker` (v0.29.4) is the dedicated-host process from [Dedicated Scancode Host](dedicated-scancode-host.md); `all` deliberately excludes it.
@@ -881,12 +914,18 @@ Pick one manager per host: once the systemd units own the processes,
 Gracefully stops background aveloxis processes.
 
 ```bash
-aveloxis stop serve            # stop only the scheduler
-aveloxis stop web              # stop only the web GUI
-aveloxis stop api              # stop only the REST API
-aveloxis stop scancode-worker  # stop the dedicated scancode worker
-aveloxis stop all              # stop serve + web + api (never the scancode worker)
-aveloxis stop                  # (no args) same as 'all'
+# stop only the scheduler
+aveloxis stop serve
+# stop only the web GUI
+aveloxis stop web
+# stop only the REST API
+aveloxis stop api
+# stop the dedicated scancode worker
+aveloxis stop scancode-worker
+# stop serve + web + api, never the scancode worker
+aveloxis stop all
+# with no argument, the same as all
+aveloxis stop
 ```
 
 Sends `SIGTERM` to the specified component(s) using PID files in `~/.aveloxis/`. For `serve`: in-flight API calls and statements are cancelled at once; workers get up to `collection.shutdown_grace_seconds` (default 10) to unwind (a completion reached at the cancel is stamped on a retry bounded by half the grace, at most 5 s), then queue locks are released; staging data is preserved. For `web` and `api`: the listener closes, in-flight requests get 10 s to finish, then the pool closes. The scancode worker has its own bounds (`collection.scancode_shutdown_grace_minutes`; see [Graceful shutdown](../architecture/scancode.md#6-graceful-shutdown)). PID files are removed after a successful stop or when they are stale (process no longer running); a file the command could not read, whose process it could not signal, or that it could not remove (the message carries the error) is left in place for you to inspect; a stale file another `start` replaced meanwhile is left to that start. `stop all` names a scancode worker it left running.
@@ -1092,11 +1131,11 @@ aveloxis data-test --released-tag origin/main --keep-dbs
 aveloxis data-test --released-tag v0.22.6 \
   --repo https://github.com/sunpy/sunpy
 
-# Custom work directory (useful for CI artifact retention)
+# Custom work directory, useful for CI artifact retention
 aveloxis data-test --released-tag origin/main \
   --work-dir /var/cache/aveloxis-data-test
 
-# Snapshot mode (0.29.142): compare only the two migrations, timed and row
+# Snapshot mode, 0.29.142: compare only the two migrations, timed and row
 # by row, on clones of one database shaped like the production fleet
 aveloxis data-test --released-tag origin/main --from-db aveloxis \
   --seed-shape cmd/aveloxis/testdata/shape-provisional.json \
@@ -1185,9 +1224,12 @@ Each stranded repo is classified by a LIVE redirect check:
   prelim's own probe to decide
 
 ```bash
-aveloxis reconcile-repos --dry-run   # per-repo classification, no writes
-aveloxis reconcile-repos --limit 50  # canary
-aveloxis reconcile-repos             # everything
+# per-repo classification, no writes
+aveloxis reconcile-repos --dry-run
+# canary
+aveloxis reconcile-repos --limit 50
+# everything
+aveloxis reconcile-repos
 ```
 
 The scheduler also logs a startup gauge (`non-archived repos with no
@@ -1290,7 +1332,8 @@ same URL as a continuation of the one Aveloxis already tracks (v0.29.62).
 Like every command but `serve` and `migrate`, it does not migrate: on a database whose schema stamp is behind the binary an adoption refuses before loading keys or asking the forge, with a message naming the deploy steps; `--list` still works, the visibility shown as not recorded (0.29.140).
 
 ```bash
-aveloxis adopt-forge-id --list                         # recorded changes: pending, superseded, adopted
+# recorded changes: pending, superseded, adopted
+aveloxis adopt-forge-id --list
 aveloxis adopt-forge-id --repo-id 126257 --repo-id 98226
 aveloxis adopt-forge-id --repo-id 126257 --note "upstream re-created by the org"
 ```
@@ -1362,15 +1405,29 @@ a 94K-repo fleet at the default 8 workers, costing ~94K GraphQL
 points (about a quarter of one hour of a 73-key pool's budget).
 
 ```bash
-aveloxis backfill-repo-metadata --dry-run       # candidate count only
-aveloxis backfill-repo-metadata --limit 100     # canary
-aveloxis backfill-repo-metadata                 # full sweep
-aveloxis backfill-repo-metadata --after-repo-id 51234   # resume
+# candidate count only
+aveloxis backfill-repo-metadata --dry-run
+# canary
+aveloxis backfill-repo-metadata --limit 100
+# full sweep
+aveloxis backfill-repo-metadata
+# resume
+aveloxis backfill-repo-metadata --after-repo-id 51234
 ```
 
 Idempotent (every write is the forge's current truth) and resumable —
-progress lines and the summary print the last repo_id processed;
-re-run with `--after-repo-id` after an interruption. Repos that 404
+the summary's `resume_hint`, and the error an interrupted run ends on,
+name the id to pass to `--after-repo-id`. After an interruption that is the
+id before the lowest repository still in flight, so none is skipped; the few
+already refreshed above it are refreshed again. One exit is the exception: an
+interrupt that lands while the command reads its next page of candidates
+ends in an error that starts `paging candidates after repo_id N:` and ends in `context canceled`, with no
+summary line, and `N` is the last id handed out, not the lowest still in
+flight. That exit gives no id that is safe to resume from: `N` and ids
+near it can be above a repository that was still in flight. After that
+error, start the run again with the `--after-repo-id` it was started with
+(or with none, if it had none). Every write is idempotent, so the
+repositories already refreshed are refreshed again and none is skipped. Repos that 404
 (renamed/deleted/private) are skipped and left to prelim's normal
 rename/dead-repo handling. Does not run migrations (v0.21.5 policy).
 
@@ -1389,10 +1446,14 @@ per repo, reusing the facade's persistent bare clones, and stamps the
 marker so every later cycle stays incremental.
 
 ```bash
-aveloxis rewalk-whitespace --limit 5            # canary first
-aveloxis rewalk-whitespace --workers 8          # fleet run
-aveloxis rewalk-whitespace --repo-id 12345      # single repo
-aveloxis rewalk-whitespace --after-repo-id 51234  # keyset skip-ahead
+# canary first
+aveloxis rewalk-whitespace --limit 5
+# fleet run
+aveloxis rewalk-whitespace --workers 8
+# single repo
+aveloxis rewalk-whitespace --repo-id 12345
+# keyset skip-ahead
+aveloxis rewalk-whitespace --after-repo-id 51234
 ```
 
 **Runtime expectation** (grounded 2026-08-19): `git log -p` measured
@@ -1429,7 +1490,10 @@ with no owner or no name, a WARN: a URL that is not a repository's, such as
 an organization page, stored by an earlier release's add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge's own account pages,
 also a WARN: a sign-in page stored as a redirect target; since 0.29.251
-`finding copies hold nothing the advisory store lacks`, described below),
+`finding copies hold nothing the advisory store lacks`, described below;
+since 0.30.4 `repository search index`, a WARN when
+`idx_repos_owner_name_trgm`, the index of the monitor's repository search,
+is missing or INVALID: the migrate only warns when it cannot create or find the `pg_trgm` operator class, and builds nothing then),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector's 5% line, batch-vs-single stats agreement), and fill rates
@@ -1451,16 +1515,20 @@ check says so when it has not. With `collection.advisory_drain` off that
 pass never completes, so the proof cannot be produced.
 
 ```bash
-aveloxis data-verify                          # full battery, human report
-aveloxis data-verify --json                   # automation form
-aveloxis data-verify --sample 500             # wider drift/equality sample
-aveloxis data-verify --ground-truth 10        # ALSO re-fetch live GitHub
-                                              # metadata for 10 sampled repos
-                                              # and compare (needs API keys)
-aveloxis data-verify --min-identity-fill 95   # optional floors → WARN below
-aveloxis data-verify --deterministic-sample   # sample by a hash of the id, so
-                                              # two copies of one database read
-                                              # alike (the snapshot mode of data-test)
+# full battery, human report
+aveloxis data-verify
+# automation form
+aveloxis data-verify --json
+# wider drift/equality sample
+aveloxis data-verify --sample 500
+# ALSO re-fetch live GitHub metadata for 10 sampled repos
+# and compare, needs API keys
+aveloxis data-verify --ground-truth 10
+# optional floors → WARN below
+aveloxis data-verify --min-identity-fill 95
+# sample by a hash of the id, so two copies of one database
+# read alike: the snapshot mode of data-test
+aveloxis data-verify --deterministic-sample
 ```
 
 Severities: FAIL = a code-enforced invariant is broken (exit 1);
@@ -1502,9 +1570,12 @@ exits **nonzero** whenever any claimed row failed to heal, so
 cron/scripts notice incomplete runs.
 
 ```bash
-aveloxis heal-messages --dry-run       # plan: pending rows, distinct parents
-aveloxis heal-messages --limit 1000    # canary pass
-aveloxis heal-messages                 # everything pending
+# plan: pending rows, distinct parents
+aveloxis heal-messages --dry-run
+# canary pass
+aveloxis heal-messages --limit 1000
+# everything pending
+aveloxis heal-messages
 ```
 
 Flags: `--limit` (0 = all pending), `--dry-run`, `--augur-keys`.
@@ -1530,9 +1601,12 @@ re-analysis can never fix: a dependency declared with **no pinned version**
 has no release date to measure from, whatever the registry says later.
 
 ```bash
-aveloxis heal-libyear           # dry run: report how many rows qualify
-aveloxis heal-libyear --apply   # replace those numbers with NULL
-aveloxis refresh-views          # make explorer_libyear_summary reflect it
+# dry run: report how many rows qualify
+aveloxis heal-libyear
+# replace those numbers with NULL
+aveloxis heal-libyear --apply
+# make explorer_libyear_summary reflect it
+aveloxis refresh-views
 ```
 
 **The dry run is the default** — unlike `reconcile-repos`, where `--dry-run`
@@ -1579,9 +1653,12 @@ by one scan of each repository's commit rows — the cost its first page view pa
 once here:
 
 ```bash
-aveloxis heal-commit-daily                # dry run: how many repositories need it
-aveloxis heal-commit-daily --apply        # fill them, largest first
-aveloxis heal-commit-daily --apply --limit 200   # only the 200 largest
+# dry run: how many repositories need it
+aveloxis heal-commit-daily
+# fill them, largest first
+aveloxis heal-commit-daily --apply
+# only the 200 largest
+aveloxis heal-commit-daily --apply --limit 200
 ```
 
 Each repository is its own transaction, so an interrupt loses at most the
@@ -1611,8 +1688,10 @@ vulnerability rows. Two healing classes it covers:
   analysis phase to rewrite its dependency rows.
 
 ```bash
-aveloxis heal-vulnerabilities              # all repos with findings
-aveloxis heal-vulnerabilities --limit 50   # bounded canary run
+# all repos with findings
+aveloxis heal-vulnerabilities
+# bounded canary run
+aveloxis heal-vulnerabilities --limit 50
 ```
 
 Idempotent (prefer-nonempty upserts never downgrade filled data) and
@@ -1673,9 +1752,12 @@ The probe is bidirectional and only DEFINITIVE answers decide:
   Scripts wrapping the command will see an exit they never saw before.
 
 ```bash
-aveloxis mark-gone-repos --dry-run    # list what each probe would do
-aveloxis mark-gone-repos              # stamp / clear / re-enqueue
-aveloxis mark-gone-repos --limit 100  # bounded canary
+# list what each probe would do
+aveloxis mark-gone-repos --dry-run
+# stamp / clear / re-enqueue
+aveloxis mark-gone-repos
+# bounded canary
+aveloxis mark-gone-repos --limit 100
 ```
 
 Idempotent and re-runnable on any cadence. Since v0.29.68 `Ctrl-C` or a
@@ -1724,10 +1806,14 @@ command upgrades the fleet's scorecard data without waiting for each
 repo's recollect cadence.
 
 ```bash
-aveloxis run-scorecard                        # the whole backlog
-aveloxis run-scorecard --limit 50             # canary run
-aveloxis run-scorecard --older-than 180       # only stale/never-scanned repos
-aveloxis run-scorecard --workers 8            # default NumCPU/2, capped at NumCPU
+# the whole backlog
+aveloxis run-scorecard
+# canary run
+aveloxis run-scorecard --limit 50
+# only stale/never-scanned repos
+aveloxis run-scorecard --older-than 180
+# default NumCPU/2, capped at NumCPU
+aveloxis run-scorecard --workers 8
 ```
 
 Details:
@@ -1762,9 +1848,16 @@ Details:
   rate-limit window reset mid-run) are excluded and counted as
   `unknown`. Interrupting with Ctrl-C is safe; the
   oldest-first ordering makes a re-run resume where it left off.
-- Requires GitHub API keys (`aveloxis add-key`). Does not run schema
-  migrations (v0.21.5 contract) — run `aveloxis migrate` first when
-  upgrading to v0.27.5 so the `scorecard_mode` column exists.
+- It runs every repository it lists, including one the collection job
+  is waiting on after runs that ended at the time limit (0.30.4). Its
+  runs are counted and its stored results clear the count, as the
+  collection job's do; see [When scorecard keeps running into its time
+  limit](collection-pipeline.md#when-scorecard-keeps-running-into-its-time-limit).
+- Requires GitHub API keys (`aveloxis add-key`). Like every command but
+  `serve` and `migrate`, it does not migrate. Since 0.30.4, on a database
+  whose schema stamp is behind the binary it refuses once, before it
+  loads keys or runs a repository, with a message that names the deploy
+  steps to run.
 
 ## `aveloxis staging-stats`
 
@@ -1773,7 +1866,8 @@ Read-only view of the JSONB staging table, per repo and entity type
 timestamps, and approximate bytes.
 
 ```bash
-aveloxis staging-stats              # top 10 (repo, entity_type) cohorts
+# the top 10 cohorts by repo and entity_type
+aveloxis staging-stats
 aveloxis staging-stats --top 50
 aveloxis staging-stats --repo microsoft/vscode
 ```
@@ -1838,9 +1932,12 @@ repos publish to package registries, and which declare packaging manifests
 without any registry evidence.
 
 ```bash
-aveloxis distribution-stats                    # fleet rollup
-aveloxis distribution-stats --orphans          # manifest-without-registry list
-aveloxis distribution-stats --repo owner/repo  # per-repo drill-down
+# fleet rollup
+aveloxis distribution-stats
+# manifest-without-registry list
+aveloxis distribution-stats --orphans
+# per-repo drill-down
+aveloxis distribution-stats --repo owner/repo
 ```
 
 Requires `collection.distribution_tracking_enabled: true`. See the
@@ -1949,8 +2046,10 @@ backends, each routing outcome, threading, signaled/sender resolution,
 `external_key` backfill), plus the contributor-resolution assessment.
 
 ```bash
-aveloxis verify-mailing-list            # report only (exit 0)
-aveloxis verify-mailing-list --strict   # exit non-zero if a required branch is empty
+# report only, exit 0
+aveloxis verify-mailing-list
+# exit non-zero if a required branch is empty
+aveloxis verify-mailing-list --strict
 ```
 
 | Flag | Description |
@@ -1975,9 +2074,12 @@ one — register a checklist here.
 
 ```bash
 aveloxis deploy-checklist
-aveloxis deploy-checklist --pending         # every step THIS database still needs — the range the start gate enforces — and the migrate to run
-aveloxis deploy-checklist --since 0.29.64   # every release's steps after the last acknowledged deploy, oldest first
-aveloxis deploy-checklist --since 0.29.64 --inclusive   # the same, 0.29.64's own steps included
+# every step THIS database still needs — the range the start gate enforces — and the migrate to run
+aveloxis deploy-checklist --pending
+# the steps of every release after the last acknowledged deploy, oldest first
+aveloxis deploy-checklist --since 0.29.64
+# the same, with the steps of 0.29.64 itself
+aveloxis deploy-checklist --since 0.29.64 --inclusive
 ```
 
 `--pending` reads the database's last acknowledged deploy and schema stamp
@@ -2141,10 +2243,13 @@ contributor so networks include the person; ambiguous identities
 stay recorded in `jira_identities` with a NULL link.
 
 ```bash
-aveloxis register-jira-projects            # once, first
+# once, first
+aveloxis register-jira-projects
 aveloxis backfill-jira-identities --dry-run
-aveloxis backfill-jira-identities --project KAFKA --limit 2000   # canary
-aveloxis backfill-jira-identities          # the full pass
+# canary
+aveloxis backfill-jira-identities --project KAFKA --limit 2000
+# the full pass
+aveloxis backfill-jira-identities
 ```
 
 | Flag | Default | Description |
@@ -2172,8 +2277,10 @@ pattern-library version bump, run with `--rule-rerun` to re-strip rows
 stamped under the older rule.
 
 ```bash
-aveloxis strip-quoted-history --limit 50000   # canary
-aveloxis strip-quoted-history                 # full history (~30-45 min on a 12.6M-body fleet)
+# canary
+aveloxis strip-quoted-history --limit 50000
+# full history, about 30 to 45 min on a 12.6M-body fleet
+aveloxis strip-quoted-history
 ```
 
 | Flag | Default | Description |
@@ -2204,8 +2311,10 @@ pending, and an interrupted run resumes with `--after-msg-id` from the
 printed cursor.
 
 ```bash
-aveloxis resolve-email-identities --dry-run   # count resolvable rows
-aveloxis resolve-email-identities             # the full pass
+# count resolvable rows
+aveloxis resolve-email-identities --dry-run
+# the full pass
+aveloxis resolve-email-identities
 ```
 
 | Flag | Default | Description |
@@ -2240,7 +2349,8 @@ project's flagship repository.
 ```bash
 aveloxis load-numfocus-projects --dry-run
 aveloxis load-numfocus-projects
-aveloxis load-numfocus-projects --detect-new   # report catalog drift vs numfocus.org
+# report catalog drift vs numfocus.org
+aveloxis load-numfocus-projects --detect-new
 ```
 
 | Flag | Default | Description |

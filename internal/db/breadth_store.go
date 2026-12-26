@@ -58,6 +58,17 @@ type ContributorRepoRow struct {
 // marking.
 const BreadthCooldownJitterFrac = 0.10
 
+// breadthClaimSQL is GetContributorsForBreadth's claim: a live
+// contributor with a GitHub login whose breadth attempt is due.
+func breadthClaimSQL() string {
+	return cooldownClaimSQL(cooldownClaim{
+		innerCols: `cntrb_id::text AS cntrb_id, gh_login, COALESCE(gh_user_id, 0) AS gh_user_id`,
+		outerCols: `cntrb_id, gh_login, gh_user_id`,
+		where:     `gh_login IS NOT NULL AND gh_login != '' AND COALESCE(cntrb_deleted, 0) = 0`,
+		col:       `cntrb_last_breadth_at`,
+	})
+}
+
 // GetContributorsForBreadth returns contributors that need breadth
 // collection, prioritizing those never attempted (NULL
 // cntrb_last_breadth_at) then those past the cooldown window.
@@ -88,19 +99,11 @@ func (s *PostgresStore) GetContributorsForBreadth(ctx context.Context, limit int
 	// v0.27.55: the cooldown is jittered PER ROW PER CLAIM, uniform
 	// over [1-frac, 1+frac] — see BreadthCooldownJitterFrac for the
 	// full derivation. random() is volatile so each cycle re-rolls
-	// every candidate; the ordered index scan on
-	// idx_contributors_last_breadth still serves the ORDER BY, with
-	// the jitter applied as a per-tuple filter.
-	rows, err := s.pool.Query(ctx, `
-		SELECT cntrb_id::text, gh_login, COALESCE(gh_user_id, 0)
-		FROM aveloxis_data.contributors
-		WHERE gh_login IS NOT NULL
-		  AND gh_login != ''
-		  AND COALESCE(cntrb_deleted, 0) = 0
-		  AND (cntrb_last_breadth_at IS NULL
-		       OR cntrb_last_breadth_at < NOW() - ($2::interval * (1.0 - $3::float8 + random() * 2.0 * $3::float8)))
-		ORDER BY cntrb_last_breadth_at ASC NULLS FIRST
-		LIMIT $1`, limit, cooldown.String(), BreadthCooldownJitterFrac)
+	// every candidate. Since 0.30.4 the claim is two ordered scans of
+	// idx_contributors_last_breadth with index conditions
+	// (cooldownClaimSQL), so a caught-up sweep no longer reads the
+	// whole index.
+	rows, err := s.pool.Query(ctx, breadthClaimSQL(), limit, cooldown.String(), BreadthCooldownJitterFrac)
 	if err != nil {
 		return nil, err
 	}

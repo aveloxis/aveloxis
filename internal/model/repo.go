@@ -27,7 +27,7 @@ const (
 )
 
 // GitLab instances other than the historical one (PlatformGitLab) each get
-// their own platform_id in this range (v0.31.0, multi-instance GitLab), so
+// their own platform_id in this range (the forge-instances release, multi-instance GitLab), so
 // every identity key that includes platform_id — contributor_identities,
 // messages, contributor_login_history, the db.PlatformUUID byte — is
 // instance-scoped without rewriting existing rows. The range fits the
@@ -36,7 +36,7 @@ const (
 // Ported unchanged from feat/gitlab-multitenancy in chunk 2's storage step
 // (summary/77 §1, item 3): the contributor rules read "the same forge" as
 // the same platform_id through these. No code on this release registers or
-// collects an instance in the range; 0.31.0 does.
+// collects an instance in the range; the forge-instances release does.
 const (
 	GitLabInstanceIDMin Platform = 100
 	GitLabInstanceIDMax Platform = 199

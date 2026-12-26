@@ -327,7 +327,16 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 		// so the slot is never held across a wait
 		// (lease_every_exit_test.go drives every exit;
 		// copilot_pr203_round2_test.go observes the pool AT the release).
-		c.keys.UpdateFromResponse(key, resp)
+		//
+		// tracked is the budget the pool held for this key before the
+		// answer, for the refusal log lines below and nothing else. Those
+		// lines name no budget, so it is kept only when it is the budget
+		// this request was leased from: a refusal without a resource header
+		// is filed under core, which says nothing about the graphql budget.
+		tracked := c.keys.UpdateFromResponse(key, resp)
+		if tracked.Resource != res {
+			tracked = TrackedBudget{}
+		}
 		var (
 			respBody []byte
 			readErr  error
@@ -468,10 +477,11 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 				// returns a fresh key, waits for the earliest window reset,
 				// or fast-fails for callers with their own recovery
 				// machinery.
-				c.logger.Info("graphql in-body rate limit — rotating to a fresh key",
-					"url", RedactURLUserinfo(url), "attempt", attempt+1, "error", parsed,
-					"token_hash", TokenHash(key.Token), "key", key.Ref(),
-					"reset", resetHeaderTime(resp)) // Phase 0
+				c.logger.Info("graphql in-body rate limit — rotating to a fresh key", append(append([]any{
+					"url", RedactURLUserinfo(url), "attempt", attempt + 1, "error", parsed,
+					"token_hash", TokenHash(key.Token), "key", key.Ref()},
+					refusalResetAttrs(resp)...), // when the forge says the refusal ends; absent when it names none
+					trackedBudgetAttrs(tracked, resp)...)...)
 				noteCause(parsed, attempt)
 				if rotations < maxRotations {
 					// A key rotation, not a transport retry — undo this
@@ -553,9 +563,10 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			// ErrForbidden for a key the pool just benched (Copilot review
 			// on PR #209).
 			if isPrimaryRefusal(resp) {
-				c.logger.Info("graphql rate limit exhausted", "url", RedactURLUserinfo(url),
-					"token_hash", TokenHash(key.Token), "key", key.Ref(),
-					"reset", resetHeaderTime(resp)) // Phase 0: when GitHub says the refusal ends
+				c.logger.Info("graphql rate limit exhausted", append(append([]any{"url", RedactURLUserinfo(url),
+					"token_hash", TokenHash(key.Token), "key", key.Ref()},
+					refusalResetAttrs(resp)...), // when the forge says the refusal ends; absent when it names none
+					trackedBudgetAttrs(tracked, resp)...)...)
 				// Copilot round 7 on PR #193: a 403 carrying
 				// Remaining: 0 WITHOUT X-RateLimit-Resource (the older
 				// GitHub response shape the pool explicitly supports)
@@ -623,8 +634,12 @@ func (c *HTTPClient) GraphQLAt(ctx context.Context, endpoint, query string, vari
 			// no Retry-After): the same rotation as the 403 arm above. The
 			// key's checkout budget was marked before release.
 			_ = resp.Body.Close()
-			c.logger.Info("graphql rate limit exhausted", "url", RedactURLUserinfo(url), "status", resp.StatusCode,
-				"token_hash", TokenHash(key.Token), "key", key.Ref())
+			refusal := []any{"url", RedactURLUserinfo(url), "status", resp.StatusCode,
+				"token_hash", TokenHash(key.Token), "key", key.Ref()}
+			// When the refusal ends, as the 403 line says it; absent when
+			// the response names none (refusalResetAttrs).
+			refusal = append(refusal, refusalResetAttrs(resp)...)
+			c.logger.Info("graphql rate limit exhausted", append(refusal, trackedBudgetAttrs(tracked, resp)...)...)
 			noteCause(&classifiedGraphQLError{class: ClassRateLimit,
 				message: "graphql rate limit exhausted (429 primary refusal, remaining 0) persisted through the retry budget"}, attempt)
 			if rotations < maxRotations {

@@ -13,7 +13,7 @@ How to add, change, or backfill database state without losing operator data. The
 
 2. **`internal/db/migrate.go`** — imperative `addColumnIfMissing`, `execMigrationStep`, `execCreateIndexConcurrently` calls that bring existing deployments up to the current schema. Operators with a running database run `aveloxis migrate` after deploying a new binary.
 
-**Both must reflect the same final state.** Adding a column to `schema.sql` without a corresponding `addColumnIfMissing` in `migrate.go` means existing deployments will be missing that column. Adding it to `migrate.go` without `schema.sql` means fresh installs will be missing it.
+**Both must reflect the same final state.** Adding a column to a `CREATE TABLE` in `schema.sql` without a corresponding `addColumnIfMissing` in `migrate.go` means existing deployments will be missing that column, unless `schema.sql` itself carries an `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` guard for it: the whole file is run at every migrate, and `contributors.gh_history_failures` (0.30.4) is added that way. Adding it to `migrate.go` without `schema.sql` means fresh installs will be missing it.
 
 ## The fail-closed contract (v0.19.4)
 
@@ -34,7 +34,7 @@ func RunMigrations(ctx context.Context, store *PostgresStore, logger *slog.Logge
     // Per-version idempotent steps. Each helper appends to `errs` on failure
     // and continues to the next step — so a single broken step surfaces every
     // OTHER step's failure too, instead of bailing on the first.
-    addColumnIfMissing(ctx, pg, logger, &errs, "aveloxis_data", "repos",
+    addColumnIfMissing(ctx, pg, logger, &errs, "aveloxis_data.repos",
         "scancode_failed_attempts", "INTEGER DEFAULT 0")
     execMigrationStep(ctx, pg, logger, &errs,
         "v0.23.5 example backfill",
@@ -62,7 +62,7 @@ The pattern, idempotent across re-runs:
 
 ```go
 // internal/db/migrate.go — in RunMigrations
-addColumnIfMissing(ctx, pg, logger, &errs, "aveloxis_data", "repos",
+addColumnIfMissing(ctx, pg, logger, &errs, "aveloxis_data.repos",
     "languages", "JSONB DEFAULT '{}'::jsonb")
 ```
 
@@ -127,16 +127,32 @@ func TestLanguagesColumnExistsAfterMigrate(t *testing.T) {
 
 ## Adding an index
 
-For indexes on existing populated tables, **always use `CREATE INDEX CONCURRENTLY`**. A plain `CREATE INDEX` acquires `ACCESS EXCLUSIVE` for the duration of the build — on fleet-scale tables (5M+ rows) that's minutes of blocked writes, which stalls every collection worker. CONCURRENTLY trades ~2x build time for not blocking writes.
+For indexes on existing populated tables, **always use `CREATE INDEX CONCURRENTLY`**. A plain `CREATE INDEX` locks the table against writes (a `SHARE` lock) for the duration of the build — on fleet-scale tables (5M+ rows) that's minutes of blocked writes, which stalls every collection worker. CONCURRENTLY trades ~2x build time for not blocking writes.
 
 ```go
-execCreateIndexConcurrently(ctx, pg, logger, &errs,
-    "aveloxis_data", "idx_repos_owner_name_trgm",
-    `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_repos_owner_name_trgm
-        ON aveloxis_data.repos USING GIN ((repo_owner || '/' || repo_name) gin_trgm_ops)`)
+execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_pull_requests_open",
+    `CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_pull_requests_open
+     ON aveloxis_data.pull_requests (repo_id, pr_number) WHERE pr_state = 'open'`)
 ```
 
-The helper handles `IF NOT EXISTS` semantics AND the failure-recovery edge case where a prior interrupted CONCURRENTLY build left an INVALID index (cleaned up via `DROP INDEX` before retry). See v0.20.1.
+The helper handles `IF NOT EXISTS` semantics AND the failure-recovery edge case where a prior interrupted CONCURRENTLY build left an INVALID index. Left alone, `CREATE INDEX CONCURRENTLY IF NOT EXISTS` finds the name taken, prints a NOTICE and succeeds, and the INVALID index stays; the helper drops it first. See v0.20.1.
+
+An index that needs an operator class from an extension names the class with its schema, read from the catalog, never bare: a bare `gin_trgm_ops` is looked up through the session's `search_path`, and the build fails where the extension's schema is not on it. The trigram index of the monitor's search is the example. Its step, `migrateReposTrgmIndex`, installs the extension, reads the schema of the class from the catalog, and hands that schema to the build. It builds nothing, and warns, when the extension cannot be created, when the class is not there, or when the catalog read that looks for the class fails. This is the call in `migrateStage4DedupAndIndexes` (a stage function, where `errs` is already a pointer) and the statement:
+
+```go
+migrateReposTrgmIndex(ctx, pg.pool, logger, func(schema string) {
+    execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "idx_repos_owner_name_trgm", reposTrgmIndexSQL(schema))
+})
+
+func reposTrgmIndexSQL(schema string) string {
+    return fmt.Sprintf(`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_repos_owner_name_trgm
+                ON aveloxis_data.repos
+                USING GIN ((repo_owner || '/' || repo_name) %s.gin_trgm_ops)`,
+        quoteIdent(schema))
+}
+```
+
+The predicate of a partial index is fixed when the index is built. On a deployment that has the index, a later edit to the predicate in the step changes nothing (`IF NOT EXISTS` finds the name), the statement the index was for may no longer imply the old predicate, and the planner stops using the index without a word. A changed predicate therefore takes a **new index name**, and a step that drops the old index once the new one is valid.
 
 An index on an **expression** (`lower(email)`, `(a || b)`) is invisible to the planner until its table is analyzed: PostgreSQL gathers an expression's statistics only in `ANALYZE`, never at the build, and autovacuum analyzes a table only after about a tenth of its rows change. Without them each lookup is priced at 0.5% of the table, so a join keeps its full scan. The helper therefore analyzes the table whenever a valid expression index of its has no statistics, decided on the missing statistics rather than on "just built", so a failed `ANALYZE` (or an index built before 0.29.142) gets them at the next migrate. `ANALYZE` reads a fixed-size sample and blocks neither reads nor writes. See the 0.29.142 release notes.
 
@@ -319,7 +335,8 @@ Operators rebuild matviews on the configured day (`collection.matview_rebuild_da
 When iterating on a schema fix:
 
 ```bash
-aveloxis migrate --skip-views   # schema + columns + backfills, no matview rebuild
+# schema + columns + backfills, no matview rebuild
+aveloxis migrate --skip-views
 ```
 
 This was added in v0.19.5 specifically for the "iterate on a v0.19.4 schema-error fix" workflow — the matview rebuild adds significant wall-clock time per attempt, and the views are derived data anyway. Use this during dev; let operators decide when to refresh views in production.

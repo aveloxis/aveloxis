@@ -258,10 +258,14 @@ func TestTheReaderAnswersForProfilesAsMavenDid(t *testing.T) {
 		"a file activation with an empty path":                                                "1.2.3",
 		// Activation that is the building machine's: withheld, with the reason.
 		// Decided since review 15a, F8: <jdk>[1.8,) holds on every JDK that
-		// runs Maven 3.10.0, and an <os> family Maven does not know on none.
-		"a default profile beside a profile the JDK activates":                          "1.2.3",
-		"a profile the JDK activates sets a property":                                   "9.9.9",
-		"an os activation that no machine meets":                                        "1.2.3",
+		// runs Maven 3.10.0.
+		"a default profile beside a profile the JDK activates": "1.2.3",
+		"a profile the JDK activates sets a property":          "9.9.9",
+		// No <os> family is decided (0.30.4): one outside Maven's eleven
+		// names is matched as a part of the machine's os.name, so it is
+		// the building machine's as the eleven are. The tool's 1.2.3 here
+		// is this machine's answer (the case's family is in no name).
+		"an os activation that no machine meets":                                        answerWithheldPrefix + model.VersionReasonProfileNotDetermined,
 		"a default profile that is switched off declares the dependency with a version": "1.2.3 + 2.0",
 		// A profile that is on declares what the pom declares.
 		"the pom and a default profile both declare a version":                               "2.0",

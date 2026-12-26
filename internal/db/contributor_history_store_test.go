@@ -18,6 +18,8 @@ package db
 //     path (deleted/renamed users).
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +72,12 @@ func TestHistoryClaimContract(t *testing.T) {
 	// 0.29.213: the claim's statement is built by historyBackfillClaimSQL;
 	// the needles are looked for in what it BUILDS and in the function
 	// that runs it with its arguments.
-	flat := strings.Join(strings.Fields(body+" "+historyBackfillClaimSQL("")), " ")
+	// 0.30.4: the two class filters are the constants historyPriorityFilter
+	// and historyFallbackFilter, which the function must pass.
+	if !strings.Contains(body, "claim(historyPriorityFilter, limit)") || !strings.Contains(body, "claim(historyFallbackFilter,") {
+		t.Fatal("GetContributorsForHistoryBackfill must claim with historyPriorityFilter, then historyFallbackFilter")
+	}
+	flat := strings.Join(strings.Fields(body+" "+historyBackfillClaimSQL(historyPriorityFilter)), " ")
 	for _, needle := range []string{
 		"gh_history_backfilled_at IS NULL",
 		"ORDER BY gh_history_backfilled_at ASC NULLS FIRST",
@@ -180,7 +187,11 @@ func TestActivityHistoryEndToEnd(t *testing.T) {
 	}
 }
 
-func seedHistoryContributor(t *testing.T, store *PostgresStore, login, class, backfilledSQL string) string {
+// seedHistoryContributor inserts a contributor with a GitHub login for the
+// history claim's tests and removes it when the test ends. class is the
+// activity class, nil for a NULL one; backfilledSQL is the SQL of its history
+// stamp, "" for never backfilled.
+func seedHistoryContributor(t *testing.T, store *PostgresStore, login string, class any, backfilledSQL string) string {
 	t.Helper()
 	ctx := t.Context()
 	_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributor_activity_days WHERE cntrb_id IN (SELECT cntrb_id FROM aveloxis_data.contributors WHERE cntrb_login = $1)`, login)
@@ -199,9 +210,13 @@ func seedHistoryContributor(t *testing.T, store *PostgresStore, login, class, ba
 		t.Fatalf("seed %s: %v", login, err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributor_activity_days WHERE cntrb_id = $1::uuid`, id)
-		_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributor_activity_day_totals WHERE cntrb_id = $1::uuid`, id)
-		_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id)
+		// The test's own context is cancelled before a cleanup runs, and a
+		// delete on it removes nothing: the rows were left behind.
+		c, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributor_activity_days WHERE cntrb_id = $1::uuid`, id)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributor_activity_day_totals WHERE cntrb_id = $1::uuid`, id)
+		cleanupExecRetry(c, store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, id)
 	})
 	return id
 }
@@ -335,5 +350,154 @@ func TestHistoryClaimSkipsBotAndSystemAccounts(t *testing.T) {
 		if got[id] {
 			t.Errorf("%s must be excluded from the history claim", name)
 		}
+	}
+}
+
+// historyNeverDueCooldown is a cooldown no stamp is older than. Under it only
+// a never-backfilled contributor is claimable, so the jitter of the cooldown
+// decides nothing and a claim returns the same rows every time.
+const historyNeverDueCooldown = 100 * 365 * 24 * time.Hour
+
+// historyPassIDs returns every contributor one pass of the history claim
+// takes under historyNeverDueCooldown, in the claim's order.
+func historyPassIDs(t *testing.T, store *PostgresStore, classFilter string) []string {
+	t.Helper()
+	rows, err := store.pool.Query(context.Background(), historyBackfillClaimSQL(classFilter), 1_000_000,
+		historyNeverDueCooldown.String(), BreadthCooldownJitterFrac, githubSystemAccounts, HistoryFailureCooldown.String())
+	if err != nil {
+		t.Fatalf("claim: %v", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		var login *string
+		if err := rows.Scan(&id, &login); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// TestHistoryClaimTotalIsTheLimitAcrossBothPasses (AVELOXIS_TEST_DB): the two
+// passes share one limit. When the active contributors do not fill it, the
+// other contributors fill what is left and no more: the claim never returns
+// more than it was asked for.
+func TestHistoryClaimTotalIsTheLimitAcrossBothPasses(t *testing.T) {
+	store, ctx := v0251Connect(t)
+	t.Cleanup(store.Close)
+	for i, class := range []string{"public-active", "private-active", "public-active"} {
+		seedHistoryContributor(t, store, fmt.Sprintf("_avhlim_active_%d", i), class, "")
+	}
+	for i, class := range []string{"", "dormant", "no-observable-activity", "", "dormant", ""} {
+		seedHistoryContributor(t, store, fmt.Sprintf("_avhlim_quiet_%d", i), class, "")
+	}
+	inPriority, inFallback := map[string]bool{}, map[string]bool{}
+	for _, id := range historyPassIDs(t, store, historyPriorityFilter) {
+		inPriority[id] = true
+	}
+	for _, id := range historyPassIDs(t, store, historyFallbackFilter) {
+		inFallback[id] = true
+	}
+	p, f := len(inPriority), len(inFallback)
+	if p < 3 || f < 6 {
+		t.Fatalf("the passes claim %d and %d contributors; the test seeded 3 and 6", p, f)
+	}
+	for _, tc := range []struct {
+		name                     string
+		limit, wantPri, wantFall int
+	}{
+		{"the active contributors alone fill the limit", p - 1, p - 1, 0},
+		{"the limit is exactly the active contributors", p, p, 0},
+		{"the others fill what the active ones leave", p + 2, p, 2},
+		{"a limit above every claimable contributor", p + f + 5, p, f},
+	} {
+		got, err := store.GetContributorsForHistoryBackfill(ctx, tc.limit, historyNeverDueCooldown)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if len(got) != tc.wantPri+tc.wantFall {
+			t.Errorf("%s: a limit of %d returned %d contributors; want %d (%d active, then %d others)", tc.name, tc.limit, len(got), tc.wantPri+tc.wantFall, tc.wantPri, tc.wantFall)
+			continue
+		}
+		seen := map[string]bool{}
+		for i, c := range got {
+			if seen[c.ID] {
+				t.Errorf("%s: contributor %s is returned twice", tc.name, c.ID)
+			}
+			seen[c.ID] = true
+			if i < tc.wantPri && !inPriority[c.ID] {
+				t.Errorf("%s: row %d is not an active contributor; the active ones come first", tc.name, i)
+			}
+			if i >= tc.wantPri && !inFallback[c.ID] {
+				t.Errorf("%s: row %d is not one of the other contributors", tc.name, i)
+			}
+		}
+	}
+}
+
+// TestHistoryClaimTakesAContributorWithNoClass (AVELOXIS_TEST_DB): a
+// contributor whose activity class is NULL is claimed, by the pass that takes
+// every class but the active ones, after the active contributors. Before, it
+// passed the filter of neither pass (the class test of a NULL is NULL, and so
+// is its negation) and its history was never collected. Nothing writes a NULL
+// class; the claim must not depend on that.
+func TestHistoryClaimTakesAContributorWithNoClass(t *testing.T) {
+	store, ctx := v0251Connect(t)
+	t.Cleanup(store.Close)
+	active := seedHistoryContributor(t, store, "_avhnull_active", "public-active", "")
+	noClass := seedHistoryContributor(t, store, "_avhnull_none", nil, "")
+	empty := seedHistoryContributor(t, store, "_avhnull_empty", "", "")
+	var isNull bool
+	if err := store.pool.QueryRow(ctx, `SELECT gh_activity_class IS NULL FROM aveloxis_data.contributors WHERE cntrb_id = $1::uuid`, noClass).Scan(&isNull); err != nil || !isNull {
+		t.Fatalf("the seeded contributor has a class, or could not be read (NULL=%v, %v)", isNull, err)
+	}
+
+	count := func(ids []string, id string) (n int) {
+		for _, got := range ids {
+			if got == id {
+				n++
+			}
+		}
+		return n
+	}
+	priority := historyPassIDs(t, store, historyPriorityFilter)
+	fallback := historyPassIDs(t, store, historyFallbackFilter)
+	for _, tc := range []struct {
+		name, id               string
+		inPriority, inFallback int
+	}{
+		{"an active contributor", active, 1, 0},
+		{"a contributor with a NULL class", noClass, 0, 1},
+		{"a contributor with the empty class", empty, 0, 1},
+	} {
+		if got := count(priority, tc.id); got != tc.inPriority {
+			t.Errorf("%s is in the priority pass %d times; want %d", tc.name, got, tc.inPriority)
+		}
+		if got := count(fallback, tc.id); got != tc.inFallback {
+			t.Errorf("%s is in the fallback pass %d times; want %d", tc.name, got, tc.inFallback)
+		}
+	}
+
+	claimed, err := store.GetContributorsForHistoryBackfill(ctx, len(priority)+len(fallback)+10, historyNeverDueCooldown)
+	if err != nil {
+		t.Fatalf("GetContributorsForHistoryBackfill: %v", err)
+	}
+	pos := map[string]int{}
+	for i, c := range claimed {
+		if pos[c.ID] != 0 {
+			t.Errorf("contributor %s is claimed twice", c.ID)
+		}
+		pos[c.ID] = i + 1 // 1-based; 0 = absent
+	}
+	if pos[noClass] == 0 {
+		t.Fatal("a contributor with a NULL class is never claimed for its history")
+	}
+	if pos[active] == 0 || pos[active] > pos[noClass] {
+		t.Errorf("the active contributor is at %d and the one with a NULL class at %d; want the active one first", pos[active], pos[noClass])
 	}
 }

@@ -26,7 +26,7 @@ func listingClient(t *testing.T, h http.Handler) *Client {
 	return New(srv.URL+"/api/v4", platform.NewKeyPool([]string{"instance-token"}, logger), logger)
 }
 
-// Stage 1 of summary/59 (eval-3 target 1; v0.31.0's listing ported): the
+// Stage 1 of summary/59 (eval-3 target 1; the forge-instances design's listing ported): the
 // group listing the scheduler's passes run lives on the client, so it uses
 // the instance's API URL and keys, escapes the group path, includes
 // subgroups, stops at the empty page, and carries the forge's numeric id

@@ -17,15 +17,16 @@ func TestIsSelfDependency(t *testing.T) {
 	}{
 		{"apache-airflow", true},
 		{"Apache-Airflow", true}, // case-insensitive
-		{"apache_airflow", true}, // '_'→'-' folded on the dep side
+		{"apache_airflow", true}, // one PyPI name: "_" and "-" are the same separator
+		{"apache.airflow", true}, // and so is "."
 		{"apache-airflow-providers-google", true},
 		{"apache-airflow-providers-amazon", false}, // exact only — NO prefix rule
 		{"flask", false},
 		{"airflow-lookalike", false},
 	}
 	for _, c := range cases {
-		if got := IsSelfDependency(c.name, selfSet); got != c.want {
-			t.Errorf("isSelfDependency(%q) = %v, want %v", c.name, got, c.want)
+		if got := IsSelfDependency("pypi", c.name, selfSet); got != c.want {
+			t.Errorf("IsSelfDependency(pypi, %q) = %v, want %v", c.name, got, c.want)
 		}
 	}
 }

@@ -92,7 +92,7 @@ func parseCorpusFile(t *testing.T, name string) []model.LibyearDep {
 	case "packages.config":
 		deps = parseNuGetPackagesConfigVersions(content())
 	case "example.csproj":
-		deps = parseCsprojVersions(content())
+		deps = dotnetProjectVersions(content())
 	case "Pipfile":
 		deps = parsePipfileVersions(content())
 	case "pyproject.toml", "pyproject-inline.toml":

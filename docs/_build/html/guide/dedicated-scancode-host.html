@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dedicated Scancode Host &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Dedicated Scancode Host &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -524,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#periodic-tasks">Periodic tasks</a></li>
@@ -548,6 +554,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1071,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -1113,6 +1128,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1131,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1155,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/distribution.html#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2005,18 +2031,18 @@ key file leaves the previous certificate in place, so read the server log). Veri
 </section>
 <section id="install-aveloxis-the-scancode-toolchain">
 <h2>2. Install aveloxis + the scancode toolchain<a class="headerlink" href="#install-aveloxis-the-scancode-toolchain" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># aveloxis binary (Go 1.26+) — the SAME version the primary runs,</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># aveloxis binary, Go 1.26+ — the SAME version the primary runs,</span>
 <span class="c1"># never @latest: the worker never migrates, so a newer binary than the</span>
-<span class="c1"># schema stamp refuses to start (v0.29.68: it logged an ERROR and read</span>
-<span class="c1"># columns the database did not have yet). Release tags are v-prefixed</span>
-<span class="c1"># (v0.29.4), so set the bare number that aveloxis version prints on the</span>
+<span class="c1"># schema stamp refuses to start, v0.29.68: it logged an ERROR and read</span>
+<span class="c1"># columns the database did not have yet. Release tags are v-prefixed,</span>
+<span class="c1"># as in v0.29.4, so set the bare number that aveloxis version prints on the</span>
 <span class="c1"># primary and let the @v prefix supply the tag form:</span>
 <span class="c1"># What aveloxis version prints on the primary</span>
 <span class="nv">PRIMARY_VERSION</span><span class="o">=</span><span class="m">0</span>.29.4
 go<span class="w"> </span>install<span class="w"> </span><span class="s2">&quot;github.com/aveloxis/aveloxis/cmd/aveloxis@v</span><span class="si">${</span><span class="nv">PRIMARY_VERSION</span><span class="si">}</span><span class="s2">&quot;</span>
 
-<span class="c1"># git is required for the shallow clones, and then the analysis tools</span>
-<span class="c1"># (scancode needs Python 3.10+ and pipx):</span>
+<span class="c1"># git is required for the shallow clones. This command installs the analysis tools,</span>
+<span class="c1"># and scancode needs Python 3.10+ and pipx:</span>
 aveloxis<span class="w"> </span>install-tools
 </pre></div>
 </div>
@@ -2071,8 +2097,12 @@ and raise <code class="docutils literal notranslate"><span class="pre">scancode_
 <section id="turn-scancode-off-on-the-primary-server">
 <h2>4. Turn scancode OFF on the primary server<a class="headerlink" href="#turn-scancode-off-on-the-primary-server" title="Link to this heading"></a></h2>
 <p>In the PRIMARY server’s <code class="docutils literal notranslate"><span class="pre">aveloxis.json</span></code>:</p>
-<div class="highlight-jsonc notranslate"><div class="highlight"><pre><span></span><span class="nt">&quot;collection&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">  </span><span class="nt">&quot;scancode_workers&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span>
+<div class="highlight-jsonc notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="c1">// ... the rest of aveloxis.json, unchanged</span>
+<span class="w">  </span><span class="nt">&quot;collection&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="c1">// ... the other collection settings, unchanged</span>
+<span class="w">    </span><span class="nt">&quot;scancode_workers&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">0</span>
+<span class="w">  </span><span class="p">}</span>
 <span class="p">}</span>
 </pre></div>
 </div>
@@ -2088,9 +2118,12 @@ disk/CPU load you moved.</p>
 </section>
 <section id="run-it">
 <h2>5. Run it<a class="headerlink" href="#run-it" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>start<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json<span class="w">   </span><span class="c1"># background, logs to ~/.aveloxis/scancode-worker.log</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json<span class="w">    </span><span class="c1"># graceful stop (-c: the post-stop backend check reads the same config)</span>
-aveloxis<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json<span class="w">         </span><span class="c1"># foreground (what the systemd unit runs)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># background, logs to ~/.aveloxis/scancode-worker.log</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json
+<span class="c1"># graceful stop, with -c because the post-stop backend check reads the same config</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json
+<span class="c1"># foreground, what the systemd unit runs</span>
+aveloxis<span class="w"> </span>scancode-worker<span class="w"> </span>-c<span class="w"> </span>/etc/aveloxis/aveloxis.json
 </pre></div>
 </div>
 <p>The command writes <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/aveloxis-scancode-worker.pid</span></code>, checks the

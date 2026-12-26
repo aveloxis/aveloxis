@@ -17,7 +17,8 @@
 //     (rows written before the parser fixes of v0.27.71 hold garbage versions
 //     until the next analysis rewrites them);
 //  2. leaves out a dependency that names one of the repository's own
-//     packages (a support-matrix declaration, not exposure);
+//     packages (a support-matrix declaration, not exposure), and names the
+//     package it left out, by key, for the linking;
 //  3. counts and names a dependency with no purl (it cannot be sent, and its
 //     existing findings must not be closed for being absent from the answer);
 //  4. adds one target per version in use of each remaining dependency
@@ -50,7 +51,9 @@ type Store interface {
 	// purls and raw requirement strings.
 	GetRepoDepsForVulnScan(ctx context.Context, repoID int64) ([]model.VulnScanDep, error)
 	// GetRepoSelfPackageNames returns the lower-cased names of the packages
-	// the repository itself publishes (the broad set, for exclusion).
+	// the repository itself publishes (the broad set, for exclusion). The
+	// names carry no ecosystem: a dependency is compared with them under
+	// its own ecosystem's naming rule (ownNames).
 	GetRepoSelfPackageNames(ctx context.Context, repoID int64) (map[string]bool, error)
 	// GetRepoLockedVersions returns the lockfile resolutions of the
 	// repository's direct dependencies.
@@ -97,6 +100,12 @@ type Set struct {
 	SelfExcludedDirect int
 	SelfExcluded       int
 	SelfSamples        []string
+	// SelfExcludedKeys are the package keys (pkgid.Key) of those
+	// dependencies, declared and transitive: what a finding's purl is
+	// compared with, by package, to say that it closed because its
+	// dependency was left out as the repository's own. A dependency is left
+	// out by its key, so no dependency target has one of these keys.
+	SelfExcludedKeys map[string]bool
 
 	// BlankPurlSkipped counts declared dependencies that have no purl, and
 	// BlankPurlNames names each one (a name may repeat).
@@ -114,6 +123,33 @@ type Set struct {
 	// repository's first scan. Read last of the six reads, and before the
 	// scan writes anything.
 	Evidence model.InventoryEvidence
+}
+
+// leaveOutAsOwn records one dependency left out of the targets because it
+// names one of the repository's own packages. It is the one place such a
+// dependency is recorded: the row is counted, a declared one is sampled for
+// the scan's log line, and its package key is kept for the linking, so the
+// counts and the keys cannot disagree about what was left out. The counts
+// are of rows (a package declared in two manifests is two) and the keys are
+// of packages, so one is not the size of the other.
+//
+// The key is pkgid.Key of the row's ecosystem and name, which is the key of
+// the purl a finding of that dependency has (pkgid.KeyOfPurl). Whether a row
+// is left out is decided from the name half of that same key (ownNames), so
+// every row of one key is left out or none is: no target that remains has a
+// key recorded here.
+func (set *Set) leaveOutAsOwn(ecosystem, name string, declared bool) {
+	set.SelfExcluded++
+	if declared {
+		set.SelfExcludedDirect++
+		if len(set.SelfSamples) < selfSampleLimit && !slices.Contains(set.SelfSamples, name) {
+			set.SelfSamples = append(set.SelfSamples, name)
+		}
+	}
+	if set.SelfExcludedKeys == nil {
+		set.SelfExcludedKeys = map[string]bool{}
+	}
+	set.SelfExcludedKeys[pkgid.Key(ecosystem, name)] = true
 }
 
 // Build builds the scan targets of one repository. transitive adds the
@@ -153,6 +189,7 @@ func Build(ctx context.Context, store Store, repoID int64, transitive bool) (*Se
 	if err != nil {
 		return nil, fmt.Errorf("loading self-package set: %w", err)
 	}
+	own := newOwnNames(selfSet)
 	lockedRows, err := store.GetRepoLockedVersions(ctx, repoID)
 	if err != nil {
 		return nil, fmt.Errorf("loading locked versions: %w", err)
@@ -173,11 +210,8 @@ func Build(ctx context.Context, store Store, repoID int64, transitive bool) (*Se
 		// unsendable dependency. Counted the other way round it blocked the
 		// completed-scan stamp on a repository whose every dependency was
 		// its own package.
-		if IsSelfDependency(dep.Name, selfSet) {
-			set.SelfExcludedDirect++
-			if len(set.SelfSamples) < selfSampleLimit && !slices.Contains(set.SelfSamples, dep.Name) {
-				set.SelfSamples = append(set.SelfSamples, dep.Name)
-			}
+		if own.has(dep.PackageManager, dep.Name) {
+			set.leaveOutAsOwn(dep.PackageManager, dep.Name, true)
 			continue
 		}
 		if dep.Purl == "" {
@@ -193,7 +227,6 @@ func Build(ctx context.Context, store Store, repoID int64, transitive bool) (*Se
 			purls = MergeDirectTarget(set.Targets, purls, tgt)
 		}
 	}
-	set.SelfExcluded = set.SelfExcludedDirect
 
 	// v0.27.21 C1: transitive lockfile targets, read from the table (not a
 	// fresh parse) so heal-vulnerabilities has them too. A direct target wins
@@ -204,8 +237,8 @@ func Build(ctx context.Context, store Store, repoID int64, transitive bool) (*Se
 			return nil, fmt.Errorf("loading transitive lockfile packages: %w", err)
 		}
 		for _, tr := range rows {
-			if IsSelfDependency(tr.PackageName, selfSet) {
-				set.SelfExcluded++
+			if own.has(tr.Ecosystem, tr.PackageName) {
+				set.leaveOutAsOwn(tr.Ecosystem, tr.PackageName, false)
 				continue
 			}
 			purl := pkgid.PurlForPackage(tr.Ecosystem, tr.Namespace, tr.PackageName, tr.ResolvedVersion)

@@ -36,6 +36,17 @@ type ContributorActivityUpdate struct {
 	ActivityClass        string
 }
 
+// activityCheckClaimSQL is GetContributorsForActivityCheck's claim: a live
+// contributor with a GitHub login whose activity check is due.
+func activityCheckClaimSQL() string {
+	return cooldownClaimSQL(cooldownClaim{
+		innerCols: `cntrb_id::text AS cntrb_id, gh_login`,
+		outerCols: `cntrb_id, gh_login`,
+		where:     `gh_login IS NOT NULL AND gh_login != '' AND COALESCE(cntrb_deleted, 0) = 0`,
+		col:       `gh_activity_checked_at`,
+	})
+}
+
 // GetContributorsForActivityCheck returns contributors due for an
 // activity check, never-checked first, then oldest-checked — the same
 // claim contract as GetContributorsForBreadth, including the jittered
@@ -52,16 +63,9 @@ func (s *PostgresStore) GetContributorsForActivityCheck(ctx context.Context, lim
 	if cooldown <= 0 {
 		cooldown = 7 * 24 * time.Hour
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT cntrb_id::text, gh_login
-		FROM aveloxis_data.contributors
-		WHERE gh_login IS NOT NULL
-		  AND gh_login != ''
-		  AND COALESCE(cntrb_deleted, 0) = 0
-		  AND (gh_activity_checked_at IS NULL
-		       OR gh_activity_checked_at < NOW() - ($2::interval * (1.0 - $3::float8 + random() * 2.0 * $3::float8)))
-		ORDER BY gh_activity_checked_at ASC NULLS FIRST
-		LIMIT $1`, limit, cooldown.String(), BreadthCooldownJitterFrac)
+	// Since 0.30.4 two ordered scans with index conditions
+	// (cooldownClaimSQL): a caught-up sweep no longer reads the whole index.
+	rows, err := s.pool.Query(ctx, activityCheckClaimSQL(), limit, cooldown.String(), BreadthCooldownJitterFrac)
 	if err != nil {
 		return nil, err
 	}

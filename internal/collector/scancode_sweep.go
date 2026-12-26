@@ -17,12 +17,18 @@
 //     just adopted), remove repo_*_std{err,out}.log files older than
 //     14 days, and remove leaked scancode-preflight-* temp dirs.
 //
-//   - shutdown sweep: remove ALL repo_* clone dirs and preflight
-//     temp dirs. A clone can't outlive the worker usefully (the
-//     subprocess that would consume it is dead), and the next
-//     startup re-clones from scratch anyway. stderr logs are KEPT —
-//     they are the operator's failure diagnostics and age out via
-//     the startup sweep's 14-day window instead.
+//   - shutdown sweep: remove the repo_* clone dirs of the scans this
+//     process started, and preflight temp dirs. Such a clone can't
+//     outlive the worker usefully (the subprocess that would consume
+//     it is dead), and the next startup re-clones from scratch
+//     anyway. The clone dirs of scans this process did not start are
+//     KEPT (ScancodeWorker.leftLocked: a scan of an earlier process
+//     that is still running, or a recovered result that is not yet
+//     ingested and stamped), and so is every clone dir when the lock
+//     rows were not read at this start: the next start needs them,
+//     and its sweep removes the ones no lock names. stderr logs are
+//     KEPT — they are the operator's failure diagnostics and age out
+//     via the startup sweep's 14-day window instead.
 //
 // Both sweeps are best-effort and logged; a failed removal never
 // stops the worker.
@@ -56,7 +62,9 @@ var (
 // sweepScancodeDir walks cloneDir once and removes:
 //
 //   - repo_<id>_<ts> directories whose repo id is NOT accepted by
-//     keep (keep == nil removes them ALL — the shutdown semantics);
+//     keep (keep == nil removes them ALL; the shutdown sweep passes
+//     the repositories whose lock it leaves for the next start, the
+//     startup sweep those a lock of this host names);
 //   - repo_<id>_std{err,out}.log files older than logMaxAge when
 //     logMaxAge > 0 (0 keeps all logs — the shutdown semantics);
 //   - scancode-preflight-* directories unconditionally.

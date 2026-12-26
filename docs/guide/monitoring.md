@@ -186,6 +186,49 @@ INFO  phase6: analysis: 312 dependencies, 287 libyear entries, 1523 repo_labor r
 INFO  completed chaoss/augur in 2m34s
 ```
 
+### Per-phase times on the job-complete line (0.30.4)
+
+Each `job complete` line carries the time the job spent in each phase it entered, under `phase.`, in the order the job entered them:
+
+```
+INFO job complete repo_id=42 owner=chaoss repo=augur success=true duration=2m34s issues=234 prs=189 phase.prelim=1.2s phase.api_collection=41.3s phase.facade_analysis=1m38s phase.commit_resolution=12.4s phase.sbom=400ms phase.vulnerability_scan=900ms
+```
+
+The keys are the phase names of the `collection slots` line with spaces and slashes turned into underscores: `prelim` (from the job's start until the API collection begins: the host check and the rename and gone check), `api_collection` (the staged collection, the open-item refresh and gap fill), `facade_analysis` (the clone or fetch, git log, dependency and libyear analysis, scc, and scorecard with its wait for a free scorecard slot), `commit_resolution`, `sbom` and `vulnerability_scan`. A phase entered twice is added up. The times end when the job's `duration` ends, before the completion is recorded. A repository with no API collection (generic git, or a GitLab repository on a host other than the configured instance) has no `api_collection` key. A job skipped or failed before its phases (a repository found gone, for example) writes no `job complete` line, so its prelim time is not shown. These are observations only: they change nothing, and they answer which jobs, rather than which phases in aggregate, hold the workers.
+
+### Contributors whose history keeps failing (0.30.4)
+
+The contributor history sweep writes a WARN for a contributor whose history it could not fetch or store, and does not try that contributor again for 24 hours. The WARN says how many times in a row this has happened, as `consecutive_failures`:
+
+```
+WARN activity history: fetch failed — will retry on next claim login=someone windows=21 error="..." consecutive_failures=3
+```
+
+The sweep's summary line says how many of the cycle's failures were repeats (`failed_repeat`, a count above 1) and the highest count it saw (`max_consecutive_failures`):
+
+```
+INFO activity history cycle complete claimed=150 stored=147 marked_no_data=1 failed=2 failed_repeat=1 max_consecutive_failures=3 window_days=180 concurrency=8 window_concurrency=4 duration=44m10s
+```
+
+A `max_consecutive_failures` that grows by one a day means the same contributor fails every time it is tried.
+
+The count is kept in `contributors.gh_history_failures`. A stored history sets it back to 0. So does an answer that marks the contributor as done without a history: GitHub's own answer about the account (not found or forbidden, for example), or an account with no contribution years. A shutdown counts nothing. Counting starts when the column is added, so failures from before the upgrade to 0.30.4 are not in it.
+
+These are observations only. The count changes nothing about which contributors the sweep claims, in what order, or how often.
+
+To list the contributors with the most failures in a row:
+
+```sql
+SELECT gh_login, gh_history_failures, gh_history_failed_at
+FROM aveloxis_data.contributors
+WHERE gh_history_failures > 0
+  AND COALESCE(cntrb_deleted, 0) = 0
+ORDER BY gh_history_failures DESC, gh_history_failed_at DESC
+LIMIT 50;
+```
+
+`gh_history_failed_at` is the time of the last failure. No index holds the count, so the query reads the whole contributors table.
+
 ### DEBUG level
 
 At DEBUG level, you see individual API calls, staging writes, contributor resolution details, and SQL operations. Useful for troubleshooting but very verbose.
@@ -232,7 +275,9 @@ FROM aveloxis_ops.collection_queue q
 JOIN aveloxis_data.repos r ON r.repo_id = q.repo_id
 WHERE q.status = 'collecting';
 
--- Repos with errors
+-- Repos whose last job left a message: a failure, a skipped job's reason,
+-- or rows collected but not written. A job that succeeded can leave one,
+-- and the status is queued either way, so read the message.
 SELECT q.repo_id, r.repo_owner, r.repo_name, q.last_error
 FROM aveloxis_ops.collection_queue q
 JOIN aveloxis_data.repos r ON r.repo_id = q.repo_id

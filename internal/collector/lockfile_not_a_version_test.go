@@ -101,6 +101,14 @@ func TestARequirementStringIsNotALockedVersion(t *testing.T) {
 
 // Edges follow an alias to its real package, and an edge to a dropped entry
 // is harmless: it attributes nothing.
+//
+// The version field here is the alias form of lockfile version 1, inside
+// "packages", which npm does not write: it holds the pass that settles
+// version fields to renaming a parent's edges whatever parser the entry came
+// from. What npm writes for an aliased parent, at lockfile versions 1 and 3,
+// is in lockfile_parser_npm_alias_test.go
+// (TestAnNpmAliasInLockfileVersions2And3IsRecordedUnderItsRealPackage,
+// TestAnEdgeToAnAliasEndsAtTheRealPackage).
 func TestAnAliasedParentKeepsItsEdges(t *testing.T) {
 	res, err := ParseLockfile("package-lock.json", []byte(`{"lockfileVersion": 3, "packages": {
 		"": {"dependencies": {"alias": "npm:real-pkg@1.0.0"}},

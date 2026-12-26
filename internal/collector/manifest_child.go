@@ -462,7 +462,8 @@ func (c *manifestChild) serveLockfiles(req *manifestRequest, done *manifestDone,
 }
 
 func libyearDepBytes(d model.LibyearDep) int {
-	n := len(d.Name) + len(d.Version) + len(d.Requirement) + len(d.Type) + len(d.Manager) + len(d.ManifestPath) + len(d.VersionSource) + len(d.VersionReason)
+	n := len(d.Name) + len(d.Version) + len(d.Requirement) + len(d.Type) + len(d.Manager) + len(d.ManifestPath) + len(d.VersionSource) + len(d.VersionReason) +
+		len(d.ReactorVersion)
 	for _, h := range d.VersionHosts {
 		n += len(h)
 	}

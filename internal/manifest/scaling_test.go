@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -59,18 +61,38 @@ import (
 //     after two collections, the walk still referenced): the copies per
 //     file that round 3 found are allocated once and kept, and it is the
 //     keeping that takes a worker's memory;
-//   - wall time, the best of three runs, for the paths that scan again and
-//     again without allocating.
+//   - time, the least of three runs, for the paths that scan again and
+//     again without allocating. The time is the CPU time of the process
+//     (scalingCPUTime: user and system mode, every thread), and not the
+//     clock's: on a machine that is doing other work a read waits for a
+//     processor, and the clock counts the waiting. Measured over twenty
+//     runs on a busy machine (a load of 12 to 28): by the clock three
+//     shapes that are linear took 8.0 to 13.0 times as long at four times
+//     the size, in nine of the runs, and the test could fail with no
+//     change to any reader; by the CPU time no reading was past 7.4, and
+//     all but that one were under 6.4. Waiting is no CPU time.
 //
-// Time is the one measure a machine's load can move, so it is judged with
-// care: only when the larger read took longer than scalingTimeFloor and the
-// smaller a quarter of that (below that a ratio is noise); a shape that is
-// too fast to judge at 4N is read again at four and sixteen times the size
-// (scalingEscalations), where a quadratic path is no longer fast; a ratio
-// past the limit is measured a second time before it fails; and not at all
-// under the race detector, whose slowdown is not uniform. Where a path
-// cannot be shown by time at any size worth running (a scan of a few
-// milliseconds), the test counts its steps instead (pomSpanSteps).
+// The collector is held off while a shape is read (scalingHoldCollector),
+// because its work is CPU time of the process too, and is not the
+// reader's: a collection walks everything the test binary holds, on every
+// processor, and whether one starts during a read depends on how much the
+// binary held before it. Run with the whole package, after its other
+// tests, a linear shape read 8.9 times the CPU time, twice, with the
+// collector on; and with 60 to 100 MB of small objects held on purpose
+// before this test alone, ten shapes read 8.4 to 14.8 times: the larger
+// read started a collection and the smaller did not. What a read allocates
+// is therefore held until it ends, and collected between reads as before.
+//
+// Time is still the one measure a machine's load can move (a busy machine
+// runs a thread on a slower core, and with colder caches), so it is judged
+// with care: only when the larger read took longer than scalingTimeFloor
+// and the smaller a quarter of that (below that a ratio is noise); a shape
+// that is too fast to judge at 4N is read again at four and sixteen times
+// the size (scalingEscalations), where a quadratic path is no longer fast;
+// a ratio past the limit is measured a second time before it fails; and
+// not at all under the race detector, whose slowdown is not uniform. Where
+// a path cannot be shown by time at any size worth running (a scan of a
+// few milliseconds), the test counts its steps instead (pomSpanSteps).
 //
 // scalingLimit is 8: the geometric mean of what a linear reader shows (4)
 // and what a quadratic one shows (16), so each is as far from the line as
@@ -116,6 +138,22 @@ func one(name, read string, gen func(n int) string) scalingShape {
 
 func pomOf(inner string) string {
 	return `<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>` + inner + `</project>`
+}
+
+// scalingAgainstBOMsOfTheClone is a pom that imports a third of its size in
+// BOMs of the clone, none of which manages anything, and declares a third
+// of its size in the dependency given, over and over.
+func scalingAgainstBOMsOfTheClone(dep string) func(n int) map[string]string {
+	return func(n int) map[string]string {
+		files := map[string]string{}
+		k, imports := n/3/200, ""
+		for i := 0; i < k; i++ {
+			files[fmt.Sprintf("b%d/pom.xml", i)] = fmt.Sprintf("<project><groupId>t</groupId><artifactId>b%d</artifactId><version>1</version></project>", i)
+			imports += r4import("t", fmt.Sprintf("b%d", i), "1")
+		}
+		files["pom.xml"] = pomOf("<dependencyManagement><dependencies>" + imports + "</dependencies></dependencyManagement><dependencies>" + strings.Repeat(dep, n/3/len(dep)) + "</dependencies>")
+		return files
+	}
 }
 
 func scalingShapes() []scalingShape {
@@ -398,6 +436,24 @@ func scalingShapes() []scalingShape {
 				}
 				return files
 			}),
+		// 0.30.4. A chain of parents as long as the tree has poms. (Which
+		// poms other poms inherit from was worked out by climbing from
+		// each pom to its parents, and this shape held that climb to one
+		// step a pom. It is told by a pom's own packaging now, and the
+		// shape stays for the chain.)
+		many("tree: a chain of poms, each the parent of the next", func(n int) int { return n / 360 },
+			func(i int) string { return fmt.Sprintf("c%d/pom.xml", i) },
+			func(n, k int) map[string]string {
+				files := map[string]string{}
+				for i := 0; i < k; i++ {
+					parent := ""
+					if i > 0 {
+						parent = fmt.Sprintf(`<parent><groupId>g</groupId><artifactId>c%d</artifactId><version>1</version><relativePath>../c%d</relativePath></parent>`, i-1, i-1)
+					}
+					files[fmt.Sprintf("c%d/pom.xml", i)] = fmt.Sprintf(`<project>%s<groupId>g</groupId><artifactId>c%d</artifactId><version>1</version><packaging>pom</packaging><dependencies><dependency><groupId>org.x</groupId><artifactId>a</artifactId><version>1</version></dependency></dependencies></project>`, parent, i)
+				}
+				return files
+			}),
 		// R3-M2: every project directory kept its own copy of every
 		// variable above it (2,000 directories under 2,000 properties,
 		// 105 KB: 313 MB).
@@ -582,18 +638,38 @@ func scalingShapes() []scalingShape {
 					strings.Repeat(dep, n/2/len(dep)) + "</dependencies>")
 			}),
 		scalingShape{name: "pom: version-less dependencies that nothing manages against as many BOMs of the clone",
+			read:  "pom.xml",
+			files: scalingAgainstBOMsOfTheClone("<dependency><groupId>g</groupId><artifactId>x</artifactId></dependency>")},
+		// 0.30.4. A dependency that writes its version and no scope asks for
+		// the scope the entry that manages it gives, with a question that
+		// asks no repository. These BOMs are poms of the clone and of no
+		// build of the pom's (no <modules> entry joins them), so the
+		// question does not follow the first of them, and is over there:
+		// held to linear cost.
+		scalingShape{name: "pom: dependencies that write a version and no scope against as many BOMs of the clone",
+			read:  "pom.xml",
+			files: scalingAgainstBOMsOfTheClone("<dependency><groupId>g</groupId><artifactId>x</artifactId><version>1</version></dependency>")},
+		// The same against BOMs that ARE modules of the pom's own build,
+		// which the question follows one after another: the product a
+		// version-less dependency has against them too.
+		scalingShape{name: "pom: dependencies that write a version and no scope against as many BOMs of its own build",
 			read: "pom.xml",
 			files: func(n int) map[string]string {
+				dep := "<dependency><groupId>g</groupId><artifactId>x</artifactId><version>1</version></dependency>"
 				files := map[string]string{}
-				k, imports := n/3/200, ""
+				k, imports, modules := n/3/200, "", ""
 				for i := 0; i < k; i++ {
-					files[fmt.Sprintf("b%d/pom.xml", i)] = fmt.Sprintf("<project><groupId>t</groupId><artifactId>b%d</artifactId><version>1</version></project>", i)
+					files[fmt.Sprintf("b%d/pom.xml", i)] = fmt.Sprintf("<project><groupId>t</groupId><artifactId>b%d</artifactId><version>1</version><packaging>pom</packaging></project>", i)
 					imports += r4import("t", fmt.Sprintf("b%d", i), "1")
+					modules += fmt.Sprintf("<module>b%d</module>", i)
 				}
-				dep := "<dependency><groupId>g</groupId><artifactId>x</artifactId></dependency>"
-				files["pom.xml"] = pomOf("<dependencyManagement><dependencies>" + imports + "</dependencies></dependencyManagement><dependencies>" + strings.Repeat(dep, n/3/len(dep)) + "</dependencies>")
+				files["pom.xml"] = pomOf("<packaging>pom</packaging><modules>" + modules + "</modules><dependencyManagement><dependencies>" + imports + "</dependencies></dependencyManagement><dependencies>" + strings.Repeat(dep, n/3/len(dep)) + "</dependencies>")
 				return files
 			}},
+		// One that writes its scope too is asked nothing: held to linear cost.
+		scalingShape{name: "pom: dependencies that write a version and a scope against as many BOMs of the clone",
+			read:  "pom.xml",
+			files: scalingAgainstBOMsOfTheClone("<dependency><groupId>g</groupId><artifactId>x</artifactId><version>1</version><scope>compile</scope></dependency>")},
 		// Round 9 (R9-10). A pom that is on no repository was looked for
 		// among the poms that could not be read by reading the whole list.
 		scalingShape{name: "pom: imports that are nowhere against as many poms that could not be read",
@@ -633,9 +709,41 @@ func scalingShapes() []scalingShape {
 	}
 }
 
+// scalingCPUTime is the CPU time this process has used, in user and system
+// mode, on all its threads, the garbage collector's included: getrusage,
+// which is the clock the limit on the process that reads a clone is on
+// (internal/collector, processCPUTime). 0 when it cannot be read.
+func scalingCPUTime() time.Duration {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		return 0
+	}
+	return time.Duration(ru.Utime.Nano() + ru.Stime.Nano())
+}
+
+// scalingCollectorHeld: scalingHoldCollector turns the collector off.
+// TestBuildFileReadersScaleLinearly sets it false under the race detector,
+// where time is not judged and what a read allocates costs several times
+// the memory.
+var scalingCollectorHeld = true
+
+// scalingHoldCollector turns the garbage collector off until the function
+// it returns is called: the CPU time a read is judged by is then the
+// reader's own (see the measures above).
+func scalingHoldCollector() (release func()) {
+	if !scalingCollectorHeld {
+		return func() {}
+	}
+	was := debug.SetGCPercent(-1)
+	return func() { debug.SetGCPercent(was) }
+}
+
 // scalingCost reads one shape at size n: the bytes it allocated (the least
 // of three runs), what the walk retained when it had read everything (the
-// least of three), and the best of three times.
+// least of three), and the least of three times, each the CPU time the
+// process used while the shape was read (scalingCPUTime), with the
+// collector held off. -1 for the time: a reading did not finish in
+// scalingTimeout by the clock, which is what ends a hang.
 func scalingCost(t *testing.T, s scalingShape, n int) (alloc, retained uint64, best time.Duration) {
 	t.Helper()
 	root := writeTree(t, s.files(n))
@@ -648,7 +756,12 @@ func scalingCost(t *testing.T, s scalingShape, n int) (alloc, retained uint64, b
 		runtime.GC()
 		runtime.GC()
 		runtime.ReadMemStats(&before)
-		start := time.Now()
+		release := scalingHoldCollector()
+		start := scalingCPUTime()
+		if start <= 0 {
+			release()
+			t.Fatalf("this process's CPU time could not be read: the time %s takes cannot be judged", s.name)
+		}
 		done := make(chan *Walk, 1)
 		go func() {
 			w := NewWalk(root, nil)
@@ -661,10 +774,12 @@ func scalingCost(t *testing.T, s scalingShape, n int) (alloc, retained uint64, b
 		select {
 		case w = <-done:
 		case <-time.After(scalingTimeout):
+			release()
 			t.Errorf("%s at %d bytes did not finish in %s", s.name, n, scalingTimeout)
 			return 0, 0, -1
 		}
-		took := time.Since(start)
+		took := scalingCPUTime() - start
+		release()
 		runtime.ReadMemStats(&after)
 		runtime.GC()
 		runtime.GC()
@@ -711,12 +826,19 @@ const scalingProductFloor = 2 << 20
 var scalingNotLinear = map[string]string{
 	// Times are of this reader on an Apple M-series core, 0.29.213 (the
 	// fifth, 0.29.214); the size at the limit is each one's quadratic curve
-	// carried to 180 s.
+	// carried to 180 s. A size is the bytes of the files written (1 KB is
+	// 1,000 bytes), and not the number a shape is generated from.
 	"gradle: many dependencies against many platforms of the clone":                             "every dependency no platform manages is asked of every platform: 0.5 s for 358 KB (1,500 platforms), 5 s for 1.2 MB; the limit at about 7 MB. An honest build has a handful of platforms",
 	"tree: project directories under a root that shares as many repositories and platforms":     "the platforms the root shares are applied to every project: 0.4 s for 177 KB (1,900 files), 3.2 s for 609 KB; the limit at about 4.5 MB. An honest root shares one or two",
 	"tree: projects that apply one script, each with its own value for what it reads":           "the script is read again for each project that gives it another answer, projects times its size: 17 s for 972 KB (15,000 projects); the limit at about 3.2 MB. An honest publishing build of 1,000 modules and a 60 KB script takes under a second",
 	"tree: modules under a parent with as many reference-keyed BOM imports of long coordinates": "each module's imports are other coordinates, each interpolated (2,600 bytes) and asked for: 0.4 s for 155 KB, 4.9 s for 525 KB; the limit at about 3.2 MB. An honest parent has a few such imports",
 	"pom: version-less dependencies that nothing manages against as many BOMs of the clone":     "every dependency no BOM manages is asked of every BOM the pom imports: 0.2 s for 214 KB (512 BOMs), 0.8 s for 429 KB, 3.3 s for 860 KB; the limit at about 6.3 MB. An honest pom imports a handful of BOMs",
+	// Measured at 0.30.4 on an Apple M-series core with other work on the
+	// machine. A version-less dependency against the same BOMs costs the
+	// same on the same run (0.11 s, 0.42 s and 1.7 s): a question follows
+	// every BOM of the build that the pom imports, for a version or for a
+	// scope.
+	"pom: dependencies that write a version and no scope against as many BOMs of its own build": "every dependency that writes no scope asks every BOM of its own build that the pom imports for the entry that would give it one, as a version-less one asks for its version: 0.10 s for 119 KB (256 BOMs), 0.34 s for 238 KB, 1.4 s for 477 KB; the limit at about 5.4 MB. An honest pom imports a handful of BOMs",
 }
 
 // scalingTimeout is how long one reading of a shape may take before the
@@ -735,12 +857,14 @@ func TestBuildFileReadersScaleLinearly(t *testing.T) {
 		// (round7_statement_bounds_test.go).
 		was := scalingTimeout
 		scalingTimeout = 6 * was
-		t.Cleanup(func() { scalingTimeout = was })
+		// And the collector runs as it always does: no time is judged.
+		scalingCollectorHeld = false
+		t.Cleanup(func() { scalingTimeout, scalingCollectorHeld = was, true })
 	}
 	shapes := scalingShapes()
 	// The count is stated where a reader looks for it (the ledger once said
 	// 28 for 26): change it with the list.
-	if want := 58; len(shapes) != want {
+	if want := 62; len(shapes) != want {
 		t.Errorf("%d shapes; this test's comment and the ledger say %d", len(shapes), want)
 	}
 	known := map[string]bool{}
@@ -791,7 +915,7 @@ func TestBuildFileReadersScaleLinearly(t *testing.T) {
 			}
 			keptRatio = float64(bigKept) / float64(smallKept+1)
 		}
-		t.Logf("%-78s alloc %6.1f -> %7.1f MB (x%.1f)  kept %5.1f -> %5.1f MB (x%.1f)  time %8s -> %8s", s.name,
+		t.Logf("%-78s alloc %6.1f -> %7.1f MB (x%.1f)  kept %5.1f -> %5.1f MB (x%.1f)  cpu %8s -> %8s", s.name,
 			float64(smallAlloc)/1e6, float64(bigAlloc)/1e6, allocRatio, float64(smallKept)/1e6, float64(bigKept)/1e6, keptRatio,
 			smallTime.Round(time.Microsecond), bigTime.Round(time.Microsecond))
 		if allocRatio > scalingLimit {
@@ -821,7 +945,7 @@ func TestBuildFileReadersScaleLinearly(t *testing.T) {
 			_, _, smallTime = scalingCost(t, s, n)
 			_, _, bigTime = scalingCost(t, s, 4*n)
 			if slow() {
-				t.Errorf("%s: four times the input (%d -> %d bytes) took %.1f times as long (%s -> %s), twice; a reader that is linear takes about four times",
+				t.Errorf("%s: four times the input (%d -> %d bytes) took %.1f times the CPU time (%s -> %s), twice; a reader that is linear takes about four times",
 					s.name, n, 4*n, float64(bigTime)/float64(smallTime+1), smallTime, bigTime)
 			}
 		}

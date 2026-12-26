@@ -65,18 +65,18 @@ PGSSLROOTCERT=/etc/ssl/certs/ca-certificates.crt psql "postgres://aveloxis:PASSW
 ## 2. Install aveloxis + the scancode toolchain
 
 ```bash
-# aveloxis binary (Go 1.26+) — the SAME version the primary runs,
+# aveloxis binary, Go 1.26+ — the SAME version the primary runs,
 # never @latest: the worker never migrates, so a newer binary than the
-# schema stamp refuses to start (v0.29.68: it logged an ERROR and read
-# columns the database did not have yet). Release tags are v-prefixed
-# (v0.29.4), so set the bare number that aveloxis version prints on the
+# schema stamp refuses to start, v0.29.68: it logged an ERROR and read
+# columns the database did not have yet. Release tags are v-prefixed,
+# as in v0.29.4, so set the bare number that aveloxis version prints on the
 # primary and let the @v prefix supply the tag form:
 # What aveloxis version prints on the primary
 PRIMARY_VERSION=0.29.4
 go install "github.com/aveloxis/aveloxis/cmd/aveloxis@v${PRIMARY_VERSION}"
 
-# git is required for the shallow clones, and then the analysis tools
-# (scancode needs Python 3.10+ and pipx):
+# git is required for the shallow clones. This command installs the analysis tools,
+# and scancode needs Python 3.10+ and pipx:
 aveloxis install-tools
 ```
 
@@ -137,8 +137,12 @@ and raise `scancode_max_in_memory` if the host is RAM-rich (see the
 In the PRIMARY server's `aveloxis.json`:
 
 ```jsonc
-"collection": {
-  "scancode_workers": 0
+{
+  // ... the rest of aveloxis.json, unchanged
+  "collection": {
+    // ... the other collection settings, unchanged
+    "scancode_workers": 0
+  }
 }
 ```
 
@@ -157,9 +161,12 @@ disk/CPU load you moved.
 ## 5. Run it
 
 ```bash
-aveloxis start scancode-worker -c /etc/aveloxis/aveloxis.json   # background, logs to ~/.aveloxis/scancode-worker.log
-aveloxis stop scancode-worker -c /etc/aveloxis/aveloxis.json    # graceful stop (-c: the post-stop backend check reads the same config)
-aveloxis scancode-worker -c /etc/aveloxis/aveloxis.json         # foreground (what the systemd unit runs)
+# background, logs to ~/.aveloxis/scancode-worker.log
+aveloxis start scancode-worker -c /etc/aveloxis/aveloxis.json
+# graceful stop, with -c because the post-stop backend check reads the same config
+aveloxis stop scancode-worker -c /etc/aveloxis/aveloxis.json
+# foreground, what the systemd unit runs
+aveloxis scancode-worker -c /etc/aveloxis/aveloxis.json
 ```
 
 The command writes `~/.aveloxis/aveloxis-scancode-worker.pid`, checks the

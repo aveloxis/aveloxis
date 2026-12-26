@@ -339,8 +339,11 @@ func (bw *BreadthWorker) Run(ctx context.Context, limit int, cooldown time.Durat
 	// Feeder: streams the contributor list into the pool; bails as
 	// soon as the coordinator cancels.
 	go func() {
-		defer safego.Recover(bw.logger, "breadth-feeder")
+		// The close is deferred first, so it runs last: it ends the
+		// fetchers and, through them, the cycle. A feeder that panicked
+		// has written its line by then.
 		defer close(jobs)
+		defer safego.Recover(bw.logger, "breadth-feeder")
 		for _, c := range contribs {
 			select {
 			case jobs <- c:

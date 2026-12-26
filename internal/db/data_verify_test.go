@@ -47,7 +47,7 @@ func TestRunDataVerificationOnScratchDB(t *testing.T) {
 		"cached counts vs actual", "gathered vs metadata drift",
 		"batch vs single stats",
 		"gone episodes match the stamps", "gone and queued", "invalid indexes", "index builds in progress",
-		"earlier-era daily buckets", "lower(email) indexes",
+		"earlier-era daily buckets", "lower(email) indexes", "repository search index",
 		"repositories without owner or name", "repositories at a forge account page",
 	} {
 		if !seen[want] {

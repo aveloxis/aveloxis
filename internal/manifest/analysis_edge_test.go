@@ -485,7 +485,7 @@ func TestParseCsprojDeps_MultipleItemGroups(t *testing.T) {
     <PackageReference Include="PkgB" Version="2.0" />
   </ItemGroup>
 </Project>`
-	deps, _ := parseCsprojDeps(content)
+	deps := dotnetProjectNames(content)
 	if len(deps) != 2 {
 		t.Fatalf("multiple ItemGroups: got %d, want 2: %v", len(deps), deps)
 	}

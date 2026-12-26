@@ -81,6 +81,11 @@ func (w *LongJobsWatchdog) Start(ctx context.Context) func() {
 
 func (w *LongJobsWatchdog) run(ctx context.Context, done chan struct{}) {
 	defer close(done)
+	// Deferred after the close, so it runs before it: the stop function
+	// waits on done, and a panic's line is written before the job goes on.
+	// The recover only logs. The watchdog ends and the job runs on
+	// unobserved: a watchdog never stops a job.
+	defer safego.Recover(w.Logger, "long-jobs-watchdog")
 
 	if w.CountFn == nil {
 		// No way to poll; nothing to do.

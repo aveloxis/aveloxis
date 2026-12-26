@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Commands Reference &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Commands Reference &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -524,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="collection-pipeline.html#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#periodic-tasks">Periodic tasks</a></li>
@@ -548,6 +554,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1071,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -1113,6 +1128,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1131,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1155,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/distribution.html#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2061,10 +2087,10 @@
 </section>
 <section id="examples">
 <h3>Examples<a class="headerlink" href="#examples" title="Link to this heading"></a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start with defaults (collection.workers, default 12, and the dashboard on 127.0.0.1:5555)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start with the defaults: collection.workers, which is 12, and the dashboard on 127.0.0.1:5555</span>
 aveloxis<span class="w"> </span>serve
 
-<span class="c1"># Start with 4 workers and a custom dashboard address (8082 is the port of the web GUI)</span>
+<span class="c1"># Start with 4 workers and a custom dashboard address, 8082 is the port of the web GUI</span>
 aveloxis<span class="w"> </span>serve<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span><span class="w"> </span>--monitor<span class="w"> </span><span class="m">127</span>.0.0.1:5556
 
 <span class="c1"># Start using the API keys of Augur</span>
@@ -2172,7 +2198,7 @@ aveloxis<span class="w"> </span>serve<span class="w"> </span>--workers<span clas
 </section>
 <section id="id2">
 <h3>Examples<a class="headerlink" href="#id2" title="Link to this heading"></a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start the web GUI (uses settings from aveloxis.json)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Start the web GUI, uses settings from aveloxis.json</span>
 aveloxis<span class="w"> </span>web
 
 <span class="c1"># Then open http://localhost:8082 in your browser</span>
@@ -2189,8 +2215,10 @@ otherwise. Serves repo statistics, weekly time series, dependency
 licenses, scancode results, SBOM downloads, repo search, and the
 Augur-compatible metric endpoints. The web GUI’s charts and the
 comparison page load their data from this process.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>api<span class="w">                        </span><span class="c1"># 127.0.0.1:8383, or api.addr from the config</span>
-aveloxis<span class="w"> </span>api<span class="w"> </span>--addr<span class="w"> </span><span class="m">0</span>.0.0.0:9383<span class="w">    </span><span class="c1"># override for this invocation</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 127.0.0.1:8383, or api.addr from the config</span>
+aveloxis<span class="w"> </span>api
+<span class="c1"># override for this invocation</span>
+aveloxis<span class="w"> </span>api<span class="w"> </span>--addr<span class="w"> </span><span class="m">0</span>.0.0.0:9383
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -2367,7 +2395,7 @@ records and the file); keep it with the request record.</p>
 </section>
 <section id="id4">
 <h3>Examples<a class="headerlink" href="#id4" title="Link to this heading"></a></h3>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Incremental collection (only new data since last run)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Incremental collection, only new data since last run</span>
 aveloxis<span class="w"> </span>collect<span class="w"> </span>https://github.com/chaoss/augur
 
 <span class="c1"># Full collection, then dependency analysis, SBOMs and the vulnerability scan</span>
@@ -2420,11 +2448,11 @@ aveloxis<span class="w"> </span>collect<span class="w"> </span><span class="se">
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Single GitHub repo</span>
 aveloxis<span class="w"> </span>add-repo<span class="w"> </span>https://github.com/chaoss/augur
 
-<span class="c1"># Single GitLab repo (including nested subgroups)</span>
+<span class="c1"># Single GitLab repo, including nested subgroups</span>
 aveloxis<span class="w"> </span>add-repo<span class="w"> </span>https://gitlab.com/group/subgroup/project
 
-<span class="c1"># GitHub organization: registered as an org group; serve lists its</span>
-<span class="c1"># repositories on its next org refresh (collection.org_refresh_hours)</span>
+<span class="c1"># GitHub organization: registered as an org group, and serve lists its</span>
+<span class="c1"># repositories on its next org refresh, collection.org_refresh_hours</span>
 aveloxis<span class="w"> </span>add-repo<span class="w"> </span>https://github.com/chaoss
 
 <span class="c1"># Multiple repos at once</span>
@@ -2521,7 +2549,8 @@ aveloxis<span class="w"> </span>add-key<span class="w"> </span>--from-augur
 </div>
 <p>Sets the <code class="docutils literal notranslate"><span class="pre">force_full_collect</span></code> flag on each named repo’s <code class="docutils literal notranslate"><span class="pre">aveloxis_ops.collection_queue</span></code> row. Each repository must already be tracked; an unknown URL is reported and skipped, nothing is created, and the command exits with an error (since 0.29.93). When the scheduler dequeues a flagged repo, <code class="docutils literal notranslate"><span class="pre">determineSince()</span></code> returns zero time, triggering a full re-collection regardless of <code class="docutils literal notranslate"><span class="pre">last_collected</span></code>. The flag clears itself on the next successful completion.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>recollect<span class="w"> </span>https://github.com/chaoss/augur
-aveloxis<span class="w"> </span>recollect<span class="w"> </span>https://github.com/a/b<span class="w"> </span>https://github.com/c/d<span class="w">     </span><span class="c1"># multiple</span>
+<span class="c1"># multiple</span>
+aveloxis<span class="w"> </span>recollect<span class="w"> </span>https://github.com/a/b<span class="w"> </span>https://github.com/c/d
 </pre></div>
 </div>
 <p>Use this command:</p>
@@ -2561,6 +2590,9 @@ are left as they are.</p>
 </ul>
 <p>Also performs a data cleanup pass that nullifies garbage timestamps (year &lt; 1970) across all tables, preventing BC-era dates from poisoning queries.</p>
 <p>Safe to run repeatedly. All DDL uses <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">...</span> <span class="pre">IF</span> <span class="pre">NOT</span> <span class="pre">EXISTS</span></code> and inserts use <code class="docutils literal notranslate"><span class="pre">ON</span> <span class="pre">CONFLICT</span> <span class="pre">DO</span> <span class="pre">NOTHING</span></code>. Does not touch Augur schemas if sharing a database.</p>
+<p><strong>Stopping a running migrate (0.30.4).</strong> Press Ctrl-C once, or send SIGTERM once. The migrate prints one line to the terminal, cancels the statement that is running on the database server, logs one WARN (<code class="docutils literal notranslate"><span class="pre">schema</span> <span class="pre">migration</span> <span class="pre">stopped</span> <span class="pre">before</span> <span class="pre">it</span> <span class="pre">finished</span></code>) and exits with status 1. The schema stamp is left as it was. Run the migrate again to finish: every step is safe to repeat. A second Ctrl-C ends the process at once and can leave the statement running on the server (see the orphaned-backend entry in <a class="reference internal" href="troubleshooting.html"><span class="std std-doc">Troubleshooting</span></a>).</p>
+<p>What a stop leaves: a schema statement is rolled back. A <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code> leaves an index marked INVALID, which the next migrate drops and builds again. A one-shot data step is not recorded as done and runs again. The 8Knot materialized views are rebuilt in one transaction: a stop leaves them as they were before the migrate, and the next plain migrate starts the rebuild over. Each supply-chain view is rebuilt in its own transaction. A stop while waiting for another migration ends the wait at once; nothing has run, and the error is <code class="docutils literal notranslate"><span class="pre">acquire</span> <span class="pre">advisory</span> <span class="pre">lock:</span> <span class="pre">context</span> <span class="pre">canceled</span></code>.</p>
+<p>The migrate usually returns in under a second. The cancel goes to the server on a separate connection; when the server is slow to take it, the migrate waits up to 15 seconds for it. When the server has stopped answering altogether, the migrate’s last step (releasing its migration lock) waits until the connection fails; a second Ctrl-C ends the process.</p>
 <p>Upgrading an existing deployment across many releases? <code class="docutils literal notranslate"><span class="pre">migrate</span></code> covers every schema change and one-shot SQL backfill, but a separate set of operator-run heal commands (API-calling or long-running repairs) is deliberately not a migration — see <a class="reference internal" href="../getting-started/upgrading.html"><span class="std std-doc">Upgrading</span></a> for the ordered list with the release that introduced each.</p>
 <section id="the-completed-backfill-ledger-v0-28-4">
 <h3>The completed-backfill ledger (v0.28.4)<a class="headerlink" href="#the-completed-backfill-ledger-v0-28-4" title="Link to this heading"></a></h3>
@@ -2591,11 +2623,16 @@ approver’s numeric user id on the repository’s platform
 (<code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code>), else by the contributor the row already had for
 that approver. This command fills an approval whose identity
 arrived only afterwards.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--dry-run<span class="w">          </span><span class="c1"># candidate counts, no writes</span>
-aveloxis<span class="w"> </span>backfill-identities<span class="w">                    </span><span class="c1"># all phases</span>
-aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">1</span><span class="w">          </span><span class="c1"># assignment joins + pr_meta owners + pr_repo owners (SQL only)</span>
-aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">2</span><span class="w">          </span><span class="c1"># closed_by from issue events (SQL only)</span>
-aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">3</span><span class="w">          </span><span class="c1"># closed_by GraphQL timeline sweep (needs API keys)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># candidate counts, no writes</span>
+aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--dry-run
+<span class="c1"># all phases</span>
+aveloxis<span class="w"> </span>backfill-identities
+<span class="c1"># assignment joins + pr_meta owners + pr_repo owners, SQL only</span>
+aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">1</span>
+<span class="c1"># closed_by from issue events, SQL only</span>
+aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">2</span>
+<span class="c1"># closed_by GraphQL timeline sweep, needs API keys</span>
+aveloxis<span class="w"> </span>backfill-identities<span class="w"> </span>--phase<span class="w"> </span><span class="m">3</span>
 </pre></div>
 </div>
 <p>Flags: <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>, <code class="docutils literal notranslate"><span class="pre">--batch-size</span></code> (primary-key window width per UPDATE batch, default
@@ -2631,9 +2668,12 @@ are the <strong>same repository</strong> — but fleets that predate v0.25.32 co
 accumulate both as separate rows, each collected in full (doubled API
 budget, storage, and double-counted analytics).</p>
 <p>Like every command but <code class="docutils literal notranslate"><span class="pre">serve</span></code> and <code class="docutils literal notranslate"><span class="pre">migrate</span></code>, it does not migrate: on a database whose schema stamp is behind the binary, a run that writes refuses before reading anything, with a message naming the deploy steps; <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code> still previews (0.29.140).</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--dry-run<span class="w">      </span><span class="c1"># show the plan (first 20 pairs)</span>
-aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span><span class="w">     </span><span class="c1"># canary batch</span>
-aveloxis<span class="w"> </span>dedup-repos<span class="w">                </span><span class="c1"># full run — re-run until &quot;0 pairs&quot;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># show the plan, the first 20 pairs</span>
+aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--dry-run
+<span class="c1"># canary batch</span>
+aveloxis<span class="w"> </span>dedup-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span>
+<span class="c1"># full run — re-run until it reports 0 pairs</span>
+aveloxis<span class="w"> </span>dedup-repos
 </pre></div>
 </div>
 <section id="id8">
@@ -2702,10 +2742,11 @@ that is not yet deployed: keeping that order is up to you.</p>
 <h3>After the run<a class="headerlink" href="#after-the-run" title="Link to this heading"></a></h3>
 <p>Once the pending deploy steps are done (so the views already carry the
 release’s definitions):</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views<span class="w">   </span><span class="c1"># builds uq_repos_repo_git_ci — the permanent</span>
-<span class="w">                                </span><span class="c1"># DB-level backstop (skipped with a WARN while</span>
-<span class="w">                                </span><span class="c1"># duplicates remain)</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w">          </span><span class="c1"># matviews stop double-counting immediately</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># builds uq_repos_repo_git_ci — the permanent DB-level backstop,</span>
+<span class="c1"># skipped with a WARN while duplicates remain</span>
+aveloxis<span class="w"> </span>migrate<span class="w"> </span>--skip-views
+<span class="c1"># matviews stop double-counting immediately</span>
+aveloxis<span class="w"> </span>refresh-views
 </pre></div>
 </div>
 <p>Generic-git repos (platform 3) are never touched: unknown hosts may
@@ -2719,9 +2760,12 @@ legitimately be case-sensitive, so their URLs stay byte-exact.</p>
 <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> is a legacy random UUID to the deterministic
 <code class="docutils literal notranslate"><span class="pre">PlatformUUID(platform_id,</span> <span class="pre">platform_user_id)</span></code> form, cascading through all
 child tables via the v0.22.1 <code class="docutils literal notranslate"><span class="pre">ON</span> <span class="pre">UPDATE</span> <span class="pre">CASCADE</span></code> FKs.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w"> </span>--dry-run<span class="w">     </span><span class="c1"># show the plan</span>
-aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w">               </span><span class="c1"># execute (batched transactions)</span>
-aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w"> </span>--limit<span class="w"> </span><span class="m">10000</span><span class="w"> </span><span class="c1"># incremental run</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># show the plan</span>
+aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w"> </span>--dry-run
+<span class="c1"># execute, in batched transactions</span>
+aveloxis<span class="w"> </span>migrate-cntrb-ids
+<span class="c1"># incremental run</span>
+aveloxis<span class="w"> </span>migrate-cntrb-ids<span class="w"> </span>--limit<span class="w"> </span><span class="m">10000</span>
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -2818,9 +2862,12 @@ aveloxis<span class="w"> </span>merge-cntrb-collisions
 <hr class="docutils" />
 <section id="aveloxis-heal-collection-gaps">
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">heal-collection-gaps</span></code><a class="headerlink" href="#aveloxis-heal-collection-gaps" title="Link to this heading"></a></h2>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--dry-run<span class="w">          </span><span class="c1"># list candidates + gap sizes</span>
-aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">49290</span><span class="w">    </span><span class="c1"># heal one repo</span>
-aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span><span class="w">        </span><span class="c1"># the fleet pass</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># list candidates + gap sizes</span>
+aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--dry-run
+<span class="c1"># heal one repo</span>
+aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">49290</span>
+<span class="c1"># the fleet pass</span>
+aveloxis<span class="w"> </span>heal-collection-gaps<span class="w"> </span>--workers<span class="w"> </span><span class="m">4</span>
 </pre></div>
 </div>
 <p>The isolated healer (v0.27.140) for issues/PRs lost to the
@@ -2873,10 +2920,14 @@ this command, then <code class="docutils literal notranslate"><span class="pre">
 <section id="aveloxis-refresh-views">
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">refresh-views</span></code><a class="headerlink" href="#aveloxis-refresh-views" title="Link to this heading"></a></h2>
 <p>Manually refreshes the materialized views this database has — both sets, or one.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>refresh-views<span class="w">                     </span><span class="c1"># both sets (--set all)</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>8knot<span class="w">         </span><span class="c1"># the 20 views in matviews.sql (8Knot / analytics)</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>supply-chain<span class="w">  </span><span class="c1"># the three supply-chain views (seconds)</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--aggregates<span class="w">        </span><span class="c1"># + the dm_repo_* / dm_repo_group_* aggregate tables</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># both sets, the same as --set all</span>
+aveloxis<span class="w"> </span>refresh-views
+<span class="c1"># the 20 views in matviews.sql, for 8Knot and analytics</span>
+aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>8knot
+<span class="c1"># the three supply-chain views, in seconds</span>
+aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--set<span class="w"> </span>supply-chain
+<span class="c1"># + the dm_repo and dm_repo_group aggregate tables</span>
+aveloxis<span class="w"> </span>refresh-views<span class="w"> </span>--aggregates
 </pre></div>
 </div>
 <p>Uses <code class="docutils literal notranslate"><span class="pre">REFRESH</span> <span class="pre">MATERIALIZED</span> <span class="pre">VIEW</span> <span class="pre">CONCURRENTLY</span></code> where unique indexes exist, so reads are not blocked during the refresh. A set the database does not have is reported and skipped. <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">serve</span></code> refreshes the 8Knot set weekly (default Saturday; <code class="docutils literal notranslate"><span class="pre">collection.matview_rebuild_day</span></code>, which can also disable it) and the three supply-chain views every <code class="docutils literal notranslate"><span class="pre">collection.supply_chain_refresh_hours</span></code> (default 24; <code class="docutils literal notranslate"><span class="pre">0</span></code> disables the schedule). A refresh keeps each view’s definition: a release that changes an 8Knot view needs a plain <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, which re-creates that set; every migrate re-creates the three supply-chain views.</p>
@@ -2954,11 +3005,16 @@ processes stopped, before the start.</p>
 <section id="aveloxis-start">
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">start</span></code><a class="headerlink" href="#aveloxis-start" title="Link to this heading"></a></h2>
 <p>Launches aveloxis components as detached background processes with log output redirected to files in <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/</span></code>.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>start<span class="w"> </span>serve<span class="w">            </span><span class="c1"># scheduler + monitor        → ~/.aveloxis/aveloxis.log</span>
-aveloxis<span class="w"> </span>start<span class="w"> </span>web<span class="w">              </span><span class="c1"># web GUI                    → ~/.aveloxis/web.log</span>
-aveloxis<span class="w"> </span>start<span class="w"> </span>api<span class="w">              </span><span class="c1"># REST API                   → ~/.aveloxis/api.log</span>
-aveloxis<span class="w"> </span>start<span class="w"> </span>scancode-worker<span class="w">  </span><span class="c1"># dedicated scancode worker  → ~/.aveloxis/scancode-worker.log</span>
-aveloxis<span class="w"> </span>start<span class="w"> </span>all<span class="w">              </span><span class="c1"># serve + web + api (never the scancode worker)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># scheduler + monitor, logs to ~/.aveloxis/aveloxis.log</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>serve
+<span class="c1"># web GUI, logs to ~/.aveloxis/web.log</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>web
+<span class="c1"># REST API, logs to ~/.aveloxis/api.log</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>api
+<span class="c1"># dedicated scancode worker, logs to ~/.aveloxis/scancode-worker.log</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>scancode-worker
+<span class="c1"># serve + web + api, never the scancode worker</span>
+aveloxis<span class="w"> </span>start<span class="w"> </span>all
 </pre></div>
 </div>
 <p>PID files are written to <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/aveloxis-{serve,web,api,scancode-worker}.pid</span></code>. If a component is already running, the command reports it and skips the launch. <code class="docutils literal notranslate"><span class="pre">scancode-worker</span></code> (v0.29.4) is the dedicated-host process from <a class="reference internal" href="dedicated-scancode-host.html"><span class="std std-doc">Dedicated Scancode Host</span></a>; <code class="docutils literal notranslate"><span class="pre">all</span></code> deliberately excludes it.</p>
@@ -2992,12 +3048,18 @@ Pick one manager per host: once the systemd units own the processes,
 <section id="aveloxis-stop">
 <h2><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">stop</span></code><a class="headerlink" href="#aveloxis-stop" title="Link to this heading"></a></h2>
 <p>Gracefully stops background aveloxis processes.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>stop<span class="w"> </span>serve<span class="w">            </span><span class="c1"># stop only the scheduler</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>web<span class="w">              </span><span class="c1"># stop only the web GUI</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>api<span class="w">              </span><span class="c1"># stop only the REST API</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>scancode-worker<span class="w">  </span><span class="c1"># stop the dedicated scancode worker</span>
-aveloxis<span class="w"> </span>stop<span class="w"> </span>all<span class="w">              </span><span class="c1"># stop serve + web + api (never the scancode worker)</span>
-aveloxis<span class="w"> </span>stop<span class="w">                  </span><span class="c1"># (no args) same as &#39;all&#39;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># stop only the scheduler</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>serve
+<span class="c1"># stop only the web GUI</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>web
+<span class="c1"># stop only the REST API</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>api
+<span class="c1"># stop the dedicated scancode worker</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>scancode-worker
+<span class="c1"># stop serve + web + api, never the scancode worker</span>
+aveloxis<span class="w"> </span>stop<span class="w"> </span>all
+<span class="c1"># with no argument, the same as all</span>
+aveloxis<span class="w"> </span>stop
 </pre></div>
 </div>
 <p>Sends <code class="docutils literal notranslate"><span class="pre">SIGTERM</span></code> to the specified component(s) using PID files in <code class="docutils literal notranslate"><span class="pre">~/.aveloxis/</span></code>. For <code class="docutils literal notranslate"><span class="pre">serve</span></code>: in-flight API calls and statements are cancelled at once; workers get up to <code class="docutils literal notranslate"><span class="pre">collection.shutdown_grace_seconds</span></code> (default 10) to unwind (a completion reached at the cancel is stamped on a retry bounded by half the grace, at most 5 s), then queue locks are released; staging data is preserved. For <code class="docutils literal notranslate"><span class="pre">web</span></code> and <code class="docutils literal notranslate"><span class="pre">api</span></code>: the listener closes, in-flight requests get 10 s to finish, then the pool closes. The scancode worker has its own bounds (<code class="docutils literal notranslate"><span class="pre">collection.scancode_shutdown_grace_minutes</span></code>; see <a class="reference internal" href="../architecture/scancode.html#graceful-shutdown"><span class="std std-ref">Graceful shutdown</span></a>). PID files are removed after a successful stop or when they are stale (process no longer running); a file the command could not read, whose process it could not signal, or that it could not remove (the message carries the error) is left in place for you to inspect; a stale file another <code class="docutils literal notranslate"><span class="pre">start</span></code> replaced meanwhile is left to that start. <code class="docutils literal notranslate"><span class="pre">stop</span> <span class="pre">all</span></code> names a scancode worker it left running.</p>
@@ -3187,11 +3249,11 @@ aveloxis<span class="w"> </span>data-test<span class="w"> </span>--released-tag<
 aveloxis<span class="w"> </span>data-test<span class="w"> </span>--released-tag<span class="w"> </span>v0.22.6<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--repo<span class="w"> </span>https://github.com/sunpy/sunpy
 
-<span class="c1"># Custom work directory (useful for CI artifact retention)</span>
+<span class="c1"># Custom work directory, useful for CI artifact retention</span>
 aveloxis<span class="w"> </span>data-test<span class="w"> </span>--released-tag<span class="w"> </span>origin/main<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--work-dir<span class="w"> </span>/var/cache/aveloxis-data-test
 
-<span class="c1"># Snapshot mode (0.29.142): compare only the two migrations, timed and row</span>
+<span class="c1"># Snapshot mode, 0.29.142: compare only the two migrations, timed and row</span>
 <span class="c1"># by row, on clones of one database shaped like the production fleet</span>
 aveloxis<span class="w"> </span>data-test<span class="w"> </span>--released-tag<span class="w"> </span>origin/main<span class="w"> </span>--from-db<span class="w"> </span>aveloxis<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--seed-shape<span class="w"> </span>cmd/aveloxis/testdata/shape-provisional.json<span class="w"> </span><span class="se">\</span>
@@ -3293,9 +3355,12 @@ gone stamp on the row is cleared with the same statement (0.29.140)</p></li>
 only: nothing is proven about the repository, so a gone stamp stays for
 prelim’s own probe to decide</p></li>
 </ul>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>reconcile-repos<span class="w"> </span>--dry-run<span class="w">   </span><span class="c1"># per-repo classification, no writes</span>
-aveloxis<span class="w"> </span>reconcile-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span><span class="w">  </span><span class="c1"># canary</span>
-aveloxis<span class="w"> </span>reconcile-repos<span class="w">             </span><span class="c1"># everything</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># per-repo classification, no writes</span>
+aveloxis<span class="w"> </span>reconcile-repos<span class="w"> </span>--dry-run
+<span class="c1"># canary</span>
+aveloxis<span class="w"> </span>reconcile-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span>
+<span class="c1"># everything</span>
+aveloxis<span class="w"> </span>reconcile-repos
 </pre></div>
 </div>
 <p>The scheduler also logs a startup gauge (<code class="docutils literal notranslate"><span class="pre">non-archived</span> <span class="pre">repos</span> <span class="pre">with</span> <span class="pre">no</span> <span class="pre">collection_queue</span> <span class="pre">row</span></code>) pointing here whenever the count is non-zero. Before
@@ -3388,7 +3453,8 @@ its unit with the site). Read-only on the schema; does not run migrations
 <p>Treats a repository that was deleted and re-created on its forge under the
 same URL as a continuation of the one Aveloxis already tracks (v0.29.62).</p>
 <p>Like every command but <code class="docutils literal notranslate"><span class="pre">serve</span></code> and <code class="docutils literal notranslate"><span class="pre">migrate</span></code>, it does not migrate: on a database whose schema stamp is behind the binary an adoption refuses before loading keys or asking the forge, with a message naming the deploy steps; <code class="docutils literal notranslate"><span class="pre">--list</span></code> still works, the visibility shown as not recorded (0.29.140).</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>adopt-forge-id<span class="w"> </span>--list<span class="w">                         </span><span class="c1"># recorded changes: pending, superseded, adopted</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># recorded changes: pending, superseded, adopted</span>
+aveloxis<span class="w"> </span>adopt-forge-id<span class="w"> </span>--list
 aveloxis<span class="w"> </span>adopt-forge-id<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">126257</span><span class="w"> </span>--repo-id<span class="w"> </span><span class="m">98226</span>
 aveloxis<span class="w"> </span>adopt-forge-id<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">126257</span><span class="w"> </span>--note<span class="w"> </span><span class="s2">&quot;upstream re-created by the org&quot;</span>
 </pre></div>
@@ -3454,15 +3520,29 @@ capture to Phase 0, but the per-cycle forward path takes ~6–21 days
 to cover the fleet. This command front-loads it — roughly an hour for
 a 94K-repo fleet at the default 8 workers, costing ~94K GraphQL
 points (about a quarter of one hour of a 73-key pool’s budget).</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--dry-run<span class="w">       </span><span class="c1"># candidate count only</span>
-aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--limit<span class="w"> </span><span class="m">100</span><span class="w">     </span><span class="c1"># canary</span>
-aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w">                 </span><span class="c1"># full sweep</span>
-aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--after-repo-id<span class="w"> </span><span class="m">51234</span><span class="w">   </span><span class="c1"># resume</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># candidate count only</span>
+aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--dry-run
+<span class="c1"># canary</span>
+aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--limit<span class="w"> </span><span class="m">100</span>
+<span class="c1"># full sweep</span>
+aveloxis<span class="w"> </span>backfill-repo-metadata
+<span class="c1"># resume</span>
+aveloxis<span class="w"> </span>backfill-repo-metadata<span class="w"> </span>--after-repo-id<span class="w"> </span><span class="m">51234</span>
 </pre></div>
 </div>
 <p>Idempotent (every write is the forge’s current truth) and resumable —
-progress lines and the summary print the last repo_id processed;
-re-run with <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code> after an interruption. Repos that 404
+the summary’s <code class="docutils literal notranslate"><span class="pre">resume_hint</span></code>, and the error an interrupted run ends on,
+name the id to pass to <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code>. After an interruption that is the
+id before the lowest repository still in flight, so none is skipped; the few
+already refreshed above it are refreshed again. One exit is the exception: an
+interrupt that lands while the command reads its next page of candidates
+ends in an error that starts <code class="docutils literal notranslate"><span class="pre">paging</span> <span class="pre">candidates</span> <span class="pre">after</span> <span class="pre">repo_id</span> <span class="pre">N:</span></code> and ends in <code class="docutils literal notranslate"><span class="pre">context</span> <span class="pre">canceled</span></code>, with no
+summary line, and <code class="docutils literal notranslate"><span class="pre">N</span></code> is the last id handed out, not the lowest still in
+flight. That exit gives no id that is safe to resume from: <code class="docutils literal notranslate"><span class="pre">N</span></code> and ids
+near it can be above a repository that was still in flight. After that
+error, start the run again with the <code class="docutils literal notranslate"><span class="pre">--after-repo-id</span></code> it was started with
+(or with none, if it had none). Every write is idempotent, so the
+repositories already refreshed are refreshed again and none is skipped. Repos that 404
 (renamed/deleted/private) are skipped and left to prelim’s normal
 rename/dead-repo handling. Does not run migrations (v0.21.5 policy).</p>
 </section>
@@ -3481,10 +3561,14 @@ numbers). The per-cycle phase is incremental past a stamped marker
 per repo, reusing the facade’s persistent bare clones, and stamps the
 marker so every later cycle stays incremental.</p>
 </div></blockquote>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--limit<span class="w"> </span><span class="m">5</span><span class="w">            </span><span class="c1"># canary first</span>
-aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--workers<span class="w"> </span><span class="m">8</span><span class="w">          </span><span class="c1"># fleet run</span>
-aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">12345</span><span class="w">      </span><span class="c1"># single repo</span>
-aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--after-repo-id<span class="w"> </span><span class="m">51234</span><span class="w">  </span><span class="c1"># keyset skip-ahead</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># canary first</span>
+aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--limit<span class="w"> </span><span class="m">5</span>
+<span class="c1"># fleet run</span>
+aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--workers<span class="w"> </span><span class="m">8</span>
+<span class="c1"># single repo</span>
+aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--repo-id<span class="w"> </span><span class="m">12345</span>
+<span class="c1"># keyset skip-ahead</span>
+aveloxis<span class="w"> </span>rewalk-whitespace<span class="w"> </span>--after-repo-id<span class="w"> </span><span class="m">51234</span>
 </pre></div>
 </div>
 <p><strong>Runtime expectation</strong> (grounded 2026-08-19): <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">-p</span></code> measured
@@ -3521,7 +3605,10 @@ with no owner or no name, a WARN: a URL that is not a repository’s, such as
 an organization page, stored by an earlier release’s add or redirect path,
 and GitHub or GitLab rows whose URL is under the forge’s own account pages,
 also a WARN: a sign-in page stored as a redirect target; since 0.29.251
-<code class="docutils literal notranslate"><span class="pre">finding</span> <span class="pre">copies</span> <span class="pre">hold</span> <span class="pre">nothing</span> <span class="pre">the</span> <span class="pre">advisory</span> <span class="pre">store</span> <span class="pre">lacks</span></code>, described below),
+<code class="docutils literal notranslate"><span class="pre">finding</span> <span class="pre">copies</span> <span class="pre">hold</span> <span class="pre">nothing</span> <span class="pre">the</span> <span class="pre">advisory</span> <span class="pre">store</span> <span class="pre">lacks</span></code>, described below;
+since 0.30.4 <code class="docutils literal notranslate"><span class="pre">repository</span> <span class="pre">search</span> <span class="pre">index</span></code>, a WARN when
+<code class="docutils literal notranslate"><span class="pre">idx_repos_owner_name_trgm</span></code>, the index of the monitor’s repository search,
+is missing or INVALID: the migrate only warns when it cannot create or find the <code class="docutils literal notranslate"><span class="pre">pg_trgm</span></code> operator class, and builds nothing then),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector’s 5% line, batch-vs-single stats agreement), and fill rates
@@ -3540,16 +3627,20 @@ values into the history. The counts are the proof for that drop only once
 the advisory fill has completed its first pass over the store, and the
 check says so when it has not. With <code class="docutils literal notranslate"><span class="pre">collection.advisory_drain</span></code> off that
 pass never completes, so the proof cannot be produced.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>data-verify<span class="w">                          </span><span class="c1"># full battery, human report</span>
-aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--json<span class="w">                   </span><span class="c1"># automation form</span>
-aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--sample<span class="w"> </span><span class="m">500</span><span class="w">             </span><span class="c1"># wider drift/equality sample</span>
-aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--ground-truth<span class="w"> </span><span class="m">10</span><span class="w">        </span><span class="c1"># ALSO re-fetch live GitHub</span>
-<span class="w">                                              </span><span class="c1"># metadata for 10 sampled repos</span>
-<span class="w">                                              </span><span class="c1"># and compare (needs API keys)</span>
-aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--min-identity-fill<span class="w"> </span><span class="m">95</span><span class="w">   </span><span class="c1"># optional floors → WARN below</span>
-aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--deterministic-sample<span class="w">   </span><span class="c1"># sample by a hash of the id, so</span>
-<span class="w">                                              </span><span class="c1"># two copies of one database read</span>
-<span class="w">                                              </span><span class="c1"># alike (the snapshot mode of data-test)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># full battery, human report</span>
+aveloxis<span class="w"> </span>data-verify
+<span class="c1"># automation form</span>
+aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--json
+<span class="c1"># wider drift/equality sample</span>
+aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--sample<span class="w"> </span><span class="m">500</span>
+<span class="c1"># ALSO re-fetch live GitHub metadata for 10 sampled repos</span>
+<span class="c1"># and compare, needs API keys</span>
+aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--ground-truth<span class="w"> </span><span class="m">10</span>
+<span class="c1"># optional floors → WARN below</span>
+aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--min-identity-fill<span class="w"> </span><span class="m">95</span>
+<span class="c1"># sample by a hash of the id, so two copies of one database</span>
+<span class="c1"># read alike: the snapshot mode of data-test</span>
+aveloxis<span class="w"> </span>data-verify<span class="w"> </span>--deterministic-sample
 </pre></div>
 </div>
 <p>Severities: FAIL = a code-enforced invariant is broken (exit 1);
@@ -3586,9 +3677,12 @@ starves the rows behind it) — the run continues past it, failed rows
 stay pending, and a re-run retries them from the bottom. The command
 exits <strong>nonzero</strong> whenever any claimed row failed to heal, so
 cron/scripts notice incomplete runs.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>heal-messages<span class="w"> </span>--dry-run<span class="w">       </span><span class="c1"># plan: pending rows, distinct parents</span>
-aveloxis<span class="w"> </span>heal-messages<span class="w"> </span>--limit<span class="w"> </span><span class="m">1000</span><span class="w">    </span><span class="c1"># canary pass</span>
-aveloxis<span class="w"> </span>heal-messages<span class="w">                 </span><span class="c1"># everything pending</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># plan: pending rows, distinct parents</span>
+aveloxis<span class="w"> </span>heal-messages<span class="w"> </span>--dry-run
+<span class="c1"># canary pass</span>
+aveloxis<span class="w"> </span>heal-messages<span class="w"> </span>--limit<span class="w"> </span><span class="m">1000</span>
+<span class="c1"># everything pending</span>
+aveloxis<span class="w"> </span>heal-messages
 </pre></div>
 </div>
 <p>Flags: <code class="docutils literal notranslate"><span class="pre">--limit</span></code> (0 = all pending), <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>, <code class="docutils literal notranslate"><span class="pre">--augur-keys</span></code>.
@@ -3610,9 +3704,12 @@ average was less than half the honest figure.</p>
 is re-analysed. This command corrects the rows already stored that
 re-analysis can never fix: a dependency declared with <strong>no pinned version</strong>
 has no release date to measure from, whatever the registry says later.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>heal-libyear<span class="w">           </span><span class="c1"># dry run: report how many rows qualify</span>
-aveloxis<span class="w"> </span>heal-libyear<span class="w"> </span>--apply<span class="w">   </span><span class="c1"># replace those numbers with NULL</span>
-aveloxis<span class="w"> </span>refresh-views<span class="w">          </span><span class="c1"># make explorer_libyear_summary reflect it</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># dry run: report how many rows qualify</span>
+aveloxis<span class="w"> </span>heal-libyear
+<span class="c1"># replace those numbers with NULL</span>
+aveloxis<span class="w"> </span>heal-libyear<span class="w"> </span>--apply
+<span class="c1"># make explorer_libyear_summary reflect it</span>
+aveloxis<span class="w"> </span>refresh-views
 </pre></div>
 </div>
 <p><strong>The dry run is the default</strong> — unlike <code class="docutils literal notranslate"><span class="pre">reconcile-repos</span></code>, where <code class="docutils literal notranslate"><span class="pre">--dry-run</span></code>
@@ -3653,9 +3750,12 @@ and one whose only walk since swallowed commit writes has rows but no stamp;
 both are listed. This command fills such repositories now, largest first,
 by one scan of each repository’s commit rows — the cost its first page view pays today, paid
 once here:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>heal-commit-daily<span class="w">                </span><span class="c1"># dry run: how many repositories need it</span>
-aveloxis<span class="w"> </span>heal-commit-daily<span class="w"> </span>--apply<span class="w">        </span><span class="c1"># fill them, largest first</span>
-aveloxis<span class="w"> </span>heal-commit-daily<span class="w"> </span>--apply<span class="w"> </span>--limit<span class="w"> </span><span class="m">200</span><span class="w">   </span><span class="c1"># only the 200 largest</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># dry run: how many repositories need it</span>
+aveloxis<span class="w"> </span>heal-commit-daily
+<span class="c1"># fill them, largest first</span>
+aveloxis<span class="w"> </span>heal-commit-daily<span class="w"> </span>--apply
+<span class="c1"># only the 200 largest</span>
+aveloxis<span class="w"> </span>heal-commit-daily<span class="w"> </span>--apply<span class="w"> </span>--limit<span class="w"> </span><span class="m">200</span>
 </pre></div>
 </div>
 <p>Each repository is its own transaction, so an interrupt loses at most the
@@ -3684,8 +3784,10 @@ rebuilds purls at read time, so this command heals those findings
 immediately after deploy — no need to wait for each repo’s
 analysis phase to rewrite its dependency rows.</p></li>
 </ul>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>heal-vulnerabilities<span class="w">              </span><span class="c1"># all repos with findings</span>
-aveloxis<span class="w"> </span>heal-vulnerabilities<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span><span class="w">   </span><span class="c1"># bounded canary run</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># all repos with findings</span>
+aveloxis<span class="w"> </span>heal-vulnerabilities
+<span class="c1"># bounded canary run</span>
+aveloxis<span class="w"> </span>heal-vulnerabilities<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span>
 </pre></div>
 </div>
 <p>Idempotent (prefer-nonempty upserts never downgrade filled data) and
@@ -3743,9 +3845,12 @@ error naming the repository, counted as <code class="docutils literal notranslat
 exits nonzero: a re-run cannot help until <code class="docutils literal notranslate"><span class="pre">repo_git</span></code> is corrected.
 Scripts wrapping the command will see an exit they never saw before.</p></li>
 </ul>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>mark-gone-repos<span class="w"> </span>--dry-run<span class="w">    </span><span class="c1"># list what each probe would do</span>
-aveloxis<span class="w"> </span>mark-gone-repos<span class="w">              </span><span class="c1"># stamp / clear / re-enqueue</span>
-aveloxis<span class="w"> </span>mark-gone-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">100</span><span class="w">  </span><span class="c1"># bounded canary</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># list what each probe would do</span>
+aveloxis<span class="w"> </span>mark-gone-repos<span class="w"> </span>--dry-run
+<span class="c1"># stamp / clear / re-enqueue</span>
+aveloxis<span class="w"> </span>mark-gone-repos
+<span class="c1"># bounded canary</span>
+aveloxis<span class="w"> </span>mark-gone-repos<span class="w"> </span>--limit<span class="w"> </span><span class="m">100</span>
 </pre></div>
 </div>
 <p>Idempotent and re-runnable on any cadence. Since v0.29.68 <code class="docutils literal notranslate"><span class="pre">Ctrl-C</span></code> or a
@@ -3791,10 +3896,14 @@ that have never been scanned come first. Exists because the per-cycle
 collection phase historically ran local mode (~11 checks); this
 command upgrades the fleet’s scorecard data without waiting for each
 repo’s recollect cadence.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>run-scorecard<span class="w">                        </span><span class="c1"># the whole backlog</span>
-aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span><span class="w">             </span><span class="c1"># canary run</span>
-aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--older-than<span class="w"> </span><span class="m">180</span><span class="w">       </span><span class="c1"># only stale/never-scanned repos</span>
-aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--workers<span class="w"> </span><span class="m">8</span><span class="w">            </span><span class="c1"># default NumCPU/2, capped at NumCPU</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># the whole backlog</span>
+aveloxis<span class="w"> </span>run-scorecard
+<span class="c1"># canary run</span>
+aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--limit<span class="w"> </span><span class="m">50</span>
+<span class="c1"># only stale/never-scanned repos</span>
+aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--older-than<span class="w"> </span><span class="m">180</span>
+<span class="c1"># default NumCPU/2, capped at NumCPU</span>
+aveloxis<span class="w"> </span>run-scorecard<span class="w"> </span>--workers<span class="w"> </span><span class="m">8</span>
 </pre></div>
 </div>
 <p>Details:</p>
@@ -3829,9 +3938,16 @@ exact count. Runs whose sample is unknown (a probe failed, or the
 rate-limit window reset mid-run) are excluded and counted as
 <code class="docutils literal notranslate"><span class="pre">unknown</span></code>. Interrupting with Ctrl-C is safe; the
 oldest-first ordering makes a re-run resume where it left off.</p></li>
-<li><p>Requires GitHub API keys (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-key</span></code>). Does not run schema
-migrations (v0.21.5 contract) — run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> first when
-upgrading to v0.27.5 so the <code class="docutils literal notranslate"><span class="pre">scorecard_mode</span></code> column exists.</p></li>
+<li><p>It runs every repository it lists, including one the collection job
+is waiting on after runs that ended at the time limit (0.30.4). Its
+runs are counted and its stored results clear the count, as the
+collection job’s do; see <a class="reference internal" href="collection-pipeline.html#when-scorecard-keeps-running-into-its-time-limit"><span class="std std-ref">When scorecard keeps running into its time
+limit</span></a>.</p></li>
+<li><p>Requires GitHub API keys (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">add-key</span></code>). Like every command but
+<code class="docutils literal notranslate"><span class="pre">serve</span></code> and <code class="docutils literal notranslate"><span class="pre">migrate</span></code>, it does not migrate. Since 0.30.4, on a database
+whose schema stamp is behind the binary it refuses once, before it
+loads keys or runs a repository, with a message that names the deploy
+steps to run.</p></li>
 </ul>
 </section>
 <section id="aveloxis-staging-stats">
@@ -3839,7 +3955,8 @@ upgrading to v0.27.5 so the <code class="docutils literal notranslate"><span cla
 <p>Read-only view of the JSONB staging table, per repo and entity type
 (v0.22.4): row counts, processed/unprocessed split, oldest/newest
 timestamps, and approximate bytes.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>staging-stats<span class="w">              </span><span class="c1"># top 10 (repo, entity_type) cohorts</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># the top 10 cohorts by repo and entity_type</span>
+aveloxis<span class="w"> </span>staging-stats
 aveloxis<span class="w"> </span>staging-stats<span class="w"> </span>--top<span class="w"> </span><span class="m">50</span>
 aveloxis<span class="w"> </span>staging-stats<span class="w"> </span>--repo<span class="w"> </span>microsoft/vscode
 </pre></div>
@@ -3897,9 +4014,12 @@ exits 0.</p>
 <p>Read-only rollup of the distribution-tracking subsystem (v0.24.0): which
 repos publish to package registries, and which declare packaging manifests
 without any registry evidence.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>distribution-stats<span class="w">                    </span><span class="c1"># fleet rollup</span>
-aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--orphans<span class="w">          </span><span class="c1"># manifest-without-registry list</span>
-aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--repo<span class="w"> </span>owner/repo<span class="w">  </span><span class="c1"># per-repo drill-down</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># fleet rollup</span>
+aveloxis<span class="w"> </span>distribution-stats
+<span class="c1"># manifest-without-registry list</span>
+aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--orphans
+<span class="c1"># per-repo drill-down</span>
+aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--repo<span class="w"> </span>owner/repo
 </pre></div>
 </div>
 <p>Requires <code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_enabled:</span> <span class="pre">true</span></code>. See the
@@ -4021,8 +4141,10 @@ per-class distribution. Safe to run alongside an active <code class="docutils li
 PASS / EMPTY / DEFER table for every logic branch (each <code class="docutils literal notranslate"><span class="pre">msg_class</span></code>, both
 backends, each routing outcome, threading, signaled/sender resolution,
 <code class="docutils literal notranslate"><span class="pre">external_key</span></code> backfill), plus the contributor-resolution assessment.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>verify-mailing-list<span class="w">            </span><span class="c1"># report only (exit 0)</span>
-aveloxis<span class="w"> </span>verify-mailing-list<span class="w"> </span>--strict<span class="w">   </span><span class="c1"># exit non-zero if a required branch is empty</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># report only, exit 0</span>
+aveloxis<span class="w"> </span>verify-mailing-list
+<span class="c1"># exit non-zero if a required branch is empty</span>
+aveloxis<span class="w"> </span>verify-mailing-list<span class="w"> </span>--strict
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -4053,9 +4175,12 @@ collection-ordering caveat.</p>
 Releases that heal data a plain restart does not touch — v0.29.0 is
 one — register a checklist here.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>deploy-checklist
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending<span class="w">         </span><span class="c1"># every step THIS database still needs — the range the start gate enforces — and the migrate to run</span>
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--since<span class="w"> </span><span class="m">0</span>.29.64<span class="w">   </span><span class="c1"># every release&#39;s steps after the last acknowledged deploy, oldest first</span>
-aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--since<span class="w"> </span><span class="m">0</span>.29.64<span class="w"> </span>--inclusive<span class="w">   </span><span class="c1"># the same, 0.29.64&#39;s own steps included</span>
+<span class="c1"># every step THIS database still needs — the range the start gate enforces — and the migrate to run</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--pending
+<span class="c1"># the steps of every release after the last acknowledged deploy, oldest first</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--since<span class="w"> </span><span class="m">0</span>.29.64
+<span class="c1"># the same, with the steps of 0.29.64 itself</span>
+aveloxis<span class="w"> </span>deploy-checklist<span class="w"> </span>--since<span class="w"> </span><span class="m">0</span>.29.64<span class="w"> </span>--inclusive
 </pre></div>
 </div>
 <p><code class="docutils literal notranslate"><span class="pre">--pending</span></code> reads the database’s last acknowledged deploy and schema stamp
@@ -4217,10 +4342,13 @@ whole corpus’s usernames become unfetchable at once.</p>
 contributors; pure Jira-only identities (zero candidates) mint a
 contributor so networks include the person; ambiguous identities
 stay recorded in <code class="docutils literal notranslate"><span class="pre">jira_identities</span></code> with a NULL link.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>register-jira-projects<span class="w">            </span><span class="c1"># once, first</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># once, first</span>
+aveloxis<span class="w"> </span>register-jira-projects
 aveloxis<span class="w"> </span>backfill-jira-identities<span class="w"> </span>--dry-run
-aveloxis<span class="w"> </span>backfill-jira-identities<span class="w"> </span>--project<span class="w"> </span>KAFKA<span class="w"> </span>--limit<span class="w"> </span><span class="m">2000</span><span class="w">   </span><span class="c1"># canary</span>
-aveloxis<span class="w"> </span>backfill-jira-identities<span class="w">          </span><span class="c1"># the full pass</span>
+<span class="c1"># canary</span>
+aveloxis<span class="w"> </span>backfill-jira-identities<span class="w"> </span>--project<span class="w"> </span>KAFKA<span class="w"> </span>--limit<span class="w"> </span><span class="m">2000</span>
+<span class="c1"># the full pass</span>
+aveloxis<span class="w"> </span>backfill-jira-identities
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -4261,8 +4389,10 @@ completes, unstripped historical rows serve their raw text.</p>
 after an interruption skips completed rows automatically. After a
 pattern-library version bump, run with <code class="docutils literal notranslate"><span class="pre">--rule-rerun</span></code> to re-strip rows
 stamped under the older rule.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>strip-quoted-history<span class="w"> </span>--limit<span class="w"> </span><span class="m">50000</span><span class="w">   </span><span class="c1"># canary</span>
-aveloxis<span class="w"> </span>strip-quoted-history<span class="w">                 </span><span class="c1"># full history (~30-45 min on a 12.6M-body fleet)</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># canary</span>
+aveloxis<span class="w"> </span>strip-quoted-history<span class="w"> </span>--limit<span class="w"> </span><span class="m">50000</span>
+<span class="c1"># full history, about 30 to 45 min on a 12.6M-body fleet</span>
+aveloxis<span class="w"> </span>strip-quoted-history
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -4306,8 +4436,10 @@ running serve (row-scoped UPDATEs on <code class="docutils literal notranslate">
 deadlock retry). Rerun until it reports 0: unresolved rows stay
 pending, and an interrupted run resumes with <code class="docutils literal notranslate"><span class="pre">--after-msg-id</span></code> from the
 printed cursor.</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>resolve-email-identities<span class="w"> </span>--dry-run<span class="w">   </span><span class="c1"># count resolvable rows</span>
-aveloxis<span class="w"> </span>resolve-email-identities<span class="w">             </span><span class="c1"># the full pass</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># count resolvable rows</span>
+aveloxis<span class="w"> </span>resolve-email-identities<span class="w"> </span>--dry-run
+<span class="c1"># the full pass</span>
+aveloxis<span class="w"> </span>resolve-email-identities
 </pre></div>
 </div>
 <table class="docutils align-default">
@@ -4364,7 +4496,8 @@ aveloxis<span class="w"> </span>resolve-email-identities<span class="w">        
 project’s flagship repository.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>aveloxis<span class="w"> </span>load-numfocus-projects<span class="w"> </span>--dry-run
 aveloxis<span class="w"> </span>load-numfocus-projects
-aveloxis<span class="w"> </span>load-numfocus-projects<span class="w"> </span>--detect-new<span class="w">   </span><span class="c1"># report catalog drift vs numfocus.org</span>
+<span class="c1"># report catalog drift vs numfocus.org</span>
+aveloxis<span class="w"> </span>load-numfocus-projects<span class="w"> </span>--detect-new
 </pre></div>
 </div>
 <table class="docutils align-default">

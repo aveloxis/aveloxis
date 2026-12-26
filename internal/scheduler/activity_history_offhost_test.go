@@ -33,13 +33,17 @@ func (f offHostHistoryFetcher) FetchContributorDailyHistory(context.Context, str
 // to send a key to another host, which is not the forge's answer about the
 // contributor (platform.IsDefinitiveAnswer excludes it). Unreachable today
 // (GraphQL never follows a redirect), pinned so it stays that way: the
-// refusal is a failure (retried on the next claim), and the store is not
-// touched — the Scheduler here has no store, so a stamp attempt would panic.
+// refusal is a failure (retried on the next claim), and the contributor is
+// not stamped done.
 func TestHistoryOffHostRefusalIsNotMarked(t *testing.T) {
 	s := &Scheduler{logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	fetcher := offHostHistoryFetcher{err: errors.Join(errors.New("redirect to evil.example"), platform.ErrOffHostRefused)}
-	got := s.processHistoryContributor(context.Background(), fetcher, db.ActivityCheckContributor{ID: "x", Login: "someone"}, 30)
-	if got != historyFailed {
-		t.Errorf("an off-host refusal = outcome %v; want historyFailed (not marked done)", got)
+	store := &fakeHistoryStore{}
+	got, failure := s.processHistoryContributor(context.Background(), store, fetcher, db.ActivityCheckContributor{ID: "x", Login: "someone"}, 30)
+	if got != historyFailed || failure.msg == "" {
+		t.Errorf("an off-host refusal = outcome %v with the line %q; want historyFailed (not marked done) and its WARN", got, failure.msg)
+	}
+	if len(store.marked) != 0 || len(store.kept) != 0 {
+		t.Errorf("an off-host refusal stamped the contributor done: marks %v, histories %v", store.marked, store.kept)
 	}
 }

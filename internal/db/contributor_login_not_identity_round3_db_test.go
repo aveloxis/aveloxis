@@ -150,7 +150,7 @@ func TestARowThatCarriesTheObservedNumberIsAdoptedWhateverElseItCarries(t *testi
 // Each of the fragments a mirror write is made of reads the SERVER by
 // itself (in the relabel they stand side by side, and either alone hid the
 // other's absence): gh_login is github.com's alone, gl_username every
-// GitLab server's (0.31.0's mirror rule, summary/77), and a platform that
+// GitLab server's (the forge-instances release's mirror rule, summary/77), and a platform that
 // is no forge is observed on neither.
 func TestEachMirrorFragmentReadsTheServerByItself(t *testing.T) {
 	store := openTestStore(t)

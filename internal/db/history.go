@@ -188,12 +188,15 @@ const insertLibyearSQL = `
 
 // libyearDataSource is repo_deps_libyear.data_source for a row: "package
 // registry" when a registry answered for the dependency, "manifest" when the
-// row holds only what the manifest declares (the registry did not answer, or
-// the ecosystem has none to ask). A row with no status recorded is one a
-// caller built as before, from a registry's answer.
+// row holds only what the manifest declares (the registry did not answer,
+// the ecosystem has none to ask, or, since 0.30.4, the dependency is a
+// module of the repository's own Maven build that no registry asked has). A
+// row with no status recorded is one a caller built as before, from a
+// registry's answer.
 func libyearDataSource(status string) string {
 	switch status {
-	case model.LibyearNotOnRegistry, model.LibyearCannotBeAsked, model.LibyearLookupFailed, model.LibyearNoTimeline:
+	case model.LibyearNotOnRegistry, model.LibyearCannotBeAsked, model.LibyearLookupFailed, model.LibyearNoTimeline,
+		model.LibyearBuiltInRepository:
 		return "manifest"
 	}
 	return "package registry"

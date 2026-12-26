@@ -72,6 +72,19 @@ func TestGetContributorsForBreadthSelectsGHUserID(t *testing.T) {
 		t.Fatal("end of GetContributorsForBreadth not found")
 	}
 	body := tail[:1+endRel]
+	// 0.30.4: the statement is breadthClaimSQL (cooldownClaimSQL), declared
+	// in the same file; the function must run it, and it must select the id.
+	if !strings.Contains(body, "breadthClaimSQL()") {
+		t.Fatal("GetContributorsForBreadth must run the claim rendered by breadthClaimSQL()")
+	}
+	cidx := strings.Index(code, "func breadthClaimSQL(")
+	if cidx < 0 {
+		t.Fatal("breadthClaimSQL not found")
+	}
+	body = code[cidx:]
+	if end := strings.Index(body[1:], "\nfunc "); end > 0 {
+		body = body[:1+end]
+	}
 	if !strings.Contains(body, "gh_user_id") {
 		t.Error("GetContributorsForBreadth must SELECT gh_user_id so the breadth worker " +
 			"can fall back to /user/{id} on a 404. Adding the column to the struct is " +

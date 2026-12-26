@@ -32,7 +32,7 @@ const GitLabAPISuffix = "/api/v4"
 
 // GitLabHints is the GitLab web-base hint list every URL classifier takes
 // on 0.29 (stage 1 of summary/59): the configured instance's web base, or
-// none. v0.31's `gitlab.instances` replaces the derivation; the callers
+// none. The forge-instances release's `gitlab.instances` replaces the derivation; the callers
 // keep the []string shape.
 func GitLabHints(configuredAPIBase string) []string {
 	base, _ := GitLabWebBaseForAPI(configuredAPIBase)
@@ -61,7 +61,7 @@ func GitLabWebHints(webBase string) []string {
 // wire sees: "…/api/v4//" is refused, not sent as "…/api/v4//projects"
 // (round 2 of 0.29.101). On this release it is the ONE hint
 // ParseRepoURLWithHints and ParseOrgRef take (stage 1 of summary/59), and
-// the rule config.Load refuses gitlab.base_url by; v0.31 replaces it with
+// the rule config.Load refuses gitlab.base_url by; the forge-instances release replaces it with
 // the instances registry.
 func GitLabWebBaseForAPI(configuredAPIBase string) (string, bool) {
 	trimmed := strings.TrimSuffix(strings.TrimSpace(configuredAPIBase), "/")
@@ -109,7 +109,7 @@ func OnGitLabInstance(rawURL, webBase string) bool {
 // configured GitLab instance. Its users are numbered by ANOTHER server, so
 // it is never stored or collected as platform 2 (the configured server's
 // numbers) and never reaches that server's API client: it is generic git
-// at add time and git-only at collection, as 0.31.0 decided for a GitLab
+// at add time and git-only at collection, as the forge-instances design decided for a GitLab
 // URL under no registered instance.
 var ErrGitLabHostNotConfigured = errors.New("repository is on a GitLab host that is not the configured GitLab instance")
 
@@ -135,8 +135,8 @@ func onConfiguredGitLab(rawURL string, gitlabWebBases []string) bool {
 //
 // GitHub is not guarded here: the parser accepts only github.com as GitHub
 // (detectPlatform), and github.base_url's other values are refused at key
-// lending (IsPublicGitHubBase) until GitHub Enterprise is built on 0.31.0's
-// shape.
+// lending (IsPublicGitHubBase) until GitHub Enterprise is built, in the
+// forge-instances release.
 func RepoPlatformOnDeployment(p model.Platform, rawURL string, gitlabWebBases []string) model.Platform {
 	if p.IsGitLab() && !onConfiguredGitLab(rawURL, gitlabWebBases) {
 		return model.PlatformGenericGit

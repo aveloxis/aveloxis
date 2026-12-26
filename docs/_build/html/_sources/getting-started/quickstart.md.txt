@@ -77,7 +77,7 @@ This creates 187 tables and 23 materialized views across three PostgreSQL schema
 # GitHub token
 aveloxis add-key ghp_your_github_token --platform github
 
-# GitLab token (optional)
+# GitLab token, optional
 aveloxis add-key glpat-your_gitlab_token --platform gitlab
 ```
 
@@ -121,7 +121,8 @@ https://gitlab.com/group/subgroup/project
 ## Step 5: Start the processes
 
 ```bash
-aveloxis start all        # serve + web (:8082) + api (127.0.0.1:8383), logs under ~/.aveloxis/
+# serve + web on :8082 + api on 127.0.0.1:8383, logs under ~/.aveloxis/
+aveloxis start all
 ```
 
 Or only the scheduler, in the foreground:

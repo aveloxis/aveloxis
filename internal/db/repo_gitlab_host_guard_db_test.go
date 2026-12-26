@@ -16,7 +16,7 @@ import (
 )
 
 // The host guard at the one door every catalog write goes through (SR-18;
-// summary/77 §1 item 1, 0.31.0's classifyRepoPlatform brought forward with
+// summary/77 §1 item 1, the forge-instances release's classifyRepoPlatform brought forward with
 // the configured gitlab.base_url as its registry): UpsertRepo stores a
 // GitLab repository whose host is not the configured GitLab instance as
 // generic git (3), whatever platform its caller parsed. A store nobody

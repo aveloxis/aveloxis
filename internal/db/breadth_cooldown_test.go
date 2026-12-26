@@ -79,6 +79,11 @@ func TestGetContributorsForBreadthFiltersByCooldown(t *testing.T) {
 		t.Fatal("cannot find end of GetContributorsForBreadth")
 	}
 	body := tail[:1+endRel]
+	// 0.30.4: the statement is rendered by breadthClaimSQL, which the body must call.
+	if !strings.Contains(body, "breadthClaimSQL()") {
+		t.Fatal("GetContributorsForBreadth must run the claim rendered by breadthClaimSQL()")
+	}
+	body += breadthClaimSQL()
 
 	if !strings.Contains(body, "cntrb_last_breadth_at") {
 		t.Error("GetContributorsForBreadth must filter by cntrb_last_breadth_at so the cooldown semantics actually exclude recently-attempted contributors. Pre-v0.20.17 the query JOINed contributor_repo, which left zero-event contributors permanently at the front of the queue.")

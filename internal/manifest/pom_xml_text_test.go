@@ -262,21 +262,31 @@ func TestStripXMLCommentsReadsAHostileDocumentOnce(t *testing.T) {
 	} {
 		start := time.Now()
 		stripXMLComments(c.doc)
-		if took := time.Since(start); took > pomHostileDeadline {
+		// The time is judged only without the race detector
+		// (pomHostileDeadline says why and where).
+		if took := time.Since(start); !raceEnabled && took > pomHostileDeadline {
 			t.Errorf("%s: %v for %d bytes, more than %v: the document is read more than a fixed number of times", c.what, took, len(c.doc), pomHostileDeadline)
 		}
 	}
 }
 
-// pomHostileSize is the length of a hostile shape given to a reader of a
-// pom's text, and pomHostileDeadline how long the reader may take for it.
-// Each shape takes some tens of milliseconds. A reader whose work grows
-// with the square of the length takes minutes for one: the section ends of
+// pomHostileDeadline is how long a reader of a pom's or a .NET file's text
+// may take for one hostile shape of pomHostileSize bytes (race_off_test.go:
+// 16 MiB). Without the race detector the slowest shape, opening brackets
+// and nothing else through the reader of the text, takes about 0.7 s on a
+// developer's machine, and the others less. A reader whose work grows with
+// the square of the length takes minutes for one: the section ends of
 // stripXMLComments, looked for again at every opener, took 0.6 s for one
 // megabyte and 10.8 s for four. The deadline is far above the first and far
-// below the second, so that a loaded machine or the race detector does not
-// reach it and a quadratic reader does not pass it.
-const (
-	pomHostileSize     = 16 << 20
-	pomHostileDeadline = 20 * time.Second
-)
+// below the second, so a loaded machine does not reach it and a quadratic
+// reader does not pass it.
+//
+// The time is judged only without the race detector. Under it, with the
+// coverage counters CI's test job also asks for, the slowest shape took
+// 48 s on a developer's machine (the detector alone slows it about 8 times
+// there, the two together about 66 times), and one shape took 128 s on a
+// shared runner (PR #273), so no deadline there tells a linear reader from
+// a quadratic one. The tests that use it are in fullFormTests and
+// perPushTests: test.yml's step without the detector judges the time on
+// every push and pull request, and the weekly manifest-speed job again.
+const pomHostileDeadline = 20 * time.Second

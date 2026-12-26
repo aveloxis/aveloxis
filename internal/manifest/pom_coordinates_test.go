@@ -368,12 +368,12 @@ func TestPomOwnCoordinatesAgreeWithTheTreeReader(t *testing.T) {
 }
 
 // Each hostile shape is read to its end inside the deadline: the document
-// is read once, whatever it holds. The shapes are pomHostileSize long,
-// sixteen times the largest file the distribution scanner hands over, so
-// that a reader whose work grew with the square of the length (one that
-// looked again from the start at every tag, or at every open element for
-// every tag) would be far past the deadline, where a megabyte of such a
-// shape could still pass.
+// is read once, whatever it holds. The shapes are pomHostileSize long:
+// without the race detector, where the time is judged, sixteen times the
+// largest file the distribution scanner hands over, so that a reader whose
+// work grew with the square of the length (one that looked again from the
+// start at every tag, or at every open element for every tag) would be far
+// past the deadline, where a megabyte of such a shape could still pass.
 func TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd(t *testing.T) {
 	const size = pomHostileSize
 	const coordinates = "<groupId>g</groupId><artifactId>a</artifactId>"
@@ -409,7 +409,9 @@ func TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd(t *testing.T) {
 	} {
 		start := time.Now()
 		group, artifact, ok := PomOwnCoordinates(c.doc)
-		if took := time.Since(start); took > pomHostileDeadline {
+		// The time is judged only without the race detector
+		// (pomHostileDeadline says why and where).
+		if took := time.Since(start); !raceEnabled && took > pomHostileDeadline {
 			t.Errorf("%s: %v for %d bytes, more than %v", c.what, took, len(c.doc), pomHostileDeadline)
 		}
 		if c.named && (group != "g" || artifact != "a" || !ok) {

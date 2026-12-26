@@ -538,7 +538,9 @@ func TestTheRowScanReadsAHostileDocumentOnce(t *testing.T) {
 		start := time.Now()
 		rows := pomScanRows(c.doc)
 		names := parsePomXML(c.doc)
-		if took := time.Since(start); took > pomHostileDeadline {
+		// The time is judged only without the race detector
+		// (pomHostileDeadline says why and where).
+		if took := time.Since(start); !raceEnabled && took > pomHostileDeadline {
 			t.Errorf("%s: %v for %d bytes, more than %v", c.what, took, len(c.doc), pomHostileDeadline)
 		}
 		if len(rows) != c.rows || len(names) != c.rows {

@@ -157,7 +157,9 @@ func TestTheDotNetReadersReadAHostileDocumentOnce(t *testing.T) {
 	} {
 		start := time.Now()
 		names := dotnetProjectNames(c.doc)
-		if took := time.Since(start); took > pomHostileDeadline {
+		// The time is judged only without the race detector
+		// (pomHostileDeadline says why and where).
+		if took := time.Since(start); !raceEnabled && took > pomHostileDeadline {
 			t.Errorf("%s: %v for %d bytes, more than %v", c.what, took, len(c.doc), pomHostileDeadline)
 		}
 		if len(names) != c.names {

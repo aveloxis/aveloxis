@@ -17,3 +17,9 @@ const (
 	refGradleTrees    = 600
 	gemLineCases      = 400000
 )
+
+// pomHostileSize is the length of a hostile shape given to a reader of a
+// pom's or a .NET file's text: twice the most a build file may hold
+// (MaxBuildFileBytes). This run is where the time for it is judged
+// (pomHostileDeadline, pom_xml_text_test.go).
+const pomHostileSize = 16 << 20

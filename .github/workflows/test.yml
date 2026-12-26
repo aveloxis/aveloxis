@@ -48,8 +48,18 @@ jobs:
       # took internal/manifest to 809 s locally under -race (without coverage);
       # at least 2.5 times that on this runner is about 2,000-2,300 s, and
       # 120 minutes is about three times it.
+      # -timeout 240m (0.30.4, the same rule, operator 2026-12-26): on PR #273
+      # internal/manifest took 4,458 s on one runner and 2,855 s on another,
+      # against 7,200; three times the slower is about 223 minutes. The same
+      # change gives this step's run of the package shorter hostile documents
+      # and leaves the slowest Gradle probes out of it (the full documents and
+      # every probe are run and judged in the step without the detector
+      # below): locally, with this step's flags, the package took 1,438 s
+      # with the shorter documents alone and 885 s with the probes left out
+      # as well. It should take less than the 4,458 s here from now on; the
+      # value is not lowered on an estimate.
       - name: Run tests
-        run: go test -race -timeout 120m -coverprofile=coverage.out ./...
+        run: go test -race -timeout 240m -coverprofile=coverage.out ./...
 
       # The cost tests skip under the race detector (it slows both input
       # sizes alike and their large inputs took minutes there), so they run
@@ -87,12 +97,20 @@ jobs:
       # few seconds) and the seven tests whose absolute wall-clock limits (one
       # a hang deadline) are judged only here and weekly (0.29.332: three
       # custom-name tests took 13-20 s under -race on shared runners against
-      # limits of 10 and 5 s; four more are the same class). About 25 s locally; the
-      # package default timeout (10 minutes) is far above that.
+      # limits of 10 and 5 s; four more are the same class), and the six
+      # hostile-document tests of the pom and .NET text readers (0.30.4: on
+      # PR #273 three of them took up to 128 s for one document under -race
+      # with coverage, against a limit of 20 s; without the detector the
+      # slowest document takes under a second locally), and the Gradle
+      # evaluator's limits (0.30.4: weekly only before; under the detector its
+      # twelve slowest probes are not run, so all 51 are judged here; 86 s on
+      # the weekly job's runner, its slowest probe 11 s of the 45 allowed).
+      # About two and a half minutes locally; the package default timeout
+      # (10 minutes) is above that.
       # TestTheFullFormGuardRunsOnEveryPush (internal/manifest) pins this
       # step: it must run every test of perPushTests there.
       - name: Run the manifest readers' scaling guards (no race detector)
-        run: go test -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly|TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork)$' ./internal/manifest/
+        run: go test -count=1 -run '^(TestGradleHostileFamiliesScaleLinearly|TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork|TestStripXMLCommentsReadsAHostileDocumentOnce|TestTheTextReaderReadsAHostileDocumentOnce|TestTheRowScanReadsAHostileDocumentOnce|TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd|TestTheDotNetReadersReadAHostileDocumentOnce|TestTheDotNetProjectReaderReadsAHostileDocumentOnce|TestTheGradleEvaluatorStaysInsideTheChildsLimits)$' ./internal/manifest/
 
       - name: Upload coverage
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

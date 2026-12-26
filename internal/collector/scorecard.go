@@ -59,6 +59,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -934,9 +935,9 @@ func (c *rateLimitWaitCounter) phraseSpansTheCut(segment []byte, keep int) bool 
 		return false
 	}
 	head := segment[:min(len(segment), keep)]
-	joined := make([]byte, 0, len(c.carry)+len(head))
-	joined = append(append(joined, c.carry...), head...)
-	return announcesRateLimitWait(joined)
+	// slices.Concat works out the joined length itself and panics if it
+	// overflows; both parts are at most keep bytes long.
+	return announcesRateLimitWait(slices.Concat(c.carry, head))
 }
 
 // Count is how many such lines have passed.

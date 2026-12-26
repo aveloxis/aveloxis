@@ -8679,8 +8679,8 @@ components:
             released package; a finding stored before its kind was
             recorded), when the repository's declarations of the package
             carry different statuses, when the package has no key, when no
-            dependency row of the repository carries its key or its rows
-            carry no status (rows not analysed since keys and statuses were recorded),
+            dependency row of the repository carries its key or any of its rows
+            carries no status (rows not analysed since keys and statuses were recorded),
             and when the inventory could not be read.
         closed_reason:
           type: string

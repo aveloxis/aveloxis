@@ -60,7 +60,7 @@ The API runs as a separate process alongside `aveloxis serve` (collection) and `
 
 ## Changes for API clients in 0.29.255
 
-- **`libyear_status` on a row of `GET /api/v1/repos/{id}/vulnerabilities`**: for a direct dependency, what the registry lookup of the package found, under the same name and values as the dependency inventory's field. It matters most on a malicious-package finding: `not_on_registry` there means the package is not on the public registry now, either because the registry removed it as malicious or because it is a private package that shares the name. It does not weaken the finding. The field is absent for a transitive package, when the repository declares the package more than once with different statuses, and when the inventory could not be read (the answer is then marked partial).
+- **`libyear_status` on a row of `GET /api/v1/repos/{id}/vulnerabilities`**: for a direct dependency, what the registry lookup of the package found, under the same name and values as the dependency inventory's field. It matters most on a malicious-package finding: `not_on_registry` there means the package is not on the public registry now, either because the registry removed it as malicious or because it is a private package that shares the name. It does not weaken the finding. The field is absent for a transitive package, when the repository declares the package more than once with different statuses, when one of the package's dependency rows has no recorded status, and when the inventory could not be read (the answer is then marked partial).
 
 ## Changes for API clients in 0.29.254
 

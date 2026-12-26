@@ -180,9 +180,13 @@ func TestPackageProfile(t *testing.T) {
 	}
 }
 
-// The inventory's lookup status per package key: the status the
-// declarations agree on; a key they disagree on is left out; rows with no
-// key or no status are not counted.
+// The inventory's lookup status per package key: the status every
+// declaration of the key carries. A key they disagree on is left out, and so
+// is a key with a row that has no status: what that declaration's lookup
+// found is not known, so the rows are not known to agree (the rows of a
+// manifest that cannot be read are carried as they were stored, and one
+// stored before statuses were recorded has none). Rows with no key are not
+// counted.
 func TestRepoLibyearStatuses(t *testing.T) {
 	store := openTestStore(t)
 	ctx := context.Background()
@@ -200,6 +204,9 @@ func TestRepoLibyearStatuses(t *testing.T) {
 	add(repoID, "pypi|unrecorded", nil)
 	add(repoID, "pypi|partly", nil)
 	add(repoID, "pypi|partly", "resolved")
+	add(repoID, "maven|partly-own", "built_in_repository")
+	add(repoID, "maven|partly-own", "built_in_repository")
+	add(repoID, "maven|partly-own", nil)
 	add(repoID, nil, "resolved")
 	add(repoID, "", "resolved")
 	add(other, "pypi|elsewhere", "resolved")
@@ -207,7 +214,12 @@ func TestRepoLibyearStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got["pypi|agreed"] != "not_on_registry" || got["pypi|partly"] != "resolved" {
-		t.Errorf("statuses %v; want the agreed key and the key whose one recorded status stands, and nothing for the split key, the unrecorded one, an empty key or another repository", got)
+	if len(got) != 1 || got["pypi|agreed"] != "not_on_registry" {
+		t.Errorf("statuses %v; want the agreed key only, and nothing for the split key, the unrecorded one, an empty key or another repository", got)
+	}
+	for _, key := range []string{"pypi|partly", "maven|partly-own"} {
+		if status, ok := got[key]; ok {
+			t.Errorf("key %s has a row with no status and was given %q; want it left out: its declarations are not known to agree", key, status)
+		}
 	}
 }

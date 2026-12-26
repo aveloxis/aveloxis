@@ -100,8 +100,8 @@ func TestStopOnFirstSignalReleasesTheHandlerAndSaysSoOnce(t *testing.T) {
 		t.Errorf("the first signal printed\n%q\nwant\n%q", got, want)
 	}
 
+	// done returns only when the watcher has: nothing writes after it.
 	done()
-	time.Sleep(20 * time.Millisecond)
 	if got, want := terminal.String(), migrateStopNotice+"\n"; got != want {
 		t.Errorf("after the migration ended the terminal holds\n%q\nwant the one line only", got)
 	}
@@ -144,9 +144,8 @@ func TestAMigrationThatWasNotStoppedPrintsNoStopLine(t *testing.T) {
 	_, released := fakeMigrateSignals(t)
 	var terminal lockedBuffer
 	ctx, done := stopOnFirstSignal(&terminal)
+	// done returns only when the watcher has: nothing writes after it.
 	done()
-	// The line would be written by another goroutine: give it the time.
-	time.Sleep(50 * time.Millisecond)
 	if got := terminal.String(); got != "" {
 		t.Errorf("a migration that ended by itself printed %q; the stop line is for a signal only", got)
 	}
@@ -158,10 +157,127 @@ func TestAMigrationThatWasNotStoppedPrintsNoStopLine(t *testing.T) {
 	}
 }
 
+// A stop that comes just before the migration ends still prints its line,
+// once, and the line is on the terminal when done returns. The command exits
+// right after done: a line that another goroutine had yet to write then was
+// lost, and one whose writing done had just called off would have been (a
+// review of PR #273, 2026-12-26). done may be called again.
+func TestAStopJustBeforeTheEndIsOnTheTerminalWhenDoneReturns(t *testing.T) {
+	check := func(run int, when string, terminal *lockedBuffer, ctx context.Context, done func()) {
+		t.Helper()
+		// No wait here: what done left on the terminal is what the
+		// operator gets.
+		if got, want := terminal.String(), migrateStopNotice+"\n"; got != want {
+			t.Fatalf("run %d, a stop %s: when done returned the terminal held\n%q\nwant the one stop line\n%q", run, when, got, want)
+		}
+		done()
+		if got, want := terminal.String(), migrateStopNotice+"\n"; got != want {
+			t.Fatalf("run %d, a stop %s: a second done left the terminal with\n%q\nwant the one stop line only", run, when, got)
+		}
+		if ctx.Err() == nil {
+			t.Fatalf("run %d, a stop %s: the context is live after the stop", run, when)
+		}
+	}
+	for run := range 300 {
+		deliver, _ := fakeMigrateSignals(t)
+		var terminal lockedBuffer
+		ctx, done := stopOnFirstSignal(&terminal)
+		deliver()
+		done()
+		check(run, "just before the end", &terminal, ctx, done)
+	}
+	// The signal is already there when the migration starts, and the
+	// migration ends at once: the stop and the end are both waiting when
+	// they are first looked at, in either order.
+	for run := range 300 {
+		deliver, _ := fakeMigrateSignals(t)
+		var terminal lockedBuffer
+		deliver()
+		ctx, done := stopOnFirstSignal(&terminal)
+		done()
+		check(run, "before the start", &terminal, ctx, done)
+	}
+}
+
+// done waits for a terminal that is slow to take the line, for as long as it
+// takes, and the handler is released before the write begins: while the line
+// waits (a pipe nobody reads, a terminal paused with Ctrl-S) a second signal
+// can still end the process.
+func TestDoneWaitsForATerminalThatIsSlowToTakeTheLine(t *testing.T) {
+	deliver, released := fakeMigrateSignals(t)
+	terminal := &gatedTerminal{
+		released: func() int64 { return int64(released.Load()) },
+		entered:  make(chan struct{}),
+		gate:     make(chan struct{}),
+	}
+	t.Cleanup(terminal.open) // a failed test leaves no goroutine in the write
+	_, done := stopOnFirstSignal(terminal)
+
+	deliver()
+	select {
+	case <-terminal.entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the stop line was not written within 5s of the signal")
+	}
+	if got := terminal.at.Load(); got != 1 {
+		t.Errorf("when the write of the stop line began the handler had been released %d times; want once, before the write", got)
+	}
+
+	returned := make(chan struct{})
+	go func() {
+		done()
+		close(returned)
+	}()
+	select {
+	case <-returned:
+		t.Fatal("done returned while the stop line was still being written")
+	case <-time.After(300 * time.Millisecond):
+	}
+	terminal.open()
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("done did not return within 5s of the terminal taking the line")
+	}
+	if got, want := terminal.String(), migrateStopNotice+"\n"; got != want {
+		t.Errorf("the terminal took\n%q\nwant the one stop line\n%q", got, want)
+	}
+}
+
+// gatedTerminal is a terminal whose first write waits until open is called.
+// It notes how many times the signal handler had been released when that
+// write began.
+type gatedTerminal struct {
+	lockedBuffer
+	released func() int64
+	at       atomic.Int64
+	entered  chan struct{}
+	gate     chan struct{}
+	enter    sync.Once
+	opened   sync.Once
+}
+
+func (w *gatedTerminal) Write(p []byte) (int, error) {
+	w.enter.Do(func() {
+		w.at.Store(w.released())
+		close(w.entered)
+	})
+	<-w.gate
+	return w.lockedBuffer.Write(p)
+}
+
+// open lets the waiting write, and every later one, through.
+func (w *gatedTerminal) open() { w.opened.Do(func() { close(w.gate) }) }
+
 // The line says what is happening, what to run next and what a second
-// Ctrl-C does, on one line.
+// Ctrl-C does, on one line. It promises an unstamped schema for every case
+// but a migration that had already finished, and tells the two apart by the
+// exit status: a signal can arrive after the schema is stamped, and a stop
+// in the wait for another migration ends in that wait's own error, not in
+// the "stopped" line.
 func TestMigrateStopNoticeSaysWhatASecondCtrlCDoes(t *testing.T) {
-	for _, want := range []string{"aveloxis migrate: stopping", "cancelled on the database server", "without stamping the schema",
+	for _, want := range []string{"aveloxis migrate: stopping", "cancelled on the database server",
+		"Unless the migration had already finished (exit status 0)", "without stamping the schema",
 		"run it again", "A second Ctrl-C ends this process at once", "can leave that statement running on the server"} {
 		if !strings.Contains(migrateStopNotice, want) {
 			t.Errorf("the stop line does not say %q:\n%s", want, migrateStopNotice)

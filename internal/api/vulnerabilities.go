@@ -119,8 +119,8 @@ type vulnJSON struct {
 	// the kind direct (a transitive package has no lookup; a self finding
 	// or one stored before its kind was recorded has none either), when
 	// the package's declarations disagree, when the package has no key,
-	// when no row carries its key or its rows carry no status, and when
-	// the inventory could not be read.
+	// when no row carries its key or any of its rows carries no status,
+	// and when the inventory could not be read.
 	LibyearStatus string `json:"libyear_status,omitempty"`
 }
 

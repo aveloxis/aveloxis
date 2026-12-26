@@ -253,20 +253,30 @@ func (s *PostgresStore) GetPackageCloseRows(ctx context.Context, ecosystem, name
 	return out, atFirst, anyProxy, nil
 }
 
-// GetRepoLibyearStatuses returns, per package key, the libyear_status the
-// repository's inventory rows of that key agree on (0.29.255): what the
-// registry lookup of the package found. A key whose declarations carry
-// different statuses (the same package declared at two versions, one of
-// them unreleased) is left out: there is then no one answer for "the
-// package", and none is made up. Rows with no key or no recorded status
-// are not counted.
+// GetRepoLibyearStatuses returns, per package key, the libyear_status that
+// every inventory row of that key in the repository carries (0.29.255):
+// what the registry lookup of the package found. A key whose declarations
+// carry different statuses (the same package declared at two versions, one
+// of them unreleased) is left out: there is then no one answer for "the
+// package", and none is made up.
+//
+// A key with a row that has no status is left out too (0.30.4; until then
+// such a row was not counted, and the key got the status of its other
+// rows). What that declaration's lookup found is not known, so the rows are
+// not known to agree. The case is narrow: every analysis since 0.29.162
+// writes a status on every row and replaces a repository's rows together,
+// and of the rows a failed manifest keeps (ReplaceRepoLibyear carries them
+// as they were stored) only one written by 0.29.160 or 0.29.161 can have a
+// manifest path and no status. Rows with no key are not counted.
 func (s *PostgresStore) GetRepoLibyearStatuses(ctx context.Context, repoID int64) (map[string]string, error) {
+	// COUNT(col) and COUNT(DISTINCT col) leave NULLs out, COUNT(*) does not:
+	// the second condition is "no row of the key has a NULL status".
 	rows, err := s.pool.Query(ctx, `
 		SELECT package_key, MIN(libyear_status)
 		  FROM aveloxis_data.repo_deps_libyear
-		 WHERE repo_id = $1 AND package_key IS NOT NULL AND package_key <> '' AND libyear_status IS NOT NULL
+		 WHERE repo_id = $1 AND package_key IS NOT NULL AND package_key <> ''
 		 GROUP BY package_key
-		HAVING COUNT(DISTINCT libyear_status) = 1`, repoID)
+		HAVING COUNT(DISTINCT libyear_status) = 1 AND COUNT(*) = COUNT(libyear_status)`, repoID)
 	if err != nil {
 		return nil, fmt.Errorf("libyear statuses of repository %d: %w", repoID, err)
 	}

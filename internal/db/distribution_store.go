@@ -19,9 +19,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/textclean"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -52,9 +54,12 @@ const distributionBackoffBaseSeconds = 120
 
 // DistributionJob is the unit of work the dispatcher hands to a
 // runner. The tx field carries the open transaction that holds
-// the row's UPDATE lock; the runner must call exactly one of
-// MarkDistributionComplete or RecordDistributionFailure to release
-// it. Worker death rolls the tx back via pgx connection close.
+// the row's UPDATE lock; the runner must call one of
+// MarkDistributionComplete, RecordDistributionFailure or
+// ReleaseDistributionClaim to release it. A MarkDistributionComplete that
+// returns an error has not released it: the runner then records the
+// failure or releases the claim. Worker death rolls the tx back via pgx
+// connection close.
 type DistributionJob struct {
 	RepoID    int64
 	RepoOwner string
@@ -69,11 +74,17 @@ type DistributionJob struct {
 // shutdown path (pass 39) and the dispatcher's claimed-but-undispatched
 // release use it; RecordDistributionFailure is a strike and stays for
 // real failures.
+//
+// A claim that is already closed is released: a completion or a failure
+// record that could not keep it has rolled it back.
 func (s *PostgresStore) ReleaseDistributionClaim(ctx context.Context, job *DistributionJob) error {
 	if job == nil || job.tx == nil {
 		return nil
 	}
-	return job.tx.Rollback(ctx)
+	if err := job.tx.Rollback(ctx); err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		return err
+	}
+	return nil
 }
 
 // distributionClaimSQL is ClaimNextDistributionRepo's statement, with or
@@ -215,15 +226,39 @@ func (s *PostgresStore) ClaimNextDistributionRepo(ctx context.Context, cadence t
 // row as immediately re-eligible (bypassing the cadence gate). On
 // the next dispatch cycle after the source recovers, the row gets
 // a full re-collection; its partial-scan rows rotate to history.
+//
+// When a statement here fails, what the scan had begun to write is undone
+// and the CLAIM IS KEPT: its transaction stays open with the row locked,
+// and the caller records the failure on it (RecordDistributionFailure) or
+// releases it (ReleaseDistributionClaim). A claim that was rolled back with
+// nothing recorded left the repository first in the claim order, to be
+// scanned again at every start for as long as its completion kept failing.
+// The claim is lost only when the writes cannot be undone, which is a
+// connection that broke or a context that ended: the caller's next call on
+// the job then returns an error and records nothing.
 func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *DistributionJob,
 	distributions []model.PackageDistribution, manifests []model.DistributionManifest, scanComplete bool) (retErr error) {
 	if job == nil || job.tx == nil {
 		return fmt.Errorf("MarkDistributionComplete: nil job or tx")
 	}
-	tx := job.tx
+	claim := job.tx
+	// The scan's writes run under a savepoint of the claim's transaction. A
+	// statement that fails aborts the transaction up to the savepoint, and
+	// rolling back to it leaves the claim, with its row lock, usable.
+	tx, err := claim.Begin(ctx)
+	if err != nil {
+		_ = claim.Rollback(ctx)
+		return fmt.Errorf("savepoint for the distribution scan's writes: %w", err)
+	}
 	defer func() {
-		if retErr != nil {
-			_ = tx.Rollback(ctx)
+		if retErr == nil {
+			return
+		}
+		if err := tx.Rollback(ctx); err != nil {
+			// The writes could not be undone, or the savepoint was
+			// already released and the claim's own commit failed: the
+			// claim goes with them.
+			_ = claim.Rollback(ctx)
 		}
 	}()
 
@@ -250,8 +285,33 @@ func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *Distr
 	}
 
 	// Insert the fresh observations.
+	//
+	// One value PostgreSQL refuses would refuse the whole completion, so
+	// the rows are made storable here, in the layer that writes them. What
+	// cannot be stored as it is: a zero byte, another control character,
+	// bytes that are not UTF-8 (textclean.WouldChange; a manifest's JSON can
+	// hold the escape of a zero byte in its name). A NAME is never repaired,
+	// as in the dependency inventory: a cleaned name is one nobody declared
+	// or published, and the scan would take it for one of the repository's
+	// own packages (GetRepoSelfAdvisoryPackages) and leave it out of the
+	// scan (GetRepoSelfPackageNames).
+	//
+	//   - A registry row is the statement "published as this package of
+	//     this ecosystem". One whose ecosystem or package name is such a
+	//     value names no package and is not stored, as a row with no name
+	//     is not.
+	//   - A manifest's declared name that is such a value is stored as no
+	//     name, which both readers above skip; the manifest keeps its row.
+	//   - A manifest's path and type, and a row's source, are not
+	//     identities: they are stored cleaned (a no-op for the type and the
+	//     source, which this program sets itself).
+	var withheld unstorableDistributionValues
 	for _, d := range distributions {
 		if d.Ecosystem == "" || d.PackageName == "" || d.Source == "" {
+			continue
+		}
+		if textclean.WouldChange(d.Ecosystem) || textclean.WouldChange(d.PackageName) {
+			withheld.registryRows++
 			continue
 		}
 		_, err := tx.Exec(ctx, `
@@ -270,15 +330,27 @@ func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *Distr
 			    data_collection_date = NOW()`,
 			job.RepoID, d.Ecosystem, d.PackageName, d.VersionCount,
 			NullTime(d.FirstPublishedAt), NullTime(d.LatestPublishedAt),
-			d.Source, marshalExtraOrEmpty(d.Extra), ToolVersion)
+			SanitizeText(d.Source), marshalExtraOrEmpty(d.Extra), ToolVersion)
 		if err != nil {
 			return fmt.Errorf("insert repo_distribution: %w", err)
 		}
 	}
 
 	for _, m := range manifests {
-		if m.ManifestPath == "" || m.ManifestType == "" {
+		manifestPath, manifestType := SanitizeText(m.ManifestPath), SanitizeText(m.ManifestType)
+		if manifestPath == "" || manifestType == "" {
 			continue
+		}
+		if manifestPath != m.ManifestPath {
+			withheld.pathsCleaned++
+		}
+		declared := m.PackageNameDeclared
+		if textclean.WouldChange(declared) {
+			declared = ""
+			withheld.declaredNames++
+			if withheld.sampleManifest == "" {
+				withheld.sampleManifest = manifestPath
+			}
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO aveloxis_data.repo_distribution_manifest
@@ -290,7 +362,7 @@ func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *Distr
 			    package_name_declared = EXCLUDED.package_name_declared,
 			    tool_version          = EXCLUDED.tool_version,
 			    data_collection_date  = NOW()`,
-			job.RepoID, m.ManifestPath, m.ManifestType, m.PackageNameDeclared, ToolVersion)
+			job.RepoID, manifestPath, manifestType, declared, ToolVersion)
 		if err != nil {
 			return fmt.Errorf("insert repo_distribution_manifest: %w", err)
 		}
@@ -312,10 +384,34 @@ func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *Distr
 	}
 
 	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("release the savepoint of MarkDistributionComplete: %w", err)
+	}
+	if err := claim.Commit(ctx); err != nil {
 		return fmt.Errorf("commit MarkDistributionComplete: %w", err)
 	}
 	job.tx = nil
+	withheld.log(s.logger, job.RepoID)
 	return nil
+}
+
+// unstorableDistributionValues counts what one completion withheld because
+// PostgreSQL cannot store it as text unchanged (see MarkDistributionComplete).
+type unstorableDistributionValues struct {
+	declaredNames  int    // manifests whose declared name is stored as no name
+	registryRows   int    // registry rows not stored
+	pathsCleaned   int    // manifest paths stored cleaned
+	sampleManifest string // the first manifest whose name was withheld, cleaned
+}
+
+// log says, once for the completion, what was withheld. It says nothing
+// when nothing was.
+func (u unstorableDistributionValues) log(logger *slog.Logger, repoID int64) {
+	if logger == nil || u.declaredNames+u.registryRows+u.pathsCleaned == 0 {
+		return
+	}
+	logger.Warn("distribution: values that cannot be stored unchanged were withheld — a declared name is stored as no name, a registry row that names no package is not stored, a path is stored cleaned",
+		"repo_id", repoID, "declared_names_withheld", u.declaredNames, "registry_rows_withheld", u.registryRows,
+		"paths_cleaned", u.pathsCleaned, "sample_manifest", u.sampleManifest)
 }
 
 // RecordDistributionFailure records a failed scan: increments the

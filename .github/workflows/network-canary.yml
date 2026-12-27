@@ -165,10 +165,12 @@ jobs:
   # tree comparisons). Later releases added the Gradle evaluator's limits
   # (0.29.294), its hostile families (0.29.327) and seven tests whose
   # absolute wall-clock limits (one a hang deadline) are judged only
-  # without it (0.29.332); fullFormTests in internal/manifest is the list,
+  # without it (0.29.332) and the six hostile-document tests of the pom and
+  # .NET text readers (0.30.4); since 0.30.4 the Gradle evaluator's limits
+  # also leave their slowest probes to the runs without it; fullFormTests in internal/manifest is the list,
   # and TestTheWeeklyJobRunsEveryFullFormTest pins this step to it. Here
-  # they run once a week WITHOUT it: about a minute and a half on two
-  # processors. The tests of perPushTests also run without it on every push
+  # they run once a week WITHOUT it: about six minutes on two processors
+  # (374 s on 2026-12-21, before 0.30.4's six were added). The tests of perPushTests also run without it on every push
   # (test.yml); the rest run only here, weekly and in a job of their own,
   # because a judgement of time on a shared runner can be noisy: a failure here means "look at the readers", and is not a
   # registry or forge problem, whatever this workflow's name says. No
@@ -182,7 +184,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Run the manifest readers' full-form tests (no race detector)
-        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits|TestGradleHostileFamiliesScaleLinearly|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork)$' -count=1 -v -timeout 20m
+        run: go test ./internal/manifest/ -run '^(TestAGemfileLineOfManyStatementsIsReadInLinearTime|TestNoRepeatedUnitIsReadInSuperLinearTime|TestAStatementThatDoesNotEndIsNotReadAgainForEveryLineOfIt|TestBuildFileReadersScaleLinearly|TestGemLogicalLinesAnswersAsThePatternsDo|TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees|TestTheGradleEvaluatorStaysInsideTheChildsLimits|TestGradleHostileFamiliesScaleLinearly|TestCustomBuildFileRoundSeven|TestCustomBuildFileRoundThirteen|TestCustomBuildFileRoundTwentyThree|TestWB6X1IncludeBuildAccessorsAreLinearAndCharged|TestWB6VScansAreLinear|TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits|TestTheOpaqueReachIsBoundedInWork|TestStripXMLCommentsReadsAHostileDocumentOnce|TestTheTextReaderReadsAHostileDocumentOnce|TestTheRowScanReadsAHostileDocumentOnce|TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd|TestTheDotNetReadersReadAHostileDocumentOnce|TestTheDotNetProjectReaderReadsAHostileDocumentOnce)$' -count=1 -v -timeout 20m
 
   # v0.27.30 — REAL-BINARY tool canaries (audit G1: scancode is the
   # likeliest next silent-dark incident — unpinned monthly auto-upgrade

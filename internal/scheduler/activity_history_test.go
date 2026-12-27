@@ -11,8 +11,8 @@ package scheduler
 //     (activity_history_window_days → ActivityHistoryWindowDaysOrDefault
 //     → HistoryWindows), the config-knobs-end-to-end wiring;
 //   - a contributor whose meta fetch 404s (deleted/renamed) is
-//     mark-only stamped; a fetch ERROR stamps nothing (retry next
-//     tick);
+//     mark-only stamped as done; a fetch ERROR never stamps it done (it
+//     is stamped as failed and retried after the failure cooldown);
 //   - ticker rides Run's select under singleFlight.
 
 import (
@@ -106,7 +106,7 @@ func TestActivityHistoryRunsPooled(t *testing.T) {
 		// bypassed the switch entirely, so the cycle log reported
 		// fewer outcomes than claimed and zero failures for a panic.
 		"outcome := historyFailed",
-		"outcome = s.processHistoryContributor(ctx, fetcher, c, windowDays)",
+		"outcome, failure = s.processHistoryContributor(ctx, store, fetcher, c, windowDays)",
 		"ActivityHistoryBatchValue()",
 		"ActivityHistoryCooldownValue()",
 		"ActivityHistoryConcurrencyValue()",

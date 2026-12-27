@@ -149,7 +149,7 @@ func oldDeclared(ws *cargoWorkspaceIndex, path string, o Options, warned *[]stri
 		}
 		if strings.HasSuffix(base, ".csproj") {
 			if data, err := ReadManifest(path); err == nil {
-				deps := parseCsprojVersions(string(data))
+				deps := dotnetProjectVersions(string(data))
 				allDeps = append(allDeps, deps...)
 			}
 		}
@@ -221,7 +221,7 @@ func oldParseDependencyFile(path string) ([]string, error) {
 		return parsePackageSwiftDeps(content), nil
 	default:
 		if strings.HasSuffix(filepath.Base(path), ".csproj") {
-			return parseCsprojDeps(content)
+			return dotnetProjectNames(content), nil
 		}
 		return nil, nil
 	}
@@ -451,7 +451,9 @@ func TestRosterNamesEqualsTheOldNameDispatch(t *testing.T) {
 
 // TestRosterCoversTheOldFilenameTable: every name the old table knew is a
 // roster kind with the same language, and the roster names nothing else with
-// a language except the one predicate kind the old walk matched by extension.
+// a language except the .NET project kinds matched by extension: *.csproj,
+// which the old walk matched, and *.fsproj and *.vbproj, added on purpose in
+// 0.30.4 (the same MSBuild format; TestEveryDotNetProjectKindIsAManifest).
 func TestRosterCoversTheOldFilenameTable(t *testing.T) {
 	inRoster := map[string]string{}
 	for _, k := range Roster() {
@@ -465,7 +467,8 @@ func TestRosterCoversTheOldFilenameTable(t *testing.T) {
 		}
 		delete(inRoster, name)
 	}
-	if len(inRoster) != 1 || inRoster["*.csproj"] != ".NET" {
-		t.Errorf("roster kinds with a language beyond the old table: %v; want only *.csproj", inRoster)
+	beyond := map[string]string{"*.csproj": ".NET", "*.fsproj": ".NET", "*.vbproj": ".NET"}
+	if !reflect.DeepEqual(inRoster, beyond) {
+		t.Errorf("roster kinds with a language beyond the old table: %v; want exactly %v", inRoster, beyond)
 	}
 }

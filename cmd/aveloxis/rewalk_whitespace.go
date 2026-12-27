@@ -132,6 +132,9 @@ many-hour job; progress lines include running totals for extrapolation.`,
 						// walking. Skipped repos keep an empty marker; a
 						// rerun picks them up.
 						collecting, cerr := store.IsRepoCollecting(ctx, t.RepoID)
+						if cerr != nil && ctx.Err() != nil {
+							return // interrupted: not a failed check; the repository's marker stays empty and a rerun takes it
+						}
 						if cerr != nil {
 							// v0.27.113 (Copilot round 9): a lookup ERROR
 							// is not "no" — walking on bad information
@@ -148,6 +151,14 @@ many-hour job; progress lines include running totals for extrapolation.`,
 							continue
 						}
 						n, err := fc.RewalkWhitespace(ctx, t.RepoID, t.GitURL)
+						if err != nil && ctx.Err() != nil {
+							// Interrupted mid-walk: not a failed repository.
+							// Its partial rows are said, as the failure line
+							// says them; its marker stays empty and a rerun
+							// walks it again.
+							logger.Info("whitespace rewalk interrupted — this repository is walked again on a rerun", "repo_id", t.RepoID, "partial_rows", n)
+							return
+						}
 						if err != nil {
 							// v0.27.107 (ultrareview bug_002): partial rows
 							// from a failed repo stay OUT of the top-line

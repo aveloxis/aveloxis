@@ -935,6 +935,11 @@ func (c *manifestCheck) part(pass string, p *manifestPart, pending *manifestPend
 		if !cloneRelative(g.Root) {
 			return fmt.Errorf("a Maven tree's root is not a path inside the clone: %q", g.Root)
 		}
+		// Why the tree is not whole is stored as sent: held to the reader's
+		// own list, as a declaration's version reason is above.
+		if !slices.Contains(manifest.MavenTreeGapReasons(), g.Reason) {
+			return fmt.Errorf("a Maven tree is not whole for a reason this program does not have: %q", g.Reason)
+		}
 	}
 	for _, r := range p.Repositories {
 		if !cloneRelative(r.ManifestPath) || (r.Kind != manifest.RepositoryForDependencies && r.Kind != manifest.RepositoryForPlugins) {

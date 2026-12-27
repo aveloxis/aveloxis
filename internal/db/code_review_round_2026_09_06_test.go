@@ -169,7 +169,7 @@ func TestHistoryFailureCooldownRetiresFailingContributor(t *testing.T) {
 	}
 
 	// A fresh failure stamp retires it.
-	if err := store.MarkHistoryFetchFailed(ctx, id); err != nil {
+	if _, err := store.MarkHistoryFetchFailed(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if claimed() {
@@ -184,7 +184,7 @@ func TestHistoryFailureCooldownRetiresFailingContributor(t *testing.T) {
 	}
 
 	// A successful store CLEARS the stamp.
-	if err := store.MarkHistoryFetchFailed(ctx, id); err != nil {
+	if _, err := store.MarkHistoryFetchFailed(ctx, id); err != nil {
 		t.Fatal(err)
 	}
 	if err := store.MarkHistoryBackfilled(ctx, id); err != nil {

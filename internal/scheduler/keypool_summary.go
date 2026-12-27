@@ -171,6 +171,14 @@ func (s *Scheduler) logKeyPoolSummary() {
 // window the pool tracked, per bucket, and — by name — the endpoints whose
 // resets disagreed (earlier or later), the input item 28's tracking-model
 // decision needs. Nothing when no response carried a reset.
+//
+// "earlier" and "later" are each split by distance from the tracked reset:
+// near is within platform.ResetNearSpread of it (two readings of one window
+// can differ that much), far is further (another window). The line carries
+// that spread as near_within, so the counts can be read without the source.
+// The two totals keep their names, and each disagreeing endpoint gains its
+// far counts after the totals it always had: a reader of the old names still
+// finds them.
 func logResetAgreement(logger *slog.Logger, counts map[platform.ResetAgreementKey]platform.ResetAgreementCounts) {
 	if len(counts) == 0 {
 		return
@@ -184,18 +192,25 @@ func logResetAgreement(logger *slog.Logger, counts map[platform.ResetAgreementKe
 			totals[k.Bucket] = t
 		}
 		t.Earlier += c.Earlier
+		t.EarlierFar += c.EarlierFar
 		t.Equal += c.Equal
 		t.Later += c.Later
+		t.LaterFar += c.LaterFar
 		t.Untracked += c.Untracked
 		if c.Earlier > 0 || c.Later > 0 {
-			disagree = append(disagree, fmt.Sprintf("%s %s earlier=%d later=%d", k.Bucket, k.Endpoint, c.Earlier, c.Later))
+			disagree = append(disagree, fmt.Sprintf("%s %s earlier=%d later=%d earlier_far=%d later_far=%d",
+				k.Bucket, k.Endpoint, c.Earlier, c.Later, c.EarlierFar, c.LaterFar))
 		}
 	}
 	sort.Strings(disagree)
-	args := []any{"interval", keyPoolSummaryInterval}
+	args := []any{"interval", keyPoolSummaryInterval, "near_within", platform.ResetNearSpread}
 	for _, b := range []string{"core", "graphql"} {
 		if t := totals[b]; t != nil {
-			args = append(args, slog.Group(b, "earlier", t.Earlier, "equal", t.Equal, "later", t.Later, "untracked", t.Untracked))
+			args = append(args, slog.Group(b,
+				"earlier", t.Earlier, "earlier_near", t.Earlier-t.EarlierFar, "earlier_far", t.EarlierFar,
+				"equal", t.Equal,
+				"later", t.Later, "later_near", t.Later-t.LaterFar, "later_far", t.LaterFar,
+				"untracked", t.Untracked))
 		}
 	}
 	args = append(args, "disagreeing_endpoints", strings.Join(disagree, "; "))

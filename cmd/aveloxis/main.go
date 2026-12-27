@@ -492,7 +492,14 @@ func runAPI(cfgPath, addr string) error {
 	apiServer.BindLifetime(rewarmCtx)
 	rewarmDone := make(chan struct{})
 	safego.Go(logger, "repository page cache re-warm", func() {
+		// The close is deferred first, so it runs last: runAPI waits on it
+		// below and then returns, and the process exits. safego.Go's own
+		// recover runs after every defer of this function, the close
+		// included, so a panic in the re-warm is recovered by the recover
+		// deferred here, after the close: its line is written before
+		// runAPI goes on.
 		defer close(rewarmDone)
+		defer safego.Recover(logger, "repository page cache re-warm")
 		apiServer.RunRewarm(rewarmCtx)
 	})
 
@@ -676,7 +683,12 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			Owner:    owner,
 		})
 		if err != nil {
-			logger.Error("failed to upsert repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			// An interrupt is not a failed write: the target is counted
+			// below and named in the command's error, and nothing is logged
+			// as a failure. Every target after it ends here the same way.
+			if ctx.Err() == nil {
+				logger.Error("failed to upsert repo", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			}
 			failed.add(repoURL, "not stored: "+err.Error())
 			continue
 		}
@@ -692,7 +704,11 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 		var since time.Time
 		if !full {
 			if lc, lcErr := store.GetRepoLastCollected(ctx, repoID); lcErr != nil {
-				logger.Warn("last_collected lookup failed — collecting FULL", "url", platform.RedactURLUserinfo(repoURL), "error", lcErr)
+				// An interrupt: nothing is collected in full, the collection
+				// below ends at once on the same context.
+				if ctx.Err() == nil {
+					logger.Warn("last_collected lookup failed — collecting FULL", "url", platform.RedactURLUserinfo(repoURL), "error", lcErr)
+				}
 			} else if lc != nil {
 				since = *lc
 			}
@@ -726,7 +742,11 @@ func runCollect(cfgPath string, repoURLs []string, full, useAugurKeys, analysis 
 			failed.add(repoURL, reason)
 		}
 		if err != nil {
-			logger.Error("collection failed", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			// An interrupt is counted just above and named in the command's
+			// error; it is not logged as a failed collection.
+			if ctx.Err() == nil {
+				logger.Error("collection failed", "url", platform.RedactURLUserinfo(repoURL), "error", err)
+			}
 			continue
 		}
 
@@ -1368,12 +1388,24 @@ Use --no-wait to fail fast if another aveloxis migration is already in
 progress (rather than blocking on the advisory lock until the holder
 releases). Useful in CI and ` + "`aveloxis stop all && aveloxis start all`" + `
 flows where you want a clear error if a stale process is still
-running migrations.`,
+running migrations.
+
+Ctrl-C (or SIGTERM) stops a running migration: the statement in flight is
+cancelled on the database server, the schema is not stamped, and the exit
+status is non-zero. Run the migrate again to finish; every step is safe to
+repeat. A second Ctrl-C ends the process at once and can leave that
+statement running on the server.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			bootLog := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 			cfg := loadConfig(*cfgPath, bootLog)
 			logger := newLogger(cfg)
-			ctx := context.Background()
+			// The first Ctrl-C or SIGTERM stops the migration: the
+			// statement in flight is cancelled on the server and the run
+			// ends in its one "stopped" line, unstamped, with a non-zero
+			// exit. A second signal ends the process at once
+			// (stopOnFirstSignal).
+			ctx, done := stopOnFirstSignal(cmd.ErrOrStderr())
+			defer done()
 			store, err := db.NewPostgresStore(ctx, cfg.Database.ConnectionStringWithAppName("aveloxis-migrate"), logger)
 			if err != nil {
 				return err
@@ -2707,6 +2739,9 @@ func (a digestMailerAdapter) Deliverable(to string) error { return a.m.Deliverab
 func seedCapacityContact(ctx context.Context, store *db.PostgresStore, cfg *config.Config, logger *slog.Logger) {
 	seeded, err := store.SeedCapacityContact(ctx, cfg.Mail.OperatorEmail)
 	if err != nil {
+		if ctx.Err() != nil {
+			return // a stop during the start, not a failed seed: the next start seeds
+		}
 		logger.Warn("capacity contact not seeded from mail.operator_email", "error", err)
 		return
 	}

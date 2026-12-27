@@ -71,11 +71,12 @@
 // says whether its answer is complete and when it was asked (Target).
 //
 // A closure that is not a fix is LABELLED (reasons.go): a finding whose purl
-// was re-keyed because a version was worked out, lost or changed, or whose
-// purl can no longer be sent, closes with a reason and is not a resolution. A
-// reason never selects a finding to close. And a successor keeps its
-// predecessor's first detection, so a version bump to a still-affected
-// version is not a new problem.
+// was re-keyed because a version was worked out, lost or changed, whose
+// purl can no longer be sent, or whose package moved between the
+// repository's own packages and its dependencies, closes with a reason and
+// is not a resolution. A reason never selects a finding to close. And a
+// successor keeps its predecessor's first detection, so a version bump to a
+// still-affected version is not a new problem.
 //
 // It reads and writes through an interface it declares, and imports
 // internal/model and internal/pkgid: what it needs to know about the targets
@@ -153,6 +154,12 @@ type Universe struct {
 	// with, by package, to choose its label.
 	Targets      []Target
 	DroppedPurls []string
+	// OwnExcludedKeys are the package keys (pkgid.Key) of the dependencies,
+	// declared or transitive, that the scan left out of its targets because
+	// their package is one of the repository's own. They label a closure
+	// (excluded_as_own) and decide nothing else: which findings close is
+	// the same with them and without them.
+	OwnExcludedKeys map[string]bool
 	// TargetsReadAt (0.29.171) is when the scan read its targets, a
 	// database time; zero when the caller does not track it.
 	TargetsReadAt time.Time
@@ -488,6 +495,7 @@ func planClosures(ctx context.Context, store Store, repoID int64, u Universe, fi
 		return plan, err
 	}
 	idx := newReasonIndex(u.Targets, findings, notes, u.DroppedPurls)
+	idx.ownExcluded = u.OwnExcludedKeys
 	hold := newHoldIndex(u.Targets, u.NotEvaluable)
 	plan.incompleteTargets, plan.nothingAnswered = hold.incompleteNonSelf, hold.nothingAnswered
 	for _, f := range open {

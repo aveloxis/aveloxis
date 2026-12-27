@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"sort"
+	"sync"
 	"testing"
 	"time"
 
@@ -71,11 +72,16 @@ func TestPageCacheReplayHasOneOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Released exactly once, by the test below or by this cleanup when a
+	// check fails first (a release is not safe to repeat, and a held
+	// connection left behind would hang the store's Close, SR-9).
+	var releaseOnce sync.Once
+	releaseFirst := func() { releaseOnce.Do(first.Release) }
+	t.Cleanup(releaseFirst)
 	if second, err := store.ClaimPageCacheReplay(ctx); !errors.Is(err, ErrPageCacheReplayHeld) {
 		if second != nil {
 			second.Release()
 		}
-		first.Release()
 		t.Fatalf("a second claim while the list is owned: got %v, want ErrPageCacheReplayHeld", err)
 	}
 	// The owner's session ends (a database restart, a dropped connection):
@@ -83,10 +89,29 @@ func TestPageCacheReplayHasOneOwner(t *testing.T) {
 	if !first.Held() {
 		t.Fatal("a claimed list's lock is held")
 	}
+	// The session has ended only once its backend has let the lock go, and
+	// that comes after the client can already see the end (worklist §16.28,
+	// one CI failure on 2026-12-18): pg_terminate_backend only sends the
+	// signal, the dying backend sends its FATAL to the client first, and
+	// releases its session locks later, in its exit callbacks, after any
+	// exit work registered after them (dropping its temporary tables, for
+	// one). A loaded runner can deschedule it in between. With 2,000
+	// temporary tables on the lock's session the client saw the end after
+	// 3 ms and the lock went 407 ms later, so the claim below was refused
+	// every time; without them, 0 refusals in 500 local runs under -race.
+	// So the test waits for the release (terminateLockSession, this
+	// package's one spelling of it) before it asks anything of a session
+	// that has ended. The wait ends as soon as the lock is gone; its bound
+	// (the helper's ten seconds) is some 25 times that slowest release
+	// measured, from a session with 2,000 tables to drop where this one has
+	// none, and decides only how soon a server that never lets go fails the
+	// test. The read the wait polls must see the lock while it is held, or
+	// the wait would end at once and the race would be back unseen.
 	pid := first.lock.conn.Conn().PgConn().PID()
-	if _, err := store.pool.Exec(ctx, `SELECT pg_terminate_backend($1)`, pid); err != nil {
-		t.Fatal(err)
+	if !pageCacheReplayLockHeldBy(t, store, pid) {
+		t.Fatalf("premise: pg_locks shows the owner's session %d holding the list's lock", pid)
 	}
+	terminateLockSession(t, store, first.lock, func() bool { return pageCacheReplayLockHeldBy(t, store, pid) })
 	bctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	if err := first.SavePageCacheReplay(bctx, []PageCacheReplayRow{{Key: PageCacheReplayKey{RepoID: 1, URI: "/_avreplay/dead"}}}, nil); err == nil {
@@ -95,7 +120,7 @@ func TestPageCacheReplayHasOneOwner(t *testing.T) {
 	if first.Held() {
 		t.Error("Held must answer false once the lock's session ended (the api gives the list up and claims it again)")
 	}
-	first.Release()
+	releaseFirst()
 	next, err := store.ClaimPageCacheReplay(ctx)
 	if err != nil {
 		t.Fatalf("the list must be claimable once its owner's session ended, got %v", err)
@@ -106,6 +131,28 @@ func TestPageCacheReplayHasOneOwner(t *testing.T) {
 		t.Fatalf("a released list must be claimable, got %v", err)
 	}
 	again.Release()
+}
+
+// pageCacheReplayLockHeldBy reads, from another session, whether the backend
+// pid still holds the saved re-warm list's lock. It names the pid, so a wait
+// on it ends when THAT session lets go: if another session took the lock in
+// between, the claim after the wait fails and says so, instead of the wait
+// timing out with a message about the terminated session. pg_locks shows a
+// one-key advisory lock as its high and low 32 bits with objsubid 1 (as the
+// lock's own confirm reads it).
+func pageCacheReplayLockHeldBy(t *testing.T, store *PostgresStore, pid uint32) bool {
+	t.Helper()
+	id := PageCacheReplayAdvisoryLockID
+	var held bool
+	if err := store.pool.QueryRow(context.Background(), `
+		SELECT EXISTS (SELECT 1 FROM pg_locks
+		               WHERE locktype = 'advisory' AND granted AND pid = $1 AND objsubid = 1
+		                 AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+		                 AND classid = $2::bigint::oid AND objid = $3::bigint::oid)`,
+		int32(pid), int64(uint32(id>>32)), int64(uint32(id))).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	return held
 }
 
 // Copilot's review of PR #246 (0.29.124), M1: the saved list's reads and

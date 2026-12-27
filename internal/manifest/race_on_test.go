@@ -20,3 +20,10 @@ const (
 	refGradleTrees    = 150
 	gemLineCases      = 60000
 )
+
+// pomHostileSize under the detector is a sixteenth of race_off_test.go's:
+// the time is not judged here (pomHostileDeadline), only what each shape is
+// read into, and at the full length three of the five tests that use it
+// took over ten minutes of CI's test job under the detector with coverage
+// (PR #273: 337 s, 165 s and 140 s, the three that failed there).
+const pomHostileSize = 1 << 20

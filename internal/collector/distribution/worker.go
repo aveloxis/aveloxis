@@ -6,6 +6,7 @@ package distribution
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -106,7 +107,15 @@ type Worker struct {
 	cadence                 time.Duration
 	logger                  *slog.Logger
 	immediatePartialReclaim bool // v0.25.3
+	// claimRetryRest is defaultClaimRetryRest, held as a field so that a
+	// test can shorten it.
+	claimRetryRest time.Duration
 }
+
+// defaultClaimRetryRest is how long the dispatcher rests after a claim
+// that failed, and after a pass that panicked, before it claims again, so
+// that a database that is down is not asked in a tight loop.
+const defaultClaimRetryRest = 5 * time.Second
 
 // NewWorker constructs a Worker. Workers <= 0 falls back to 1.
 func NewWorker(opts WorkerOptions) *Worker {
@@ -118,6 +127,7 @@ func NewWorker(opts WorkerOptions) *Worker {
 		cadence:                 opts.Cadence,
 		logger:                  opts.Logger,
 		immediatePartialReclaim: opts.ImmediatePartialReclaim,
+		claimRetryRest:          defaultClaimRetryRest,
 	}
 	if w.workers <= 0 {
 		w.workers = 1
@@ -148,10 +158,20 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 
 	// Dispatcher: claim loop with minimum-gap pacing (v0.21.3).
+	//
+	// endedByPanic is the panic that ended the dispatcher, when one did.
+	// The dispatcher recovers a panic in each of its passes and goes on, so
+	// this is a panic it could not recover there. It is written before done
+	// is closed and read after.
+	var endedByPanic any
 	go func() {
-		defer safego.Recover(w.logger, "distribution-dispatcher")
+		// The two closes are deferred first, so they run last: Run waits
+		// on done, the runners end on jobs, and Run then logs its stop
+		// and returns. A dispatcher that panicked has written its line
+		// by then.
 		defer close(jobs)
 		defer close(done)
+		defer safego.RecoverWith(w.logger, "distribution-dispatcher", func(r any) { endedByPanic = r })
 		w.dispatcher(ctx, jobs)
 	}()
 
@@ -159,6 +179,13 @@ func (w *Worker) Run(ctx context.Context) {
 	<-done
 	for i := 0; i < w.workers; i++ {
 		<-runnersDone
+	}
+	if endedByPanic != nil {
+		// Not a stop: nothing claims any more, and only a restart brings
+		// the worker back.
+		w.logger.Error("distribution worker ended: its dispatcher panicked outside a pass and cannot go on — no repository is scanned for distribution until the process restarts",
+			"panic", endedByPanic)
+		return
 	}
 	w.logger.Info("distribution worker stopped")
 }
@@ -192,6 +219,9 @@ const healthCheckInterval = 60 * time.Second
 //   - empty queue (sleeps briefly and re-polls)
 //   - store error (logs and continues; transient DB issues shouldn't
 //     stop the worker)
+//
+// A panic in one pass of the loop does not end the dispatcher: the pass
+// recovers it, and the dispatcher rests and goes on (see pass below).
 func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob) {
 	// nextStartAllowed gates the minimum gap between successful
 	// starts. Initialized to time.Now() so the first claim fires
@@ -202,10 +232,27 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 	// 60s checks would otherwise produce 60 identical log lines).
 	unhealthyLogged := false
 
-	for {
+	// passLog writes the line of a panic recovered in one pass. The line
+	// carries the dispatcher's own label, as the line of a panic that ends
+	// the dispatcher does, and says in "unit" that it was one pass.
+	passLog := w.logger.With("unit", "dispatch pass")
+
+	// pass is one turn of the loop: the gates, one claim and its handoff
+	// to a runner. It reports whether the dispatcher must end, which only
+	// a stop asks for.
+	//
+	// A pass that panics is treated as a claim that failed: the panic is
+	// logged at ERROR, the dispatcher rests claimRetryRest and the next
+	// pass starts. A pass holds a claim only while it hands it to a runner,
+	// and nothing there can panic but the release of the stop arm itself.
+	pass := func() (stop bool) {
+		defer safego.RecoverWith(passLog, "distribution-dispatcher", func(any) {
+			stop = !w.restAfterFailedClaim(ctx)
+		})
+
 		select {
 		case <-ctx.Done():
-			return
+			return true
 		default:
 		}
 
@@ -220,10 +267,10 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 			}
 			select {
 			case <-ctx.Done():
-				return
+				return true
 			case <-time.After(healthCheckInterval):
 			}
-			continue
+			return false
 		}
 		if unhealthyLogged {
 			w.logger.Info("distribution dispatcher: scanner healthy again — resuming dispatch")
@@ -236,7 +283,7 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 			wait := nextStartAllowed.Sub(now)
 			select {
 			case <-ctx.Done():
-				return
+				return true
 			case <-time.After(wait):
 			}
 		}
@@ -250,12 +297,7 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 				w.logger.Warn("distribution dispatcher: claim failed", "error", err)
 			}
 			// Back off briefly to avoid spinning on a broken DB.
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(5 * time.Second):
-			}
-			continue
+			return !w.restAfterFailedClaim(ctx)
 		}
 		if job == nil {
 			// Queue empty: sleep before next poll. Conservative 30s
@@ -263,10 +305,10 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 			// is available.
 			select {
 			case <-ctx.Done():
-				return
+				return true
 			case <-time.After(30 * time.Second):
 			}
-			continue
+			return false
 		}
 
 		// Hand the job to a runner.
@@ -274,14 +316,17 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 		case <-ctx.Done():
 			// ctx canceled while waiting for a runner: release the
 			// claim so the row becomes immediately re-claimable.
+			// The release has a bounded context of its own, which no stop
+			// ends, so a release that fails is a failure. Its cancel is
+			// deferred: the pass returns right after.
 			relCtx, relCancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer relCancel()
 			if err := w.store.ReleaseDistributionClaim(relCtx, job); err != nil { // a release, not a strike (pass 39)
 				// Best-effort on stop; said, not silent (old problem O2).
 				w.logger.Warn("distribution: releasing an unstarted claim on stop failed — its row lock is released when the connection closes",
 					"repo_id", job.RepoID, "error", err)
 			}
-			relCancel()
-			return
+			return true
 		case jobs <- job:
 			// Stamp the next-start deadline AFTER the handoff so
 			// the gate enforces minimum gap between successful
@@ -290,18 +335,116 @@ func (w *Worker) dispatcher(ctx context.Context, jobs chan<- *db.DistributionJob
 				nextStartAllowed = time.Now().Add(w.startInterval)
 			}
 		}
+		return false
 	}
+	for !pass() {
+	}
+}
+
+// restAfterFailedClaim waits claimRetryRest, the dispatcher's rest after a
+// claim that failed and after a pass that panicked. It reports false when
+// the worker is stopping.
+func (w *Worker) restAfterFailedClaim(ctx context.Context) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(w.claimRetryRest):
+		return true
+	}
+}
+
+// releaseClaimAfterPanic rolls a claim back with nothing recorded, after a
+// panic left its transaction open. It runs on a bounded context of its
+// own: the caller's may have ended, and a rollback must not wait for good.
+func (w *Worker) releaseClaimAfterPanic(job *db.DistributionJob) {
+	relCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.store.ReleaseDistributionClaim(relCtx, job); err != nil {
+		w.logger.Warn("distribution: releasing a claim after a panic failed — its row lock is released when the connection closes",
+			"repo_id", job.RepoID, "error", err)
+	}
+}
+
+// releaseClaim rolls a claim back with nothing recorded, on a bounded
+// context of its own: the caller's may be used up or ended, and a rollback
+// must not wait for good.
+func (w *Worker) releaseClaim(job *db.DistributionJob, when string) {
+	relCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.store.ReleaseDistributionClaim(relCtx, job); err != nil {
+		w.logger.Warn("distribution: releasing a claim failed — its row lock is released when the connection closes",
+			"repo_id", job.RepoID, "when", when, "error", err)
+	}
+}
+
+// recordCompletionFailure records a scan whose completion write failed as
+// a failed scan, through the write a scan error takes: a strike, the
+// failure stamp the backoff counts from and, at the strike limit, the
+// sideline. The store kept the claim when the write failed, so the record
+// is made on the same claim, with the row still locked.
+//
+// Without it the claim was rolled back with nothing recorded and the
+// repository stayed first in the claim order: it was scanned again at
+// every start, for as long as its completion kept failing, and held every
+// start while scans were shorter than the gap between starts.
+//
+// The record has a bounded context of its own, because the completion
+// write may have used its window up. When the database cannot be reached
+// the record fails too: that is logged, nothing is recorded and the claim
+// is rolled back, as before. The dispatcher's pacing is untouched, so the
+// next claim comes no sooner than the gap between starts.
+func (w *Worker) recordCompletionFailure(job *db.DistributionJob) {
+	failCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.store.RecordDistributionFailure(failCtx, job); err != nil {
+		w.logger.Error("distribution: record failure also failed",
+			"repo_id", job.RepoID, "error", err)
+		// The failure record rolls the claim back when it fails; this
+		// release is for a store that did not.
+		w.releaseClaim(job, "after a failure record that failed")
+	}
+}
+
+// jobLogger is the worker's logger for the recover line of one job: it adds
+// the unit of work the panic was in and the claimed repository. The line
+// carries the runner's own label.
+func (w *Worker) jobLogger(job *db.DistributionJob, unit string) *slog.Logger {
+	return w.logger.With("unit", unit, "repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName)
 }
 
 // runner reads jobs from the channel, runs the scanner, and routes
 // the result to MarkComplete or RecordFailure. Loops until the
 // jobs channel closes.
 func (w *Worker) runner(ctx context.Context, jobs <-chan *db.DistributionJob, done chan<- struct{}) {
+	// The answer to Run is deferred first, so it is sent last: Run counts
+	// the runners that have ended, then logs its stop and returns. A runner
+	// that panicked has written its line by then. The recover of safego.Go,
+	// which launches this function, runs after every defer here, the send
+	// included; it is left with a panic in the send itself.
+	//
+	// A panic in one scan does not reach this recover: processJob recovers
+	// it and the loop takes the next job.
 	defer func() { done <- struct{}{} }()
+	defer safego.Recover(w.logger, "distribution-runner")
 
 	for job := range jobs {
 		w.processJob(ctx, job)
 	}
+}
+
+// scan runs the scanner for one claimed repository. A scanner that panics
+// is a scan that failed: the panic is logged at ERROR with the repository,
+// and it comes back as the scan's error. processJob then treats it as it
+// treats any scan error: a recorded failure (a strike, the backoff, the
+// sideline at the strike limit), or a release when the worker is stopping.
+// A repository whose data panics the scanner every time is therefore
+// sidelined like any failing one and does not hold the head of the claim.
+func (w *Worker) scan(ctx context.Context, job *db.DistributionJob) (distributions []model.PackageDistribution, manifests []model.DistributionManifest, complete bool, err error) {
+	scanLog := w.jobLogger(job, "scan")
+	defer safego.RecoverWith(scanLog, "distribution-runner", func(r any) {
+		err = fmt.Errorf("the scan panicked: %v", r)
+	})
+	return w.scanner.Scan(ctx, job.RepoID, job.RepoOwner, job.RepoName, job.RepoGit)
 }
 
 // processJob runs the scanner against one claimed job and routes the
@@ -309,8 +452,23 @@ func (w *Worker) runner(ctx context.Context, jobs <-chan *db.DistributionJob, do
 // — never a strike, never a partial snapshot stamped as this cycle's
 // (pass 39); the bounded background window exists for the release and
 // for a completion/failure write the parent ctx dies under mid-way.
+//
+// A completion write that returns an error is a failed scan too (see
+// recordCompletionFailure), whether or not the worker is stopping: the
+// write runs on a context a stop does not end, so a stop is never what
+// failed it.
+//
+// A panic costs this job and nothing else. In the scan it is a failed scan
+// (see scan). In the writes below it leaves the claim's transaction open,
+// so the claim is rolled back with nothing recorded; a write that was
+// part-way is undone with it. Either way the runner goes on to its next
+// job.
 func (w *Worker) processJob(ctx context.Context, job *db.DistributionJob) {
-	distributions, manifests, scanComplete, scanErr := w.scanner.Scan(ctx, job.RepoID, job.RepoOwner, job.RepoName, job.RepoGit)
+	bookkeepingLog := w.jobLogger(job, "scan bookkeeping")
+	defer safego.RecoverWith(bookkeepingLog, "distribution-runner", func(any) {
+		w.releaseClaimAfterPanic(job)
+	})
+	distributions, manifests, scanComplete, scanErr := w.scan(ctx, job)
 
 	// completionCtx: a bounded background window for the bookkeeping
 	// writes when the parent ctx dies AFTER the shutdown guard below —
@@ -357,8 +515,13 @@ func (w *Worker) processJob(ctx context.Context, job *db.DistributionJob) {
 	}
 
 	if err := w.store.MarkDistributionComplete(completionCtx, job, distributions, manifests, scanComplete); err != nil {
-		w.logger.Error("distribution: mark complete failed",
-			"repo_id", job.RepoID, "error", err)
+		// The write runs on completionCtx, which a stop does not end, so a
+		// stop that arrives during it is not what failed it: the failure is
+		// the database's whether or not the worker is stopping, and it is
+		// said at ERROR and takes its strike either way.
+		w.logger.Error("distribution: mark complete failed — recorded as a failed scan",
+			"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName, "error", err)
+		w.recordCompletionFailure(job)
 		return
 	}
 	w.logger.Info("distribution scan complete",

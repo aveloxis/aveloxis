@@ -12,18 +12,24 @@ import (
 	"testing"
 )
 
-// TestExecCreateIndexConcurrentlyReturnsProbeError (PR #218 review B8,
-// SR-5/SR-16): the invalid-index probe's failure was read as "not invalid"
+// TestExecCreateIndexConcurrentlyReturnsProbeError (SR-5, SR-16): the
+// invalid-index probe's failure was read as "not invalid"
 // (`err == nil && isInvalid`), so a failed pg_index read went straight on to
-// CREATE INDEX — over an INVALID leftover, that is "relation already exists"
-// forever, blamed on the wrong step. Only "no such index" (no rows) means
-// there is nothing to drop; any other probe error is the step's error.
+// CREATE INDEX. Over an INVALID leftover that statement finds the name
+// taken, skips with a NOTICE and succeeds, so the step reported success over
+// an index no query can use. Only "no such index" (no rows) means there is
+// nothing to drop; any other probe error is the step's error.
 //
 // The probe is made to fail on its own: the store under test puts a schema
-// ahead of pg_catalog on its search_path, holding a pg_index view whose
-// indisvalid is text, so the probe's NOT fails to parse while the CREATE
-// INDEX (schema-qualified) would succeed. The step must record an error and
-// must not have built the index.
+// ahead of pg_catalog on its search_path, holding an `=` operator for two
+// names that raises an error. The probe compares names, so it fails, while
+// the CREATE INDEX (schema-qualified) would succeed. The step must record an
+// error and must not have built the index.
+//
+// A table in that schema could not make the probe fail: the probe names the
+// catalog's tables with their schema
+// (TestMigrateCatalogReadsSurviveAShadowingSchema). An operator is still
+// looked up through the search_path.
 func TestExecCreateIndexConcurrentlyReturnsProbeError(t *testing.T) {
 	dsn := os.Getenv("AVELOXIS_TEST_DB")
 	if dsn == "" {
@@ -46,7 +52,8 @@ func TestExecCreateIndexConcurrentlyReturnsProbeError(t *testing.T) {
 	t.Cleanup(drop)
 	for _, stmt := range []string{
 		`CREATE SCHEMA ` + shadow,
-		`CREATE VIEW ` + shadow + `.pg_index AS SELECT indexrelid, indisvalid::text AS indisvalid FROM pg_catalog.pg_index`,
+		`CREATE FUNCTION ` + shadow + `.refuse(name, name) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'the shadowing operator was used'; END $$`,
+		`CREATE OPERATOR ` + shadow + `.= (LEFTARG = name, RIGHTARG = name, FUNCTION = ` + shadow + `.refuse)`,
 		`CREATE SCHEMA ` + scratch,
 		`CREATE TABLE ` + scratch + `.t (v int)`,
 	} {
@@ -70,6 +77,11 @@ func TestExecCreateIndexConcurrentlyReturnsProbeError(t *testing.T) {
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS b8_idx ON `+scratch+`.t (v)`)
 	if len(errs) == 0 {
 		t.Error("a failed invalid-index probe recorded no error; want the probe's failure as the step's error")
+	}
+	// The failure is the probe's, made by the shadowing operator: the test
+	// did make the probe fail, and nothing else.
+	if len(errs) != 1 || !strings.Contains(errs[0].Error(), "the shadowing operator was used") {
+		t.Errorf("the step's errors are %v; want the one the shadowing operator raises in the probe", errs)
 	}
 	var built bool
 	if err := admin.pool.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, scratch+".b8_idx").Scan(&built); err != nil {

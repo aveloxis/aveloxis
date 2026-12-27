@@ -288,10 +288,12 @@ func (s *PostgresStore) LaborInvestmentSnapshot(ctx context.Context, repoIDs []i
 }
 
 // libyearUnknownSQL selects a dependency row whose libyear is not known and
-// could be: no libyear, and a status other than "no timeline" (the one
-// status that means there is nothing to measure). One spelling, for every
-// aggregate that says how many unknowns it skipped.
-const libyearUnknownSQL = `(libyear IS NULL AND COALESCE(libyear_status, '') <> 'no_timeline')`
+// could be: no libyear, and a status other than the two that mean there is
+// nothing to measure, "no timeline" and (0.30.4) "built in repository", a
+// module of the repository's own Maven build. One spelling, for every
+// aggregate that says how many unknowns it skipped; the Go twin is
+// model.LibyearIsUnknown.
+const libyearUnknownSQL = `(libyear IS NULL AND COALESCE(libyear_status, '') NOT IN ('no_timeline', 'built_in_repository'))`
 
 // UpstreamDependenciesSnapshot: direct-dependency count + median
 // libyear staleness from the latest libyear pass.

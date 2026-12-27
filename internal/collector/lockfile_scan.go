@@ -506,6 +506,22 @@ func (ac *AnalysisCollector) scanLockfiles(ctx context.Context, repoID int64, wo
 // Multi-lockfile repos: a package resolving to DIFFERENT versions in
 // different lockfiles is legitimate (two apps in one monorepo) — all
 // distinct (package, version) pairs are kept.
+//
+// A lockfile may hold one package more than once at one version (npm
+// installs it at two locations), and may declare one edge more than once.
+// Each is ONE row, and what the row says is decided by a rule, never by
+// which of them was read first: a package-lock.json and a bun.lock are read
+// out of a map, in another order every time.
+//
+//   - scope: the entries' own when they agree. When they do not, the row has
+//     none. A package installed once for development and once for what the
+//     project ships is not development-only, which is what the flag says
+//     (npm: "dev" is set when the package is strictly part of the
+//     devDependencies tree).
+//   - the range of an edge: the one that sorts first.
+//   - direct: by the package's name, the same for every entry of the row.
+//   - namespace: the first entry's. Only Package.resolved gives one, and its
+//     reader keeps the order of the file.
 func rowsOfLockfile(pl parsedLockfile, declared map[string]bool, transitive bool) db.LockfileRows {
 	var rows db.LockfileRows
 	res := pl.Result
@@ -515,13 +531,16 @@ func rowsOfLockfile(pl parsedLockfile, declared map[string]bool, transitive bool
 	// closure have nothing to attribute; knob off keeps the exact
 	// pre-C2 write set).
 	if transitive {
-		edgeSeen := map[string]bool{}
+		edgeAt := map[string]int{} // an edge's key -> its row
 		for _, ed := range res.Edges {
 			key := ed.ParentName + "@" + ed.ParentVersion + ">" + ed.ChildName
-			if edgeSeen[key] {
+			if at, again := edgeAt[key]; again {
+				if ed.Constraint < rows.Edges[at].ChildConstraint {
+					rows.Edges[at].ChildConstraint = ed.Constraint
+				}
 				continue
 			}
-			edgeSeen[key] = true
+			edgeAt[key] = len(rows.Edges)
 			rows.Edges = append(rows.Edges, &db.RepoLockfileEdge{
 				Ecosystem:       res.Ecosystem,
 				LockfilePath:    pl.Path,
@@ -533,7 +552,7 @@ func rowsOfLockfile(pl parsedLockfile, declared map[string]bool, transitive bool
 		}
 	}
 	matched := 0
-	seen := map[string]bool{}
+	rowAt := map[string]int{} // a package's name and version -> its row
 	directFlagged := 0
 	for _, e := range res.Entries {
 		if e.Direct {
@@ -550,10 +569,13 @@ func rowsOfLockfile(pl parsedLockfile, declared map[string]bool, transitive bool
 			continue
 		}
 		key := e.Name + "@" + e.Version
-		if seen[key] {
+		if at, again := rowAt[key]; again {
+			if e.Scope != rows.Packages[at].Scope {
+				rows.Packages[at].Scope = ""
+			}
 			continue
 		}
-		seen[key] = true
+		rowAt[key] = len(rows.Packages)
 		if isDeclared {
 			matched++
 		}

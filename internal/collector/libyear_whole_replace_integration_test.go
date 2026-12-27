@@ -12,14 +12,19 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/platform"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // The libyear phase walks, resolves and then replaces the inventory in one
@@ -75,19 +80,173 @@ func newWholeReplaceFixture(t *testing.T, name string, registry http.HandlerFunc
 	// a fixture with a pom or a composer.json would otherwise ask the real
 	// registry over the network (two tests did until 0.29.179, when the
 	// outbound-address rule sent them to a test address that times out).
-	bases := []*string{&npmRegistryBase, &pypiRegistryBase, &goProxyBase, &cratesRegistryBase, &rubygemsRegistryBase,
-		&mavenRepositoryBase, &packagistRegistryBase, &hexRegistryBase, &nugetRegistryBase, &pubDevRegistryBase, &hackageRegistryBase}
-	saved := make([]string, len(bases))
-	for i, b := range bases {
-		saved[i], *b = *b, srv.URL
+	// "Every" is checked, not trusted: a base of a fixed registry that the
+	// list lacks fails the fixture (the CRAN base was missing from it, so a
+	// fixture with a DESCRIPTION file would have asked the real registry).
+	requireEveryRegistryBaseIsListed(t)
+	bases := registryBaseVars()
+	saved := map[string]string{}
+	for name, b := range bases {
+		saved[name], *b = *b, srv.URL
 	}
 	t.Cleanup(func() {
-		for i, b := range bases {
-			*b = saved[i]
+		for name, b := range bases {
+			*b = saved[name]
 		}
 	})
 
 	return &wholeReplaceFixture{store: store, ac: NewAnalysisCollector(store, logger, t.TempDir()), repoID: repoID, dir: t.TempDir()}
+}
+
+// registryBaseVars are the variables that hold the base URL of a fixed
+// registry, by name: what a fixture must point at its own server so that no
+// lookup of its analysis leaves the machine.
+func registryBaseVars() map[string]*string {
+	return map[string]*string{
+		"npmRegistryBase": &npmRegistryBase, "pypiRegistryBase": &pypiRegistryBase, "goProxyBase": &goProxyBase,
+		"cratesRegistryBase": &cratesRegistryBase, "rubygemsRegistryBase": &rubygemsRegistryBase, "mavenRepositoryBase": &mavenRepositoryBase,
+		"packagistRegistryBase": &packagistRegistryBase, "hexRegistryBase": &hexRegistryBase, "nugetRegistryBase": &nugetRegistryBase,
+		"pubDevRegistryBase": &pubDevRegistryBase, "hackageRegistryBase": &hackageRegistryBase, "cranRegistryBase": &cranRegistryBase,
+	}
+}
+
+// registryURLsThatAreNoLookupBase are the package-level values that hold a
+// URL of a fixed registry host and are not a base a registry lookup of the
+// analysis asks, each with the reason. A fixture does not redirect them.
+var registryURLsThatAreNoLookupBase = map[string]string{
+	"goPublicProxy": "a constant, not a variable: the GOPROXY value the Go toolchain is given for the go-module closure when the environment's list names no proxy (gomod_graph.go); no registry lookup reads it",
+}
+
+// registryBaseLiteral is a package-level value set to an https URL.
+var registryBaseLiteral = regexp.MustCompile(`^"(https://[^"]+)"$`)
+
+// registryBasesMissingFrom reads the package's sources (file name to
+// comment-stripped source) for package-level values set to a URL of one of
+// the fixed registry hosts, and returns what a fixture's list would leave
+// pointing at the real registry: the names of such values that are neither
+// in listed nor in exempt, the fixed hosts no listed value was found for,
+// and the exempt names that no longer exist. The second is the scan saying
+// it cannot see a registry's base (it is built some other way than a plain
+// literal), which must fail as loudly as a missing name.
+func registryBasesMissingFrom(t *testing.T, sources map[string]string, listed map[string]*string, exempt map[string]string, fixedHosts []string) (unlisted, unseenHosts, staleExempt []string) {
+	t.Helper()
+	fixed := map[string]bool{}
+	for _, h := range fixedHosts {
+		fixed[h] = false
+	}
+	found := map[string]bool{}
+	for file, src := range sources {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		for name, value := range srctest.PackageValues(t, src) {
+			m := registryBaseLiteral.FindStringSubmatch(strings.TrimSpace(value))
+			if m == nil {
+				continue
+			}
+			host, err := platform.RepositoryHost(m[1])
+			if _, isFixed := fixed[host]; err != nil || !isFixed {
+				continue
+			}
+			found[name] = true
+			switch {
+			case listed[name] != nil:
+				fixed[host] = true
+			case exempt[name] == "":
+				unlisted = append(unlisted, name)
+			}
+		}
+	}
+	for host, seen := range fixed {
+		if !seen {
+			unseenHosts = append(unseenHosts, host)
+		}
+	}
+	for name := range exempt {
+		if !found[name] {
+			staleExempt = append(staleExempt, name)
+		}
+	}
+	sort.Strings(unlisted)
+	sort.Strings(unseenHosts)
+	sort.Strings(staleExempt)
+	return unlisted, unseenHosts, staleExempt
+}
+
+var registryBasesChecked struct {
+	once                               sync.Once
+	unlisted, unseenHosts, staleExempt []string
+}
+
+// requireEveryRegistryBaseIsListed fails the test when the package holds a
+// base URL of a fixed registry that registryBaseVars lacks: a fixture would
+// leave it pointing at the real registry, and a test whose clone has that
+// ecosystem's manifest would ask it. The sources are read once per run.
+func requireEveryRegistryBaseIsListed(t *testing.T) {
+	t.Helper()
+	c := &registryBasesChecked
+	c.once.Do(func() {
+		sources := map[string]string{}
+		for file, src := range srctest.PackageFiles(t, "internal/collector", 50) {
+			sources[file] = srctest.StripGoComments(src)
+		}
+		c.unlisted, c.unseenHosts, c.staleExempt = registryBasesMissingFrom(t, sources, registryBaseVars(), registryURLsThatAreNoLookupBase, fixedRegistryHosts)
+	})
+	if len(c.unlisted) > 0 {
+		t.Fatalf("registryBaseVars lacks %v: a fixture would leave those registries' real addresses in place. Add each to registryBaseVars, or, if no registry lookup asks it, to registryURLsThatAreNoLookupBase with the reason", c.unlisted)
+	}
+	if len(c.unseenHosts) > 0 {
+		t.Fatalf("no base URL in registryBaseVars was found for the fixed registry hosts %v: this check reads package-level values set to a plain https literal, and cannot say those registries are pointed at a fixture's server", c.unseenHosts)
+	}
+	if len(c.staleExempt) > 0 {
+		t.Fatalf("registryURLsThatAreNoLookupBase names %v, which the package no longer holds: remove them", c.staleExempt)
+	}
+}
+
+// The guard itself, without a database, and with planted inputs: what it
+// must report and what it must pass.
+func TestRegistryBaseVarsListsEveryFixedRegistry(t *testing.T) {
+	requireEveryRegistryBaseIsListed(t)
+	if got, want := len(registryBaseVars()), len(fixedRegistryHosts); got != want {
+		t.Errorf("registryBaseVars has %d entries for %d fixed registry hosts; each registry has one base", got, want)
+	}
+
+	listed := map[string]*string{"npmRegistryBase": new(string), "pypiRegistryBase": new(string)}
+	exempt := map[string]string{"npmToolchainDefault": "a constant no lookup reads"}
+	hosts := []string{"registry.npmjs.org", "pypi.org"}
+	const both = "package collector\n\nvar npmRegistryBase = \"https://registry.npmjs.org\"\n\nvar (\n\tpypiRegistryBase = \"https://pypi.org\"\n)\n\nconst npmToolchainDefault = \"https://registry.npmjs.org\"\n"
+	for _, c := range []struct {
+		name                               string
+		sources                            map[string]string
+		unlisted, unseenHosts, staleExempt []string
+	}{
+		{"every base listed", map[string]string{"a.go": both}, nil, nil, nil},
+		{"a second variable for a fixed host, under a new name", map[string]string{
+			"a.go": both, "b.go": "package collector\n\nvar pypiSimpleIndex = \"https://pypi.org/simple\"\n",
+		}, []string{"pypiSimpleIndex"}, nil, nil},
+		{"a base that is not a plain literal cannot be seen", map[string]string{
+			"a.go": "package collector\n\nvar npmRegistryBase = \"https://registry.npmjs.org\"\nvar pypiRegistryBase = \"https://\" + pypiHost\nconst npmToolchainDefault = \"https://registry.npmjs.org\"\n",
+		}, nil, []string{"pypi.org"}, nil},
+		// An exempt value does not stand for its host: the listed variable
+		// must still be there.
+		{"only an exempt value names a fixed host", map[string]string{
+			"a.go": "package collector\n\nvar pypiRegistryBase = \"https://pypi.org\"\nconst npmToolchainDefault = \"https://registry.npmjs.org\"\n",
+		}, nil, []string{"registry.npmjs.org"}, nil},
+		{"a URL of another host is not a registry base", map[string]string{
+			"a.go": both + "\nvar osvBatchURL = \"https://api.osv.dev/v1/querybatch\"\n",
+		}, nil, nil, nil},
+		{"a test file's variables are not production's", map[string]string{
+			"a.go": both, "a_test.go": "package collector\n\nvar shippedPyPI = \"https://pypi.org\"\n",
+		}, nil, nil, nil},
+		{"an exemption for a value that is gone", map[string]string{
+			"a.go": "package collector\n\nvar npmRegistryBase = \"https://registry.npmjs.org\"\nvar pypiRegistryBase = \"https://pypi.org\"\n",
+		}, nil, nil, []string{"npmToolchainDefault"}},
+	} {
+		unlisted, unseen, stale := registryBasesMissingFrom(t, c.sources, listed, exempt, hosts)
+		if !reflect.DeepEqual(unlisted, c.unlisted) || !reflect.DeepEqual(unseen, c.unseenHosts) || !reflect.DeepEqual(stale, c.staleExempt) {
+			t.Errorf("%s: unlisted %v, hosts not seen %v, stale exemptions %v; want %v, %v and %v", c.name, unlisted, unseen, stale, c.unlisted, c.unseenHosts, c.staleExempt)
+		}
+	}
 }
 
 // manifest writes the clone's package.json with the given dependencies. Names

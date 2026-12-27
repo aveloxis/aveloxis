@@ -36,6 +36,12 @@ func TestScorecardPhaseNamesTheEmptyLoanSkip(t *testing.T) {
 	if !(nt < g && g < w) {
 		t.Error("the ErrScorecardNoToken arm must come BEFORE the generic failure arm, and the generic WARN must sit in that later arm")
 	}
+	// 0.30.4 (review round 1, A4): the remote-set-kept skip has its own arm
+	// before the generic one too; RunScorecard logged its WARN.
+	const kept = "case errors.Is(scErr, collector.ErrScorecardRemoteSetKept):"
+	if strings.Count(body, kept) != 1 || strings.Index(body, kept) > g {
+		t.Errorf("runScorecardPhase must have exactly one %q arm, before the generic failure arm", kept)
+	}
 	// The reason itself is computed by scorecardSkipReason (behavior below);
 	// the phase line must call it on this phase's error.
 	if strings.Count(body, `"skip_reason", scorecardSkipReason(scErr),`) != 1 {
@@ -52,6 +58,18 @@ func TestScorecardSkipReason(t *testing.T) {
 		{"ran", nil, ""},
 		{"no usable token and no clone", collector.ErrScorecardNoToken, "no_usable_token"},
 		{"wrapped", fmt.Errorf("phase: %w", collector.ErrScorecardNoToken), "no_usable_token"},
+		// 0.30.4: the shape RunScorecard returns (the sentinel and the
+		// remote attempt's error, both wrapped).
+		{"remote set kept", fmt.Errorf("%w (remote attempt: %w)", collector.ErrScorecardRemoteSetKept, errors.New("scorecard exited 1")), "remote_set_kept"},
+		// The arms with no remote attempt before them (no token lent, a
+		// base URL that is not public GitHub, a local-only platform) return
+		// the sentinel bare.
+		{"remote set kept, no remote attempt", collector.ErrScorecardRemoteSetKept, "remote_set_kept"},
+		// The repository is inside the wait that follows its timed-out runs
+		// (collector.CheckScorecardBackoff), bare and wrapped.
+		{"inside the wait after timed-out runs", &collector.ScorecardBackoffError{FailedAttempts: 3}, "backoff"},
+		{"inside the wait, wrapped", fmt.Errorf("phase: %w", &collector.ScorecardBackoffError{FailedAttempts: 1}), "backoff"},
+		{"the wait's sentinel alone", collector.ErrScorecardBackoff, "backoff"},
 		{"a real failure is not a skip", errors.New("scorecard exited 1"), ""},
 		{"shutdown is not a skip", context.Canceled, ""},
 	} {

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-// The host guard at collection (summary/77 §1 item 1; 0.31.0's decision of
+// The host guard at collection (summary/77 §1 item 1; the forge-instances release's decision of
 // 2026-09-14, brought forward): a STORED platform-2 repository whose host
 // is not the configured GitLab instance runs its git-only phases. Its job
 // is recorded not successful, last_error names the host and the fix,

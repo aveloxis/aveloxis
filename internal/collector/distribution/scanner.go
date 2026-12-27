@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/aveloxis/aveloxis/internal/manifest"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
 	"github.com/aveloxis/aveloxis/internal/platform/depsdev"
@@ -169,6 +170,10 @@ func (s *CompositeScanner) Scan(ctx context.Context, repoID int64, owner, repo, 
 		// so a repo whose GitHub source keeps failing would loop at the head
 		// of the queue (operator decision (a), 2026-09-17).
 		githubNonAnswers []error
+
+		// pomNames counts the pom.xml files of the scan and, for those left
+		// without a declared name, why (pomNameCounts.log).
+		pomNames pomNameCounts
 	)
 
 	// Source 1: deps.dev (external package registry, primary)
@@ -339,6 +344,9 @@ func (s *CompositeScanner) Scan(ctx context.Context, repoID int64, owner, repo, 
 				// drop the row — manifest_type alone is still
 				// useful intent signal.
 				content, fetchErr := s.GitHub.FetchManifestContent(ctx, owner, repo, m.ManifestPath)
+				// pomWhy is why a pom.xml gets no declared name: the forge
+				// gave no content for it, or the reader's own reason.
+				var pomWhy manifest.PomNoName
 				if fetchErr != nil {
 					// An unreadable manifest would be stored with its declared
 					// name blanked; a non-answer fails the scan instead (the
@@ -348,8 +356,14 @@ func (s *CompositeScanner) Scan(ctx context.Context, repoID int64, owner, repo, 
 					}
 					s.Logger.Debug("distribution: manifest content fetch failed",
 						"repo_id", repoID, "path", m.ManifestPath, "error", fetchErr)
+					pomWhy = pomNoContent
 				} else if content != "" {
-					m.PackageNameDeclared = ParseManifestName(m.ManifestPath, content)
+					m.PackageNameDeclared, pomWhy = parseManifestNameWhy(m.ManifestPath, content)
+				} else {
+					pomWhy = pomNoContent
+				}
+				if isPomManifest(m.ManifestPath) {
+					pomNames.add(pomWhy)
 				}
 				manifests = append(manifests, m)
 			}
@@ -398,7 +412,59 @@ func (s *CompositeScanner) Scan(ctx context.Context, repoID int64, owner, repo, 
 	// Success path. complete = !scanIncomplete. The store stamps
 	// distribution_scan_complete with this value; the claim query
 	// treats scan_complete=FALSE as immediately re-eligible.
+	pomNames.log(s.Logger, repoID, owner, repo)
 	return distributions, manifests, !scanIncomplete, nil
+}
+
+// pomNoContent is the scanner's own reason a pom.xml has no declared name,
+// beside the reader's (manifest.PomNoNames): the forge gave no content for
+// the file. That is a file over one megabyte (the Contents API sends none),
+// an empty file, a 404 or a 403 for the file alone, and a rejected request
+// for it.
+const pomNoContent manifest.PomNoName = "no_content"
+
+// pomNameCounts are the pom.xml files of one scan: how many there are, and
+// how many were left without a declared name for each reason.
+type pomNameCounts struct {
+	poms    int
+	unnamed map[manifest.PomNoName]int
+}
+
+// add counts one pom.xml: why is manifest.PomNamed for one with a name.
+func (c *pomNameCounts) add(why manifest.PomNoName) {
+	c.poms++
+	if why == manifest.PomNamed {
+		return
+	}
+	if c.unnamed == nil {
+		c.unnamed = map[manifest.PomNoName]int{}
+	}
+	c.unnamed[why]++
+}
+
+// log writes ONE line for a scan that left a pom.xml without a declared
+// name, and none for a scan that named every pom: the number of poms, the
+// number left without a name, and a count for each reason that occurred,
+// under the reason's own name (the fixed vocabulary of
+// manifest.PomNoNames, and pomNoContent). A withheld name is otherwise
+// seen only as an empty column; the line is what each reason is measured
+// by. It is written for a scan whose rows are returned, never for one that
+// failed: a failed scan stores nothing.
+func (c *pomNameCounts) log(logger *slog.Logger, repoID int64, owner, repo string) {
+	total := 0
+	for _, n := range c.unnamed {
+		total += n
+	}
+	if total == 0 {
+		return
+	}
+	attrs := []any{"repo_id", repoID, "owner", owner, "repo", repo, "poms", c.poms, "unnamed", total}
+	for _, why := range append(append([]manifest.PomNoName{}, manifest.PomNoNames...), pomNoContent) {
+		if n := c.unnamed[why]; n > 0 {
+			attrs = append(attrs, string(why), n)
+		}
+	}
+	logger.Info("distribution: pom.xml files left without a declared name", attrs...)
 }
 
 // Healthy reports whether the CompositeScanner's external sources

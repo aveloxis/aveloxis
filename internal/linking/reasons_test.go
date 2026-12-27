@@ -91,10 +91,15 @@ func TestReasonFor(t *testing.T) {
 			[]*model.VulnerabilityRow{finding(adv, "pkg:pypi/requests@2.25.0")}, nil, []string{"pkg:pypi/requests"},
 			model.ClosedSuperseded},
 		// "Versionless" does not mean "no version in the purl" for these two.
+		// The own-package finding takes no version reason (version_determined
+		// would say a version was worked out for it). Its package is a
+		// dependency here and no longer one of the repository's own, which
+		// since 0.30.4 is a reason of its own; until then this closure had
+		// none.
 		{"a finding about the repository's own package is never 'versionless'",
 			open(adv, "pkg:pypi/own", "self", "PyPI"),
 			[]Target{target("pkg:pypi/own@1.0.0")}, nil, nil, nil,
-			""},
+			model.ClosedNoLongerOwn},
 		{"a GitHub Actions purl carries its ref: a ref change is a version change",
 			open(adv, "pkg:githubactions/actions/checkout@v3", "direct", "githubactions"),
 			[]Target{target("pkg:githubactions/actions/checkout@v4")},

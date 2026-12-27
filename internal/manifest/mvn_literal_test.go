@@ -57,6 +57,11 @@ type literalItem struct {
 	ways  []*pomManaged
 	// hosts are the hosts the item's pom came through.
 	hosts []string
+	// fetched: the entry is a fetched pom's, whose scope is not kept.
+	fetched bool
+	// end: an import a question for a scope cannot follow. The question is
+	// over there: the list has no more for it.
+	end bool
 }
 
 type literalModel struct {
@@ -171,9 +176,17 @@ func literalOf(t *pomTree, m *pomModel, role mvnRole, b *mvnBuild) *literalModel
 		basedir = filepath.Dir(m.path)
 	}
 	lm.basedir = basedir
+	// The profiles of an imported pom that is a file of the clone are
+	// decided with its directory given: a <file> activator of such a pom
+	// is not decided, and one of a pom from a package repository, which
+	// has no directory, does not hold.
+	profileDir := basedir
+	if role == mvnRoleImport && m.path != "" && !strings.HasPrefix(m.path, "remote:") {
+		profileDir = filepath.Dir(m.path)
+	}
 	var layers [][]literalItem
 	for i, cm := range chain {
-		states := t.profileStates(b, cm, role, basedir)
+		states := t.profileStates(b, cm, role, profileDir)
 		lm.states = append(lm.states, states)
 		props, entries := literalInject(cm, states)
 		layers = append(layers, entries)
@@ -187,6 +200,7 @@ func literalOf(t *pomTree, m *pomModel, role mvnRole, b *mvnBuild) *literalModel
 		}
 		for _, item := range entries {
 			item.model = lm
+			item.fetched = strings.HasPrefix(cm.path, "remote:")
 			if item.entry.isImport {
 				// An entry of the same key in a nearer pom takes its place
 				// (Maven merges the lists before it imports); one only a
@@ -405,6 +419,11 @@ func (lm *literalModel) declared() []string {
 type literalChoice struct {
 	ways     map[string]*pomManaged
 	branched bool
+	// forScope: the list is written out for a question that asks no
+	// repository (managedScope): an import is expanded only where its pom
+	// is one of the clone read from files alone, and is otherwise where
+	// the list ends for the question (literalItem.end).
+	forScope bool
 }
 
 // literalPlace names import ii of the pom lm is read for.
@@ -477,9 +496,16 @@ func (lm *literalModel) written(seen, open map[*pomModel]bool, depth int, ch *li
 			gap(why, why, false)
 			continue
 		}
-		bom, reason, unknown := lm.t.obtain(g.text, a.text, v.text, pomAsker{from: imp.reason, reading: lm.chain[0].path, declared: lm.declared})
+		var bom *pomModel
+		var reason, unknown string
+		if ch.forScope {
+			bom, reason, unknown = lm.t.obtainUnasked(g.text, a.text, v.text, pomAsker{from: imp.reason, reading: lm.chain[0].path})
+		} else {
+			bom, reason, unknown = lm.t.obtain(g.text, a.text, v.text, pomAsker{from: imp.reason, reading: lm.chain[0].path, declared: lm.declared})
+		}
 		if bom == nil {
 			gap(reason, unknown, true)
+			out[len(out)-1].end = ch.forScope
 			continue
 		}
 		if seen[bom] {
@@ -510,15 +536,25 @@ func (lm *literalModel) written(seen, open map[*pomModel]bool, depth int, ch *li
 // literalNotKnown chooses, for an uncertain import, no way: not known.
 var literalNotKnown pomManaged
 
-// managedVersion asks the written-out list; an import a profile of unknown
+// managedEntry asks the written-out list; an import a profile of unknown
 // state adds or puts another in the place of is asked each way, the first
 // such import first, and the answer every way gives is the answer; when
 // the ways differ it is not known, and the next such import is tried.
-func (lm *literalModel) managedVersion(rd *mvnReading, group, artifact string, kind pomDepKind) (version string, found, stop bool, hosts []string, gap, before string) {
+//
+// It is the answer of the written-out list with the scope of the
+// entry that gave it: one entry manages a dependency, its scope with its
+// version.
+func (lm *literalModel) managedEntry(_ *mvnReading, group, artifact string, kind pomDepKind) mvnManagedAnswer {
 	return lm.eachWay(group, artifact, kind, &literalChoice{ways: map[string]*pomManaged{}}, 0)
 }
 
-func (lm *literalModel) eachWay(group, artifact string, kind pomDepKind, ch *literalChoice, branchings int) (string, bool, bool, []string, string, string) {
+// managedScope is the same list asked for the scope alone, written out
+// with no pom asked of a repository.
+func (lm *literalModel) managedScope(_ *mvnReading, group, artifact string, kind pomDepKind) mvnManagedAnswer {
+	return lm.eachWay(group, artifact, kind, &literalChoice{ways: map[string]*pomManaged{}, forScope: true}, 0)
+}
+
+func (lm *literalModel) eachWay(group, artifact string, kind pomDepKind, ch *literalChoice, branchings int) mvnManagedAnswer {
 	items := lm.written(map[*pomModel]bool{}, map[*pomModel]bool{}, 0, ch)
 	var at *literalItem
 	for i := range items {
@@ -530,32 +566,33 @@ func (lm *literalModel) eachWay(group, artifact string, kind pomDepKind, ch *lit
 	if at == nil || branchings >= mvnBranchings {
 		return lm.answer(group, artifact, kind, items)
 	}
-	type outcome struct {
-		v           string
-		found, stop bool
-		hosts       []string
-		gap, before string
-	}
-	var first *outcome
-	same := true
+	var first *mvnManagedAnswer
+	// same: every way gives one answer; scopeSame: and one scope. Ways that
+	// give one version and two scopes give that version, its scope not
+	// decided.
+	same, scopeSame := true, true
 	for _, way := range at.ways {
-		c := &literalChoice{ways: map[string]*pomManaged{}, branched: true}
+		c := &literalChoice{ways: map[string]*pomManaged{}, branched: true, forScope: ch.forScope}
 		for k, v := range ch.ways {
 			c.ways[k] = v
 		}
 		c.ways[at.place] = way
-		v, f, st, h, g, b := lm.answer(group, artifact, kind, lm.written(map[*pomModel]bool{}, map[*pomModel]bool{}, 0, c))
-		got := outcome{v, f, st, h, g, b}
+		got := lm.answer(group, artifact, kind, lm.written(map[*pomModel]bool{}, map[*pomModel]bool{}, 0, c))
 		if first == nil {
 			first = &got
-		} else if got.v != first.v || got.found != first.found || got.stop != first.stop || got.gap != first.gap || got.before != first.before {
+		} else if got.version != first.version || got.found != first.found || got.stop != first.stop || got.gap != first.gap || got.before != first.before {
 			same = false
+		} else if got.scope != first.scope || got.scopeIs != first.scopeIs {
+			scopeSame = false
 		}
 	}
 	if same {
-		return first.v, first.found, first.stop, first.hosts, first.gap, first.before
+		if !scopeSame {
+			first.scope, first.scopeIs = "", mvnScopeUndecided
+		}
+		return *first
 	}
-	c := &literalChoice{ways: map[string]*pomManaged{}}
+	c := &literalChoice{ways: map[string]*pomManaged{}, forScope: ch.forScope}
 	for k, v := range ch.ways {
 		c.ways[k] = v
 	}
@@ -563,11 +600,11 @@ func (lm *literalModel) eachWay(group, artifact string, kind pomDepKind, ch *lit
 	return lm.eachWay(group, artifact, kind, c, branchings+1)
 }
 
-func (lm *literalModel) answer(group, artifact string, kind pomDepKind, items []literalItem) (version string, found, stop bool, hosts []string, gap, before string) {
+func (lm *literalModel) answer(group, artifact string, kind pomDepKind, items []literalItem) mvnManagedAnswer {
 	key := kind.key(group, artifact)
-	gap = lm.tailGap
-	notKnown := func(why string) (string, bool, bool, []string, string, string) {
-		return "", false, true, nil, worseReason(gap, why), worseReason(before, why)
+	gap, before := lm.tailGap, ""
+	notKnown := func(why string) mvnManagedAnswer {
+		return mvnManagedAnswer{stop: true, gap: worseReason(gap, why), before: worseReason(before, why)}
 	}
 	// The entries of one pom are asked together: an entry of it keyed by a
 	// value that is not known may be the one, wherever in the pom it stands.
@@ -575,6 +612,9 @@ func (lm *literalModel) answer(group, artifact string, kind pomDepKind, items []
 		it := items[i]
 		if it.gapOnly {
 			gap, before = worseReason(gap, it.reason), worseReason(before, it.unknown)
+			if it.end {
+				return mvnManagedAnswer{gap: gap, before: before}
+			}
 			continue
 		}
 		// The run of entries of the same pom-as-read (same model).
@@ -625,12 +665,35 @@ func (lm *literalModel) answer(group, artifact string, kind pomDepKind, items []
 				return notKnown(model.VersionReasonProfileNotDetermined)
 			}
 		}
+		// The entry's scope with its version, and without one: an entry
+		// that cannot say at what version still gives its scope.
+		scope, scopeIs := literalScope(en)
 		if v.resolved() {
-			return v.text, true, false, en.hosts, gap, before
+			return mvnManagedAnswer{version: v.text, found: true, hosts: en.hosts, gap: gap, before: before, scope: scope, scopeIs: scopeIs}
 		}
-		return v.text, false, true, nil, gap, before
+		return mvnManagedAnswer{version: v.text, stop: true, gap: gap, before: before, scope: scope, scopeIs: scopeIs}
 	}
-	return "", false, false, nil, gap, before
+	return mvnManagedAnswer{gap: gap, before: before}
+}
+
+// literalScope is the scope the entry of an item gives, in the model the
+// item is read in: a value that is known and holds no reference, and the
+// same whatever a profile of unknown state would put in the entry's place.
+func literalScope(en literalItem) (string, mvnScopeState) {
+	if en.fetched {
+		// The stored copy of a fetched pom does not keep the scope.
+		return "", mvnScopeUndecided
+	}
+	v, _ := en.model.value(en.entry.scope, nil)
+	if v.why != "" || strings.Contains(v.text, "${") {
+		return "", mvnScopeUndecided
+	}
+	for _, alt := range en.alts {
+		if av, _ := en.model.value(alt.scope, nil); av.why != "" || av.text != v.text {
+			return "", mvnScopeUndecided
+		}
+	}
+	return v.text, mvnScopeKnown
 }
 
 // literalUnknownBefore reports whether, among the entries of one model, one
@@ -689,16 +752,39 @@ func literalRead(t *pomTree, path, content string) []model.LibyearDep {
 	if len(b.parts) >= 2 && t.readsByRoot() {
 		// Each root's build, written out; a row they all give is the row.
 		for i := range valued {
+			// As mvnRootsFold compares: the kind decides no field of the
+			// row (0.30.4). The literal stages never mark a row, so they
+			// carry no kind of their own.
+			// Nor does the managed scope (stagedRow.managedType): builds
+			// that give one row and two managed scopes give the row, with
+			// the scope it writes.
+			// Nor does the scope the row writes (dep.Type): builds that
+			// give one row and two written scopes give the row, with the
+			// scope of the text as written.
 			first := valueWith(b.parts[0])[i]
+			managed, managedSame := first.managedType, true
+			written, writtenSame := first.dep.Type, true
+			first.ask, first.managedType, first.dep.Type = 0, "", ""
 			same := true
 			for _, part := range b.parts[1:] {
-				if !reflect.DeepEqual(valueWith(part)[i], first) {
+				row := valueWith(part)[i]
+				managedSame = managedSame && row.managedType == managed
+				writtenSame = writtenSame && row.dep.Type == written
+				row.ask, row.managedType, row.dep.Type = 0, "", ""
+				if !reflect.DeepEqual(row, first) {
 					same = false
 				}
 			}
 			switch {
 			case same:
 				valued[i] = first
+				valued[i].dep.Type = written
+				if !writtenSame {
+					valued[i].dep.Type = first.writtenType
+				}
+				if managedSame {
+					valued[i].managedType = managed
+				}
 			case valued[i].dep.Version != "":
 				valued[i].dep.Version, valued[i].dep.VersionSource, valued[i].dep.VersionHosts = "", "", nil
 				valued[i].dep.Requirement = valued[i].dep.Name + ":"
@@ -708,9 +794,16 @@ func literalRead(t *pomTree, path, content string) []model.LibyearDep {
 	}
 	var deps []model.LibyearDep
 	for _, r := range valued {
-		if !r.none && !r.dropped {
-			deps = append(deps, r.dep)
+		if r.none || r.dropped {
+			continue
 		}
+		// The scope a managed entry gives is the row's, for a pom no pom
+		// may inherit from (which pom that is, is told by its packaging:
+		// it is no step of the stages).
+		if r.managedType != "" && !literalMayBeAParent(m) {
+			r.dep.Type = r.managedType
+		}
+		deps = append(deps, r.dep)
 	}
 	return deps
 }
@@ -787,11 +880,14 @@ func TestTheStagesAnswerAsTheLiteralStagesDoOnTheCorpus(t *testing.T) {
 // the package's full-form tests: under the race detector it reads fewer
 // trees, oraclePomTrees.)
 func TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees(t *testing.T) {
-	rng := rand.New(rand.NewSource(20261129))
+	// The scopes of a tree are drawn from a seed of their own
+	// (oraclePomTree): the trees are the ones this seed always made, with
+	// scopes written into them.
+	rng, scopes := rand.New(rand.NewSource(20261129)), rand.New(rand.NewSource(20261222))
 	root := t.TempDir()
 	rows := 0
 	for it := 0; it < oraclePomTrees; it++ {
-		files, src := oraclePomTree(rng)
+		files, src := oraclePomTree(rng, scopes)
 		oracleWrite(t, root, files)
 		var rels []string
 		for rel := range files {
@@ -815,4 +911,23 @@ func TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees(t *testing.T) {
 	if rows < oraclePomTrees {
 		t.Fatalf("%d rows compared over %d trees", rows, oraclePomTrees)
 	}
+}
+
+// literalMayBeAParent is the literal stages' own statement of which poms
+// keep the scope their dependencies write (the reader's is
+// pomMayBeAParent, and the two are compared row by row): Maven takes for a
+// parent only a pom that WRITES <packaging>pom</packaging>, and a
+// packaging written with a reference is not decided here. Every other
+// writing, and none at all, is a pom no pom inherits from.
+func literalMayBeAParent(m *pomModel) bool {
+	packaging := m.fields["packaging"]
+	if packaging == "pom" {
+		return true
+	}
+	for i := 0; i+1 < len(packaging); i++ {
+		if packaging[i] == '$' && packaging[i+1] == '{' {
+			return true
+		}
+	}
+	return false
 }

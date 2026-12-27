@@ -564,22 +564,79 @@ func asciiLower(s string) string {
 // what a parser would do with the malformed file anyway. XML comments cannot
 // nest and cannot contain `--`, so there is no quoting rule to honour: this
 // is the one grammar where scanOutsideStrings does not apply.
+//
+// A CDATA section and a processing instruction are text, and are left as
+// they stand. `<!--` inside one opens no comment that runs out of it, and
+// `-->` inside one ends no comment that began before it: read as markers,
+// the two removed every element written between two sections, and an
+// opener alone removed the rest of the document (Maven reads such a pom,
+// and the dependencies between the sections). A comment written whole
+// inside one is its text too. (Until 0.30.4 one inside a section was taken
+// out, and a value written as such a section was read without it; an
+// instruction was not known at all.) A section or an instruction that does
+// not end is none.
+//
+// Where a comment, a section and an instruction start and end is
+// pomNextMarkup's to say (SR-17). The document is passed over once.
 func stripXMLComments(content string) string {
+	return xmlWithout(content, false)
+}
+
+// xmlElementsOnly is an XML document without what holds no element: its
+// comments are taken out (stripXMLComments), and each CDATA section and
+// each processing instruction is one space. It is what the readers that
+// look for an element by its text read (the .NET manifests): an element
+// written inside a section is character data, one inside an instruction is
+// the instruction's text, and neither is an element of the document. The
+// space keeps what stood on the two sides of a piece from being read as
+// one word.
+func xmlElementsOnly(content string) string {
+	return xmlWithout(content, true)
+}
+
+// xmlWithout is content without its comments and, when sections is set,
+// with one space for each CDATA section and each processing instruction.
+// The pieces are pomLooseMarkup's: one that never ends is none, a comment
+// apart, which takes the rest of the document.
+func xmlWithout(content string, sections bool) string {
 	var b strings.Builder
+	walk := pomLooseMarkup{text: content}
+	// content[:copied] is written or taken out; i is where the next "<" is
+	// looked for.
+	copied, i := 0, 0
 	for {
-		i := strings.Index(content, "<!--")
-		if i < 0 {
-			b.WriteString(content)
-			return b.String()
+		lt := strings.IndexByte(content[i:], '<')
+		if lt < 0 {
+			break
 		}
-		b.WriteString(content[:i])
-		rest := content[i+4:]
-		j := strings.Index(rest, "-->")
-		if j < 0 {
+		at := i + lt
+		m, kind, ended := walk.passedOver(at)
+		switch {
+		case kind < 0:
+			// A tag, or other markup (a document type): written as it
+			// stands. A piece may open inside it.
+			i = at + 1
+		case !ended && pomPassedOver[kind].kind == pomComment:
+			b.WriteString(content[copied:at])
 			return b.String()
+		case !ended:
+			i = at + 1 // the opener of a piece that never ends: text
+		case m.kind == pomComment:
+			b.WriteString(content[copied:at])
+			copied, i = m.end, m.end
+		case sections:
+			b.WriteString(content[copied:at])
+			b.WriteByte(' ')
+			copied, i = m.end, m.end
+		default:
+			i = m.end
 		}
-		content = rest[j+3:]
 	}
+	if copied == 0 {
+		return content
+	}
+	b.WriteString(content[copied:])
+	return b.String()
 }
 
 // tomlHeaderIs reports whether a line is the table header for name. TOML

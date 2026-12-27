@@ -245,8 +245,25 @@ func oracleSubstitute(s string, resolve func(string) (string, bool)) string {
 // coordinates, a fixture that may not parse; managed entries and imports
 // whose coordinates are literal or hold references that the poms answer
 // differently; and a source of poms with every outcome.
-func oraclePomTree(rng *rand.Rand) (files map[string]string, src *oracleSource) {
+//
+// scopes draws what the trees say of scopes, apart from rng: a scope on a
+// managed entry (one in three: a scope Maven has, system, a property the
+// pom may set, a property nothing sets), the property itself, and, for a
+// declared dependency, a version of its own (it then asks for its managing
+// entry for the scope alone) or a scope of its own (it then takes none).
+// With draws of its own, what rng makes of a tree is what it made before
+// scopes were written: the same poms, parents, imports and versions.
+func oraclePomTree(rng, scopes *rand.Rand) (files map[string]string, src *oracleSource) {
 	pick := func(s []string) string { return s[rng.Intn(len(s))] }
+	// scoped is a managed entry that is no import, with a scope one time in
+	// three.
+	scoped := func(dep string) string {
+		if scopes.Intn(3) != 0 {
+			return dep
+		}
+		scope := []string{"test", "test", "provided", "runtime", "compile", "system", "${sc}", "${nope}"}[scopes.Intn(8)]
+		return strings.Replace(dep, "</dependency>", "<scope>"+scope+"</scope></dependency>", 1)
+	}
 	groups := []string{"g1", "g2", "t", "${grp}", "${project.groupId}", "${nope}"}
 	arts := []string{"a1", "a2", "a3", "${art}", "a${n}", "${project.artifactId}"}
 	vers := []string{"1.0", "2.0", "${v1}", "${v2}", "${nope}", "${v1}-${sfx}", "${project.version}", "${project.parent.version}", "${revision}", "", "${chain}"}
@@ -265,6 +282,11 @@ func oraclePomTree(rng *rand.Rand) (files map[string]string, src *oracleSource) 
 				sb.WriteString("<" + p + ">" + v + "</" + p + ">")
 			}
 		}
+		if scopes.Intn(4) == 0 {
+			v := []string{"test", "provided", "compile"}[scopes.Intn(3)]
+			props["sc"] = v
+			sb.WriteString("<sc>" + v + "</sc>")
+		}
 		sb.WriteString("</properties><dependencyManagement><dependencies>")
 		for i, n := 0, rng.Intn(8); i < n; i++ {
 			if rng.Intn(3) == 0 {
@@ -274,7 +296,7 @@ func oraclePomTree(rng *rand.Rand) (files map[string]string, src *oracleSource) 
 			} else {
 				g, a, v := pick(groups), pick(arts), pick(vers)
 				managed = append(managed, RemoteManaged{Group: g, Artifact: a, Version: v})
-				sb.WriteString(r4dep(g, a, v))
+				sb.WriteString(scoped(r4dep(g, a, v)))
 			}
 		}
 		sb.WriteString("</dependencies></dependencyManagement>")
@@ -283,7 +305,14 @@ func oraclePomTree(rng *rand.Rand) (files map[string]string, src *oracleSource) 
 			for _, g := range []string{"g1", "g2", "t"} {
 				for _, a := range []string{"a1", "a2", "a3"} {
 					if rng.Intn(4) != 0 {
-						sb.WriteString(r4dep(g, a, ""))
+						switch scopes.Intn(8) {
+						case 0:
+							sb.WriteString(r4dep(g, a, "3.3"))
+						case 1:
+							sb.WriteString(strings.Replace(r4dep(g, a, ""), "</dependency>", "<scope>compile</scope></dependency>", 1))
+						default:
+							sb.WriteString(r4dep(g, a, ""))
+						}
 					}
 				}
 			}
@@ -306,15 +335,15 @@ func oraclePomTree(rng *rand.Rand) (files map[string]string, src *oracleSource) 
 			case 4:
 				// An artifact the main section may manage too, and a second
 				// entry for it.
-				sb.WriteString("<dependencyManagement><dependencies>" + r4dep("g1", "a1", "${v1}") + r4dep(pick(groups), pick(arts), "6") + r4dep("g1", "a1", "7") + "</dependencies></dependencyManagement>")
+				sb.WriteString("<dependencyManagement><dependencies>" + scoped(r4dep("g1", "a1", "${v1}")) + scoped(r4dep(pick(groups), pick(arts), "6")) + r4dep("g1", "a1", "7") + "</dependencies></dependencyManagement>")
 			case 0:
-				sb.WriteString("<dependencyManagement><dependencies>" + r4dep(pick(groups), pick(arts), "5") + "</dependencies></dependencyManagement>")
+				sb.WriteString("<dependencyManagement><dependencies>" + scoped(r4dep(pick(groups), pick(arts), "5")) + "</dependencies></dependencyManagement>")
 			case 1:
 				sb.WriteString("<dependencyManagement><dependencies>" + r4import("t", pick(bomNames), "1") + "</dependencies></dependencyManagement>")
 			case 2:
 				sb.WriteString("<dependencies>" + r4dep("g1", pick([]string{"a1", "a2"}), pick([]string{"5", ""})) + "</dependencies>")
 			default:
-				sb.WriteString("<dependencyManagement><dependencies>" + r4dep("g1", "a1", "5") + "</dependencies></dependencyManagement>")
+				sb.WriteString("<dependencyManagement><dependencies>" + scoped(r4dep("g1", "a1", "5")) + "</dependencies></dependencyManagement>")
 			}
 			sb.WriteString("</profile></profiles>")
 		}

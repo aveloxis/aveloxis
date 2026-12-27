@@ -87,6 +87,11 @@ func TestGapQueriesExcludeSyntheticIssues(t *testing.T) {
 		"func (s *PostgresStore) GetOpenIssueNumbers(",
 	} {
 		body := srctest.FuncBody(t, src, fn)
+		// 0.30.4: GetOpenIssueNumbers runs the constant openIssueNumbersSQL
+		// (served by idx_issues_open, whose predicate repeats the filter).
+		if strings.Contains(body, "openIssueNumbersSQL") {
+			body += openIssueNumbersSQL
+		}
 		if !strings.Contains(body, "platform_issue_id >= 0") {
 			t.Errorf("%s must exclude synthetic (negative-id) issues", fn)
 		}

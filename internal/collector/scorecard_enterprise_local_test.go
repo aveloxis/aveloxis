@@ -95,12 +95,26 @@ func TestRunScorecardLendsTheTokenThroughOneName(t *testing.T) {
 	// Every invocation lends lentToken — the argument itself, not the
 	// absence of some other name (a copy taken before the derivation would
 	// slip past an absence check).
-	calls := 0
-	for rest := body; ; {
+	//
+	// There are exactly two invocations: the remote attempt (an empty clone
+	// path) and the one local run, inside runLocal and after the store has
+	// been asked whether a local result would be refused. A second local
+	// invocation is an arm that can run scorecard for a result the persist
+	// throws away; the behaviour of each arm is driven in
+	// scorecard_local_arms_test.go, and this pin is for an arm added later.
+	runLocal := strings.Index(body, "runLocal := func(")
+	asked := strings.Index(body, "localResultRefused(ctx, store, repoID, logger)")
+	if runLocal < 0 || asked < runLocal {
+		t.Fatal("RunScorecard must define runLocal, and runLocal must ask localResultRefused")
+	}
+	calls, remote, local := 0, 0, 0
+	for rest, off := body, 0; ; {
 		i := strings.Index(rest, "invokeScorecard(")
 		if i < 0 {
 			break
 		}
+		at := off + i
+		off += i + len("invokeScorecard(")
 		rest = rest[i+len("invokeScorecard("):]
 		end := strings.Index(rest, ")")
 		if end < 0 {
@@ -108,15 +122,31 @@ func TestRunScorecardLendsTheTokenThroughOneName(t *testing.T) {
 		}
 		args := strings.Split(rest[:end], ",")
 		if len(args) != 8 {
-			t.Fatalf("invokeScorecard call has %d arguments, want 8 (token is the 7th): %q", len(args), rest[:end])
+			t.Fatalf("invokeScorecard call has %d arguments, want 8 (clone path is the 5th, token the 7th): %q", len(args), rest[:end])
 		}
 		if got := strings.TrimSpace(args[6]); got != "lentToken" {
 			t.Errorf("invokeScorecard call lends %q, want lentToken — the host gate must cover every arm", got)
 		}
+		switch clone := strings.TrimSpace(args[4]); clone {
+		case `""`:
+			remote++
+		case "opts.LocalPath":
+			local++
+			if at < asked {
+				t.Error("the local invocation must come after runLocal has asked localResultRefused")
+			}
+		default:
+			t.Errorf("invokeScorecard call passes %q as the clone path; want \"\" (remote) or opts.LocalPath (the one local run)", clone)
+		}
 		calls++
 	}
-	if calls < 3 {
-		t.Fatalf("expected the three invocation arms (local, remote, fallback), found %d", calls)
+	if calls != 2 || remote != 1 || local != 1 {
+		t.Fatalf("expected exactly two invocations, the remote attempt and the one local run in runLocal; found %d (remote %d, local %d)", calls, remote, local)
+	}
+	// Every arm that turns to local mode goes through runLocal: the four
+	// calls are the four arms scorecardLocalArms drives.
+	if n, want := strings.Count(body, "return runLocal("), len(scorecardLocalArms()); n != want {
+		t.Errorf("RunScorecard has %d `return runLocal(` calls and scorecardLocalArms (scorecard_local_arms_test.go) drives %d arms: an arm that turns to local mode needs a case there", n, want)
 	}
 }
 

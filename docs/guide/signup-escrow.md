@@ -61,8 +61,14 @@ needs keeps nothing the live database does not.
 4. **Give the server the public key.** Add the printed line under `"web"` in
    `aveloxis.json` on the server. The public key is not secret.
 
-   ```json
-   "signup_escrow_recipient": "age1..."
+   ```jsonc
+   {
+     // ... the rest of aveloxis.json, unchanged
+     "web": {
+       // ... the other web settings, unchanged
+       "signup_escrow_recipient": "age1..."
+     }
+   }
    ```
 
    Then restart the web process:

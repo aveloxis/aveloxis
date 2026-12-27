@@ -50,6 +50,9 @@ type CommitResolver struct {
 	// production it's a *github.Client built from the same key pool.
 	searchClient emailSearchClient
 	logger       *slog.Logger
+	// recordUnresolved records an address no strategy resolved
+	// (store.InsertUnresolvedEmail); a field so a test can count the calls.
+	recordUnresolved func(ctx context.Context, email string)
 
 	// Caches to avoid repeated lookups within a run: the author each email
 	// and each commit hash resolved to (the zero commitAuthor for not
@@ -184,13 +187,14 @@ var errNotOnDefaultBranch = errors.New("commit is not on the default branch")
 func NewCommitResolver(store *db.PostgresStore, keys *platform.KeyPool, baseURL string, logger *slog.Logger) *CommitResolver {
 	baseURL = platform.GitHubAPIBaseOrPublic(baseURL)
 	return &CommitResolver{
-		store:        store,
-		http:         platform.NewHTTPClient(baseURL, keys, logger, platform.AuthGitHub),
-		searchClient: github.New(baseURL, keys, logger),
-		logger:       logger,
-		emailCache:   make(map[string]commitAuthor),
-		hashCache:    make(map[string]commitAuthor),
-		transient:    make(map[string]bool),
+		store:            store,
+		http:             platform.NewHTTPClient(baseURL, keys, logger, platform.AuthGitHub),
+		searchClient:     github.New(baseURL, keys, logger),
+		logger:           logger,
+		recordUnresolved: store.InsertUnresolvedEmail,
+		emailCache:       make(map[string]commitAuthor),
+		hashCache:        make(map[string]commitAuthor),
+		transient:        make(map[string]bool),
 	}
 }
 
@@ -346,6 +350,8 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 		commits[i] = unresolvedCommit{Hash: c.Hash, Email: c.Email}
 	}
 	result.TotalCommits = len(commits)
+	// recordedUnresolved: the addresses this run has recorded as unresolved.
+	recordedUnresolved := make(map[string]bool)
 
 	if len(commits) == 0 {
 		return result, nil
@@ -425,9 +431,14 @@ func (r *CommitResolver) ResolveCommits(ctx context.Context, repoID int64, owner
 
 		if login == "" {
 			result.Unresolved++
-			// Store unresolved email for future resolution attempts.
-			if cmt.Email != "" && strings.Contains(cmt.Email, "@") {
-				r.store.InsertUnresolvedEmail(ctx, cmt.Email)
+			// Store unresolved email for future resolution attempts, once
+			// per address per run (0.30.4): it was once per commit, and the
+			// insert is a no-op for an address already stored, so an author
+			// with thousands of unresolved commits cost thousands of
+			// statements each cycle (10.1% of production statement time).
+			if cmt.Email != "" && strings.Contains(cmt.Email, "@") && !recordedUnresolved[cmt.Email] {
+				recordedUnresolved[cmt.Email] = true
+				r.recordUnresolved(ctx, cmt.Email)
 			}
 			continue
 		}

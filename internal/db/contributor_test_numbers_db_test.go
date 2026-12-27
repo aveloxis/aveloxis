@@ -29,7 +29,7 @@ var (
 )
 
 // secondGitLabServer is the platform_id the tests give a second GitLab
-// server (inside model.GitLabInstanceIDMin..Max, as 0.31.0 numbers them).
+// server (inside model.GitLabInstanceIDMin..Max, as the forge-instances release numbers them).
 // Its platforms row is seeded by the test that uses it (ensureTestPlatform):
 // nothing on this release registers one.
 const secondGitLabServer model.Platform = 198

@@ -15,7 +15,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/platform"
 )
 
-// GroupProject is one project in a GitLab group listing (v0.31.0's shape,
+// GroupProject is one project in a GitLab group listing (the forge-instances release's shape,
 // ported in stage 1 of summary/59 so the rebase stays mechanical; the
 // scheduler converts it with OwnerRepo).
 //

@@ -44,7 +44,9 @@ type TimeToCloseView struct {
 	ClosedBeforeReasons int `json:"closed_before_reasons"`
 	// ByReason counts the closures with each reason, over the measure's
 	// own population. The three reasons that hand the clock to a successor
-	// are informational; none is in the measure.
+	// are informational; none is in the measure. A reason that labels only
+	// findings outside that population is always 0: no_longer_own labels
+	// findings about the repository's own package.
 	ByReason map[string]int `json:"by_reason"`
 	// Withdrawn: findings whose advisory was withdrawn.
 	Withdrawn int `json:"withdrawn"`

@@ -61,6 +61,20 @@ func TestGetThinContributorLoginsExcludesRecentlyEnriched(t *testing.T) {
 		fnBody = fnBody[:1500]
 	}
 
+	// 0.30.4: the statement is the constant thinGitHubClaimSQL, built on
+	// thinContributorSQL; the function must run it, and the filter lives
+	// in thinContributorSQL.
+	if !strings.Contains(fnBody, "thinGitHubClaimSQL") {
+		t.Fatal("GetThinContributorLogins must run thinGitHubClaimSQL")
+	}
+	cidx := strings.Index(code, "const thinContributorSQL =")
+	if cidx < 0 {
+		t.Fatal("cannot find thinContributorSQL")
+	}
+	fnBody = code[cidx:]
+	if len(fnBody) > 600 {
+		fnBody = fnBody[:600]
+	}
 	// Must exclude recently enriched contributors.
 	if !strings.Contains(fnBody, "cntrb_last_enriched_at") {
 		t.Error("GetThinContributorLogins must filter on cntrb_last_enriched_at to exclude " +

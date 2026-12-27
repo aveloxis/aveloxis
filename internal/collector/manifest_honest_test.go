@@ -5,9 +5,12 @@ package collector
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
+	"runtime"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -144,10 +147,33 @@ func honestGradle(n int) (files map[string]string, src *mapPomSource, managed, u
 func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	defaults := ManifestLimits{}.effective()
-	check := func(name string, run *manifestRun, took time.Duration) {
+	// reference is what honestCPUReference costs on this machine, measured
+	// just before each build is read (not under the race detector, where
+	// nothing here is judged).
+	reference := func() time.Duration {
 		t.Helper()
-		t.Logf("%s: %d manifests, %d declarations; the child used %s of CPU and at most %d MiB of heap, in %s by the clock",
-			name, run.decl.Found, len(run.decl.Deps), run.cpu.Round(time.Millisecond), run.heapPeak>>20, took.Round(time.Millisecond))
+		if manifestRaceEnabled {
+			return 0
+		}
+		ref := honestReferenceCPU()
+		if ref <= 0 {
+			t.Fatal("this process's CPU time could not be read, so the reference work could not be measured")
+		}
+		return ref
+	}
+	check := func(name string, run *manifestRun, took, ref time.Duration) {
+		t.Helper()
+		// On a pass these figures are the only record of how near the line
+		// the run was: the CI step runs this test with -v so that they are
+		// in its log (a failure prints them through t.Errorf below).
+		measured := "not measured under the race detector"
+		if ref > 0 {
+			measured = fmt.Sprintf("%s of CPU here, %s where the margins are kept; the child's CPU in those terms: %s, against a line of %s (a %dth of the default limit, %s)",
+				ref.Round(time.Millisecond), honestCPUReferenceCost,
+				honestScaledCPU(run.cpu, ref).Round(time.Millisecond), (defaults.CPU / honestCPUMargin).Round(time.Millisecond), honestCPUMargin, defaults.CPU)
+		}
+		t.Logf("%s: %d manifests, %d declarations; the child used %s of CPU and at most %d MiB of heap, in %s by the clock; the reference work: %s",
+			name, run.decl.Found, len(run.decl.Deps), run.cpu.Round(time.Millisecond), run.heapPeak>>20, took.Round(time.Millisecond), measured)
 		if len(run.decl.Failed) != 0 || run.decl.Found != run.decl.Parsed {
 			t.Errorf("%s: %d of %d manifests were not read: %+v", name, len(run.decl.Failed), run.decl.Found, run.decl.Failed[:min(3, len(run.decl.Failed))])
 		}
@@ -156,8 +182,14 @@ func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 		if manifestRaceEnabled {
 			return
 		}
-		if run.cpu*honestCPUMargin > defaults.CPU {
-			t.Errorf("%s used %s of CPU time: more than a %dth of the default limit (%s)", name, run.cpu, honestCPUMargin, defaults.CPU)
+		// The CPU margin is judged in the terms of the machine the margins
+		// are kept on (honestCPUReferenceCost): this machine's CPU time,
+		// scaled by how much longer or shorter the same reference work
+		// took here than there, so that a slower runner does not read as
+		// a dearer reader.
+		if scaled := honestScaledCPU(run.cpu, ref); scaled*honestCPUMargin > defaults.CPU {
+			t.Errorf("%s used %s of CPU time here, %s in the terms of the machine the margins are kept on (the reference work took %s here and %s there): more than a %dth of the default limit (%s)",
+				name, run.cpu, scaled.Round(time.Millisecond), ref.Round(time.Millisecond), honestCPUReferenceCost, honestCPUMargin, defaults.CPU)
 		}
 		if run.heapPeak*honestHeapMargin > defaults.HeapBytes {
 			t.Errorf("%s held %d MiB: more than a %dth of the default limit (%d MiB)", name, run.heapPeak>>20, honestHeapMargin, defaults.HeapBytes>>20)
@@ -166,12 +198,13 @@ func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 
 	files, src, wantManaged := honestReactor(2000)
 	dir := writeClone(t, files)
+	ref := reference()
 	began := time.Now()
 	run, err := runManifestChild(context.Background(), manifestRequest{Passes: []string{manifestPassDeclarations}, Dir: dir, RemotePomLimit: maxRemotePomCoordinates}, ManifestLimits{}, src, quiet)
 	if err != nil {
 		t.Fatalf("the reactor: %v", err)
 	}
-	check("a Maven reactor of 2,000 modules", run, time.Since(began))
+	check("a Maven reactor of 2,000 modules", run, time.Since(began), ref)
 	got := 0
 	for _, d := range run.decl.Deps {
 		if d.VersionSource == manifest.SourceManaged && d.Version != "" {
@@ -190,12 +223,13 @@ func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 
 	gfiles, gsrc, gManaged, gUnmanaged := honestGradle(3000)
 	dir = writeClone(t, gfiles)
+	ref = reference()
 	began = time.Now()
 	run, err = runManifestChild(context.Background(), manifestRequest{Passes: []string{manifestPassDeclarations}, Dir: dir, RemotePomLimit: maxRemotePomCoordinates}, ManifestLimits{}, gsrc, quiet)
 	if err != nil {
 		t.Fatalf("the Gradle build: %v", err)
 	}
-	check("a Gradle build of 3,000 projects", run, time.Since(began))
+	check("a Gradle build of 3,000 projects", run, time.Since(began), ref)
 	with, without := 0, 0
 	for _, d := range run.decl.Deps {
 		if d.Manager != "maven" || strings.HasPrefix(d.ManifestPath, "platform/") || d.ManifestPath == "build.gradle" {
@@ -217,12 +251,150 @@ func TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits(t *testing.T) {
 
 // The margins: an honest build of the largest size measured uses no more
 // than a fiftieth of the default CPU limit, a tenth of the default memory
-// limit and a tenth of the limit on poms asked for.
+// limit and a tenth of the limit on poms asked for. The CPU margin is in the
+// terms of the machine the margins are kept on (honestCPUReferenceCost).
 const (
 	honestCPUMargin     = 50
 	honestHeapMargin    = 10
 	honestRequestMargin = 10
 )
+
+// honestCPUReferenceCost is what honestCPUReference costs, in CPU time, on
+// the machine the CPU margin is kept on: an Apple M-series machine (an M5
+// Max) on which 0.29.213's two honest builds cost what
+// config.DefaultManifestReadCPUSeconds' comment records for the machine the
+// default was measured on (Maven 0.51 to 0.63 s and Gradle 0.75 to 0.93 s,
+// three runs each, against 0.5 and 0.7 s). The value is the median of the
+// twenty measurements honestReferenceCPU made in ten runs of this test
+// there (2026-12-20, with other work on the machine; they ranged from 341
+// to 479 ms).
+//
+// Why a reference at all (worklist §16.29): until 0.30.4 the margin was
+// judged on the raw CPU time of whatever machine ran the test, and CI's
+// runners read about twice as slowly as that Mac (the Maven half 1.32 s on
+// CI against 0.59 to 0.69 s locally, the Gradle half 3.628 s against 1.8 to
+// 2.0 s). One CI run went over the line (3.628 s against 3.6 s) with no
+// change to any reader: a slower machine read as a dearer reader. The
+// reference work is run just before each build, in this process, and the
+// child's CPU time is scaled by how much longer or shorter the reference
+// took here than there (honestScaledCPU), so the machine's speed mostly drops
+// out and a reader that became dearer still fails on any machine.
+//
+// The scaling takes out most of a slower machine's slowdown, not all of it.
+// On the same Mac's efficiency cores (taskpolicy -c background: a machine
+// slower than CI's, with smaller caches, under other load) the reference
+// took 708 to 739 ms and the Gradle half 5.7 to 5.8 s of CPU, about 1.9
+// and 2.7 times their figures on the performance cores, so the scaled
+// Gradle half came to 3.0 to 3.2 s there, against 2.25 to 2.6 s on the
+// performance cores: inside the 3.6 s line, where the raw figure (5.65 and
+// 6.17 s in two runs of the test before 0.30.4) was far over it. A reader
+// made twice as dear (its child spinning until its CPU time doubled) failed
+// on both kinds of core, at 5.0 to 6.4 s scaled.
+//
+// The reference uses encoding/json, maps and sort, so its cost moves with the
+// Go toolchain: re-measure this constant when go.mod's toolchain line moves
+// (review round 1 of 0.30.4, D4).
+const honestCPUReferenceCost = 389 * time.Millisecond
+
+// honestCPUReference is a fixed piece of work of the kind the manifest
+// reader does, written with the standard library alone so that no change in
+// the readers can move it: it builds the text of 3,000 small build files,
+// splits each into lines and fields, keeps the 120,000 declarations with
+// their coordinates in maps, looks every one up again four times in a
+// pseudo-random order (the pointer-chasing a resolver does over its maps),
+// sorts them, and sends them through JSON and back (as the child sends its
+// answer). It
+// returns a count so the work cannot be optimised away.
+func honestCPUReference() int {
+	type decl struct {
+		Path, Group, Artifact, Version, Scope string
+		Line                                  int
+	}
+	var all []decl
+	byKey := map[string][]int{}
+	for f := 0; f < 3000; f++ {
+		var b strings.Builder
+		b.WriteString("dependencies {\n")
+		for j := 0; j < 40; j++ {
+			fmt.Fprintf(&b, "  implementation 'org.group%d:artifact%d:%d.%d.%d'\n", (f+j)%300, (f*7+j)%500, j%9, f%20, j)
+		}
+		b.WriteString("}\n")
+		path := fmt.Sprintf("p%d/build.gradle", f)
+		for n, line := range strings.Split(b.String(), "\n") {
+			fields := strings.Fields(line)
+			if len(fields) != 2 {
+				continue
+			}
+			parts := strings.Split(strings.Trim(fields[1], "'"), ":")
+			if len(parts) != 3 {
+				continue
+			}
+			d := decl{Path: path, Group: parts[0], Artifact: parts[1], Version: parts[2], Scope: fields[0], Line: n + 1}
+			key := d.Group + ":" + d.Artifact
+			byKey[key] = append(byKey[key], len(all))
+			all = append(all, d)
+		}
+	}
+	byPath := make(map[string]*decl, len(all))
+	for i := range all {
+		byPath[all[i].Path+"|"+all[i].Group+":"+all[i].Artifact] = &all[i]
+	}
+	found, x := 0, uint64(1)
+	for i := 0; i < 4*len(all); i++ {
+		x = x*6364136223846793005 + 1442695040888963407 // Knuth's MMIX step
+		d := &all[int(x>>33)%len(all)]
+		if p, ok := byPath[d.Path+"|"+d.Group+":"+d.Artifact]; ok {
+			found += len(byKey[p.Group+":"+p.Artifact])
+		}
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if all[i].Group != all[j].Group {
+			return all[i].Group < all[j].Group
+		}
+		return all[i].Path < all[j].Path
+	})
+	out, err := json.Marshal(all)
+	if err != nil {
+		panic(err)
+	}
+	var back []decl
+	if err := json.Unmarshal(out, &back); err != nil {
+		panic(err)
+	}
+	return found + len(back)
+}
+
+// honestReferenceCPU is the CPU time honestCPUReference takes in this
+// process now, read with the clock the child's limit is on (processCPUTime:
+// every thread, the garbage collector's included): the median of three runs,
+// each after a collection so that no run pays for another's garbage, so one
+// run slowed or sped by something else on the machine does not decide. 0
+// when the process's CPU time cannot be read.
+func honestReferenceCPU() time.Duration {
+	var runs [3]time.Duration
+	for i := range runs {
+		runtime.GC()
+		before := processCPUTime()
+		if honestCPUReference() == 0 {
+			panic("the reference work did nothing")
+		}
+		after := processCPUTime()
+		if before <= 0 || after <= 0 {
+			return 0
+		}
+		runs[i] = after - before
+	}
+	sort.Slice(runs[:], func(i, j int) bool { return runs[i] < runs[j] })
+	return runs[1]
+}
+
+// honestScaledCPU is cpu, a CPU time measured on this machine, in the terms
+// of the machine the margin is kept on: scaled by honestCPUReferenceCost over
+// ref, what the reference work took here. In floating point, since the
+// product of two durations overflows.
+func honestScaledCPU(cpu, ref time.Duration) time.Duration {
+	return time.Duration(float64(cpu) * float64(honestCPUReferenceCost) / float64(ref))
+}
 
 // What a lockfile costs the child to hold, as a multiple of its size
 // (0.29.213). The memory default is argued from what the formats cost per

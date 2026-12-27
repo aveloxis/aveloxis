@@ -4,10 +4,14 @@
 package vulnclass
 
 import (
+	"sort"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/srctest"
 )
 
 // The evidence grade (summary/70, 8.2): how sure the version behind an
@@ -47,7 +51,8 @@ func TestEvidence(t *testing.T) {
 // defines is here: a reason added without a wording fails.
 func TestClosedReasonsAreComplete(t *testing.T) {
 	want := []string{model.ClosedSuperseded, model.ClosedVersionDetermined, model.ClosedVersionLost,
-		model.ClosedVersionChanged, model.ClosedNeverApplied, model.ClosedUnsendable}
+		model.ClosedVersionChanged, model.ClosedNeverApplied, model.ClosedUnsendable,
+		model.ClosedExcludedAsOwn, model.ClosedNoLongerOwn}
 	if len(ClosedReasons) != len(want) {
 		t.Fatalf("ClosedReasons = %v; want the model's %d reasons", ClosedReasons, len(want))
 	}
@@ -76,5 +81,70 @@ func TestClosedReasonsAreComplete(t *testing.T) {
 	}
 	if ClosedReasonWording("a-reason-from-a-later-release") == "" {
 		t.Error("an unknown reason has no wording: it must never read as resolved")
+	}
+}
+
+// The list above is written by hand. This one is read from the model's
+// source: every Closed... constant the model defines is a reason, and a
+// reason added there and not listed here would be stored by nothing (the
+// store accepts the reasons of this list), counted under "other reason" and
+// worded "closed for a reason this version does not name".
+func TestEveryClosedReasonTheModelDefinesIsListed(t *testing.T) {
+	defined := map[string]string{} // value -> constant
+	for _, src := range srctest.PackageFiles(t, "internal/model", 5) {
+		for name, value := range srctest.PackageValues(t, srctest.StripGoComments(src)) {
+			if !strings.HasPrefix(name, "Closed") {
+				continue
+			}
+			v, err := strconv.Unquote(value)
+			if err != nil {
+				t.Fatalf("model.%s = %s is not a string literal: this test reads the reasons as written", name, value)
+			}
+			defined[v] = name
+		}
+	}
+	// The eight of 0.30.4; fewer means the constants were moved or renamed
+	// and this test reads nothing.
+	if len(defined) < 8 {
+		t.Fatalf("read %d Closed... constants from internal/model (%v); want at least the 8 reasons", len(defined), defined)
+	}
+	listed := map[string]bool{}
+	for _, r := range ClosedReasons {
+		listed[r] = true
+		if _, ok := defined[r]; !ok {
+			t.Errorf("ClosedReasons lists %q, which is not a Closed... constant of the model", r)
+		}
+	}
+	var missing []string
+	for v, name := range defined {
+		if !listed[v] {
+			missing = append(missing, name+" ("+v+")")
+		}
+	}
+	sort.Strings(missing)
+	if len(missing) > 0 {
+		t.Errorf("the model defines reasons that ClosedReasons does not list: %v", missing)
+	}
+}
+
+// The two own-package reasons, in the words every surface shows. Each says
+// that the finding closed and why, and neither says that anything was
+// fixed.
+func TestTheOwnPackageReasonsAreWorded(t *testing.T) {
+	for reason, want := range map[string]string{
+		model.ClosedExcludedAsOwn: "closed: its package is one of the repository's own",
+		model.ClosedNoLongerOwn:   "closed: its package is no longer one of the repository's own",
+	} {
+		if got := ClosedReasonWording(reason); got != want {
+			t.Errorf("wording of %q = %q, want %q", reason, got, want)
+		}
+		if got, want := ResolvedCountKey(reason), "resolved_"+reason; got != want {
+			t.Errorf("count key of %q = %q, want %q", reason, got, want)
+		}
+	}
+	for _, r := range ClosedReasons {
+		if w := strings.ToLower(ClosedReasonWording(r)); strings.Contains(w, "resolved") || strings.Contains(w, "fixed") {
+			t.Errorf("the wording of %q, %q, reads as a fix", r, w)
+		}
 	}
 }

@@ -4,6 +4,7 @@
 package db
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -70,7 +71,10 @@ func TestGapCandidatesClampNegativeNativeCount(t *testing.T) {
 		VALUES ($1, 'queued', NOW(), 0, 0)
 		ON CONFLICT (repo_id) DO UPDATE SET last_issues = 0, last_prs = 0, last_collected = NOW()`, repoID)
 	t.Cleanup(func() {
-		cleanupExecRetry(t.Context(), store, `DELETE FROM aveloxis_ops.collection_queue WHERE repo_id = $1`, repoID)
+		// Not the test's context: it is cancelled just before cleanups run.
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cleanupExecRetry(cctx, store, `DELETE FROM aveloxis_ops.collection_queue WHERE repo_id = $1`, repoID)
 	})
 	for i := range 3 {
 		mustExecRetry(ctx, t, store, `
@@ -83,7 +87,10 @@ func TestGapCandidatesClampNegativeNativeCount(t *testing.T) {
 		INSERT INTO aveloxis_data.repo_info (repo_id, issues_count, pr_count, data_collection_date)
 		VALUES ($1, 0, 0, NOW())`, repoID)
 	t.Cleanup(func() {
-		cleanupExecRetry(t.Context(), store, `DELETE FROM aveloxis_data.repo_info WHERE repo_id = $1`, repoID)
+		// Not the test's context: it is cancelled just before cleanups run.
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cleanupExecRetry(cctx, store, `DELETE FROM aveloxis_data.repo_info WHERE repo_id = $1`, repoID)
 	})
 
 	cands, err := store.GetGapHealCandidates(ctx, repoID-1, 50, false)

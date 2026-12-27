@@ -217,7 +217,19 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repos (
     -- as the source recovers — rotating partial rows to history.
     -- Default TRUE so pre-v0.25.0 scans aren't retroactively marked
     -- incomplete.
-    distribution_scan_complete   BOOLEAN DEFAULT TRUE
+    distribution_scan_complete   BOOLEAN DEFAULT TRUE,
+    -- 0.30.4: the scorecard phase's failure count, as the scancode and
+    -- distribution workers keep theirs. scorecard_failed_attempts is how
+    -- many scorecard runs in a row ended at the per-attempt time limit
+    -- (collection.scorecard_timeout_minutes) with nothing stored; a stored
+    -- result puts it back to 0. scorecard_last_failed_at is when the last
+    -- of those runs ended. The collection job skips its scorecard phase for
+    -- a repository until that time plus the square of the count times
+    -- collection.days_until_recollect has passed, at most 30 days; then it
+    -- tries again. A repository is never given up on. See
+    -- internal/db/scorecard_backoff_store.go.
+    scorecard_failed_attempts INTEGER DEFAULT 0,
+    scorecard_last_failed_at  TIMESTAMPTZ
 );
 
 -- v0.27.60 EXISTING-FLEET GUARD (the v0.27.58 lesson): on a database
@@ -341,6 +353,11 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.contributors (
     gh_activity_checked_at      TIMESTAMPTZ,
     gh_history_backfilled_at    TIMESTAMPTZ,
     gh_history_failed_at        TIMESTAMPTZ,
+    -- How many history fetches in a row have failed for this contributor.
+    -- Counted by the statement that stamps gh_history_failed_at and set to 0
+    -- by the statement that clears it. For observation only: no claim reads
+    -- it and no index holds it.
+    gh_history_failures         INTEGER NOT NULL DEFAULT 0,
     tool_source    TEXT DEFAULT 'aveloxis',
     tool_version   TEXT DEFAULT '',
     data_source    TEXT DEFAULT '',
@@ -411,6 +428,10 @@ ALTER TABLE aveloxis_data.contributors ADD COLUMN IF NOT EXISTS gh_activity_clas
 ALTER TABLE aveloxis_data.contributors ADD COLUMN IF NOT EXISTS gh_activity_checked_at TIMESTAMPTZ;
 ALTER TABLE aveloxis_data.contributors ADD COLUMN IF NOT EXISTS gh_history_backfilled_at TIMESTAMPTZ;
 ALTER TABLE aveloxis_data.contributors ADD COLUMN IF NOT EXISTS gh_history_failed_at TIMESTAMPTZ;
+-- No index reads this one: the guard is how an existing database gets the
+-- column. Its default is a constant, so PostgreSQL adds it without rewriting
+-- the table.
+ALTER TABLE aveloxis_data.contributors ADD COLUMN IF NOT EXISTS gh_history_failures INTEGER NOT NULL DEFAULT 0;
 
 -- v0.27.57 — GitHub contribution-activity classification (GraphQL
 -- contributionsCollection). Distinguishes publicly-active /
@@ -1603,8 +1624,9 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_libyear (
     manifest_path    TEXT DEFAULT '',
     -- v0.29.162: why the row has a libyear or lacks one: resolved,
     -- no_version, no_release_date, not_on_registry, cannot_be_asked,
-    -- lookup_failed or no_timeline. NULL on a row written before that
-    -- release, which a reader shows as "not recorded".
+    -- lookup_failed, no_timeline or (0.30.4) built_in_repository. NULL on
+    -- a row written before that release, which a reader shows as "not
+    -- recorded".
     libyear_status   TEXT,
     -- v0.29.172: the package key (pkgid.Key of package_manager and name:
     -- the folded ecosystem, '|', the folded name), written on insert. Its
@@ -1864,9 +1886,11 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.repo_deps_vulnerabilities (
     resolved_at       TIMESTAMPTZ,
     -- v0.29.165: why the finding closed, when the closure is NOT a fix:
     -- superseded, version_determined, version_lost, version_changed,
-    -- never_applied or unsendable. NULL on an open finding, on a closure
-    -- with no reason (the dependency is gone or was moved past the
-    -- advisory), and on every row closed before that release.
+    -- never_applied, unsendable, and from 0.30.4 excluded_as_own or
+    -- no_longer_own (the Go list is vulnclass.ClosedReasons). NULL on an
+    -- open finding, on a closure with no reason (most often the dependency
+    -- is gone or was moved past the advisory), and on every row that closed
+    -- for a cause before the release that gave the cause its reason.
     closed_reason     TEXT,
     -- v0.29.166: when the finding entered exposure in this repository
     -- (its class became exposure: by insert, by reopening, or by a change

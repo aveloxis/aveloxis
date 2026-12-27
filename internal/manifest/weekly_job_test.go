@@ -22,7 +22,8 @@ import (
 // fullFormTests are the tests of this package that do less under the race
 // detector (they read raceEnabled, or a constant of race_on_test.go and
 // race_off_test.go), so their full form runs only where the detector is
-// off: the weekly manifest-speed job. Named by the functions themselves, so
+// off: the weekly manifest-speed job, and for the tests of perPushTests
+// test.yml's step without it on every push and pull request. Named by the functions themselves, so
 // a rename breaks this build and cannot leave the job's -run list matching
 // one test fewer, or none, with the job still green (0.29.228, review round
 // 17; the sbom-validators job has had this pin since round 12).
@@ -50,6 +51,17 @@ var fullFormTests = []func(*testing.T){
 	// before (0.29.332, the same class; fixer 32's grep).
 	TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits,
 	TestTheOpaqueReachIsBoundedInWork,
+	// Their deadline for a hostile pom or .NET document (pomHostileDeadline;
+	// 0.30.4: PR #273's race-detector jobs failed three of them; with
+	// coverage the detector is about 66 times slower for the slowest
+	// document on a developer's machine), and for five of them the
+	// document's full length (pomHostileSize).
+	TestStripXMLCommentsReadsAHostileDocumentOnce,
+	TestTheTextReaderReadsAHostileDocumentOnce,
+	TestTheRowScanReadsAHostileDocumentOnce,
+	TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd,
+	TestTheDotNetReadersReadAHostileDocumentOnce,
+	TestTheDotNetProjectReaderReadsAHostileDocumentOnce,
 }
 
 // TestTheWeeklyJobRunsEveryFullFormTest pins the manifest-speed job of

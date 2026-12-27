@@ -43,7 +43,8 @@ You need two things: a running PostgreSQL server, and a database/user the binary
 ```bash
 brew install postgresql@18
 brew services start postgresql@18
-createuser --superuser aveloxis    # or use your own username
+# or use your own username
+createuser --superuser aveloxis
 createdb aveloxis_dev
 ```
 
@@ -75,6 +76,7 @@ Edit `aveloxis.json` and adjust the `database` block to point at your local Post
 
 ```jsonc
 {
+  // ... the rest of aveloxis.json, unchanged
   "database": {
     "host": "localhost",
     "port": 5432,
@@ -82,8 +84,7 @@ Edit `aveloxis.json` and adjust the `database` block to point at your local Post
     "password": "...",        // your local password (or "" if trust auth)
     "dbname": "aveloxis_dev",
     "sslmode": "prefer"
-  },
-  // ...
+  }
 }
 ```
 

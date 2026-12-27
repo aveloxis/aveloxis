@@ -157,6 +157,9 @@ func runMergeCntrbCollisions(cfgPath string, dryRun bool, batchSize, limit int) 
 func pairsLeft(ctx context.Context, store *db.PostgresStore, logger *slog.Logger) any {
 	left, err := db.CountCntrbIDCollisionsLoserCarriesAnotherAccount(ctx, store)
 	if err != nil {
+		if ctx.Err() != nil {
+			return "unknown (interrupted before the count)" // an interrupt, not a failed count
+		}
 		logger.Warn("could not count the pairs left because the loser is also another account's row", "error", err)
 		return "unknown (the count failed; logged)"
 	}
@@ -204,6 +207,13 @@ func mergeCollisionBatches(ctx context.Context, logger *slog.Logger, batch merge
 		merged += batchMerged
 		skipped += len(batchSkipped)
 		if err != nil {
+			if ctx.Err() != nil {
+				// An interrupt, not a failed batch: said as one, and the run
+				// still ends on the error (the work is not complete).
+				logger.Info("merge interrupted — partial progress preserved; re-run to continue",
+					"batch_merged", batchMerged, "total_merged", merged)
+				return merged, skipped, nil, err
+			}
 			logger.Error("batch merge errored mid-way — partial progress preserved",
 				"batch_merged", batchMerged, "total_merged", merged, "error", err)
 			return merged, skipped, nil, err

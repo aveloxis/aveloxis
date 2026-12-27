@@ -8,7 +8,7 @@ Aveloxis uses GitHub Actions for continuous integration and deployment. All work
 
 **Trigger:** Every push to any branch, every PR to main.
 
-Runs `go test -race ./...` with race detection enabled. Uploads coverage artifact on main branch pushes. No database service; tests gated on `AVELOXIS_TEST_DB` self-skip.
+Runs `go test -race -coverprofile=coverage.out ./...`, with race detection and coverage, then three steps without the race detector for the tests that judge reading time or do less under it. Uploads coverage artifact on main branch pushes. No database service; tests gated on `AVELOXIS_TEST_DB` self-skip.
 
 ### Integration (`integration.yml`) — integration tier (v0.21.1)
 
@@ -269,6 +269,6 @@ The GitLab statistics canary (`TestLiveGitLabProjectStatisticsContract`, since v
 The same workflow has four more jobs:
 
 - **`facade`** (since v0.29.222) clones a real repository and runs the git-log collection end to end against a PostgreSQL service container.
-- **`manifest-speed`** (since v0.29.226) runs eight tests of the manifest readers without the race detector. Under the detector, which every other job uses for that package, they compare fewer generated cases, do not judge reading time, or allow a reading six times as long. It needs no network, and a failure here is not a registry or forge problem: look at the readers. `TestFullFormTestsAreTheTestsThatDoLessUnderTheDetector` keeps the list equal to the tests that read a race constant, and `TestTheWeeklyJobRunsEveryFullFormTest` keeps the job's command equal to the list, with no `env` block that could switch the detector on.
+- **`manifest-speed`** (since v0.29.226) runs, without the race detector, every test of the manifest readers that does less under it. Under the detector such a test compares fewer generated cases, reads a shorter hostile document, leaves out its slowest hostile builds, does not judge reading time, or allows a reading six times as long. Most of them also run without the detector on every push and pull request, in a step of the `test` job; the long ones run only here. It needs no network, and a failure here is not a registry or forge problem: look at the readers. `TestFullFormTestsAreTheTestsThatDoLessUnderTheDetector` keeps the list equal to the tests that read a race constant, and `TestTheWeeklyJobRunsEveryFullFormTest` keeps the job's command equal to the list, with no `env` block that could switch the detector on.
 - **`tools`** builds the binary from the checkout and runs `aveloxis install-tools`, the way a host is set up (since 0.29.231; before, the job carried its own install commands). That installs the pinned scc and the latest scorecard and scancode. The job then runs each tool's output through the real parse structs.
 - **`sbom-validators`** (since v0.29.67) installs the official SBOM validators, the SPDX project's `pyspdxtools` and CycloneDX's `cyclonedx-python-lib`, and runs `TestSBOMsPassTheOfficialValidators` on generated documents. It is its own job so a failing tool canary cannot skip it. Locally, set `AVELOXIS_TEST_SBOM_TOOLS` to a Python with both installed; the test skips without it.

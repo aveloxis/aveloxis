@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/manifest"
@@ -25,8 +26,8 @@ func ecosystemLabelCount(t *testing.T) (labels int, entries int) {
 	t.Helper()
 	seen := map[string]bool{}
 	for _, k := range manifest.Roster() {
-		if k.Language == "" || k.Name == "*.csproj" {
-			continue // the table this replaced had fixed names only
+		if k.Language == "" || strings.HasPrefix(k.Name, "*.") {
+			continue // the table this replaced had fixed names only (no *.csproj, *.fsproj, *.vbproj)
 		}
 		seen[k.Language] = true
 		entries++

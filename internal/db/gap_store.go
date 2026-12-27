@@ -68,12 +68,23 @@ func (s *PostgresStore) GetRepoMetaCounts(ctx context.Context, repoID int64) (is
 	return
 }
 
+// openIssueNumbersSQL and openPRNumbersSQL list a repository's open items
+// for the open-item refresh. Each is served by a partial index whose
+// predicate is the query's own state filter (0.30.4: idx_issues_open,
+// idx_pull_requests_open). Before, the per-repository index read every
+// item of the repository and filtered the state from the heap: up to 56 s
+// on a large repository, 1.3% of production statement time.
+const (
+	openIssueNumbersSQL = `SELECT issue_number FROM aveloxis_data.issues WHERE repo_id = $1 AND issue_state = 'open' AND platform_issue_id >= 0 ORDER BY issue_number`
+	openPRNumbersSQL    = `SELECT pr_number FROM aveloxis_data.pull_requests WHERE repo_id = $1 AND pr_state = 'open' ORDER BY pr_number`
+)
+
 // GetOpenIssueNumbers returns issue numbers for all open issues in a repo.
 // Used by the open item refresh to re-fetch issues whose status/labels/assignees
 // may have changed since last collection.
 func (s *PostgresStore) GetOpenIssueNumbers(ctx context.Context, repoID int64) ([]int, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT issue_number FROM aveloxis_data.issues WHERE repo_id = $1 AND issue_state = 'open' AND platform_issue_id >= 0 ORDER BY issue_number`,
+		openIssueNumbersSQL,
 		repoID)
 	if err != nil {
 		return nil, err
@@ -96,7 +107,7 @@ func (s *PostgresStore) GetOpenIssueNumbers(ctx context.Context, repoID int64) (
 // reviews may have changed since last collection.
 func (s *PostgresStore) GetOpenPRNumbers(ctx context.Context, repoID int64) ([]int, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT pr_number FROM aveloxis_data.pull_requests WHERE repo_id = $1 AND pr_state = 'open' ORDER BY pr_number`,
+		openPRNumbersSQL,
 		repoID)
 	if err != nil {
 		return nil, err

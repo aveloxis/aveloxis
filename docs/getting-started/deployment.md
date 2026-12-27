@@ -55,9 +55,12 @@ AVELOXIS_SRC=/home/aveloxis/aveloxis
 git clone https://github.com/aveloxis/aveloxis.git "$AVELOXIS_SRC"
 cd "$AVELOXIS_SRC"
 go mod tidy
-go install ./cmd/aveloxis        # → ~/go/bin/aveloxis
-aveloxis version                 # reads no configuration
-aveloxis install-tools           # optional analysis tools, into ~/go/bin and ~/.local/bin (reads no configuration)
+# installs ~/go/bin/aveloxis
+go install ./cmd/aveloxis
+# reads no configuration
+aveloxis version
+# optional analysis tools, into ~/go/bin and ~/.local/bin, reads no configuration
+aveloxis install-tools
 ```
 
 If `aveloxis: command not found`, add `$(go env GOPATH)/bin` to the
@@ -168,7 +171,8 @@ start with the reason, so run step 5 before the services.
 ## 5. Schema
 
 ```bash
-aveloxis -c "$CONFIG" migrate      # a fresh install: the plain form builds the materialized views too
+# a fresh install: the plain form builds the materialized views too
+aveloxis -c "$CONFIG" migrate
 ```
 
 `web` and `api` refuse to start until the schema stamp is current (they
@@ -180,7 +184,8 @@ shows as both units restarting every 30 seconds until the migrate — or
 
 ```bash
 aveloxis -c "$CONFIG" add-key ghp_your_github_token --platform github
-aveloxis -c "$CONFIG" add-key glpat-your_gitlab_token --platform gitlab    # optional
+# optional
+aveloxis -c "$CONFIG" add-key glpat-your_gitlab_token --platform gitlab
 ```
 
 Keys live in `aveloxis_ops.worker_oauth`; `serve` (and `web`, for its
@@ -214,7 +219,8 @@ analysis tools need, and the journal are in
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable --now aveloxis.target      # aveloxis@serve, @web, @api
+# aveloxis@serve, @web, @api
+sudo systemctl enable --now aveloxis.target
 systemctl status 'aveloxis@*'
 journalctl -u aveloxis@api -f
 ```
@@ -224,7 +230,8 @@ processes with pidfiles and logs under `~/.aveloxis/`; they do not survive
 a reboot.
 
 ```bash
-aveloxis -c "$CONFIG" start all        # ~/.aveloxis/aveloxis.log, web.log, api.log; the flag reaches all three
+# logs to ~/.aveloxis/aveloxis.log, web.log and api.log, and the flag reaches all three
+aveloxis -c "$CONFIG" start all
 aveloxis -c "$CONFIG" stop all
 ```
 
@@ -283,7 +290,8 @@ is in place:
 
 ```bash
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot certonly --nginx -d api.aveloxis.example.org    # the challenge only; it edits no block
+# the challenge only, it edits no block
+sudo certbot certonly --nginx -d api.aveloxis.example.org
 ```
 
 Renewals reload nginx on their own: `--nginx` makes the nginx plugin the

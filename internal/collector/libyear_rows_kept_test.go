@@ -76,6 +76,14 @@ func TestManifestPurlIsThePurlTheResolverBuilds(t *testing.T) {
 				if !ok || got != row.Purl {
 					t.Errorf("%s %s@%q: manifestPurl = (%q, %v), the resolver built %q", tc.manager, tc.name, v, got, ok, row.Purl)
 				}
+				// The row carries the name and the manager the dependency
+				// was looked up by, unchanged. The libyear phase compares an
+				// analysis's "not found" answers with the stored rows by
+				// these two (stoppedAnswering): a resolver that renamed
+				// either would switch that comparison off for its ecosystem.
+				if row.Name != dep.Name || row.PackageManager != dep.Manager {
+					t.Errorf("%s %s@%q: the resolver's row is %s %q; a row must keep the manager and name it was looked up by", tc.manager, tc.name, v, row.PackageManager, row.Name)
+				}
 			}
 		})
 	}
@@ -125,7 +133,8 @@ func TestManifestPurlRefusals(t *testing.T) {
 	}
 }
 
-// unanswered builds the row of a dependency the registry did not answer for.
+// unanswered builds the row of a dependency the registry did not answer for,
+// with the status libyearStatus gives the error of the lookup.
 func TestUnansweredLibyearRow(t *testing.T) {
 	dep := model.LibyearDep{Name: "left-pad", Version: "1.3.0", Requirement: "^1.3.0", Type: "dev", Manager: "npm", ManifestPath: "web/package.json"}
 	for _, c := range []struct {
@@ -138,7 +147,7 @@ func TestUnansweredLibyearRow(t *testing.T) {
 		{errors.New("unexpected EOF"), model.LibyearLookupFailed},
 		{nil, model.LibyearLookupFailed}, // no row and no error
 	} {
-		row, ok := unansweredLibyearRow(dep, c.err)
+		row, ok := unansweredLibyearRow(dep, libyearStatus(dep, nil, c.err))
 		if !ok {
 			t.Fatalf("%v: no row", c.err)
 		}
@@ -148,7 +157,7 @@ func TestUnansweredLibyearRow(t *testing.T) {
 			t.Errorf("%v:\n got %+v\nwant %+v", c.err, *row, want)
 		}
 	}
-	if _, ok := unansweredLibyearRow(model.LibyearDep{Name: "artifact-only", Manager: "maven", Version: "1"}, errRegistryCannotBeAsked); ok {
+	if _, ok := unansweredLibyearRow(model.LibyearDep{Name: "artifact-only", Manager: "maven", Version: "1"}, model.LibyearCannotBeAsked); ok {
 		t.Error("a coordinate with no purl must get no row")
 	}
 }

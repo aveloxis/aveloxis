@@ -20,7 +20,9 @@ package main
 // Refuses to start while `aveloxis serve` runs on this host (the pass
 // would compete with the collection workers for the shared API budget)
 // and while another run-scorecard holds its own pidfile (two passes
-// would double-scan the same backlog).
+// would double-scan the same backlog). It does not migrate: on a
+// database whose schema is behind this binary it refuses before it
+// loads keys.
 
 import (
 	"context"
@@ -35,6 +37,7 @@ import (
 	"time"
 
 	"github.com/aveloxis/aveloxis/internal/collector"
+	"github.com/aveloxis/aveloxis/internal/config"
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/pidfile"
 	"github.com/spf13/cobra"
@@ -120,6 +123,27 @@ func acquireRunScorecardPidfile() (func(), error) {
 	return func() { pidfile.RemoveIfOwn(path, os.Getpid()) }, nil // never a survivor's file (round 6)
 }
 
+// runScorecardOptions is what the pass hands collector.RunScorecard for one
+// repository. No analysis clone exists here, so the run is remote only:
+// LocalPath stays empty.
+//
+// CollectionCycle is the collection job's cycle. The pass waits for nothing:
+// it runs every repository it lists, whatever its count of timed-out runs.
+// But a run of the pass that ends at its time limit adds to that same count,
+// and the collection job then waits; with the cycle, the WARN of the counted
+// run names when that job will next run scorecard for the repository.
+func runScorecardOptions(cfg *config.Config, repoURL, token, instrumentToken string) collector.ScorecardOptions {
+	return collector.ScorecardOptions{
+		RepoURL:         repoURL,
+		RemotePrimary:   true,
+		Timeout:         cfg.Collection.ScorecardTimeout(),
+		GithubToken:     token,
+		InstrumentToken: instrumentToken,
+		APIBaseURL:      cfg.GitHub.GitHubAPIBase(),
+		CollectionCycle: cfg.Collection.RecollectAfterDuration(),
+	}
+}
+
 func runRunScorecard(cfgPath string, workers, olderThanDays, limit int) error {
 	if err := refuseIfServeRunning(); err != nil {
 		return err
@@ -131,7 +155,7 @@ func runRunScorecard(cfgPath string, workers, olderThanDays, limit int) error {
 	defer release()
 
 	// Hard cap at NumCPU: each invocation is one scorecard subprocess
-	// (which spawns its own git clone); oversubscribing cores just
+	// (which fetches the repository itself); oversubscribing cores just
 	// makes every attempt slower and closer to its wall-clock timeout.
 	if workers > runtime.NumCPU() {
 		workers = runtime.NumCPU()
@@ -148,14 +172,20 @@ func runRunScorecard(cfgPath string, workers, olderThanDays, limit int) error {
 	defer cancel()
 
 	// v0.21.5: store.Migrate(ctx) intentionally NOT called here —
-	// schema currency is serve/migrate's job. If the scorecard_mode
-	// column is missing, the resulting Postgres error is
-	// self-describing; run `aveloxis migrate` first.
+	// schema currency is serve/migrate's job.
 	store, err := db.NewPostgresStore(ctx, cfg.Database.ConnectionStringWithAppName("aveloxis-run-scorecard"), logger)
 	if err != nil {
 		return fmt.Errorf("connecting to database: %w", err)
 	}
 	defer store.Close()
+	// Every run of the pass writes: a result to the scorecard tables, and a
+	// run that ended at its time limit to the count on the repository's
+	// row. On a database behind this binary the pass refuses here, once,
+	// before it loads keys or runs a repository; without this each
+	// repository's run would end in a refused write of its own.
+	if err := store.RequireMigrated(ctx); err != nil {
+		return err
+	}
 
 	ghKeys, _, err := loadKeys(ctx, cfg, store, false, logger)
 	if err != nil {
@@ -233,15 +263,11 @@ func runRunScorecard(cfgPath string, workers, olderThanDays, limit int) error {
 				func() {
 					token, instrumentToken, releaseTokens := collector.ScorecardTokens(ghKeys, cfg.Collection.ScorecardTokenCountOrDefault())
 					defer releaseTokens()
-					res, scErr = collector.RunScorecard(ctx, store, r.RepoID, collector.ScorecardOptions{
-						RepoURL:         repoURL,
-						RemotePrimary:   true,
-						Timeout:         cfg.Collection.ScorecardTimeout(),
-						GithubToken:     token,
-						InstrumentToken: instrumentToken,
-						APIBaseURL:      cfg.GitHub.GitHubAPIBase(),
-					}, logger)
+					res, scErr = collector.RunScorecard(ctx, store, r.RepoID, runScorecardOptions(cfg, repoURL, token, instrumentToken), logger)
 				}()
+				if scErr != nil && ctx.Err() != nil {
+					return // interrupted with this repository's run in flight: neither done nor failed
+				}
 				if scErr != nil {
 					failed.Add(1)
 					logger.Warn("run-scorecard: repo failed (skipped — next collection cycle retries)",

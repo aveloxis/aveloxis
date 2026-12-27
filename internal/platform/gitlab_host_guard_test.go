@@ -11,7 +11,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/model"
 )
 
-// The host guard (summary/77 §1, item 1; 0.31.0's decided form, brought
+// The host guard (summary/77 §1, item 1; the forge-instances release's decided form, brought
 // forward): a GitLab repository whose host is not the configured GitLab
 // instance is stored and collected as generic git (3). Its users' numbers
 // are another server's, and filing it under platform 2 would read them as
@@ -57,7 +57,7 @@ func TestRepoPlatformOnDeploymentKeepsGitLabOnlyOnTheConfiguredInstance(t *testi
 		// Only the GitLab family is guarded.
 		{"GitHub is left as it is", "https://gitlab.example.org/api/v4", gh, "https://github.com/o/r", gh},
 		{"generic git stays", PublicGitLabAPIBase, git, "https://git.example.org/o/r", git},
-		{"a GitLab server id of the 0.31.0 range", PublicGitLabAPIBase, model.GitLabInstanceIDMin, "https://gitlab.example.org/g/p", git},
+		{"a GitLab server id of the reserved range", PublicGitLabAPIBase, model.GitLabInstanceIDMin, "https://gitlab.example.org/g/p", git},
 	}
 	for _, c := range cases {
 		hints := GitLabHints(c.apiBase)

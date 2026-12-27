@@ -96,7 +96,7 @@ subcommands run bare: `serve` reads its worker count from
 ## Enable and manage
 
 ```bash
-# Migrate off the pidfile manager first (once):
+# Migrate off the pidfile manager first, once:
 aveloxis stop all
 
 sudo systemctl daemon-reload
@@ -104,8 +104,10 @@ sudo systemctl enable --now aveloxis.target
 
 # Day-to-day:
 systemctl status 'aveloxis@*'
-sudo systemctl restart aveloxis@serve      # one process
-sudo systemctl restart aveloxis.target     # all three
+# one process
+sudo systemctl restart aveloxis@serve
+# all three
+sudo systemctl restart aveloxis.target
 
 # Graceful stop until the next reboot. The units were enabled, and
 # aveloxis.target is WantedBy=multi-user.target, so a reboot starts
@@ -145,14 +147,17 @@ release that needs a plain `aveloxis migrate` gets it only by hand. Run the four
 by hand and start the target last:
 
 ```bash
-# as the service user (sudo -iu aveloxis); the two systemctl lines need an account with sudo
-# The config of the units; the checkout has no aveloxis.json
+# as the service user, with sudo -iu aveloxis. The two systemctl lines need an account with sudo
+# The config of the units: the checkout has no aveloxis.json
 CFG=/etc/aveloxis/aveloxis.json
 AVELOXIS_SRC=/home/aveloxis/aveloxis
 cd "$AVELOXIS_SRC" && go install ./cmd/aveloxis && aveloxis version
-aveloxis deploy-checklist --pending -c "$CFG"   # read it now; it names the migrate step 3 runs
-sudo systemctl stop aveloxis.target             # nothing runs against the schema while it changes
-aveloxis migrate --skip-views -c "$CFG"         # or the plain form when the checklist asks for it
+# read it now, it names the migrate step 3 runs
+aveloxis deploy-checklist --pending -c "$CFG"
+# nothing runs against the schema while it changes
+sudo systemctl stop aveloxis.target
+# or the plain form when the checklist asks for it
+aveloxis migrate --skip-views -c "$CFG"
 # ... the checks and heals of the checklist, oldest first, each aveloxis command with -c "$CFG" ...
 aveloxis ack-deploy -c "$CFG"
 sudo systemctl start aveloxis.target

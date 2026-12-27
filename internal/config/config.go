@@ -2313,7 +2313,10 @@ func validateMavenRepositoryURL(raw string) error {
 // that manages a thousand artifacts and imports twenty BOMs used half a
 // second of CPU time, and a Gradle build of 3,000 projects under a platform
 // that imports thirty BOMs used 0.7 s (CPU time on every thread, the garbage
-// collector's included). Three minutes is some 250 times the larger, for a
+// collector's included). Remeasured for 0.30.4 on the same kind of machine:
+// about 2.1 s for that Gradle build and 0.8 s for the Maven one (the rise came
+// between 0.29.213 and 0.29.316), so three minutes is now some 85 times the
+// larger. It was some 250 times the larger when chosen, for a
 // machine several times slower and a build many times larger than any
 // measured, and it is what a hostile repository can cost one worker in CPU
 // time per analysis. (120 until 0.29.214; raised by the operator, 2026-11-20:
@@ -2325,9 +2328,10 @@ func validateMavenRepositoryURL(raw string) error {
 // DefaultManifestReadMemoryMB. 2,048 since 0.29.217 (operator, 2026-11-21:
 // "Raise the default memory setting to 2048 MiB. That doubles the largest
 // file read for every format, and doubles the worst case one reading can
-// use."); 1,024 before. The same two builds held 31 and 19 MiB at most, so
-// the default is some sixty times the larger (the test holds them to a
-// tenth). It is also what a worker's CHILD may take from the host at worst:
+// use."); 1,024 before. The same two builds hold about 100 MiB (the Gradle
+// build of 3,000 projects; 97 MiB measured 2026-12-21) and about 30 MiB (the
+// Maven reactor of 2,000 modules; 26 MiB) at most, so the default is some
+// twenty times the larger (the test holds them to a tenth). It is also what a worker's CHILD may take from the host at worst:
 // the limit is on the Go heap, resident memory has been measured at up to
 // about one and a half times it (1.47, the largest ratio a reviewer saw,
 // round 9; the table below, of honest files at 1,024 MiB, saw 1.3), so

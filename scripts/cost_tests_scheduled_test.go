@@ -389,3 +389,53 @@ func nonRaceGoTestSteps(t *testing.T) []nonRaceGoTestStep {
 	srctest.MinCount(t, "non-race go test steps of test.yml and integration.yml", len(out), 2)
 	return out
 }
+
+// The CPU-margin test writes how near its line a run was only through
+// t.Logf: the reference work's time on that machine and the child's CPU time
+// scaled by it. On a pass that is the only record of the spread between
+// runners, and go test prints t.Logf of a passing test only with -v, so
+// every non-race step that selects the test runs verbose.
+func TestTheCPUMarginTestLogsItsFiguresInCI(t *testing.T) {
+	const pkg, name = "./internal/collector/", "TestTheLargestHonestBuildsAreFarInsideTheDefaultLimits"
+	selecting := 0
+	for _, st := range nonRaceGoTestSteps(t) {
+		if !st.selects(pkg, name) {
+			continue
+		}
+		selecting++
+		if !goTestIsVerbose(st.run) {
+			t.Errorf("the step %s runs %s without -v: a passing run then logs neither the reference work's time nor the scaled CPU time, and the margin's spread on CI runners stays unmeasured until a failure", st.where, name)
+		}
+	}
+	if selecting == 0 {
+		t.Fatalf("no non-race go test step of a workflow selects %s in %s: the test was renamed or its step removed, and this check has nothing to read", name, pkg)
+	}
+}
+
+// goTestIsVerbose reports whether a go test command line asks for -v as a
+// flag of its own: not as part of another flag (-vet=off) and not inside a
+// -run pattern.
+func goTestIsVerbose(run string) bool {
+	for _, f := range strings.Fields(run) {
+		if f == "-v" || f == "-v=true" || f == "-test.v" || f == "-test.v=true" {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGoTestIsVerboseReadsTheFlagOnly(t *testing.T) {
+	for run, want := range map[string]bool{
+		"go test -v -count=1 -run '^(A|B)$' ./internal/collector/": true,
+		"go test -count=1 -run '^(A|B)$' -v ./internal/collector/": true,
+		"go test -count=1 -v=true ./x/":                            true,
+		"go test -count=1 -run '^(A|B)$' ./internal/collector/":    false,
+		"go test -count=1 -vet=off ./x/":                           false,
+		"go test -count=1 -run 'Test-v' ./x/":                      false,
+		"go test -count=1 -v=false ./x/":                           false,
+	} {
+		if got := goTestIsVerbose(run); got != want {
+			t.Errorf("goTestIsVerbose(%q) = %v, want %v", run, got, want)
+		}
+	}
+}

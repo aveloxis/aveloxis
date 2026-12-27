@@ -81,8 +81,9 @@ type PackageExposure struct {
 	ReposWithKnownVersions int      `json:"repos_with_known_versions"`
 	// ClosedWithReason (0.29.167) counts the findings on this package that
 	// closed for a reason other than a fix (closed_reason: the version was
-	// worked out, lost or changed, or the purl can no longer be sent). They
-	// are in no other figure here.
+	// worked out, lost or changed, the purl can no longer be sent, or, from
+	// 0.30.4, a repository's scan leaves the dependency out as one of that
+	// repository's own packages). They are in no other figure here.
 	ClosedWithReason int `json:"closed_with_reason"`
 	// The two marks (0.29.249; summary/70, 8.5): repositories with a
 	// current finding on this package whose advisory marks a malicious

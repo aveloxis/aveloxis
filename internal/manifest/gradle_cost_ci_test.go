@@ -20,7 +20,8 @@ import (
 // every push and pull request: the Gradle reader's scaling guard, the two
 // cheap full-form cost tests of the Gemfile reader, and the tests whose
 // absolute wall-clock limits are judged only without the race detector
-// (0.29.332). Named by the functions themselves, as fullFormTests are, so a
+// (0.29.332; the six hostile-document tests of the pom and .NET text
+// readers since 0.30.4). Named by the functions themselves, as fullFormTests are, so a
 // rename breaks this build. The step may run more full-form tests, never
 // fewer (the whole-branch review of 0.29.315 to 0.29.332, round 16: only the
 // first name was required, and the step with 0.29.332's three names removed
@@ -36,6 +37,16 @@ var perPushTests = []func(*testing.T){
 	TestWB6VScansAreLinear,
 	TestABundleGivenToAPluginAliasStaysInsideTheChildsLimits,
 	TestTheOpaqueReachIsBoundedInWork,
+	TestStripXMLCommentsReadsAHostileDocumentOnce,
+	TestTheTextReaderReadsAHostileDocumentOnce,
+	TestTheRowScanReadsAHostileDocumentOnce,
+	TestPomOwnCoordinatesReadsAHostileDocumentToItsEnd,
+	TestTheDotNetReadersReadAHostileDocumentOnce,
+	TestTheDotNetProjectReaderReadsAHostileDocumentOnce,
+	// Weekly only until 0.30.4. Under the detector it leaves its slowest
+	// probes out (gradleProbesNotRunUnderTheDetector), so every probe is
+	// judged here on every push.
+	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
 }
 
 // TestTheFullFormGuardRunsOnEveryPush pins test.yml's step that runs
@@ -180,9 +191,11 @@ func fullFormGuardFindings(src string, full, required []string) (findings []stri
 
 // weeklyOnlyTests are the full-form tests that run once a week only, by
 // review: each is long, or compares generated cases. One has an absolute
-// limit judged only without the race detector, so only weekly:
-// TestTheGradleEvaluatorStaysInsideTheChildsLimits (gradleProbeTimeLimit,
-// since 0.29.294), kept weekly for its run time. Every other test
+// limit that is tighter there: TestBuildFileReadersScaleLinearly gives a
+// reading two minutes without the detector and twelve under it
+// (scalingTimeout). TestTheGradleEvaluatorStaysInsideTheChildsLimits was
+// here for its run time, with gradleProbeTimeLimit judged only weekly, from
+// 0.29.294 until it moved to perPushTests in 0.30.4. Every other test
 // of fullFormTests must be in perPushTests (0.29.332, round 17: a test
 // dropped from both perPushTests and the step passed every guard, and its
 // time was then judged only weekly).
@@ -191,7 +204,6 @@ var weeklyOnlyTests = []func(*testing.T){
 	TestBuildFileReadersScaleLinearly,
 	TestGemLogicalLinesAnswersAsThePatternsDo,
 	TestTheStagesAnswerAsTheLiteralStagesDoOnRandomTrees,
-	TestTheGradleEvaluatorStaysInsideTheChildsLimits,
 }
 
 // TestEveryFullFormTestRunsOnEveryPushOrIsReviewedWeeklyOnly pins that

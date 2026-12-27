@@ -325,6 +325,17 @@ func (s *PostgresStore) RunDataVerification(ctx context.Context, opts VerifyOpti
 		add("lower(email) indexes", "OK", "the three lower(email) indexes are valid")
 	}
 
+	// The monitor's search index (0.30.4). The migrate skips it with a
+	// warning when it cannot build it, and stamps the schema all the same:
+	// see repoSearchIndexFinding. A lookup error is a failed probe, never
+	// "missing".
+	var searchIndex string
+	if err := s.pool.QueryRow(ctx, repoSearchIndexStateSQL).Scan(&searchIndex); err != nil {
+		probeErr("repository search index", err)
+	} else {
+		out = append(out, repoSearchIndexFinding(searchIndex))
+	}
+
 	// Cross-kind message corruption (v0.27.38 class). THREE states:
 	//   1. msg_kind column absent → the kinded arbiter is not in force;
 	//      collisions are the KNOWN pre-migration state (WARN with the
@@ -622,6 +633,49 @@ func invalidIndexFindings(invalid int64, invalidNames string, building int64, bu
 		out = append(out, VerifyResult{Check: "index builds in progress", Severity: "OK", Detail: "no concurrent index build is running"})
 	}
 	return out
+}
+
+// repoSearchIndexStateSQL reads what the catalog holds of
+// idx_repos_owner_name_trgm, the trigram index the monitor's repository
+// search needs: 'valid', 'invalid' (an interrupted concurrent build left it),
+// or 'missing'. One row in every case, so that a read that fails is an error
+// and never "missing".
+const repoSearchIndexStateSQL = `
+		SELECT COALESCE((
+			SELECT CASE WHEN x.indisvalid THEN 'valid' ELSE 'invalid' END
+			FROM pg_catalog.pg_class i
+			JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace
+			JOIN pg_catalog.pg_index x ON x.indexrelid = i.oid
+			WHERE n.nspname = 'aveloxis_data' AND i.relname = 'idx_repos_owner_name_trgm'), 'missing')`
+
+// repoSearchIndexFinding words the result of repoSearchIndexStateSQL.
+//
+// The migrate builds the index and only warns when the pg_trgm extension
+// could not be created, its operator class was not found, or the catalog
+// could not be read (migrateReposTrgmIndex). The schema is stamped all the
+// same, and serve skips the migration when the stamp is current, so nothing
+// else notices a database left without the index. It is a WARN, never a
+// FAIL: the index serves the search and nothing else, as in the migrate. (An
+// INVALID index of any name is a FAIL of the check of INVALID indexes.)
+// Any state but 'valid' is a WARN, so a state this function does not know is
+// never read as a good one.
+func repoSearchIndexFinding(state string) VerifyResult {
+	const check = "repository search index"
+	var is string
+	switch state {
+	case "valid":
+		return VerifyResult{Check: check, Severity: "OK", Detail: "idx_repos_owner_name_trgm is valid"}
+	case "missing":
+		is = "is missing"
+	case "invalid":
+		is = "is INVALID (a concurrent build of it was interrupted, or is still running: the `invalid indexes` and `index builds in progress` findings say which)"
+	default:
+		is = fmt.Sprintf("is in a state this check does not know (%q)", state)
+	}
+	return VerifyResult{Check: check, Severity: "WARN", Detail: "idx_repos_owner_name_trgm " + is +
+		": the monitor's repository search reads the whole repos table at every search. The migrate builds this index; when it cannot" +
+		" (the pg_trgm extension could not be created or read) it warns and goes on. Run " + DeployStepsAdvice +
+		", and read the warnings it prints about pg_trgm: docs/guide/troubleshooting.md, \"Search keystrokes freeze the dashboard\", explains each"}
 }
 
 // forgeAccountPageRegex is the POSIX pattern (matched with ~*, any case)

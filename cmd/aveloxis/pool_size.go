@@ -112,7 +112,9 @@ func decideServePool(ctx context.Context, cfg *config.Config, workers int, logge
 	demand, demandAttrs := scheduler.PoolDemand(cfg, workers, systems)
 	serverMax, reserved, err := db.ServerConnectionBudget(ctx, cfg.Database.ConnectionString())
 	if err != nil {
-		logger.Warn("server connection budget unavailable — sizing the pool from demand alone", "error", err)
+		if ctx.Err() == nil { // a stop during the start is not a budget the server would not give
+			logger.Warn("server connection budget unavailable — sizing the pool from demand alone", "error", err)
+		}
 		serverMax, reserved = 0, 0
 	}
 	ps := servePoolSize(cfg.Database.PoolMaxConns, demand, serverMax, reserved)

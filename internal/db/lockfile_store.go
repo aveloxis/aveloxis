@@ -25,7 +25,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/pkgid"
@@ -285,7 +287,12 @@ func (s *PostgresStore) ReplaceRepoLockfileSnapshotFrom(ctx context.Context, rep
 	if len(failed) == 0 {
 		failedJSON = nil
 	}
-	return s.withRetry(ctx, func(ctx context.Context) error {
+	// What the last run of the transaction withheld (unstorableLockfileRows).
+	// It is set anew by every run, since rows hands the snapshot over again
+	// on a retry, and is logged once, after the commit.
+	var withheld unstorableLockfileRows
+	err = s.withRetry(ctx, func(ctx context.Context) error {
+		withheld = unstorableLockfileRows{}
 		tx, err := s.pool.Begin(ctx)
 		if err != nil {
 			return err
@@ -330,6 +337,10 @@ func (s *PostgresStore) ReplaceRepoLockfileSnapshotFrom(ctx context.Context, rep
 				}
 			}
 			for _, p := range r.Packages {
+				if anyTextUnstorable(p.Ecosystem, p.PackageName, p.ResolvedVersion, p.LockfilePath, p.Scope, p.Namespace) {
+					withheld.packageRow(p.LockfilePath)
+					continue
+				}
 				if err := batch.queue(`
 				INSERT INTO aveloxis_data.repo_lockfile_packages
 					(repo_id, ecosystem, package_name, resolved_version,
@@ -343,6 +354,10 @@ func (s *PostgresStore) ReplaceRepoLockfileSnapshotFrom(ctx context.Context, rep
 				}
 			}
 			for _, e := range r.Edges {
+				if anyTextUnstorable(e.Ecosystem, e.LockfilePath, e.ParentName, e.ParentVersion, e.ChildName, e.ChildConstraint) {
+					withheld.edgeRow(e.LockfilePath)
+					continue
+				}
 				if err := batch.queue(`
 				INSERT INTO aveloxis_data.repo_lockfile_edges
 					(repo_id, ecosystem, lockfile_path, parent_name,
@@ -376,6 +391,74 @@ func (s *PostgresStore) ReplaceRepoLockfileSnapshotFrom(ctx context.Context, rep
 		}
 		return tx.Commit(ctx)
 	})
+	if err == nil {
+		withheld.log(s.logger, repoID)
+	}
+	return err
+}
+
+// unstorableLockfileRows counts the package rows and edges of one lockfile
+// snapshot that were not stored because one of their text fields holds a
+// value PostgreSQL refuses as text: a zero byte, or bytes that are not UTF-8
+// (textRefusedByDatabase). A lockfile can write one (the JSON escape of a
+// zero byte decodes to a zero byte), and until 0.30.4 the database refused
+// the whole snapshot for it ("invalid byte sequence for encoding UTF8:
+// 0x00"), at every analysis, so the repository's stored lockfile rows were
+// never replaced again.
+//
+// Such a row is withheld whole and never repaired: a cleaned name or version
+// would be one the lockfile does not hold, and the scan would look it up
+// (SR-6). Nothing else is withheld here: a value with another control
+// character is one the database takes, 0.30.3 stored it, and so does this
+// (the first form of this guard used textclean.WouldChange and lost such
+// rows; the review of 0.30.4 found it). The lockfile's inventory row is
+// stored as given: its path is checked where the clone is walked, and its
+// other values are this program's.
+type unstorableLockfileRows struct {
+	packages, edges int
+	sampleLockfile  string // the lockfile of the first row withheld, cleaned
+}
+
+func (u *unstorableLockfileRows) packageRow(lockfilePath string) {
+	u.packages++
+	u.sample(lockfilePath)
+}
+
+func (u *unstorableLockfileRows) edgeRow(lockfilePath string) {
+	u.edges++
+	u.sample(lockfilePath)
+}
+
+func (u *unstorableLockfileRows) sample(lockfilePath string) {
+	if u.sampleLockfile == "" {
+		u.sampleLockfile = SanitizeText(lockfilePath)
+	}
+}
+
+func (u unstorableLockfileRows) log(logger *slog.Logger, repoID int64) {
+	if logger == nil || u.packages+u.edges == 0 {
+		return
+	}
+	logger.Warn("lockfile snapshot: rows that hold a value the database cannot store were withheld — a package or an edge whose name, version or another text field holds a zero byte or bytes that are not UTF-8 is not stored and not scanned; every other row of the snapshot is stored",
+		"repo_id", repoID, "packages_withheld", u.packages, "edges_withheld", u.edges, "sample_lockfile", u.sampleLockfile)
+}
+
+// anyTextUnstorable reports whether one of the values is text PostgreSQL
+// refuses.
+func anyTextUnstorable(values ...string) bool {
+	for _, v := range values {
+		if textRefusedByDatabase(v) {
+			return true
+		}
+	}
+	return false
+}
+
+// textRefusedByDatabase reports whether PostgreSQL refuses v as a text value
+// in a UTF-8 database: it holds a zero byte, or bytes that are not UTF-8.
+// Every other character, the other control characters included, is stored.
+func textRefusedByDatabase(v string) bool {
+	return strings.IndexByte(v, 0) >= 0 || !utf8.ValidString(v)
 }
 
 // deleteRepoLockfileRowsAtPathsSQL removes, for one repository, every stored

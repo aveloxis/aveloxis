@@ -39,6 +39,13 @@ func TestTimeToClose(t *testing.T) {
 		// Not in the measure, each counted where it belongs:
 		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.ClosedReason = "version_changed" }),
 		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.ClosedReason = "unsendable" }),
+		// A dependency left out as the repository's own package: nothing was
+		// fixed, so its 100 days are not a time to close.
+		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.ClosedReason = "excluded_as_own" }),
+		closed("LOW", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.ClosedReason = "excluded_as_own" }),
+		// A finding about the repository's own package is in no count here,
+		// whatever its reason.
+		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.DependencyKind, v.ClosedReason = "self", "no_longer_own" }),
 		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.ClosedBeforeReasons = true }),
 		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { w := t0.Add(6 * day); v.WithdrawnAt = &w }),
 		closed("HIGH", t0.Add(5*day), 100, func(v *model.VulnerabilityRow) { v.DependencyKind = "self" }),
@@ -75,10 +82,20 @@ func TestTimeToClose(t *testing.T) {
 	if got.ClosedBeforeReasons != 1 || got.Withdrawn != 1 {
 		t.Errorf("closed before reasons %d, withdrawn %d; want 1 and 1", got.ClosedBeforeReasons, got.Withdrawn)
 	}
-	// All six reasons, over the measure's own population: the two that
-	// label only versionless closures are always 0.
+	// Every reason, over the measure's own population: the two that label
+	// only versionless closures are always 0, and so is the one that labels
+	// only findings about the repository's own package.
 	if len(got.ByReason) != len(ClosedReasons) || got.ByReason["version_changed"] != 1 || got.ByReason["unsendable"] != 1 || got.ByReason["superseded"] != 0 {
 		t.Errorf("by reason: %v", got.ByReason)
+	}
+	if n, present := got.ByReason["excluded_as_own"]; !present || n != 2 {
+		t.Errorf("by reason, excluded_as_own = %d (present %v), want 2: %v", n, present, got.ByReason)
+	}
+	if n, present := got.ByReason["no_longer_own"]; !present || n != 0 {
+		t.Errorf("by reason, no_longer_own = %d (present %v), want 0 and present: %v", n, present, got.ByReason)
+	}
+	if low := got.BySeverity["low"]; low.Closures != 0 {
+		t.Errorf("low: %+v; a closure labelled excluded_as_own is not in the measure", low)
 	}
 	if got.Start != TimeToCloseStart || got.FirstScanIsProxy {
 		t.Errorf("start %q, proxy %v", got.Start, got.FirstScanIsProxy)

@@ -53,6 +53,16 @@ type reasonIndex struct {
 	// Maven dependencyManagement entry no dependency took the version of.
 	unusedPurls map[string]bool
 	unusedKeys  map[string]bool
+	// What the two own-package reasons read. asked is every purl the scan
+	// sent, of any kind: a finding at one of them was asked about, and
+	// closes on that answer. selfKeys are the package keys of the self
+	// targets: the packages asked about as the repository's own.
+	// ownExcluded are the package keys of the dependencies the scan left out
+	// as the repository's own (Universe.OwnExcludedKeys); planClosures hands
+	// them over.
+	asked       map[string]bool
+	selfKeys    map[string]bool
+	ownExcluded map[string]bool
 }
 
 func newReasonIndex(targets []Target, findings []*model.VulnerabilityRow, notes []model.InventoryNote, dropped []string) *reasonIndex {
@@ -61,12 +71,17 @@ func newReasonIndex(targets []Target, findings []*model.VulnerabilityRow, notes 
 		reported:     map[string]map[string]map[string]bool{},
 		rejectedKeys: map[string]bool{}, rejectedPurls: map[string]bool{}, dropped: map[string]bool{},
 		unusedPurls: map[string]bool{}, unusedKeys: map[string]bool{},
+		asked: make(map[string]bool, len(targets)), selfKeys: map[string]bool{},
 	}
 	for _, t := range targets {
+		idx.asked[t.Purl] = true
+		key, version, ok := pkgid.KeyOfPurl(t.Purl)
 		if t.Kind == model.DependencyKindSelf {
+			if ok {
+				idx.selfKeys[key] = true
+			}
 			continue
 		}
-		key, version, ok := pkgid.KeyOfPurl(t.Purl)
 		if !ok {
 			continue
 		}
@@ -127,7 +142,12 @@ func newReasonIndex(targets []Target, findings []*model.VulnerabilityRow, notes 
 //
 // Where more than one fits, the first of these applies: never_applied by
 // equal purl; superseded; version_changed; version_determined; version_lost;
-// never_applied by key; unsendable.
+// never_applied by key; unsendable; then one of the two own-package reasons,
+// excluded_as_own for a dependency's finding and no_longer_own for a finding
+// about the repository's own package. Those two are last, so each reason
+// before them keeps every finding it labelled before they existed: each of
+// those has evidence of its own about the finding (a target of its package,
+// a note or a dropped purl that names it), and none of them is a fix either.
 func (idx *reasonIndex) reasonFor(f model.OpenFinding) string {
 	// never_applied by EQUAL purl is first: the finding is on exactly the
 	// managed entry that nothing uses.
@@ -164,6 +184,48 @@ func (idx *reasonIndex) reasonFor(f model.OpenFinding) string {
 	if idx.dropped[f.Purl] || idx.rejectedPurls[f.Purl] || (ok && idx.rejectedKeys[key]) {
 		return model.ClosedUnsendable
 	}
+	return idx.ownPackageReason(f, key, ok)
+}
+
+// ownPackageReason is the last of reasonFor's rules: the two reasons for a
+// package that moved between the repository's own packages and its
+// dependencies, or "". key is the finding's package key, and ok whether its
+// purl has one.
+//
+// Both say why the scan no longer asks about the finding's purl. A finding
+// whose purl IS a target was asked about, and closes on that answer,
+// whatever became of its package: a dependency declared with no version has
+// the purl its package is asked about as the repository's own, and the other
+// way round.
+func (idx *reasonIndex) ownPackageReason(f model.OpenFinding, key string, ok bool) string {
+	if !ok || idx.asked[f.Purl] {
+		return ""
+	}
+	if f.Kind == model.DependencyKindSelf {
+		// no_longer_own: the package is not asked about as the repository's
+		// own at any purl. With a self target of the same package left (the
+		// purl was spelled another way), it still is the repository's own.
+		// Whether the package is now a dependency does not matter: that
+		// would be a finding of its own.
+		//
+		// The self targets are complete whenever this runs: the scan fails,
+		// and nothing is linked, when the own-package list cannot be read
+		// (scantarget.Build).
+		if !idx.selfKeys[key] {
+			return model.ClosedNoLongerOwn
+		}
+		return ""
+	}
+	// excluded_as_own: the scan left the finding's package out as one of
+	// the repository's own, and no dependency target of that package
+	// remains. The own-package list is matched by package key (0.30.4), so
+	// every spelling of a package is left out together and none should
+	// remain; the check is kept for a purl whose key is not its row's. Where
+	// one does remain, the package is still being checked as a dependency,
+	// and the closure keeps the answer the rules above gave it.
+	if idx.ownExcluded[key] && !idx.versionless[key] && len(idx.versioned[key]) == 0 {
+		return model.ClosedExcludedAsOwn
+	}
 	return ""
 }
 
@@ -198,9 +260,20 @@ func reportedAtAnother(versions map[string]bool, version string) bool {
 // and one replaces the other in the same scan. That is accepted, as it is
 // for the labels (a date, like a label, closes nothing).
 //
+// The date crosses the two kinds of finding too (0.30.4). When a package
+// becomes one of the repository's own, its dependency finding closes and
+// the same advisory is reported about the package as the repository's own;
+// when it stops being one, the reverse. The advisory was first seen for
+// that package, in this repository, on the earlier date either way. (The
+// labels still keep the kinds apart: a version reason never crosses them.)
+//
 // It sets FirstDetectedAt on the rows about to be written; the store keeps
 // the earlier of that and what it already holds. It also hands on the time
-// the problem entered exposure (0.29.166), under its own rule below.
+// the problem entered exposure (0.29.166), under its own rule below: only a
+// predecessor that was exposure hands one on, and a finding about the
+// repository's own package never was. The store gives no such time to a
+// finding that is not exposure, so one handed to an own-package successor
+// is not stored.
 func carryFirstDetection(closing []model.OpenFinding, findings []*model.VulnerabilityRow) {
 	type pkgAdvisory struct{ key, advisory string }
 	type predecessor struct {
@@ -212,7 +285,7 @@ func carryFirstDetection(closing []model.OpenFinding, findings []*model.Vulnerab
 	}
 	before := map[pkgAdvisory]*predecessor{}
 	for _, c := range closing {
-		if c.Kind == model.DependencyKindSelf || c.FirstDetectedAt.IsZero() {
+		if c.FirstDetectedAt.IsZero() {
 			continue
 		}
 		key, _, ok := pkgid.KeyOfPurl(c.Purl)
@@ -241,9 +314,6 @@ func carryFirstDetection(closing []model.OpenFinding, findings []*model.Vulnerab
 		}
 	}
 	for _, f := range findings {
-		if f.DependencyKind == model.DependencyKindSelf {
-			continue
-		}
 		key, _, ok := pkgid.KeyOfPurl(f.PackagePurl)
 		if !ok {
 			continue

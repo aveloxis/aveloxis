@@ -113,6 +113,9 @@ func backfillJiraIdentitiesCmd(cfgPath *string) *cobra.Command {
 				if dryRun {
 					total, terr := client.ProjectTotal(ctx, c.ProjectKey)
 					if terr != nil {
+						if errors.Is(terr, context.Canceled) {
+							return fmt.Errorf("interrupted after %d issues — rerun; completed work is idempotent", processed) // interrupt, not a project failure
+						}
 						if platform.ClassifyError(terr) == platform.ClassSkip {
 							logger.Warn("jira backfill: dead project key skipped", "project", c.ProjectKey)
 							continue

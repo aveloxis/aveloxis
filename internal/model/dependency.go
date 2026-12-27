@@ -249,6 +249,30 @@ type LibyearDep struct {
 	// such an entry is still inventoried (manifest.SettleMavenManaged).
 	ManagedEntry bool
 	BOMImport    bool
+	// ReactorVersion (0.30.4) is set by the Maven reader when a module of
+	// the declaring pom's own build has exactly this dependency's group,
+	// artifact and version: Maven resolves such a dependency from the
+	// reactor, never from a package repository. It holds the version
+	// matched; empty when there is no such module, when the dependency asks
+	// for a kind the module does not serve (the reactor serves the plain jar
+	// of a module packaged as a jar and the pom of any module, a BOM import
+	// included (a row only in a tree not read whole), with no classifier)
+	// or its kind or scope (its own, or the one its dependencyManagement
+	// entry gives it) is not decided or the scope is system, or when the
+	// dependency's version or the module's coordinates are not decided
+	// (manifest: markReactorModules and pomTree.reactorModule). It changes no lookup, only the
+	// status of a "not found" answer. Read through BuiltByTheRepository.
+	ReactorVersion string
+}
+
+// BuiltByTheRepository reports whether d is a module of the repository's
+// own Maven build (ReactorVersion), at the version the row reports. It is
+// looked up as any other; when every registry asked answers that it does
+// not have it, its libyear status is LibyearBuiltInRepository rather than
+// LibyearNotOnRegistry. A version changed after the reader matched it (a
+// lockfile's, the version hygiene's) is not the module's.
+func (d LibyearDep) BuiltByTheRepository() bool {
+	return d.Manager == "maven" && d.ReactorVersion != "" && d.ReactorVersion == d.Version && d.VersionReason == ""
 }
 
 // VulnScanTarget is one purl to scan, with the classification the

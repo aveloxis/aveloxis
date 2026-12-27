@@ -231,5 +231,10 @@ func TestVulnScanAccuracyEndToEnd(t *testing.T) {
 		t.Error("the complete scan omitted the self-dep purl, so the v0.27.4 lifecycle " +
 			"must stamp resolved_at — this is the no-migration healing path for " +
 			"historical self-dep findings")
+	} else if sd.ClosedReason != model.ClosedExcludedAsOwn {
+		// 0.30.4: the dependency is still declared and was left out as the
+		// repository's own package. Nothing was fixed, and the closure
+		// says so.
+		t.Errorf("the self-dep finding closed with reason %q; want %q", sd.ClosedReason, model.ClosedExcludedAsOwn)
 	}
 }

@@ -18,6 +18,7 @@ package db
 //     lesson — unmarked dead-enders would pin the queue head forever).
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -98,7 +99,11 @@ func TestActivityClaimQueryContract(t *testing.T) {
 	if end := strings.Index(body[1:], "\nfunc "); end > 0 {
 		body = body[:1+end]
 	}
-	flat := strings.Join(strings.Fields(body), " ")
+	// 0.30.4: the statement is rendered by activityCheckClaimSQL, which the body must call.
+	if !strings.Contains(body, "activityCheckClaimSQL()") {
+		t.Fatal("GetContributorsForActivityCheck must run the claim rendered by activityCheckClaimSQL()")
+	}
+	flat := strings.Join(strings.Fields(body+" "+activityCheckClaimSQL()), " ")
 	for _, needle := range []string{
 		"gh_activity_checked_at IS NULL",
 		"ORDER BY gh_activity_checked_at ASC NULLS FIRST",
@@ -219,7 +224,11 @@ func seedActivityContributor(t *testing.T, store *PostgresStore, login, checkedA
 		t.Fatalf("seed %s: %v", login, err)
 	}
 	t.Cleanup(func() {
-		_, _ = store.pool.Exec(ctx, `DELETE FROM aveloxis_data.contributors WHERE cntrb_login = $1`, login)
+		// A context of its own: the test's context is cancelled just before
+		// its cleanups run, and a DELETE on it removes nothing.
+		cctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cleanupExecRetry(cctx, store, `DELETE FROM aveloxis_data.contributors WHERE cntrb_login = $1`, login)
 	})
 	return id
 }

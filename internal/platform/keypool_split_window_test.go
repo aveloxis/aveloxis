@@ -276,8 +276,10 @@ func TestAllKeysRefusedAcquireWaitsForTheEarliestRefusal(t *testing.T) {
 	if key != nil || verdict != verdictBudgetBlocked {
 		t.Fatalf("verdict = %v key = %v, want budget-blocked with no key", verdict, key)
 	}
-	if wake.Unix() != early.Unix() {
-		t.Fatalf("wake = %v, want the earliest refusal end %v", wake, early)
+	// A refusal ends when its reset second has passed (refusalEnd), so the
+	// wake is the second after the earliest reset.
+	if wake.Unix() != early.Unix()+1 {
+		t.Fatalf("wake = %v, want the earliest refusal end, the second after %v", wake, early)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
@@ -374,8 +376,9 @@ func TestSnapshotReportsRefusalsPerResponse(t *testing.T) {
 	kp.UpdateFromResponse(kp.keys[0], exhausted403(reset))
 	kp.UpdateFromResponse(kp.keys[0], exhausted403(reset))
 	snap, _ := kp.Snapshot()
-	if snap[0].Refusals != 2 || snap[0].CoreRefusedUntil.Unix() != reset {
-		t.Fatalf("snapshot = %+v, want Refusals=2 and CoreRefusedUntil=%d", snap[0], reset)
+	// The bench ends when the reset second has passed (refusalEnd).
+	if snap[0].Refusals != 2 || snap[0].CoreRefusedUntil.Unix() != reset+1 {
+		t.Fatalf("snapshot = %+v, want Refusals=2 and CoreRefusedUntil=%d, the second after the reset", snap[0], reset+1)
 	}
 }
 

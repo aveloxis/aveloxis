@@ -311,26 +311,29 @@ func j() { var r struct { Repository struct{}; pathErrors []int; Skipped int ` +
 
 // safegoRecoverReviewed: every safego.Recover site, keyed by file and the
 // label it logs, with why a panic there loses no result. safego.Go, which
-// recovers the same way, is NOT scanned yet (26 sites, on the worklist):
-// most launch a named background loop, and two launch pool runners
-// (scancode-runner, distribution-runner) of the breadth-fetcher shape.
+// recovers the same way, is not in this list (24 sites): most launch a
+// named background loop, and two launch pool runners (scancode-runner,
+// distribution-runner), whose scans recover their own panics and record
+// them as failed scans. The ORDER of the defers at every site of both kinds
+// (the recover runs before the release a caller waits on) is held by
+// TestSafegoRecoverRunsBeforeTheReleaseACallerWaitsOn.
 var safegoRecoverReviewed = map[string]string{
-	"internal/api/portal.go home-repos-refresh":                         "a background cache refresh: the stale entry keeps being served",
-	"internal/api/repo_page_rewarm.go repository page cache re-warm":    "a background re-warm pass: nothing is handed back",
-	"internal/collector/breadth.go breadth-feeder":                      "feeds a channel; it closes the channel in a defer, so the pool ends",
-	"internal/collector/breadth.go breadth-fetcher":                     "PRE-EXISTING, on the worklist: the contributor being fetched gets no outcome, so it is neither stamped nor counted and is claimed again; the pool runs one fetcher short for the rest of the tick",
-	"internal/collector/breadth.go breadth-fetchers-wait":               "waits and closes a channel",
-	"internal/collector/distribution/worker.go distribution-dispatcher": "a dispatcher loop: each scan records its own outcome",
-	"internal/collector/scan_withdrawn.go osv-detail-fetch":             "the worker loop around a call that has its own RecoverWith, which records the id",
-	"internal/collector/scancode_worker.go scancode-bookkeeping-wait":   "waits on bookkeeping goroutines",
-	"internal/collector/scancode_worker.go scancode-dispatcher":         "a dispatcher loop: each scan records its own outcome",
-	"internal/db/migrate.go migrate-blocker-watch":                      "an observer that logs lock blockers",
-	"internal/db/queue_drain.go drain-heartbeat":                        "a heartbeat",
-	"internal/scheduler/activity_history.go activity-history-worker":    "the outcome is committed in a defer that defaults to failed, so a panic is counted and stamped",
-	"internal/scheduler/scheduler.go background-pools-wait":             "waits on the background pools at shutdown",
-	"internal/scheduler/scheduler.go collection-job":                    "PRE-EXISTING, on the worklist: nothing is completed and the stale-lock recovery releases the row, but the panic exit does not forget the listing ETags as a failed job does, so the same process can answer the next run's REST listings 304 for rows that were staged and never processed (read, not reproduced)",
-	"internal/scheduler/scheduler.go job-heartbeat":                     "a heartbeat",
-	"internal/scheduler/scheduler.go matview-rebuild":                   "a background rebuild; the next scheduled rebuild runs",
+	"internal/api/portal.go home-repos-refresh":                       "a background cache refresh: the stale entry keeps being served",
+	"internal/api/repo_page_rewarm.go repository page cache re-warm":  "a background re-warm pass: nothing is handed back",
+	"cmd/aveloxis/main.go repository page cache re-warm":              "the re-warm loop outside its passes (the claim of the saved list, the save at a stop): nothing is handed back; it logs before the wait of runAPI on the loop ends",
+	"internal/collector/breadth.go breadth-feeder":                    "feeds a channel; it closes the channel in a defer, so the pool ends",
+	"internal/collector/breadth.go breadth-fetcher":                   "PRE-EXISTING, on the worklist: the contributor being fetched gets no outcome, so it is neither stamped nor counted and is claimed again; the pool runs one fetcher short for the rest of the tick",
+	"internal/collector/breadth.go breadth-fetchers-wait":             "waits and closes a channel",
+	"internal/collector/distribution/worker.go distribution-runner":   "the runner's loop around processJob, which recovers a panic of its own scan (a failed scan recorded, or the claim rolled back) and returns, so the loop takes the next job; this recover is left with a panic in that recover itself, and it logs before the worker counts the runner as ended",
+	"internal/collector/scan_withdrawn.go osv-detail-fetch":           "the worker loop around a call that has its own RecoverWith, which records the id",
+	"internal/collector/scancode_worker.go scancode-bookkeeping-wait": "waits on bookkeeping goroutines",
+	"internal/db/migrate.go migrate-blocker-watch":                    "an observer that logs lock blockers",
+	"internal/db/queue_drain.go drain-heartbeat":                      "a heartbeat",
+	"internal/scheduler/activity_history.go activity-history-worker":  "the outcome is committed in a defer that defaults to failed, so a panic is counted and stamped",
+	"internal/scheduler/long_jobs_watchdog.go long-jobs-watchdog":     "an observer of one job: it writes stall events and goroutine dumps to its own files and hands nothing back; it logs before it closes the channel the job's stop function waits on",
+	"internal/scheduler/scheduler.go background-pools-wait":           "waits on the background pools at shutdown",
+	"internal/scheduler/scheduler.go ?":                               "goTracked, the launcher of the tracked background pools (the label is the caller's): it logs before the goroutine leaves the set the shutdown arm waits on. What a panic leaves behind was read for three of its launches only; the others are NOT reviewed for it (the leftover staging drain: a panic in one repository ends the loop and the rest of the drain set stays parked until stale-lock recovery)",
+	"internal/scheduler/scheduler.go job-heartbeat":                   "a heartbeat",
 }
 
 // safegoRecoverSites returns "file label" for each safego.Recover call of a

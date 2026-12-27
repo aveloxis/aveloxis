@@ -34,6 +34,14 @@ var knownBuildToolDifferences = []knownDifference{
 		rule: "the <jdk>[1.8,) sibling holds on every JDK that runs Maven (decided since review 15a, F8) and switches the default profile off: the pom's declaration takes the managed 1.2.3. " +
 			"The declaration of the profile that is off stays a row of its own, valued as if its profile were on (the inventory's rule, Q9)"},
 
+	// Maven: no <os><family> is decided (0.30.4). A family outside Maven's
+	// eleven names is matched as a part of the machine's os.name, so it is
+	// the building machine's as the eleven are; this case's family is in
+	// no system's name, and Maven has the profile off wherever it runs.
+	{tool: "maven", caseName: "an os activation that no machine meets", manifest: "app/pom.xml", dep: "g:m",
+		toolSays: "1.2.3", readerSays: "withheld:profile_not_determined", class: classWithheld,
+		rule: "an <os><family> is the building machine's whatever it names: what its profile would set is withheld"},
+
 	// Maven: what a default profile holds besides properties and managed
 	// entries.
 	{tool: "maven", caseName: "a default profile declares a version for a dependency the pom leaves to management", manifest: "pom.xml", dep: "g:m",

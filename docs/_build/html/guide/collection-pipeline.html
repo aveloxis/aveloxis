@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.30.3 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.4 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=9012d71d"></script>
+      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -357,7 +357,9 @@
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="api.html">REST API</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-30-4">Changes for API clients in 0.30.4</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-337">Changes for API clients in 0.29.337</a></li>
+<li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-335">Changes for API clients in 0.29.335</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-306">Changes for API clients in 0.29.306</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-266">Changes for API clients in 0.29.266</a></li>
 <li class="toctree-l2"><a class="reference internal" href="api.html#changes-for-api-clients-in-0-29-265">Changes for API clients in 0.29.265</a></li>
@@ -524,7 +526,11 @@
 <li class="toctree-l3"><a class="reference internal" href="#libyear-calculation">Libyear calculation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#code-complexity-scc">Code complexity (scc)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#scancode-toolkit-license-and-copyright-detection">ScanCode Toolkit (license and copyright detection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#openssf-scorecard-remote-first-local-fallback">OpenSSF Scorecard (remote-first, local fallback)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#when-scorecard-keeps-running-into-its-time-limit">When scorecard keeps running into its time limit</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#rate-limit-waits-inside-scorecard">Rate-limit waits inside scorecard</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#periodic-tasks">Periodic tasks</a></li>
@@ -548,6 +554,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="monitoring.html#log-output">Log output</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#info-level-default">INFO level (default)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#per-phase-times-on-the-job-complete-line-0-30-4">Per-phase times on the job-complete line (0.30.4)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="monitoring.html#contributors-whose-history-keeps-failing-0-30-4">Contributors whose history keeps failing (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#debug-level">DEBUG level</a></li>
 <li class="toctree-l3"><a class="reference internal" href="monitoring.html#where-logs-go">Where logs go</a></li>
 </ul>
@@ -782,6 +790,12 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-daily-commit-counts-need-rebuilding">A repository’s daily commit counts need rebuilding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-one-shot-migration-backfill-needs-to-re-run">A one-shot migration backfill needs to re-run</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-repository-s-dependency-analysis-is-stopped-at-a-limit-manifest-read-cpu-limit-manifest-read-memory-limit">A repository’s dependency analysis is stopped at a limit (<code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> with <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#max-consecutive-failures-grows-on-the-activity-history-cycle-complete-line-0-30-4"><code class="docutils literal notranslate"><span class="pre">max_consecutive_failures</span></code> grows on the <code class="docutils literal notranslate"><span class="pre">activity</span> <span class="pre">history</span> <span class="pre">cycle</span> <span class="pre">complete</span></code> line (0.30.4)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#libyear-not-on-the-configured-registries-and-built-by-the-repository-s-own-maven-build-0-30-4">Libyear: “not on the configured registries” and “built by the repository’s own Maven build” (0.30.4)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -1057,6 +1071,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#version-cleaning">Version cleaning</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#id1">Output</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-dependency-keeps-its-row-when-the-registry-cannot-answer-0-29-162">A dependency keeps its row when the registry cannot answer (0.29.162)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#a-module-of-the-repository-s-own-maven-build-0-30-4">A module of the repository’s own Maven build (0.30.4)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-inventory-is-replaced-whole-0-29-157">The inventory is replaced whole (0.29.157)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#rate-limiting">Rate limiting</a></li>
 </ul>
@@ -1113,6 +1128,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#advisory-sources-reach-us-through-osv">Advisory sources reach us <em>through</em> OSV</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#severity">Severity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#direct-vs-transitive">Direct vs transitive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-repository-s-own-packages">The repository’s own packages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-the-registry-said-about-a-finding-s-package-libyear-status">What the registry said about a finding’s package (<code class="docutils literal notranslate"><span class="pre">libyear_status</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lifecycle">Lifecycle</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#the-advisory-store-0-29-237">The advisory store (0.29.237)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#how-an-advisory-change-reaches-a-cached-page-0-29-239">How an advisory change reaches a cached page (0.29.239)</a></li>
@@ -1131,7 +1148,12 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-feeds-the-dependency-graph">What feeds the dependency graph</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#manifest-parsing-14-ecosystems">Manifest parsing — 14 ecosystems</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#lockfile-parsing-19-formats">Lockfile parsing — 19 formats</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#dependency-edges-parent-chain-attribution-v0-27-133-c2">Dependency edges + parent-chain attribution (v0.27.133, C2)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#a-lockfile-value-that-cannot-be-stored-0-30-4">A lockfile value that cannot be stored (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#what-a-package-lock-json-entry-is-recorded-as-0-30-4">What a <code class="docutils literal notranslate"><span class="pre">package-lock.json</span></code> entry is recorded as (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#yarn-lock-and-packages-lock-json-aliases-field-lines-and-target-frameworks-0-30-4"><code class="docutils literal notranslate"><span class="pre">yarn.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">packages.lock.json</span></code>: aliases, field lines and target frameworks (0.30.4)</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/vulnerability-and-sbom.html#libyear-registries-13">Libyear registries — 13</a></li>
 </ul>
 </li>
@@ -1155,7 +1177,11 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#ecosyste-ms-get-api-v1-packages-lookup-repository-url">3.2 ecosyste.ms (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/api/v1/packages/lookup?repository_url=...</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-release-asset-extension-heuristic-get-repos-o-r-releases">3.3 GitHub release-asset extension heuristic (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/releases</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#github-packages-get-users-o-packages-fallback-orgs-o-packages">3.4 GitHub Packages (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/users/{o}/packages</span></code> → fallback <code class="docutils literal notranslate"><span class="pre">/orgs/{o}/packages</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/distribution.html#the-headline-analysis-query">4. The headline analysis query</a></li>
@@ -2116,7 +2142,8 @@ restored repository is re-enqueued on its own</p></li>
 <p>The repo is cloned as a bare repo (or fetched if a clone already exists):</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">REPO_URL</span><span class="o">=</span>https://github.com/augurlabs/augur
 <span class="nv">CLONE_PATH</span><span class="o">=</span>/data/aveloxis-repos/augurlabs-augur.git
-git<span class="w"> </span>clone<span class="w"> </span>--bare<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$REPO_URL</span><span class="s2">&quot;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CLONE_PATH</span><span class="s2">&quot;</span><span class="w">   </span><span class="c1"># first time</span>
+<span class="c1"># first time</span>
+git<span class="w"> </span>clone<span class="w"> </span>--bare<span class="w"> </span><span class="s2">&quot;</span><span class="nv">$REPO_URL</span><span class="s2">&quot;</span><span class="w"> </span><span class="s2">&quot;</span><span class="nv">$CLONE_PATH</span><span class="s2">&quot;</span>
 <span class="c1"># subsequent runs — an explicit refspec, because git clone --bare</span>
 <span class="c1"># writes no fetch refspec: a bare git fetch --all downloads objects</span>
 <span class="c1"># but never advances refs/heads/*, leaving the clone permanently stale</span>
@@ -2234,7 +2261,7 @@ git<span class="w"> </span>-C<span class="w"> </span><span class="s2">&quot;</sp
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">Package.swift</span></code></p></td>
 <td><p>Swift (SPM)</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.csproj</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">*.csproj</span></code>, <code class="docutils literal notranslate"><span class="pre">*.fsproj</span></code>, <code class="docutils literal notranslate"><span class="pre">*.vbproj</span></code></p></td>
 <td><p>.NET (NuGet)</p></td>
 </tr>
 </tbody>
@@ -2355,15 +2382,55 @@ scancode<span class="w"> </span>-clpi<span class="w"> </span>--only-findings<spa
 </section>
 <section id="openssf-scorecard-remote-first-local-fallback">
 <h3>OpenSSF Scorecard (remote-first, local fallback)<a class="headerlink" href="#openssf-scorecard-remote-first-local-fallback" title="Link to this heading"></a></h3>
-<p>After dependency scanning, libyear, and SCC complete, the <a class="reference external" href="https://github.com/ossf/scorecard">OpenSSF Scorecard</a> tool runs. Since v0.27.5 GitHub repos run <strong>remote-first</strong> (<code class="docutils literal notranslate"><span class="pre">--repo</span></code>, 18 checks, round-robining the key pool’s tokens) and fall back to <code class="docutils literal notranslate"><span class="pre">--local</span></code> against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub’s rate limit, longer than the default 15-minute timeout. It runs <code class="docutils literal notranslate"><span class="pre">--local</span></code> at once instead, or, with no checkout, is skipped with a WARN (<code class="docutils literal notranslate"><span class="pre">skip_reason=no_usable_token</span></code>) and retried next cycle. Local mode’s advantages when it applies:</p>
+<p>After dependency scanning, libyear, and SCC complete, the <a class="reference external" href="https://github.com/ossf/scorecard">OpenSSF Scorecard</a> tool runs. Since v0.27.5 GitHub repos run <strong>remote-first</strong> (<code class="docutils literal notranslate"><span class="pre">--repo</span></code>, 18 checks, round-robining the key pool’s tokens) and fall back to <code class="docutils literal notranslate"><span class="pre">--local</span></code> against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub’s rate limit, longer than the default 15-minute timeout. It runs <code class="docutils literal notranslate"><span class="pre">--local</span></code> at once instead, unless a remote result is already stored (next paragraph), or, with no checkout, is skipped with a WARN (<code class="docutils literal notranslate"><span class="pre">skip_reason=no_usable_token</span></code>) and retried next cycle.</p>
+<p>A local result never replaces a stored remote result: the remote set has 18 checks and the local one 11, so a stored remote set is kept. Since 0.30.4 no local run is made over a stored remote set, because its result could not be written. This holds wherever local mode would run: after a failed remote attempt, when no GitHub token can be lent, when <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> is not public GitHub, and on a platform that only runs local mode. One WARN says so (after a failed remote attempt it is <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">remote</span> <span class="pre">attempt</span> <span class="pre">failed</span> <span class="pre">—</span> <span class="pre">local</span> <span class="pre">fallback</span> <span class="pre">not</span> <span class="pre">run</span></code>; the others name their own cause and say <code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">complete</span> <span class="pre">remote</span> <span class="pre">set</span> <span class="pre">is</span> <span class="pre">stored</span></code>), the phase line carries <code class="docutils literal notranslate"><span class="pre">skip_reason=remote_set_kept</span></code> with <code class="docutils literal notranslate"><span class="pre">ok=false</span></code> and <code class="docutils literal notranslate"><span class="pre">mode=none</span></code>, and the repository is tried again on its next cycle. With a local set or no set stored, local mode runs as before. If the stored result cannot be read, the local run is made and the write is decided when it is stored.</p>
+<p>Local mode’s advantages when it applies:</p>
 <ul class="simple">
-<li><p><strong>No redundant clone</strong>: Scorecard reuses the existing checkout instead of cloning the repo again.</p></li>
+<li><p><strong>No second fetch</strong>: scorecard reads the existing checkout. In remote mode it fetches the repository’s files itself (as an archive, the default of its <code class="docutils literal notranslate"><span class="pre">--file-mode</span></code> flag).</p></li>
 <li><p><strong>No GitHub API calls</strong>: the local check set (11 checks: Binary-Artifacts, Pinned-Dependencies, Dangerous-Workflow, Token-Permissions and the other file-based checks) evaluates the checkout without a token. Two local checks still use the network: Fuzzing reads OSS-Fuzz’s public build status file and Vulnerabilities queries api.osv.dev, so a host with no outbound access fails those two. The GitHub-API checks (Code-Review, Maintained, Branch-Protection, CI-Tests, CII-Best-Practices, Contributors, Signed-Releases) exist only in remote mode.</p></li>
 </ul>
 <p>Before running scorecard, the checkout’s git remote origin is updated from the bare repo path to the actual GitHub/GitLab URL, so scorecard can resolve the remote for API-dependent checks.</p>
 <p>Results are stored in <code class="docutils literal notranslate"><span class="pre">repo_deps_scorecard</span></code> with one row per check, including the check name, score (0-10), reason, and full details as JSONB. Previous results are rotated to <code class="docutils literal notranslate"><span class="pre">repo_deps_scorecard_history</span></code>.</p>
 <p>The temporary checkout is deleted after scorecard completes. If scorecard is not installed, this phase is silently skipped. Install it with <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">install-tools</span></code>.</p>
 <p><strong>Token management</strong>: scorecard borrows its tokens from the key pool (<code class="docutils literal notranslate"><span class="pre">KeyPool.LendTokens</span></code>): only usable keys are lent, each key’s loan count is tracked, and the loan is returned when the subprocess exits. Concurrent scorecard subprocesses are capped by <code class="docutils literal notranslate"><span class="pre">collection.scorecard_max_concurrent</span></code> (v0.29.6).</p>
+<section id="when-scorecard-keeps-running-into-its-time-limit">
+<h4>When scorecard keeps running into its time limit<a class="headerlink" href="#when-scorecard-keeps-running-into-its-time-limit" title="Link to this heading"></a></h4>
+<p>For some repositories scorecard runs until <code class="docutils literal notranslate"><span class="pre">collection.scorecard_timeout_minutes</span></code> ends the attempt, in remote mode and then again in local mode, at every collection cycle. Since 0.30.4 such a run is counted, and the attempts that follow are spaced out.</p>
+<p>What you see:</p>
+<ul class="simple">
+<li><p><strong>When a run is counted:</strong> one WARN, <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">ran</span> <span class="pre">into</span> <span class="pre">its</span> <span class="pre">time</span> <span class="pre">limit</span> <span class="pre">and</span> <span class="pre">stored</span> <span class="pre">nothing</span> <span class="pre">—</span> <span class="pre">counted;</span> <span class="pre">the</span> <span class="pre">collection</span> <span class="pre">job</span> <span class="pre">waits</span> <span class="pre">before</span> <span class="pre">it</span> <span class="pre">runs</span> <span class="pre">scorecard</span> <span class="pre">for</span> <span class="pre">this</span> <span class="pre">repository</span> <span class="pre">again</span></code>, with <code class="docutils literal notranslate"><span class="pre">failed_attempts</span></code> (how many such runs in a row), <code class="docutils literal notranslate"><span class="pre">timed_out_modes</span></code> (<code class="docutils literal notranslate"><span class="pre">remote</span></code>, <code class="docutils literal notranslate"><span class="pre">local</span></code> or <code class="docutils literal notranslate"><span class="pre">remote,local</span></code>) and <code class="docutils literal notranslate"><span class="pre">next_attempt_at</span></code>.</p></li>
+<li><p><strong>While the repository waits:</strong> no WARN. The collection job skips its scorecard phase for the repository and runs everything else. The INFO line <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">phase</span> <span class="pre">complete</span></code> carries <code class="docutils literal notranslate"><span class="pre">skip_reason=backoff</span></code> with <code class="docutils literal notranslate"><span class="pre">ok=false</span></code> and <code class="docutils literal notranslate"><span class="pre">mode=none</span></code>, and the same <code class="docutils literal notranslate"><span class="pre">failed_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">next_attempt_at</span></code>.</p></li>
+<li><p><strong>After the wait:</strong> the first collection cycle that reaches the phase at or after <code class="docutils literal notranslate"><span class="pre">next_attempt_at</span></code> runs scorecard again. A repository is never given up on.</p></li>
+</ul>
+<p>The rules:</p>
+<ul class="simple">
+<li><p>The wait is the square of <code class="docutils literal notranslate"><span class="pre">failed_attempts</span></code> times <code class="docutils literal notranslate"><span class="pre">collection.days_until_recollect</span></code>, counted from the end of the last counted run, and never more than 30 days (the interval at which the installed tools are checked for updates). With the default of one day the waits are 1, 4, 9, 16 and 25 days and then 30; with seven days they are 7 and 28 days and then 30.</p></li>
+<li><p>A stored result puts the count back to 0.</p></li>
+<li><p>What is counted is an attempt that ended at the time limit, in a run that stored nothing. A failure that ends sooner is not counted and changes nothing. An attempt in which scorecard itself announced a rate-limit wait (below) is not counted: a key was refused, which says nothing about the repository. A stop of the collector is never counted.</p></li>
+<li><p>A GitHub repository whose remote attempt ends at the limit and whose local run then stores a result is not counted: it gets a result at every cycle. Its remote attempt still takes its full time at every cycle.</p></li>
+<li><p>The rule is the same for GitHub, GitLab and generic git repositories.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">run-scorecard</span></code> does not look at the wait: it runs every repository it lists. Its runs are counted and its stored results clear the count like any other; its WARN carries <code class="docutils literal notranslate"><span class="pre">next_attempt_at</span></code> too, the time from which the collection job runs scorecard for the repository again.</p></li>
+<li><p>If the count cannot be read, a WARN says <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">failure</span> <span class="pre">count</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">read</span></code>, and scorecard runs.</p></li>
+</ul>
+<p>One cause of such runs was traced to a check inside scorecard that waits on a package repository the repository’s <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> declares; see <a class="reference internal" href="troubleshooting.html#scorecard-phase-complete-with-skip-reason-backoff-0-30-4"><span class="std std-ref">troubleshooting</span></a>.</p>
+<p>To list the repositories that are counted, and when each last ran into the limit:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="n">repo_id</span><span class="p">,</span><span class="w"> </span><span class="n">repo_git</span><span class="p">,</span><span class="w"> </span><span class="n">scorecard_failed_attempts</span><span class="p">,</span><span class="w"> </span><span class="n">scorecard_last_failed_at</span>
+<span class="k">FROM</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">repos</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">scorecard_failed_attempts</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="mf">0</span>
+<span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">scorecard_failed_attempts</span><span class="w"> </span><span class="k">DESC</span><span class="p">;</span>
+</pre></div>
+</div>
+<p>To have a repository tried again at its next collection cycle, clear its count (replace 12345 with its <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>):</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">UPDATE</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">repos</span>
+<span class="k">SET</span><span class="w"> </span><span class="n">scorecard_failed_attempts</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">0</span><span class="p">,</span><span class="w"> </span><span class="n">scorecard_last_failed_at</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">NULL</span>
+<span class="k">WHERE</span><span class="w"> </span><span class="n">repo_id</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="mf">12345</span><span class="p">;</span>
+</pre></div>
+</div>
+</section>
+<section id="rate-limit-waits-inside-scorecard">
+<h4>Rate-limit waits inside scorecard<a class="headerlink" href="#rate-limit-waits-inside-scorecard" title="Link to this heading"></a></h4>
+<p>Each <code class="docutils literal notranslate"><span class="pre">scorecard</span> <span class="pre">attempt</span></code> line carries <code class="docutils literal notranslate"><span class="pre">rate_limit_waits</span></code> (0.30.4): how many times scorecard itself wrote that it was waiting on a GitHub rate limit during that attempt. It writes <code class="docutils literal notranslate"><span class="pre">Rate</span> <span class="pre">limit</span> <span class="pre">exceeded.</span> <span class="pre">Waiting</span> <span class="pre">...</span> <span class="pre">to</span> <span class="pre">retry...</span></code> when a lent key has no requests left until its reset, and <code class="docutils literal notranslate"><span class="pre">Retry-After</span> <span class="pre">header</span> <span class="pre">set.</span> <span class="pre">Waiting</span> <span class="pre">...</span> <span class="pre">to</span> <span class="pre">retry...</span></code> when GitHub asks it to pause. The field is on successful and failed attempts alike. A remote attempt with <code class="docutils literal notranslate"><span class="pre">timed_out=true</span></code> and <code class="docutils literal notranslate"><span class="pre">rate_limit_waits</span></code> above 0 slept out a limit on a lent key. Aveloxis counts the lines, and leaves an attempt that announced a wait out of the time-limit count described above. It does nothing else with them: it does not end the attempt early, retry it or skip it.</p>
+</section>
 </section>
 </section>
 <hr class="docutils" />

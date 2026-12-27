@@ -489,3 +489,28 @@ func TestStaleRangeNotesAreCorrected(t *testing.T) {
 		}
 	}
 }
+
+// TestOnlyItsOwnReleaseHasAPlainMigrate (0.30.4 review round 1, D1): a
+// release whose ladder withPlainMigrate built is in carriedPlainMigrates, and
+// the release AFTER it builds on its skip-views base, so a fleet already on
+// it is not told to rebuild the 8Knot views again (the range collapse carries
+// the plain migrate where a range needs it). 0.30.4 was first built on
+// 0.30.3's plain-migrate ladder by the bump helper, and `deploy-checklist
+// --since 0.30.3` told production to run a plain migrate for nothing; no
+// test saw it. So: a ladder holds a plain migrate only when its release is
+// registered, or is one of the two releases from before the registry, whose
+// ladders spell their plain migrate themselves.
+func TestOnlyItsOwnReleaseHasAPlainMigrate(t *testing.T) {
+	legacy := map[string]bool{"0.29.57": true, "0.29.60": true}
+	plain := 0
+	for v, steps := range deployChecklists {
+		if countCmd(steps, plainMigrateCmd) == 0 {
+			continue
+		}
+		plain++
+		if _, carried := carriedPlainMigrates[v]; !carried && !legacy[v] {
+			t.Errorf("%s: its ladder has a plain `%s` but the release is not in carriedPlainMigrates: it inherited an earlier release's plain migrate (build it on that release's skip-views base)", v, plainMigrateCmd)
+		}
+	}
+	srctest.MinCount(t, "ladders with a plain migrate", plain, len(carriedPlainMigrates)+len(legacy))
+}

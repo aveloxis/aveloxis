@@ -596,7 +596,9 @@ func (c *HTTPClient) Get(ctx context.Context, path string) (*http.Response, erro
 		// never selects this key on stale state. Released here — before any retry sleep or key
 		// rotation below — so the slot is never held across a wait
 		// (lease_every_exit_test.go drives every exit).
-		c.keys.UpdateFromResponse(key, resp)
+		// tracked is the budget the pool held for this key before the
+		// answer, for the refusal log line only (primaryRefusal).
+		tracked := c.keys.UpdateFromResponse(key, resp)
 		// A headerless 403 whose BODY says rate limit is GitHub's secondary
 		// limit with no Retry-After to size a rest by (worklist 67; the
 		// v0.29.9 decision rule was met on a production fleet: 18.1% of retry
@@ -666,7 +668,7 @@ func (c *HTTPClient) Get(ctx context.Context, path string) (*http.Response, erro
 			}
 		}
 
-		verdict, out, err := c.handleResponse(ctx, resp, &url, path, attempt, &redirectHops, key, res, doElapsed)
+		verdict, out, err := c.handleResponse(ctx, resp, &url, path, attempt, &redirectHops, key, res, doElapsed, tracked)
 		switch verdict {
 		case respDone:
 			return out, err
@@ -730,7 +732,10 @@ func stoppedBeforeRetry(ctx context.Context) error {
 // summary/18 Phase 4); behavior identical — the case arms below are
 // the accumulated production knowledge of five versions of retry
 // hardening and every line is load-bearing.
-func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, urlp *string, path string, attempt int, hopsp *int, key *APIKey, res Resource, elapsed time.Duration) (respAction, *http.Response, error) {
+//
+// tracked is what the pool held for the key before this response was
+// applied to it (UpdateFromResponse). Only the refusal log line reads it.
+func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, urlp *string, path string, attempt int, hopsp *int, key *APIKey, res Resource, elapsed time.Duration, tracked TrackedBudget) (respAction, *http.Response, error) {
 	url := *urlp
 	_ = url
 	switch {
@@ -954,7 +959,7 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 		// response as ErrForbidden (Copilot review on PR #209).
 		if isPrimaryRefusal(resp) {
 			resp.Body.Close()
-			return c.primaryRefusal(ctx, resp, url, key, attempt, res)
+			return c.primaryRefusal(ctx, resp, url, key, attempt, res, tracked)
 		}
 		// Headers said nothing definitive. Read the body and check whether
 		// the message text reveals a rate limit anyway.
@@ -1023,7 +1028,7 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 		resp.Body.Close()
 		if isPrimaryRefusal(resp) {
 			// GitHub also spells primary exhaustion as a 429.
-			return c.primaryRefusal(ctx, resp, url, key, attempt, res)
+			return c.primaryRefusal(ctx, resp, url, key, attempt, res, tracked)
 		}
 		if err := stoppedBeforeRetry(ctx); err != nil {
 			return respDone, nil, err
@@ -1097,30 +1102,35 @@ func (c *HTTPClient) handleResponse(ctx context.Context, resp *http.Response, ur
 // cannot return this key. Otherwise nothing benched the key for res — an
 // untracked resource label, or a label that does not match the request —
 // and a rotation would hand the same key straight back, so the request
-// waits for the refusal's reset (a jittered backoff when the reset is
-// unknown), as GitHub instructs, then retries. "rate limit exhausted" is
-// the ops-grepped text.
-func (c *HTTPClient) primaryRefusal(ctx context.Context, resp *http.Response, url string, key *APIKey, attempt int, res Resource) (respAction, *http.Response, error) {
+// waits for the refusal to end, as GitHub instructs, then retries: until the
+// reset second has passed (refusalEnd), or a jittered backoff when the reset
+// is unknown. "rate limit exhausted" is the ops-grepped text.
+//
+// Both lines end with what the pool tracked for the key and the refused
+// budget before this refusal (trackedBudgetAttrs): a refusal on a key still
+// tracked as nearly full, on another window, is the case the pool cannot see
+// coming, and the line is where it shows.
+func (c *HTTPClient) primaryRefusal(ctx context.Context, resp *http.Response, url string, key *APIKey, attempt int, res Resource, tracked TrackedBudget) (respAction, *http.Response, error) {
 	resource := resp.Header.Get("X-RateLimit-Resource")
 	if resource == "" {
 		resource = "core"
 	}
 	reset := firstHeader(resp, "X-RateLimit-Reset", "RateLimit-Reset")
 	if resource == res.String() && res != ResourceGraphQL {
-		c.logger.Info("rate limit exhausted",
+		c.logger.Info("rate limit exhausted", append([]any{
 			"url", RedactURLUserinfo(url), "status", resp.StatusCode, "resource", resource, "reset", reset,
-			"token_hash", TokenHash(key.Token), "key", key.Ref(), "attempt", attempt+1,
-			"rotating_to_another_key", true)
+			"token_hash", TokenHash(key.Token), "key", key.Ref(), "attempt", attempt + 1,
+			"rotating_to_another_key", true}, trackedBudgetAttrs(tracked, resp)...)...)
 		return respRotate, nil, nil
 	}
 	wait := jitteredBackoff(attempt)
-	if t, ok := futureReset(reset, time.Now()); ok {
-		wait = time.Until(t)
+	if end, ok := refusalEnd(reset, time.Now()); ok {
+		wait = time.Until(end)
 	}
-	c.logger.Info("rate limit exhausted",
+	c.logger.Info("rate limit exhausted", append([]any{
 		"url", RedactURLUserinfo(url), "status", resp.StatusCode, "resource", resource, "reset", reset,
-		"token_hash", TokenHash(key.Token), "key", key.Ref(), "attempt", attempt+1,
-		"rotating_to_another_key", false, "wait", wait)
+		"token_hash", TokenHash(key.Token), "key", key.Ref(), "attempt", attempt + 1,
+		"rotating_to_another_key", false, "wait", wait}, trackedBudgetAttrs(tracked, resp)...)...)
 	select {
 	case <-ctx.Done():
 		return respDone, nil, ctx.Err()
@@ -1319,7 +1329,7 @@ func paginate[T any](ctx context.Context, c *HTTPClient, path string, nextPage n
 				// others read the repository; truncating would fail a long
 				// listing on every cycle while that key is in the pool. It
 				// stays the skip it was, with a WARN whose error names the
-				// key (the 0.31.0 worklist has the rest).
+				// key (the worklist has the rest).
 				if pastFirstPage && ClassifyError(err) == ClassSkip {
 					if errors.Is(err, ErrForbidden) {
 						c.logger.Warn("a later page of a listing answered 403: the listing ends here with the pages read, as before; if this repeats on readable repositories, the key named in the error is one the forge refuses",

@@ -180,7 +180,8 @@ The repo is cloned as a bare repo (or fetched if a clone already exists):
 ```bash
 REPO_URL=https://github.com/augurlabs/augur
 CLONE_PATH=/data/aveloxis-repos/augurlabs-augur.git
-git clone --bare "$REPO_URL" "$CLONE_PATH"   # first time
+# first time
+git clone --bare "$REPO_URL" "$CLONE_PATH"
 # subsequent runs — an explicit refspec, because git clone --bare
 # writes no fetch refspec: a bare git fetch --all downloads objects
 # but never advances refs/heads/*, leaving the clone permanently stale
@@ -271,7 +272,7 @@ Walks the checkout for manifest files across 14 ecosystems (the table below show
 | `build.gradle` | Java (Gradle) |
 | `composer.json` | PHP (Composer) |
 | `Package.swift` | Swift (SPM) |
-| `*.csproj` | .NET (NuGet) |
+| `*.csproj`, `*.fsproj`, `*.vbproj` | .NET (NuGet) |
 
 Results are stored in `repo_dependencies`.
 
@@ -349,9 +350,13 @@ If ScanCode is not installed, this phase is silently skipped. Install it with `a
 
 ### OpenSSF Scorecard (remote-first, local fallback)
 
-After dependency scanning, libyear, and SCC complete, the [OpenSSF Scorecard](https://github.com/ossf/scorecard) tool runs. Since v0.27.5 GitHub repos run **remote-first** (`--repo`, 18 checks, round-robining the key pool's tokens) and fall back to `--local` against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub's rate limit, longer than the default 15-minute timeout. It runs `--local` at once instead, or, with no checkout, is skipped with a WARN (`skip_reason=no_usable_token`) and retried next cycle. Local mode's advantages when it applies:
+After dependency scanning, libyear, and SCC complete, the [OpenSSF Scorecard](https://github.com/ossf/scorecard) tool runs. Since v0.27.5 GitHub repos run **remote-first** (`--repo`, 18 checks, round-robining the key pool's tokens) and fall back to `--local` against the temporary checkout on error or timeout; GitLab and generic-git repos run local-only (11 checks). If no GitHub token can be lent — no GitHub keys configured, or every key quarantined, cooling down on a secondary rate limit, or refused by GitHub until its reset (v0.29.55) — a GitHub repo skips remote mode entirely (v0.29.10): scorecard without a token waits up to an hour for GitHub's rate limit, longer than the default 15-minute timeout. It runs `--local` at once instead, unless a remote result is already stored (next paragraph), or, with no checkout, is skipped with a WARN (`skip_reason=no_usable_token`) and retried next cycle.
 
-- **No redundant clone**: Scorecard reuses the existing checkout instead of cloning the repo again.
+A local result never replaces a stored remote result: the remote set has 18 checks and the local one 11, so a stored remote set is kept. Since 0.30.4 no local run is made over a stored remote set, because its result could not be written. This holds wherever local mode would run: after a failed remote attempt, when no GitHub token can be lent, when `github.base_url` is not public GitHub, and on a platform that only runs local mode. One WARN says so (after a failed remote attempt it is `scorecard remote attempt failed — local fallback not run`; the others name their own cause and say `a complete remote set is stored`), the phase line carries `skip_reason=remote_set_kept` with `ok=false` and `mode=none`, and the repository is tried again on its next cycle. With a local set or no set stored, local mode runs as before. If the stored result cannot be read, the local run is made and the write is decided when it is stored.
+
+Local mode's advantages when it applies:
+
+- **No second fetch**: scorecard reads the existing checkout. In remote mode it fetches the repository's files itself (as an archive, the default of its `--file-mode` flag).
 - **No GitHub API calls**: the local check set (11 checks: Binary-Artifacts, Pinned-Dependencies, Dangerous-Workflow, Token-Permissions and the other file-based checks) evaluates the checkout without a token. Two local checks still use the network: Fuzzing reads OSS-Fuzz's public build status file and Vulnerabilities queries api.osv.dev, so a host with no outbound access fails those two. The GitHub-API checks (Code-Review, Maintained, Branch-Protection, CI-Tests, CII-Best-Practices, Contributors, Signed-Releases) exist only in remote mode.
 
 Before running scorecard, the checkout's git remote origin is updated from the bare repo path to the actual GitHub/GitLab URL, so scorecard can resolve the remote for API-dependent checks.
@@ -361,6 +366,49 @@ Results are stored in `repo_deps_scorecard` with one row per check, including th
 The temporary checkout is deleted after scorecard completes. If scorecard is not installed, this phase is silently skipped. Install it with `aveloxis install-tools`.
 
 **Token management**: scorecard borrows its tokens from the key pool (`KeyPool.LendTokens`): only usable keys are lent, each key's loan count is tracked, and the loan is returned when the subprocess exits. Concurrent scorecard subprocesses are capped by `collection.scorecard_max_concurrent` (v0.29.6).
+
+#### When scorecard keeps running into its time limit
+
+For some repositories scorecard runs until `collection.scorecard_timeout_minutes` ends the attempt, in remote mode and then again in local mode, at every collection cycle. Since 0.30.4 such a run is counted, and the attempts that follow are spaced out.
+
+What you see:
+
+- **When a run is counted:** one WARN, `scorecard ran into its time limit and stored nothing — counted; the collection job waits before it runs scorecard for this repository again`, with `failed_attempts` (how many such runs in a row), `timed_out_modes` (`remote`, `local` or `remote,local`) and `next_attempt_at`.
+- **While the repository waits:** no WARN. The collection job skips its scorecard phase for the repository and runs everything else. The INFO line `scorecard phase complete` carries `skip_reason=backoff` with `ok=false` and `mode=none`, and the same `failed_attempts` and `next_attempt_at`.
+- **After the wait:** the first collection cycle that reaches the phase at or after `next_attempt_at` runs scorecard again. A repository is never given up on.
+
+The rules:
+
+- The wait is the square of `failed_attempts` times `collection.days_until_recollect`, counted from the end of the last counted run, and never more than 30 days (the interval at which the installed tools are checked for updates). With the default of one day the waits are 1, 4, 9, 16 and 25 days and then 30; with seven days they are 7 and 28 days and then 30.
+- A stored result puts the count back to 0.
+- What is counted is an attempt that ended at the time limit, in a run that stored nothing. A failure that ends sooner is not counted and changes nothing. An attempt in which scorecard itself announced a rate-limit wait (below) is not counted: a key was refused, which says nothing about the repository. A stop of the collector is never counted.
+- A GitHub repository whose remote attempt ends at the limit and whose local run then stores a result is not counted: it gets a result at every cycle. Its remote attempt still takes its full time at every cycle.
+- The rule is the same for GitHub, GitLab and generic git repositories.
+- `aveloxis run-scorecard` does not look at the wait: it runs every repository it lists. Its runs are counted and its stored results clear the count like any other; its WARN carries `next_attempt_at` too, the time from which the collection job runs scorecard for the repository again.
+- If the count cannot be read, a WARN says `the failure count could not be read`, and scorecard runs.
+
+One cause of such runs was traced to a check inside scorecard that waits on a package repository the repository's `pom.xml` declares; see [troubleshooting](troubleshooting.md#scorecard-phase-complete-with-skip_reasonbackoff-0304).
+
+To list the repositories that are counted, and when each last ran into the limit:
+
+```sql
+SELECT repo_id, repo_git, scorecard_failed_attempts, scorecard_last_failed_at
+FROM aveloxis_data.repos
+WHERE scorecard_failed_attempts > 0
+ORDER BY scorecard_failed_attempts DESC;
+```
+
+To have a repository tried again at its next collection cycle, clear its count (replace 12345 with its `repo_id`):
+
+```sql
+UPDATE aveloxis_data.repos
+SET scorecard_failed_attempts = 0, scorecard_last_failed_at = NULL
+WHERE repo_id = 12345;
+```
+
+#### Rate-limit waits inside scorecard
+
+Each `scorecard attempt` line carries `rate_limit_waits` (0.30.4): how many times scorecard itself wrote that it was waiting on a GitHub rate limit during that attempt. It writes `Rate limit exceeded. Waiting ... to retry...` when a lent key has no requests left until its reset, and `Retry-After header set. Waiting ... to retry...` when GitHub asks it to pause. The field is on successful and failed attempts alike. A remote attempt with `timed_out=true` and `rate_limit_waits` above 0 slept out a limit on a lent key. Aveloxis counts the lines, and leaves an attempt that announced a wait out of the time-limit count described above. It does nothing else with them: it does not end the attempt early, retry it or skip it.
 
 ---
 

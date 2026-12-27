@@ -45,6 +45,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -103,6 +104,16 @@ const (
 	stalePidLockMaxAge            = 5 * time.Minute
 	scancodeHealthRecheckInterval = 15 * time.Minute
 )
+
+// scancodeClaimRetryRest is how long the dispatcher rests after a claim
+// that failed, and after a pass that panicked, before it claims again, so
+// that a database that is down is not asked in a tight loop.
+const scancodeClaimRetryRest = 5 * time.Second
+
+// scancodeOrphanPollInterval is how often the watch of a scan found running
+// at start asks whether its process has ended. Such a scan runs for minutes
+// to hours, so a tighter poll would only burn CPU.
+const scancodeOrphanPollInterval = 30 * time.Second
 
 // ScancodeWorkerOptions configures a ScancodeWorker. v0.27.6 replaces
 // NewScancodeWorker's 10-positional-parameter signature — the second
@@ -175,7 +186,14 @@ type ScancodeWorkerOptions struct {
 //     shutdownGrace + ScancodeShutdownBookkeepingGrace and signalled
 //     through bookkeepingDone; it does NOT wait for the runners
 //     themselves, whose clone-dir removal needs no pool. Then the
-//     shutdown sweep clears all clone dirs and Run() returns.
+//     shutdown sweep clears the clone dirs, all but those of scans this
+//     process did not start (leftLocked), and Run() returns.
+//
+// A panic does not end the pool. A panic in one scan is that scan's
+// failure (runOne), and a panic in one pass of the dispatcher is a claim
+// that failed (dispatcher). Only a panic that those two cannot recover
+// ends the dispatcher; Run then says so at ERROR and returns without the
+// shutdown sweep while its context is live.
 type ScancodeWorker struct {
 	store         ScancodeStore
 	logger        *slog.Logger
@@ -240,6 +258,35 @@ type ScancodeWorker struct {
 	// healthRecheck is scancodeHealthRecheckInterval, overridable in
 	// tests so the pause loop doesn't need 15 real minutes.
 	healthRecheck time.Duration
+	// claimRetryRest is scancodeClaimRetryRest, held as a field so that a
+	// test can shorten it.
+	claimRetryRest time.Duration
+	// orphanPoll is scancodeOrphanPollInterval, held as a field so that a
+	// test can shorten it. Read it through orphanPollInterval.
+	orphanPoll time.Duration
+	// leftLocked is the repositories whose lock the start's recovery left in
+	// place for the next start, for a scan this process did not start and
+	// does not kill at a stop: a scan of an earlier process that is still
+	// running (monitorOrphan watches it), or a finished one whose result
+	// was ingested and could not be stamped. The next start finds the first
+	// still running or finds its result, and ingests the second again and
+	// stamps it; both need the clone directory, so the sweep at a stop
+	// keeps the directories of these repositories (sweepCloneDirAtShutdown).
+	// The keys are repository ids (int64). recoverOrphans and the watches
+	// write it and the sweep reads it, each on its own goroutine. It is a
+	// sync.Map and not a map under a mutex of the worker's: Run writes it at
+	// start and reads it at a stop, and nothing Run calls may wait on a lock
+	// that another goroutine can hold.
+	leftLocked sync.Map
+	// locksExamined: the start's recovery read the lock rows. Until it has,
+	// the worker does not know which clone directories on disk a scan of an
+	// earlier process still needs, and the sweep at a stop leaves them all.
+	// recoverOrphans sets it and the sweep reads it, both on Run's goroutine.
+	locksExamined bool
+	// dispatcherPanicked: a panic ended the dispatcher, so the worker's end
+	// is not a stop. Run sets it after the dispatcher has ended and before
+	// awaitBookkeeping, which reads it; both are Run's own goroutine.
+	dispatcherPanicked bool
 	// typecodeEnv (v0.27.6) holds the discovered typecode-libmagic
 	// wheel pair. When set, EVERY scancode subprocess (the preflight
 	// probe and every real scan) carries TYPECODE_LIBMAGIC_PATH +
@@ -330,9 +377,46 @@ func NewScancodeWorker(store ScancodeStore, logger *slog.Logger, opts ScancodeWo
 		ignoreGlobs:          opts.IgnoreGlobs,
 		hostname:             hostname,
 		healthRecheck:        scancodeHealthRecheckInterval,
+		claimRetryRest:       scancodeClaimRetryRest,
+		orphanPoll:           scancodeOrphanPollInterval,
 	}
 	w.healthy.Store(true)
 	return w
+}
+
+// orphanPollInterval is how often the watch of a scan found running at start
+// asks whether its process has ended: the worker's orphanPoll, or
+// scancodeOrphanPollInterval for a worker built without the constructor,
+// whose zero interval a ticker would refuse.
+func (w *ScancodeWorker) orphanPollInterval() time.Duration {
+	if w.orphanPoll > 0 {
+		return w.orphanPoll
+	}
+	return scancodeOrphanPollInterval
+}
+
+// leaveLockForNextStart records that the lock of repoID is left in place for
+// the next start (see leftLocked).
+func (w *ScancodeWorker) leaveLockForNextStart(repoID int64) {
+	w.leftLocked.Store(repoID, struct{}{})
+}
+
+// lockNoLongerLeft records that the lock of repoID is no longer left for the
+// next start: its scan ended and its row was stamped or its lock cleared.
+func (w *ScancodeWorker) lockNoLongerLeft(repoID int64) {
+	w.leftLocked.Delete(repoID)
+}
+
+// locksLeftForNextStart returns the repositories whose lock is left in place
+// for the next start, in order.
+func (w *ScancodeWorker) locksLeftForNextStart() []int64 {
+	var ids []int64
+	w.leftLocked.Range(func(repoID, _ any) bool {
+		ids = append(ids, repoID.(int64))
+		return true
+	})
+	slices.Sort(ids)
+	return ids
 }
 
 // staleLockWindow derives the claim query's silent-corpse fallback
@@ -447,15 +531,36 @@ func (w *ScancodeWorker) Run(ctx context.Context) {
 	// Dispatcher claims jobs and feeds the channel. When ctx is
 	// canceled, dispatcher exits, closes the channel, and the
 	// runners drain naturally.
+	//
+	// endedByPanic is the panic that ended the dispatcher, when one did.
+	// The dispatcher recovers a panic in each of its passes and goes on, so
+	// this is a panic it could not recover there. It is written before
+	// dispatcherDone is closed and read after.
 	dispatcherDone := make(chan struct{})
+	var endedByPanic any
 	go func() {
-		defer safego.Recover(w.logger, "scancode-dispatcher")
+		// The two closes are deferred first, so they run last: Run waits
+		// on dispatcherDone and then goes on to its last steps, and the
+		// runners end on jobs. A dispatcher that panicked has written its
+		// line by then. The channel is closed however the dispatcher
+		// ends: a runner that waited on an open channel would wait for
+		// good.
 		defer close(dispatcherDone)
+		defer close(jobs)
+		defer safego.RecoverWith(w.logger, "scancode-dispatcher", func(r any) { endedByPanic = r })
 		w.dispatcher(ctx, jobs)
-		close(jobs)
 	}()
 
 	<-dispatcherDone
+
+	if endedByPanic != nil {
+		// Not a stop: nothing claims any more, and only a restart brings
+		// the pool back. Every scan in flight goes on to its own end and
+		// writes its own outcome.
+		w.dispatcherPanicked = true
+		w.logger.Error("scancode worker ended: its dispatcher panicked outside a pass and cannot go on — no repository is claimed for a scan until the process restarts; a scan in flight runs to its end",
+			"panic", endedByPanic)
+	}
 
 	// Graceful shutdown. The scans themselves die at cancel (cmd.Cancel
 	// ctx); what the runners still need is their DB BOOKKEEPING — the
@@ -466,11 +571,24 @@ func (w *ScancodeWorker) Run(ctx context.Context) {
 	// close never lands under it (passes 38/39).
 	w.awaitBookkeeping()
 
-	// v0.27.6 shutdown sweep: remove ALL repo_* clone dirs and
-	// preflight temp dirs. A clone can't outlive the worker usefully
-	// — the subprocess that would consume it is dead — and the next
-	// startup re-clones from scratch. stderr diagnostics are kept
-	// (they age out via the startup sweep's 14-day window).
+	if ctx.Err() == nil {
+		// Only a dispatcher that a panic ended gets here on a live
+		// context. The worker is not stopping, so no scan was killed: a
+		// scan in flight is still reading its clone, and the sweep below
+		// removes the clone directory of every scan this process started.
+		// It is left out. Each scan removes its own clone when it ends,
+		// and the sweep of the next start removes whatever a hard stop
+		// leaves.
+		return
+	}
+
+	// v0.27.6 shutdown sweep: remove the repo_* clone dirs and
+	// preflight temp dirs. A clone of a scan this process started can't
+	// outlive the worker usefully — the subprocess that would consume
+	// it is dead — and the next startup re-clones from scratch. The
+	// clone of a scan this process did not start is left (see
+	// sweepCloneDirAtShutdown). stderr diagnostics are kept (they age
+	// out via the startup sweep's 14-day window).
 	w.sweepCloneDirAtShutdown()
 }
 
@@ -518,15 +636,35 @@ func (w *ScancodeWorker) Run(ctx context.Context) {
 // toolchain anyway, producing stderr artifacts up to 9.5 GB and
 // wedging every worker. Detection without gating just timestamps
 // the damage.
+//
+// A panic in one pass of the loop does not end the dispatcher: the pass
+// recovers it, and the dispatcher rests and goes on (see pass below).
 func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.ScancodeJob) {
 	// Zero value (Time{}) means "no gap required yet" — the first
 	// claim on startup happens immediately. Subsequent claims wait
 	// until time.Now() >= nextStartAllowed.
 	var nextStartAllowed time.Time
 
-	for {
+	// passLog writes the line of a panic recovered in one pass. The line
+	// carries the dispatcher's own label, as the line of a panic that ends
+	// the dispatcher does, and says in "unit" that it was one pass.
+	passLog := w.logger.With("unit", "dispatch pass")
+
+	// pass is one turn of the loop: the gates, one claim and its handoff
+	// to a runner. It reports whether the dispatcher must end, which only
+	// a stop asks for.
+	//
+	// A pass that panics is treated as a claim that failed: the panic is
+	// logged at ERROR, the dispatcher rests claimRetryRest and the next
+	// pass starts. A pass holds a claim only while it hands it to a runner,
+	// and nothing there can panic but the release of the stop arm itself.
+	pass := func() (stop bool) {
+		defer safego.RecoverWith(passLog, "scancode-dispatcher", func(any) {
+			stop = !w.restAfterFailedClaim(ctx)
+		})
+
 		if err := ctx.Err(); err != nil {
-			return
+			return true
 		}
 
 		// v0.27.6 toolchain health gate — checked BEFORE every claim
@@ -534,7 +672,7 @@ func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.Scancode
 		if !w.healthy.Load() {
 			w.awaitHealthyToolchain(ctx)
 			if ctx.Err() != nil {
-				return
+				return true
 			}
 		}
 
@@ -545,24 +683,19 @@ func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.Scancode
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
-				return
+				return true
 			}
 		}
 
 		job, err := w.store.ClaimNextScancodeRepo(ctx, w.cadence, w.staleLockWindow())
 		if err != nil {
 			if ctx.Err() != nil {
-				return
+				return true
 			}
 			w.logger.Warn("scancode worker claim failed", "error", err)
 			// Brief backoff before retrying the failing claim
 			// so a transient DB issue doesn't pin a CPU core.
-			select {
-			case <-time.After(5 * time.Second):
-			case <-ctx.Done():
-				return
-			}
-			continue
+			return !w.restAfterFailedClaim(ctx)
 		}
 		if job == nil {
 			// Queue empty — no eligible repo. Sleep for one
@@ -572,9 +705,9 @@ func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.Scancode
 			select {
 			case <-time.After(w.startInterval):
 			case <-ctx.Done():
-				return
+				return true
 			}
-			continue
+			return false
 		}
 
 		// Send to a runner. UNBUFFERED channel — this BLOCKS
@@ -597,16 +730,34 @@ func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.Scancode
 			// could accept. Best-effort release of the lock so
 			// the next aveloxis startup's recoverOrphans pass
 			// doesn't have to deal with a phantom claim.
+			// The release has a bounded context of its own, which no stop
+			// ends, so a release that fails is a failure. Its cancel is
+			// deferred: the pass returns right after.
 			relCtx, relCancel := context.WithTimeout(context.Background(), scancodeBestEffortDBTimeout)
+			defer relCancel()
 			if err := w.store.ClearScancodeLock(relCtx, job.RepoID); err != nil {
 				// Best-effort on stop; said, not silent (old problem O2).
 				w.logger.Warn("scancode: releasing an unstarted claim on stop failed — the next start's orphan recovery clears it",
 					"repo_id", job.RepoID, "error", err)
 			}
-			relCancel()
 			w.bookkeeping.Done() // the claim was never handed off (pass 39)
-			return
+			return true
 		}
+		return false
+	}
+	for !pass() {
+	}
+}
+
+// restAfterFailedClaim waits claimRetryRest, the dispatcher's rest after a
+// claim that failed and after a pass that panicked. It reports false when
+// the worker is stopping.
+func (w *ScancodeWorker) restAfterFailedClaim(ctx context.Context) bool {
+	select {
+	case <-time.After(w.claimRetryRest):
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -615,6 +766,9 @@ func (w *ScancodeWorker) dispatcher(ctx context.Context, jobs chan<- db.Scancode
 // — unwaited: each job's DB bookkeeping is what Run tracks
 // (w.bookkeeping), and the trailing clone-dir removal is covered by
 // the startup sweep when a process exit cuts it.
+//
+// A panic in one scan does not end the runner: runOne recovers it and
+// the loop takes the next job, so the pool keeps its size.
 func (w *ScancodeWorker) runner(ctx context.Context, jobs <-chan db.ScancodeJob) {
 	for job := range jobs {
 		w.runOne(ctx, job)
@@ -632,12 +786,28 @@ func (w *ScancodeWorker) runner(ctx context.Context, jobs <-chan db.ScancodeJob)
 // phase are logged (with repo identity) and route to the failure-
 // recording path. We never crash the runner on a single repo's
 // failure — the worker stays up.
+//
+// That holds for a panic too. A panic in any phase is recovered here,
+// logged at ERROR with the repository, and recorded as the scan's failure
+// (scanPanicked): the write that counts a strike also clears the row's
+// lock, so a repository whose content panics the code every time backs off
+// and is sidelined at the strike limit like any failing one. Without the
+// recover the runner ended with the panic and the row stayed locked with
+// nothing recorded.
 func (w *ScancodeWorker) runOne(ctx context.Context, job db.ScancodeJob) {
 	// The dispatcher counted this job on w.bookkeeping before the
 	// handoff; signal once when the DB bookkeeping is over — before the
 	// clone-dir removal, which needs no pool (pass 39).
 	bookkeepingDone := sync.OnceFunc(w.bookkeeping.Done)
 	defer bookkeepingDone()
+	// Deferred after the signal above, so it runs before it: the failure
+	// of a scan that panicked is DB bookkeeping, and is written while the
+	// job still counts. This one covers the checks before the clone; the
+	// same recover is deferred again below for the rest.
+	// The line carries the runner's own label and says in "unit" that it
+	// was one scan, with its repository.
+	scanLog := w.logger.With("unit", "scan", "repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName)
+	defer safego.RecoverWith(scanLog, "scancode-runner", func(any) { w.scanPanicked(ctx, job) })
 	// The clone below puts job.RepoGit on git's command line and, on
 	// failure, git's own output (which names the URL) in the WARN. A stored
 	// URL carrying credentials is refused first, as the facade and scorecard
@@ -677,8 +847,17 @@ func (w *ScancodeWorker) runOne(ctx context.Context, job db.ScancodeJob) {
 				w.clearLockBestEffort(ctx, job.RepoID)
 				return
 			}
-			w.logger.Warn("scancode runOne: MarkScancodeSkipped failed",
-				"repo_id", job.RepoID, "error", err)
+			// The stamp is this job's outcome write, and it did not go
+			// through: the row still carries the claim's lock, and nothing
+			// says it was tried. That is a failed scan, recorded as every
+			// failed scan is: the lock cleared, a strike counted, the
+			// backoff started. Left as it was, the lock was cleared some
+			// minutes later with no strike (checkOwnLocks) and the
+			// repository was claimed again at once, for as long as its
+			// stamp kept failing.
+			w.logger.Warn("scancode runOne: MarkScancodeSkipped failed — recorded as a failed scan",
+				"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName, "error", err)
+			w.recordFailureBestEffort(ctx, job.RepoID)
 		}
 		return
 	}
@@ -692,6 +871,12 @@ func (w *ScancodeWorker) runOne(ctx context.Context, job db.ScancodeJob) {
 				"repo_id", job.RepoID, "temp_dir", tempDir, "error", err)
 		}
 	}()
+	// The recover again, deferred after the removal above so that it runs
+	// before it: the removal signals that the DB bookkeeping is over, and
+	// the failure of a scan that panicked in the clone, the scan or the
+	// ingest must be written first. A panic recovered here is gone by the
+	// time the first recover runs.
+	defer safego.RecoverWith(scanLog, "scancode-runner", func(any) { w.scanPanicked(ctx, job) })
 
 	if !w.prepareClone(ctx, job, tempDir) {
 		return
@@ -1086,12 +1271,15 @@ func (w *ScancodeWorker) writeFailureArtifacts(job db.ScancodeJob, ex *scanExecu
 // consolidated outcome classifier) and routes to the exact
 // pre-v0.27.6 bookkeeping:
 //
-//   - success / salvaged (v0.23.4) → ingest + MarkScancodeComplete
+//   - success / salvaged (v0.23.4) → ingest + MarkScancodeComplete; a
+//     stamp that fails, on a live context, is a failed scan
+//     (recordFailureBestEffort), with the ingested rows kept
 //   - shutdown (ctx done — the same "signal: killed" text) → lock
 //     cleared, nothing recorded (pass 36)
 //   - timeout (v0.23.8 "signal: killed") → RecordScancodeTimeout,
 //     never the 10-strike counter; the v0.27.6 at-cap strike
-//     sideline is the one addition
+//     sideline is the one addition. A timeout record that fails, on a
+//     live context, is a failed scan (recordFailureBestEffort)
 //   - anything else → recordFailureBestEffort
 func (w *ScancodeWorker) finishScan(ctx context.Context, job db.ScancodeJob, ex *scanExecution) {
 	if ex.waitErr != nil && ctx.Err() != nil {
@@ -1144,12 +1332,28 @@ func (w *ScancodeWorker) finishScan(ctx context.Context, job db.ScancodeJob, ex 
 				"timeout_cap", w.runTimeoutCap.String())
 		}
 		if recErr := w.store.RecordScancodeTimeout(ctx, job.RepoID, outcome.sideline); recErr != nil {
-			// Round-8 burn-down: shutdown is not a failure. The write is
-			// best-effort bookkeeping; the next claim cycle recovers the row.
-			if !errors.Is(recErr, context.Canceled) {
-				w.logger.Warn("scancode runOne: RecordScancodeTimeout failed",
-					"repo_id", job.RepoID, "error", recErr)
+			if ctx.Err() != nil {
+				// A stop cut the record off. The scan is released as on
+				// every other shutdown arm: the lock cleared, nothing
+				// recorded. The timeout is not counted, so the next
+				// attempt runs with the timeout this one had. Left as it
+				// was, the row kept its lock until the next start.
+				w.logger.Info("scancode runOne: timeout record interrupted by shutdown — lock cleared, the timeout is not counted",
+					"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName)
+				w.clearLockBestEffort(ctx, job.RepoID)
+				return
 			}
+			// The record is this scan's outcome write, and it did not go
+			// through: the row still carries its lock, with the PID of the
+			// scan the timeout killed, and nothing in a running worker
+			// clears such a lock. It is recorded as a failed scan, as a
+			// stamp that fails is: the lock cleared, a strike counted, the
+			// backoff started. This is the one case in which a timeout
+			// costs a strike; the timeout itself stays uncounted, so the
+			// next attempt runs with the timeout this one had.
+			w.logger.Warn("scancode runOne: RecordScancodeTimeout failed — recorded as a failed scan",
+				"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName, "error", recErr)
+			w.recordFailureBestEffort(ctx, job.RepoID)
 		}
 		return
 
@@ -1209,15 +1413,25 @@ func (w *ScancodeWorker) finishScan(ctx context.Context, job db.ScancodeJob, ex 
 		return
 	}
 	if err != nil {
-		w.logger.Warn("scancode runOne: MarkScancodeComplete failed",
-			"repo_id", job.RepoID, "error", err)
-		// The scan succeeded and was ingested; only the
-		// completion-stamp write failed. The next claim cycle's
-		// cadence gate will see the recent scancode_scans row
-		// via the v0.21.0 backfill semantics on the next migrate
-		// run, OR re-run scancode (no harm — ingest is
-		// idempotent via ReplaceScancodeSnapshot, which rotates and
-		// re-inserts in one transaction).
+		// The scan succeeded and was ingested; only the completion-stamp
+		// write failed. The ingested rows stay: the failure record below
+		// touches the repository's row alone. It clears the lock, counts
+		// a strike and starts the backoff, as for every failed scan, so
+		// the repository is scanned again when its backoff has passed (no
+		// harm — ingest is idempotent via ReplaceScancodeSnapshot, which
+		// rotates and re-inserts in one transaction), and one whose stamp
+		// fails every time is sidelined at the strike limit.
+		//
+		// Left as it was, the row kept its lock with the PID of the scan
+		// that had ended: nothing in a running worker clears such a lock,
+		// so the repository was out of the claim until the stale-lock
+		// window had passed or the worker restarted, and the restart
+		// called it a lost run. The result file is not kept for the next
+		// start either way: this scan's clone directory is removed when
+		// runOne returns, and its result is already in the database.
+		w.logger.Warn("scancode runOne: MarkScancodeComplete failed — the scan is ingested; recorded as a failed scan",
+			"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName, "error", err)
+		w.recordFailureBestEffort(ctx, job.RepoID)
 		return
 	}
 
@@ -1265,13 +1479,40 @@ func (w *ScancodeWorker) sweepCloneDirAtStartup(ctx context.Context) {
 	}
 }
 
-// sweepCloneDirAtShutdown removes ALL repo_* clone dirs and preflight
-// temp dirs (v0.27.6). Best-effort — races with runOne's own
-// RemoveAll defers are harmless (RemoveAll on a missing path is nil).
-// stderr diagnostics are deliberately kept; they age out via the
-// startup sweep.
+// sweepCloneDirAtShutdown removes the repo_* clone dirs and preflight
+// temp dirs when the worker stops (v0.27.6), except the clone directories
+// of the repositories in leftLocked. A stop kills every scan this process
+// started, so nothing reads their clones again. It does not kill a scan it
+// found running at start, and a result it ingested and could not stamp is
+// ingested again by the next start: those directories stay, and the sweep
+// of the next start removes each once its lock is gone. Before this
+// exemption the sweep removed them too, and the next start called the scan
+// a lost run. A worker whose start never read the locks leaves every clone
+// directory (locksExamined).
+//
+// Best-effort — races with runOne's own RemoveAll defers are harmless
+// (RemoveAll on a missing path is nil). stderr diagnostics are deliberately
+// kept; they age out via the startup sweep.
 func (w *ScancodeWorker) sweepCloneDirAtShutdown() {
-	dirs, _ := sweepScancodeDir(w.logger, w.cloneDir, nil, 0, time.Now())
+	if !w.locksExamined {
+		// The stop came before the start's recovery read the locks, or
+		// the read failed. Any clone directory may then belong to a scan
+		// still running or hold a result the next start can ingest, so
+		// none is removed; the sweep of the next start, which reads the
+		// locks, removes the ones no lock names. The temp directories of
+		// the toolchain check are no scan's and are removed as always.
+		sweepScancodeDir(w.logger, w.cloneDir, func(int64) bool { return true }, 0, time.Now())
+		w.logger.Info("scancode shutdown sweep: the locks were not read at this start — every clone directory is left; the next start's sweep removes the ones no lock names",
+			"clone_dir", w.cloneDir)
+		return
+	}
+	left := w.locksLeftForNextStart()
+	dirs, _ := sweepScancodeDir(w.logger, w.cloneDir,
+		func(repoID int64) bool { return slices.Contains(left, repoID) }, 0, time.Now())
+	if len(left) > 0 {
+		w.logger.Info("scancode shutdown sweep: left the clone directories of scans this worker did not start — the next start finds each still running, or ingests its result",
+			"repo_ids", left, "clone_dir", w.cloneDir)
+	}
 	if dirs > 0 {
 		w.logger.Info("scancode shutdown sweep complete",
 			"removed_dirs", dirs, "clone_dir", w.cloneDir)
@@ -1357,8 +1598,22 @@ func (w *ScancodeWorker) awaitBookkeeping() {
 	}()
 	select {
 	case <-w.bookkeepingDone:
+		if w.dispatcherPanicked {
+			// Not a clean stop: Run has said at ERROR what ended the
+			// worker. This line adds only that no scan is left behind.
+			w.logger.Info("scancode worker: no scan is in flight after its dispatcher's panic — every runner finished its bookkeeping")
+			return
+		}
 		w.logger.Info("scancode worker stopped cleanly — every runner finished its shutdown bookkeeping")
 	case <-time.After(w.shutdownDeadline()):
+		if w.dispatcherPanicked {
+			// The wait is sized for a stop, which kills every scan. No
+			// stop need have come: a scan still running here is not at
+			// fault.
+			w.logger.Warn("scancode worker: scans are still in flight after its dispatcher's panic — each runs to its end, or to the stop, and writes its own outcome; a lock one leaves behind is recovered on the next start",
+				"waited", w.shutdownDeadline().String())
+			return
+		}
 		// Log the EFFECTIVE deadline, not the constant: the allowance
 		// is a field, so printing ScancodeShutdownBookkeepingGrace
 		// would describe a bound the code did not use (SR-10's
@@ -1377,19 +1632,32 @@ func (w *ScancodeWorker) awaitBookkeeping() {
 // columns update and the backoff gate applies (v0.21.4). The
 // dispatcher's claimed-but-undispatched release inlines its own
 // bounded ClearScancodeLock.
+//
+// A stop that arrives while the write runs on the live ctx is not logged
+// as a failure, and the write is not made again.
 func (w *ScancodeWorker) clearLockBestEffort(ctx context.Context, repoID int64) {
-	// Try the live ctx first; fall back to a BOUNDED background ctx if
-	// canceled (v0.27.40: a hung DB at shutdown must not block forever).
-	useCtx := ctx
+	// Once the stop has come the write runs on a BOUNDED context of its
+	// own (v0.27.40: a hung DB at shutdown must not block forever). No stop
+	// can end that one, so its failure is a failure.
 	if ctx.Err() != nil {
-		var cancel context.CancelFunc
-		useCtx, cancel = context.WithTimeout(context.Background(), scancodeBestEffortDBTimeout)
+		boundedCtx, cancel := context.WithTimeout(context.Background(), scancodeBestEffortDBTimeout)
 		defer cancel()
+		if err := w.store.ClearScancodeLock(boundedCtx, repoID); err != nil {
+			w.logger.Warn("scancode runOne: ClearScancodeLock failed",
+				"repo_id", repoID, "error", err)
+		}
+		return
 	}
-	if err := w.store.ClearScancodeLock(useCtx, repoID); err != nil {
-		w.logger.Warn("scancode runOne: ClearScancodeLock failed",
-			"repo_id", repoID, "error", err)
+	// Until then it runs on the live ctx. A stop that arrives while it
+	// runs is not a failure of the write. It is not made again: whether
+	// the statement was applied is not known, and a lock it left is
+	// recovered on the next start.
+	err := w.store.ClearScancodeLock(ctx, repoID)
+	if err == nil || ctx.Err() != nil {
+		return
 	}
+	w.logger.Warn("scancode runOne: ClearScancodeLock failed",
+		"repo_id", repoID, "error", err)
 }
 
 // recordFailureBestEffort (v0.21.4) is the failure-path counterpart
@@ -1400,19 +1668,30 @@ func (w *ScancodeWorker) clearLockBestEffort(ctx context.Context, repoID int64) 
 //
 // Falls back to a background context if the live ctx is canceled,
 // matching clearLockBestEffort's contract so graceful shutdown
-// doesn't lose the failure record.
+// doesn't lose the failure record. A stop that arrives while the write
+// runs on the live ctx is not logged as a failure, and the write is not
+// made again.
 func (w *ScancodeWorker) recordFailureBestEffort(ctx context.Context, repoID int64) {
-	useCtx := ctx
 	if ctx.Err() != nil {
 		// v0.27.40: bounded fallback — see clearLockBestEffort.
-		var cancel context.CancelFunc
-		useCtx, cancel = context.WithTimeout(context.Background(), scancodeBestEffortDBTimeout)
+		boundedCtx, cancel := context.WithTimeout(context.Background(), scancodeBestEffortDBTimeout)
 		defer cancel()
+		if err := w.store.RecordScancodeFailure(boundedCtx, repoID); err != nil {
+			w.logger.Warn("scancode runOne: RecordScancodeFailure failed",
+				"repo_id", repoID, "error", err)
+		}
+		return
 	}
-	if err := w.store.RecordScancodeFailure(useCtx, repoID); err != nil {
-		w.logger.Warn("scancode runOne: RecordScancodeFailure failed",
-			"repo_id", repoID, "error", err)
+	// A stop that arrives while the write runs is not a failure of it. It
+	// is not made again: the statement counts the failure, and one that was
+	// applied before the stop reached it would be counted twice. The lock
+	// it may leave is recovered on the next start.
+	err := w.store.RecordScancodeFailure(ctx, repoID)
+	if err == nil || ctx.Err() != nil {
+		return
 	}
+	w.logger.Warn("scancode runOne: RecordScancodeFailure failed",
+		"repo_id", repoID, "error", err)
 }
 
 // recoverOrphans is the worker's one-shot startup pass. For each
@@ -1511,6 +1790,7 @@ func (w *ScancodeWorker) recoverOrphans(ctx context.Context) {
 		}
 		return
 	}
+	w.locksExamined = true
 	if len(rows) == 0 {
 		return
 	}
@@ -1546,6 +1826,10 @@ func (w *ScancodeWorker) recoverOrphans(ctx context.Context) {
 			w.logger.Info("scancode recover: live orphan detected — spawning monitor",
 				"repo_id", r.RepoID, "owner", r.RepoOwner, "repo", r.RepoName,
 				"pid", r.LockedPID, "output_path", r.OutputPath)
+			// A stop does not kill this scan, so its clone directory
+			// outlives the stop, until the watch below has seen it end and
+			// written its outcome.
+			w.leaveLockForNextStart(r.RepoID)
 			safego.Go(w.logger, "scancode-orphan-monitor", func() { w.monitorOrphan(ctx, r) })
 			continue
 		}
@@ -1554,11 +1838,26 @@ func (w *ScancodeWorker) recoverOrphans(ctx context.Context) {
 		// looks ingestible. Try to ingest.
 		if r.OutputPath != "" && fileExistsAndNonEmpty(r.OutputPath) {
 			version, err := ingestScancodeOutput(ctx, w.store, r.RepoID, r.OutputPath, w.logger)
+			if err != nil && ctx.Err() != nil {
+				// A stop cut the ingest off, which says nothing about the
+				// result: the lock and the result stay, and the next start
+				// ingests it. Read as a result that cannot be parsed, the
+				// lock was cleared and the result removed, and the
+				// repository was scanned again from the start.
+				w.leaveLockForNextStart(r.RepoID)
+				w.logger.Info("scancode recover: ingest of an orphaned result interrupted by shutdown — lock left for the next start",
+					"repo_id", r.RepoID, "owner", r.RepoOwner, "repo", r.RepoName)
+				continue
+			}
 			if err == nil {
 				w.logger.Info("scancode recover: ingested orphaned scancode result",
 					"repo_id", r.RepoID, "owner", r.RepoOwner, "repo", r.RepoName,
 					"version", version)
 				if err := w.store.MarkScancodeComplete(ctx, r.RepoID, version); err != nil {
+					// The lock stays, with the result on disk: the next start
+					// ingests it again and stamps it. The result must outlive
+					// a stop for that.
+					w.leaveLockForNextStart(r.RepoID)
 					// Round-8 burn-down: shutdown is not a failure. The write is
 					// best-effort bookkeeping; the next claim cycle recovers the row.
 					if !errors.Is(err, context.Canceled) {
@@ -1566,6 +1865,25 @@ func (w *ScancodeWorker) recoverOrphans(ctx context.Context) {
 							"repo_id", r.RepoID, "error", err)
 					}
 				}
+				continue
+			}
+			if errors.Is(err, errScancodeResultNotStored) {
+				// The result decoded and only its write failed: the
+				// database refused the rows or could not be reached. The
+				// result is good, so the lock and the result stay and the
+				// next start ingests it, as for a result that was ingested
+				// and could not be stamped. Read as a result that cannot be
+				// parsed, the lock was cleared and the result removed, and
+				// the repository was scanned again from the start although
+				// only the database had failed. No strike: the scan did not
+				// fail. A result the database refuses every time is not
+				// held for good: its lock passes the stale-lock window, the
+				// repository is claimed and scanned again, and that scan's
+				// own ingest failure is a recorded failure.
+				w.leaveLockForNextStart(r.RepoID)
+				w.logger.Warn("scancode recover: the orphaned result could not be stored — lock and result left for the next start",
+					"repo_id", r.RepoID, "owner", r.RepoOwner, "repo", r.RepoName,
+					"output_path", r.OutputPath, "error", err)
 				continue
 			}
 			w.logger.Info("scancode recover: corpse output unparseable — clearing lock",
@@ -1583,10 +1901,10 @@ func (w *ScancodeWorker) recoverOrphans(ctx context.Context) {
 
 // monitorOrphan polls a live-orphan scancode subprocess until it
 // exits, then ingests its output if present. Polling interval is
-// 30 seconds — orphaned scancode runs typically run for many
-// minutes to hours, so a tight poll would just burn CPU.
+// 30 seconds (orphanPollInterval) — orphaned scancode runs typically run
+// for many minutes to hours, so a tight poll would just burn CPU.
 func (w *ScancodeWorker) monitorOrphan(ctx context.Context, row db.ScancodeLockedRow) {
-	ticker := time.NewTicker(30 * time.Second)
+	ticker := time.NewTicker(w.orphanPollInterval())
 	defer ticker.Stop()
 
 	for {
@@ -1594,7 +1912,8 @@ func (w *ScancodeWorker) monitorOrphan(ctx context.Context, row db.ScancodeLocke
 		case <-ctx.Done():
 			// Worker is shutting down. Leave the orphan alone —
 			// it'll be picked up by the next aveloxis startup's
-			// recovery pass.
+			// recovery pass. Its lock stays in leftLocked, so the stop's
+			// sweep leaves its clone directory.
 			return
 		case <-ticker.C:
 			if pidAlive(row.LockedPID) {
@@ -1603,8 +1922,19 @@ func (w *ScancodeWorker) monitorOrphan(ctx context.Context, row db.ScancodeLocke
 			// PID went away. Try to ingest the output.
 			if row.OutputPath != "" && fileExistsAndNonEmpty(row.OutputPath) {
 				version, err := ingestScancodeOutput(ctx, w.store, row.RepoID, row.OutputPath, w.logger)
+				if err != nil && ctx.Err() != nil {
+					// A stop cut the ingest off: as in recoverOrphans, the
+					// lock and the result stay for the next start. The lock
+					// stays in leftLocked.
+					w.logger.Info("scancode orphan monitor: ingest interrupted by shutdown — lock left for the next start",
+						"repo_id", row.RepoID, "owner", row.RepoOwner, "repo", row.RepoName)
+					return
+				}
 				if err == nil {
 					if mErr := w.store.MarkScancodeComplete(ctx, row.RepoID, version); mErr != nil {
+						// The lock stays, with the result on disk, and stays in
+						// leftLocked: the next start ingests the result again
+						// and stamps it.
 						// Round-8 burn-down: shutdown is not a failure. The write is
 						// best-effort bookkeeping; the next claim cycle recovers the row.
 						if !errors.Is(mErr, context.Canceled) {
@@ -1612,10 +1942,20 @@ func (w *ScancodeWorker) monitorOrphan(ctx context.Context, row db.ScancodeLocke
 								"repo_id", row.RepoID, "error", mErr)
 						}
 					} else {
+						w.lockNoLongerLeft(row.RepoID)
 						w.logger.Info("scancode orphan monitor: orphan finished, output ingested",
 							"repo_id", row.RepoID, "owner", row.RepoOwner, "repo", row.RepoName,
 							"version", version)
 					}
+					return
+				}
+				if errors.Is(err, errScancodeResultNotStored) {
+					// As in recoverOrphans: the result is good and only its
+					// write failed. The lock and the result stay, and the
+					// lock stays in leftLocked.
+					w.logger.Warn("scancode orphan monitor: the orphan's result could not be stored — lock and result left for the next start",
+						"repo_id", row.RepoID, "owner", row.RepoOwner, "repo", row.RepoName,
+						"output_path", row.OutputPath, "error", err)
 					return
 				}
 				w.logger.Info("scancode orphan monitor: orphan finished but output unparseable — clearing lock",
@@ -1625,9 +1965,28 @@ func (w *ScancodeWorker) monitorOrphan(ctx context.Context, row db.ScancodeLocke
 					"repo_id", row.RepoID)
 			}
 			w.clearLockBestEffort(ctx, row.RepoID)
+			// The watch is over and the lock is cleared, so the directory
+			// is no longer kept. A clear that failed is logged, and the
+			// next start clears the lock.
+			w.lockNoLongerLeft(row.RepoID)
 			return
 		}
 	}
+}
+
+// scanPanicked records a scan that panicked as runOne records a scan
+// that failed: the failure write, which counts a strike toward the
+// sideline, starts the backoff and clears the row's lock. A panic while
+// the worker is stopping is a release instead, as on every shutdown arm of
+// the scan: the lock is cleared and no strike is recorded.
+func (w *ScancodeWorker) scanPanicked(ctx context.Context, job db.ScancodeJob) {
+	if ctx.Err() != nil {
+		w.logger.Info("scancode runOne: scan panicked during shutdown — lock cleared, no strike recorded",
+			"repo_id", job.RepoID, "owner", job.RepoOwner, "repo", job.RepoName)
+		w.clearLockBestEffort(ctx, job.RepoID)
+		return
+	}
+	w.recordFailureBestEffort(ctx, job.RepoID)
 }
 
 // readBootID returns the kernel boot UUID on Linux and "" elsewhere;

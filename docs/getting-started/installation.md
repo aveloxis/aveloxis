@@ -19,9 +19,12 @@ You also need at least one **GitHub personal access token** (with `repo` scope, 
 ### Verify prerequisites
 
 ```bash
-go version        # Should print go1.26 or later
-psql --version    # Should print 14.x or later
-git --version     # Any recent version
+# Should print go1.26 or later
+go version
+# Should print 14.x or later
+psql --version
+# Any recent version
+git --version
 ```
 
 ---
@@ -95,7 +98,8 @@ export PATH="$PATH:$(go env GOPATH)/bin"
 Then reload your shell:
 
 ```bash
-source ~/.zshrc   # or ~/.bashrc
+# or ~/.bashrc
+source ~/.zshrc
 ```
 
 ### Verify
@@ -135,7 +139,7 @@ Run the following to confirm everything is working:
 # Check the binary
 aveloxis version
 
-# Check that scc is installed (optional)
+# Check that scc is installed, optional
 which scc
 scc --version
 ```
@@ -158,7 +162,8 @@ To update to the latest version:
 cd /path/to/aveloxis
 git pull
 go mod tidy
-go install ./cmd/aveloxis    # or: go build -o bin/aveloxis ./cmd/aveloxis
+# or: go build -o bin/aveloxis ./cmd/aveloxis
+go install ./cmd/aveloxis
 ```
 
 A new binary is an upgrade: follow the four steps in

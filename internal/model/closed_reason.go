@@ -6,10 +6,14 @@ package model
 import "time"
 
 // Why a finding closed, when the closure is NOT a fix
-// (repo_deps_vulnerabilities.closed_reason; summary/70, section 3). A closed
-// finding with no reason is one whose dependency is gone or was moved past
-// the advisory. A reason never selects a finding to close; it labels one that
-// closes, so that it is not counted or shown as a fix.
+// (repo_deps_vulnerabilities.closed_reason). A reason never selects a
+// finding to close; it labels one that closes, so that it is not counted or
+// shown as a fix.
+//
+// A closed finding with no reason closed for none of the reasons below:
+// most often its dependency is no longer declared, or was moved past the
+// advisory. A finding closed before its reason existed has none either
+// (there is no backfill).
 const (
 	// ClosedSuperseded: the finding was at a purl with no version; a version
 	// has been worked out, and the same advisory is now reported at it.
@@ -31,6 +35,19 @@ const (
 	// ClosedUnsendable: the finding's purl can no longer be sent: the name
 	// was rejected, or the wire gate dropped the purl.
 	ClosedUnsendable = "unsendable"
+	// ClosedExcludedAsOwn: the finding was on a dependency, direct or
+	// transitive, and the scan now leaves that dependency out because its
+	// package is one of the repository's own (a module of a build that
+	// depends on its sibling is not exposed to somebody else's code).
+	// Nothing was fixed: the dependency is still declared, and is no longer
+	// asked about. Never given to a finding of kind self.
+	ClosedExcludedAsOwn = "excluded_as_own"
+	// ClosedNoLongerOwn: the other direction. The finding was about one of
+	// the repository's own packages (kind self), and that package is no
+	// longer asked about as the repository's own: its name left the
+	// own-package list. Nothing was fixed. Given only to a finding of kind
+	// self.
+	ClosedNoLongerOwn = "no_longer_own"
 )
 
 // OpenFinding is a current (not closed) finding as the closing rule reads it

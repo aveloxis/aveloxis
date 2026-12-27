@@ -30,7 +30,7 @@ func rowIsLive(t *testing.T, store *PostgresStore, id string) bool {
 func forgeAccountsOn(t *testing.T, store *PostgresStore, id string, p int16) int64 {
 	t.Helper()
 	// The number mirror of the server: gh_user_id is platform 1's and gl_id
-	// platform 2's; another server has none (0.31.0's rule).
+	// platform 2's; another server has none (the forge-instances release's rule).
 	mirror := "SELECT NULL::bigint AS v WHERE FALSE"
 	switch p {
 	case int16(model.PlatformGitHub):

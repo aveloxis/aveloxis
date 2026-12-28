@@ -5,10 +5,12 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aveloxis/aveloxis/internal/platform"
@@ -307,8 +309,60 @@ func TestListRootManifests(t *testing.T) {
 	}
 }
 
+// The listing descends into the first ManifestListingMaxDirectories of the
+// root's directories and no further one: the number 0.30.4 had written in
+// the listing itself (50), which 0.30.5 only named. A manifest in a later
+// directory is not in the listing, and that directory is not asked for.
+func TestTheListingDescendsIntoItsFirstDirectoriesAndNoMore(t *testing.T) {
+	const directoriesOf0304 = 50
+	if ManifestListingMaxDirectories != directoriesOf0304 || ManifestListingMaxEntries != contentsCap {
+		t.Fatalf("the listing's limits are %d directories and %d entries; 0.30.4 descended into %d and the Contents API stops at %d",
+			ManifestListingMaxDirectories, ManifestListingMaxEntries, directoriesOf0304, contentsCap)
+	}
+	const more = 3
+	var root []string
+	for i := 0; i < directoriesOf0304+more; i++ {
+		root = append(root, fmt.Sprintf(`{"name": "d%03d", "path": "d%03d", "type": "dir"}`, i, i))
+	}
+	var mu sync.Mutex
+	asked := map[string]int{}
+	client := testGHClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		dir := strings.Trim(strings.TrimPrefix(r.URL.Path, "/repos/x/y/contents"), "/")
+		mu.Lock()
+		asked[dir]++
+		mu.Unlock()
+		if dir == "" {
+			_, _ = w.Write([]byte("[" + strings.Join(root, ",") + "]"))
+			return
+		}
+		_, _ = fmt.Fprintf(w, `[{"name": "package.json", "path": "%s/package.json", "type": "file"}]`, dir)
+	}))
+	manifests, err := client.ListRootManifests(context.Background(), "x", "y")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, m := range manifests {
+		got[m.ManifestPath] = true
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(manifests) != directoriesOf0304 || len(got) != directoriesOf0304 {
+		t.Errorf("%d manifests listed (%d paths), want one of each of the first %d directories", len(manifests), len(got), directoriesOf0304)
+	}
+	for i := 0; i < directoriesOf0304+more; i++ {
+		dir := fmt.Sprintf("d%03d", i)
+		within := i < directoriesOf0304
+		if got[dir+"/package.json"] != within || (asked[dir] > 0) != within {
+			t.Errorf("%s (directory %d of the root): listed %v, asked for %d times; want listed and asked for: %v", dir, i+1, got[dir+"/package.json"], asked[dir], within)
+		}
+	}
+}
+
 // TestListRootManifestsRecognizesJuliaRCondaManifests pins the v0.25.0
-// additions to wellKnownManifests. Pre-v0.25.0 production operator
+// additions to the manifest type table (manifest.DeclaredNameManifestType
+// since 0.30.5). Pre-v0.25.0 production operator
 // diagnostic showed every distribution-scan failure was a Julia or R
 // repo whose manifest existed in the GitHub Contents listing but was
 // dropped on the floor because classifyManifestFilename returned ""

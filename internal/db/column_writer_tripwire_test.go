@@ -62,6 +62,11 @@ var auditedTables = []string{
 	"jira_identities",
 	// summary/49: the facade's daily commit fold.
 	"repo_commit_daily",
+	// 0.30.5: the record of unresolved commit-author addresses got its
+	// stamp (last_tried_at), which decides whether the commit resolver asks
+	// GitHub about an address again: a dark stamp column would be a
+	// resolver that asks at every collection, or never.
+	"unresolved_commit_emails",
 }
 
 // documentedEmpty: columns with NO writer, kept as Augur schema-parity
@@ -93,6 +98,7 @@ var documentedEmpty = map[string]string{
 	"pull_requests.pr_augur_contributor_id":    "Augur-legacy identity column; aveloxis uses author_id",
 	"messages.rgls_id":                         "mailing-list list linkage lives on email_message/email_message_ref; the shared message upsert never writes it (its name only appears in OTHER tables' SQL — the exact false-positive the v0.27.106 statement-scoped check exists to catch)",
 	"messages.msg_header":                      "mailing-list headers live on email_message; forge-sourced messages have no header material",
+	"unresolved_commit_emails.name":            "Augur schema-parity ballast: the record is keyed by the address alone and the commit resolver hands its writer no name (column-mapping.md lists it with the write-never columns)",
 }
 
 func TestEveryColumnHasWriterOrDocumentedEmpty(t *testing.T) {

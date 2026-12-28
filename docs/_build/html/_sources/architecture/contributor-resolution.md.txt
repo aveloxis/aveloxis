@@ -144,12 +144,14 @@ A "thin" contributor has empty `cntrb_company` AND empty `cntrb_location`. The p
 
 **An identity with no forge user id has no identity row (0.29.278).** `contributor_identities` is keyed by platform and user id. `Resolve` has written no row for id 0 since v0.27.108; the batch upsert did until 0.29.278, so every such identity of a platform shared one row. The login observation in `contributor_login_history` is still recorded.
 
-Two separate cooldown columns track two distinct background tasks:
+Two separate cooldown columns on `contributors` track two distinct background tasks:
 
 - `cntrb_last_enriched_at` — `runEnrichment` cooldown (the separate `ResolveEmailsToCanonical` pass was removed in v0.29.68; it had not run since v0.19.7).
 - `cntrb_last_search_attempted_at` — `runSearchResolve` (search-by-email) cooldown.
 
 Without these cooldowns, every periodic tick would re-process the same "genuinely empty" rows forever, wasting GitHub Search API and core API quota.
+
+A third stamp of the same kind is on another table (since 0.30.5): `aveloxis_data.unresolved_commit_emails.last_tried_at`. It is the commit resolver's 30-day hold on a commit author address that GitHub has no account for. It is written per address, not per contributor: the address resolved to no contributor. [R12](#r12-commit-author-resolution-chain-order) describes it.
 
 ### R7: Cached resolution on the hot path
 
@@ -183,17 +185,110 @@ They do that only for a row that is not a numbered GitHub user yet. A row that a
 
 ### R12: Commit author resolution chain order
 
-`CommitResolver.resolveOne` tries strategies in this exact order, stopping at the first hit:
+`CommitResolver.resolveOne` tries these steps in this exact order for each unresolved commit, and stops at the first one that answers:
 
 1. In-memory hash cache — same SHA seen this job
-2. In-memory email cache — same email seen this job
+2. In-memory email cache — same email seen this job. A "not found" answer is cached too, so it answers here for the address's other commits
 3. `ParseNoreplyEmail` — extracts login + user_id from `12345+username@users.noreply.github.com` (free, no API call)
 4. Bot/junk email skip
-5. `FindContributorByEmail` — DB lookup against existing `cntrb_email` / `cntrb_canonical` / `contributors_aliases`; it answers with the contributor ROW, and the commit is attributed to that row. The row's empty mirror profile is copied from its account's identity row (`FillGitHubMirrorProfile`, below), once per row per run
-6. GitHub Commits API (`/repos/{o}/{r}/commits/{sha}`) — 1 token call (commit-specific; uses the SHA, not the email)
+5. `FindContributorByEmail` — DB lookup against existing `cntrb_email` / `cntrb_canonical` / `contributors_aliases`, comparing the address exactly as the commit spells it, letter case included; it answers with the contributor ROW, and the commit is attributed to that row. The row's empty mirror profile is copied from its account's identity row (`FillGitHubMirrorProfile`, below), once per row per run
+6. GitHub Commits API (`/repos/{o}/{r}/commits/{sha}`) — one request (commit-specific; uses the SHA, not the email). It takes only the account GitHub links to the commit's **author** ([below](#only-the-authors-account-is-taken-0305))
 7. The **shared API tail** `ResolveEmailViaAPI` (Search API by email → global commit-search by author-email) — 1–2 search-budget calls
 
-Strategies 1–5 are free. Strategies 6–7 cost API quota and fire only on first observation. Step 7 is NOT commit-specific — it is the same chain the mailing-list sender resolver uses (see [Shared email→identity resolution](#shared-emailidentity-resolution)). The commit resolver keeps its SHA lookup (step 6) ahead of it because the SHA is a stronger signal than an email for a commit.
+Two checks sit between steps 5 and 6. Neither makes a request. A commit that is no longer on the default branch is skipped once the run has listed the branch (it lists it after the first 422 from step 6), and counted as `not_on_default_branch`. Then an address under the [unresolved-address hold](#the-unresolved-address-hold-0305) stops here: steps 6 and 7 are not run for it.
+
+Steps 1–5 make no API request. Steps 6 and 7 do. Step 7 is NOT commit-specific — it is the same chain the mailing-list sender resolver uses (see [Shared email→identity resolution](#shared-emailidentity-resolution)). The commit resolver keeps its SHA lookup (step 6) ahead of it because the SHA is a stronger signal than an email for a commit.
+
+**How often an address is asked about.** Within one run, an address that gets an answer from steps 6 and 7 is asked about once: the answer, a hit or a miss, is kept in the email cache and replayed for the address's other commits. The cache is keyed by the address exactly as the commit spells it. An address whose search failed without an answer (a rate limit, a transport failure, a server error) is not cached. Each of its further commits gets the step-6 lookup, and when that names no author the commit is counted as `transient_skipped` and no search is sent for it. Across runs, a commit that was resolved is not read again. A commit that stays unresolved is read again at every collection of its repository. Until 0.30.5 its address was then asked about again every time. Since 0.30.5 the hold below stops that for an address GitHub has answered about.
+
+#### Only the author's account is taken (0.30.5)
+
+The answer of step 6 can name two GitHub accounts: the one linked to the address the commit was **authored** with, and the one that **committed** it. The resolver reads the first and does not read the second.
+
+Until 0.30.5, when the answer named no author account, the resolver took the committer's account instead, if the answer named one. The committer is the account that applied the commit, and often not the person who wrote it: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a contributor's patch. Each such commit was credited to that account, and the author's address was written as that account's alias.
+
+The fallback is removed. A commit whose author has no linked account goes on to step 7, and when the searches find no one either it stays unresolved: `cmt_author_platform_username` stays empty, and no contributor row and no alias is written for it. No rule on names or addresses replaces the link. A committer whose name equals the author's is still not taken.
+
+This costs requests. A commit that the fallback ended at step 6 now reaches step 7: one or two search requests the first time a run meets its address, at every collection until the address is held. `search_attempts` and `search_time` on the completion line rise for such a repository, most of all at the first collection of a long history.
+
+**Attributions stored before 0.30.5 are not changed by it.** A commit already credited to its committer keeps that login and that contributor. An address the fallback wrote as an account's alias still resolves to that account at step 5, for commits collected after the upgrade too.
+
+The commit resolver runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts were never credited to a committer's account, and no hold applies to them.
+
+Step 6 has four answers, and the run's completion line counts each ([What the run logs](#what-the-run-logs)):
+
+| Answer of step 6 | What the resolver does | Counted as |
+|---|---|---|
+| 200, an account is linked to the author | The commit is resolved to that account | `api` |
+| 200 for the commit that was asked about, no account linked to the author | Goes on to step 7 | `lookup_no_link` |
+| 404 | Goes on to step 7. It says nothing about the address | `lookup_not_found` |
+| 200 with a body that names no author account and is not the commit that was asked about (no `sha`, or another one) | Goes on to step 7. It says nothing about the address | `lookup_unrecognised` |
+
+Any other failure of step 6 is not an answer: nothing is cached and nothing is stamped for the address. One of them has rules of its own, the 422.
+
+#### When the commit lookup answers 422
+
+GitHub can refuse a commit lookup with a 404 or with a 422. The resolver does not decide why GitHub chose one or the other; it handles the two statuses differently. A 404 is an answer (the table above). A 422 is an error:
+
+- The commit is counted under `errors`, and the run logs a WARN `failed to resolve commit` with `hash` (the first eight characters) and `error`. The searches are not run for it.
+- After the first 422 of a run the resolver lists the repository's default branch from its bare clone, once. A commit that answered 422 and is not on that branch is rewritten history: it is counted under `not_on_default_branch`, with no WARN, and from then on the run skips every commit that is not on the branch before it makes a request. The run reports the total in one INFO line, `commit resolution: unresolved commits no longer on the default branch were skipped (history rewritten upstream) — their rows are kept`. When the listing fails the run logs a WARN, `commit resolution: listing the default branch failed — commits not on it cannot be told apart this run`, and every 422 is an error.
+- **After 50 errors of this kind in a row the run stops**, with the ERROR `commit resolution aborted: commits do not belong to this repo`. Its fields are `repo_id`, `owner`, `repo`, `consecutive_422`, `remaining` and `hint` (`the bare clone may be stale — delete the clone dir and re-collect`). The commits it did not reach are counted under `errors`. The stop is for a clone whose commits are another repository's: every lookup would answer 422.
+
+**What starts the fifty again.** Any commit the run handles without an error: one that is resolved, one that ends unresolved, one answered from the run's cache, and one that is held. Any error that is not a 422 starts it again too. A commit skipped as `not_on_default_branch` or `transient_skipped` does not.
+
+So the stop comes only when 50 commits in a row answer 422. Two cases follow.
+
+- **A clone that is partly out of date: as in 0.30.4.** Commits that answer 422 stand between commits the run handles without an error. Unless fifty of them stand in a row, the stop does not come, and each such commit costs one lookup and one WARN at every collection. 0.30.4 behaved the same.
+- **A clone that is wholly out of date and has commits of held addresses: new in 0.30.5.** A held commit is handled without a lookup, and starts the fifty again. 0.30.4 looked such a commit up, the lookup answered 422, and it counted toward the fifty. So a clone that 0.30.4 stopped at fifty can go on in 0.30.5, when commits of held addresses stand fewer than fifty apart in it. Every commit that is not held then costs one lookup and one WARN at every collection, and the ERROR with the `hint` is not logged.
+
+#### The unresolved-address hold (0.30.5)
+
+`aveloxis_data.unresolved_commit_emails` records the author addresses that a run ended without resolving, one row per address. Its column `last_tried_at` is the time GitHub last answered "no account" for the address. **An address is held while that time is less than 30 days old.** For a held address the resolver runs neither step 6 nor step 7. The commit stays unresolved, and is counted in `unresolved` and in `unresolved_cached`.
+
+The hold only delays the API steps. Steps 1–5 run first at every collection, so an address that step 5 can answer resolves there whether it is held or not.
+
+**What step 5 answers.** It answers when the address, in the spelling the commit has, names one live contributor row that has a GitHub login: the address is that row's `cntrb_email` or `cntrb_canonical`, or an alias of that row. It does not answer for a row that has no GitHub login, for a soft-deleted row, or for an address that two live rows hold as their own with no alias row to say which of the two ([Two live rows with one `gh_login`](#two-live-rows-with-one-gh_login)). Such a commit goes on to the hold check like any other. Step 5 compares exactly; see [Letter case](#letter-case-in-the-hold-and-in-the-database-lookup) below.
+
+**What starts a hold.** `last_tried_at` is written only when both of these happened for the same commit in the run:
+
+- step 6 answered 200 for the commit that was asked about, with no account linked to its author (`lookup_no_link`); and
+- step 7 ended with an answer about the address: the user search and the commit search both found no one, or GitHub answered a search with a 422, its answer for an address that cannot be searched. The searches end at the 422.
+
+**What does not start a hold.** None of these does:
+
+- step 6 answered 404, or with a body that is not the commit asked about;
+- step 6 failed in any other way, a 422 included ([above](#when-the-commit-lookup-answers-422));
+- a search was refused with a status that is an answer, but not one about the address: for example a plain 403, a 404, a 410 or a 400. The resolver takes it as "no match" for the run. There is no WARN and no `errors` count: the commit is counted under `unresolved`, and the address is recorded without a stamp. At the default log level the only sign is an `unresolved` that rises with no `addresses_stamped` to match; at `debug` the line `commit author email search gave a definitive no-match` names the address and the error;
+- a search failed without an answer: a rate limit, a transport failure, a server error. That commit is an error (`errors`, and a WARN `failed to resolve commit`), and the address's further commits in the run are counted under `transient_skipped`;
+- the run ran out of API keys, or was stopped;
+- the commit is not on the default branch;
+- the address is an automated sender's, or the author string has no `@`. Such an address is never asked about. An automated sender's address gets a row in the table and never a `last_tried_at`.
+
+Except in the last case, the address is asked about again at the next collection that meets one of its unresolved commits.
+
+**How a hold ends.** A hold ends when `last_tried_at` is 30 days old. A skipped lookup does not move the stamp, so the 30 days run from GitHub's answer, not from the last collection. The next collection that meets an unresolved commit of the address then asks again, and the same answer starts a new hold. There is no configuration key for the 30 days, and no jitter: addresses stamped in the same collection cycle come due together. `serve` logs the value once at start, as `commit resolver: unresolved-address hold` with `hold`.
+
+**What a hold costs.** An author who links the address to a GitHub account during a hold is credited through steps 6 and 7 only after the hold ends: at the first collection, 30 days or more after the stamp, of a repository that still has an unresolved commit of the address. How long after the 30 days that is depends on when the repository is next collected (`collection.days_until_recollect`, and the state of the queue). The commit is credited sooner when step 5 comes to answer for the address by another path: a live contributor row that has a GitHub login gets it, in the same spelling, as its address or as an alias.
+
+**What the hold does not promise.** It does not bound the requests about an address to one in 30 days:
+
+- A run reads the table once, at its start. A run that started before another repository's run stored a stamp still asks about the address.
+- A stamp that could not be written holds nothing. The run counts it (`unresolved_record_failed`), logs one WARN, and the address is asked about again at the next collection.
+- No stamp exists for an answer given before the upgrade to 0.30.5, so no address is held when the upgrade is done. An address that still has an unresolved commit is asked about again at the first collection that meets one, and is held from then on only when that collection's answers start a hold.
+- An address that never gets the two answers that start a hold is never held. One whose commit answers 404, or whose search is refused, is asked about at every collection, as before 0.30.5.
+- A run asks about an address through one of its commits: the first it reaches, in commit-hash order. When GitHub answers 404 for that commit, the address is not stamped in that run, whatever its other commits would have been answered. `lookup_not_found` counts those answers.
+
+**Whose answer the stamp is.** The stamp records the answer of the one GitHub API the deployment collects from: github.com, or the server that `github.base_url` names. The table has no column for which server answered. After `github.base_url` is changed to another server, the stamps written from the old server's answers still hold their addresses against the new server, each until it is 30 days old.
+
+**When the table cannot be read.** The run reads the table before it makes any request. When that read fails the run ends there, with the error `loading the unresolved-address state: ...`. `serve` logs it as a `commit resolution failed` WARN, and `aveloxis collect` records it among that repository's errors. No request is made and nothing is written. The next collection tries again.
+
+The stamp holds no identity and never means "resolved". Nothing removes a row when its address later resolves. The row is not acted on then, because step 5 answers first.
+
+#### Letter case in the hold and in the database lookup
+
+For the hold, addresses are compared without letter case: a stamp written for `Ann@Example.org` holds `ann@example.org`. A row written since 0.30.5 stores the address as it was first seen, with surrounding whitespace removed.
+
+Step 5, the database lookup, is different. It compares the address exactly as the commit spells it with `cntrb_email`, `cntrb_canonical` and `alias_email`. A commit authored as `Ann@Example.org` is not resolved by a contributor row or an alias that holds `ann@example.org`. It goes on to the hold check, and when the address is held it stays unresolved until the hold ends.
 
 ### R13: Documentation as a first-class deliverable
 
@@ -370,15 +465,19 @@ Step 3 (lookup-by-login before INSERT) was added in v0.19.2 to prevent the parti
 
 ### Layer 2: Git-phase resolution (after facade)
 
-After the facade phase loads commits, `CommitResolver.ResolveCommits` walks every commit with `cmt_author_platform_username IS NULL` and tries the seven-step chain in [R12](#r12-commit-author-resolution-chain-order). On a hit, it calls `UpsertContributorFull` to create or update the contributor row, then `EnsureContributorAlias` to record the commit email.
+After the facade phase loads commits, `CommitResolver.ResolveCommits` reads the unresolved-address table once for the run's addresses, then walks every commit of the repository whose `cmt_author_platform_username` is NULL or empty and tries the chain in [R12](#r12-commit-author-resolution-chain-order). On a hit, it calls `UpsertContributorFull` to create or update the contributor row, then `EnsureContributorAlias` to record the commit email. On a miss, it records the address in the unresolved-address table, at most once per address per run. It runs for GitHub repositories only.
 
 ```
+LoadUnresolvedEmailState(the run's addresses)  — which addresses are held
+
 For each unresolved commit:
         |
         v
   resolveOne(hash, email)
         |
-        ├── hash cache → email cache → noreply parse → bot skip → DB lookup → Commits API → shared API tail (Search → global commit-search)
+        ├── hash cache → email cache → noreply parse → bot skip → DB lookup
+        |      → hold check (a held address stops here, unresolved)
+        |      → Commits API (the author's account only) → shared API tail (Search → global commit-search)
         |
         v
   on hit:
@@ -387,10 +486,34 @@ For each unresolved commit:
         ├── UpsertContributorFull(deterministic-uuid, login, gh_user_id, email)  — R1, R2
         └── EnsureContributorAlias(cntrb_id, email)                              — R5
 
+  on no hit:
+        |
+        └── RecordUnresolvedEmail(email, tried)  — the first-seen row, or the
+                                                   "no account" stamp (R12)
+
 After all commits resolved:
         |
         └── BackfillCommitAuthorIDs(repo) — bulk UPDATE commits SET cmt_ght_author_id = ...
 ```
+
+#### What the run logs
+
+A run that had unresolved commits and ran to its end logs one line: `commit resolution complete` at INFO, or `commit resolution FAILED (no API keys available — most commits unresolved)` at ERROR. A run that was stopped, or that could not read the unresolved-address table, does not log it. The table has the six fields 0.30.5 added, and after them two older fields that are read with them (`unresolved` and `api`):
+
+| Field | What it counts |
+|---|---|
+| `unresolved_cached` | The part of `unresolved` that was not asked about, because the commit's address is held. It is not a count beside `unresolved` |
+| `addresses_stamped` | Addresses the run stored GitHub's "no account" answer for. Each starts a hold |
+| `lookup_no_link` | Commit lookups that answered 200 with no account linked to the author |
+| `lookup_not_found` | Commit lookups that answered 404 |
+| `lookup_unrecognised` | Commit lookups that answered 200 with a body that is not the commit asked about. Never stamped |
+| `unresolved_record_failed` | Addresses whose write to the unresolved-address table failed in this run |
+| `unresolved` (older) | Commits that were handled without an error and ended with no author. It includes the held ones. Commits counted under `errors`, `transient_skipped`, `not_on_default_branch` or `key_exhausted` have no author either, and are not in it |
+| `api` (older) | Commit lookups that named an account. Since 0.30.5 only an account linked to the author counts, so the number is lower than it was. The address's other commits in the run are answered from the cache and counted under `db_hit` |
+
+The caller logs a second, shorter line, always `commit resolution complete` at INFO, whenever the run returned without an error. Under `serve` it is the scheduler's: `repo_id`, `resolved_api`, `resolved_noreply`, `unresolved` and, since 0.30.5, `unresolved_cached`. Under `aveloxis collect` it has the same fields without `repo_id`. Two things follow. After a long line that says `commit resolution FAILED (...)` at ERROR, the short line still says `commit resolution complete`. And for a repository with no unresolved commit the short line is the only one, with every count 0. A search of the log for `commit resolution complete` finds both kinds; the long line is the one that carries `total`.
+
+When a write to the unresolved-address table failed, the run logs one WARN however many writes failed: `commit resolution: unresolved addresses could not be recorded; each is asked about again at the next collection`, with `repo_id`, `owner`, `repo`, `failed` (the count) and `first_error`. The run goes on, and a failed write never starts a hold. A run that is being stopped logs nothing for it.
 
 `UpsertContributorFull` carries the most defensive logic in the codebase. Its row-exists-by-`cntrb_id` branch updates `gh_login` and backfills `gh_user_id` / `cntrb_canonical`, and deliberately leaves `cntrb_login` alone per [R2](#r2-identity-key-immutability) — so the partial-unique-index trip described in [R3](#r3-cntrb_login-partial-uniqueness) is not something it has to recover from, because it can no longer cause one. A rename it observes is reported as an Info line (`contributor rename observed by commit resolver`), which is the counterpart of the batch path's `contributor rename recovered in batch upsert`.
 
@@ -424,7 +547,7 @@ ResolveEmailToIdentity(store, client, email)
 
 - **`ResolveEmailToIdentity`** is the full chain (noreply → bot → DB → API tail). The mailing-list sender resolver and the batch `MailingListProcessor` call this.
 - **`ResolveEmailViaAPI`** is just the API tail (Search → global commit-search). The `CommitResolver` calls this directly as its step 7, keeping its commit-specific SHA lookup (step 6) ahead of it — see [R12](#r12-commit-author-resolution-chain-order).
-- A no-resolution outcome is `("", 0, "", nil)` — **not** an error. Errors are returned only on transport/5xx failures the caller should retry. This matches the platform search-method contract.
+- A no-resolution outcome is `("", 0, "", nil)` — **not** an error. Every error of a search is returned to the caller: a refusal (a 403, a 404, the 422 for an address that cannot be searched) as well as a rate limit, a transport failure or a response that does not decode. The caller decides which of them is an answer (`platform.IsDefinitiveAnswer`) and which is a failure to retry.
 - The returned `source` (`noreply` / `db` / `search` / `commit-search`) is telemetry: it tells operators *how* an email was resolved, which is the signal for tuning the API budget.
 
 Global commit-search is the reason mailing-list senders resolve at all for the common case (a participant who keeps their profile email private but has authored a public commit somewhere on GitHub). It is the single highest-yield step and is why the chain is shared rather than duplicated per origin.
@@ -658,6 +781,12 @@ The contributor was created when no `gh_user_id` (or `gl_id`) was known — typi
 
 The commit-author resolver may set `cmt_author_platform_username` to the resolved platform login at the time of resolution, and it stays at that historical value (it represents "who authored the commit at the time of authoring"). `cntrb_login` is *also* historical — the login as first observed for that contributor ([R2](#r2-identity-key-immutability)) — so the two can differ simply because they were captured at different moments. Neither follows a rename; `gh_login` is the column that does. Use `cmt_ght_author_id` (the `cntrb_id`) for current-identity joins.
 
+### Why is a commit unresolved when its author has a GitHub account?
+
+The commit resolver credits a commit only to the account GitHub links to the commit's **author** address ([R12](#r12-commit-author-resolution-chain-order)). An author who has an account, and whose commit address is not linked to it on GitHub, is not found by the commit lookup. Until 0.30.5 such a commit was credited to its committer instead, so it looked resolved. It now goes on to the e-mail searches, and when they find no one it stays unresolved, with an empty `cmt_author_platform_username`.
+
+A second cause since 0.30.5: the address is under the 30-day [unresolved-address hold](#the-unresolved-address-hold-0305), because GitHub answered "no account" for it before the author linked it. [Troubleshooting](../guide/troubleshooting.md#a-commit-author-with-a-github-account-stays-unresolved) has the query that shows an address's hold and the log fields to read.
+
 ### Why does my query show contributors with no commits?
 
 Contributors are created lazily from any UserRef — issue reporter, PR author, message author, etc. — not just commit authors. A contributor who only opened an issue but never authored a commit is legitimate.
@@ -825,6 +954,8 @@ GitLab does not expose all the fields GitHub does. The accepted limitations (the
 
 Per [R6](#r6-enrichment-is-best-effort-cooldown-bounded), `cntrb_last_enriched_at` and `cntrb_last_search_attempted_at` use a hard-coded 30-day cooldown. A user who unlocks their public profile within the cooldown window will not have their `cntrb_company` / `cntrb_location` updated until the window expires. The cooldown was chosen empirically to balance freshness against API quota.
 
+The commit resolver's unresolved-address hold ([R12](#r12-commit-author-resolution-chain-order), since 0.30.5) is 30 days too and has no configuration key. An author who links a commit address to a GitHub account inside the hold is credited through the commit lookup and the searches only after it ends.
+
 ### Search-resolve is GitHub-only, low-yield
 
 `runSearchResolve` only uses GitHub's `/search/users?q=email+in:email` because GitLab's equivalent endpoint is admin-only. Even on GitHub, success rate is moderate (~20–40% depending on the email cohort) because users frequently set email to private. The task is intentionally low-rate (100 candidates/hour) to stay within the 30/min/token search-API budget.
@@ -917,6 +1048,7 @@ These are documented for transparency, not blocking issues. Closing them would r
 | `ResolveEmailToIdentity` / `ResolveEmailViaAPI` | `internal/collector/email_identity_resolver.go` | The shared email→identity chain used by commit + mailing-list resolution. |
 | `EnrichThinContributors` | `internal/collector/enrich.go` | Layer 3: periodic enrichment ticker handler. |
 | `CommitResolver.ResolveCommits` | `internal/collector/commit_resolver.go` | Layer 2: per-job commit-author chain (calls `ResolveEmailViaAPI` as step 7). |
+| `LoadUnresolvedEmailState` / `RecordUnresolvedEmail` | `internal/db/unresolved_email_store.go` | Layer 2: the unresolved-address table. The read that decides which addresses are held, and the one writer collection has for the table (R12). The migrate's removal of duplicate rows also updates and deletes rows. |
 | `MailingListProcessor` | `internal/collector/mailinglist_processor.go` | Drains staged mailing-list messages; resolves senders via `ResolveEmailToIdentity`. |
 | `ParseNoreplyEmail` | `internal/collector/noreply.go` | R12 strategy 3 / shared-chain strategy 1. |
 | `PlatformUUID` / `GithubUUID` | `internal/db/github_uuid.go` | R1 deterministic encoding (GitLab: `PlatformUUID(2, id)`). |

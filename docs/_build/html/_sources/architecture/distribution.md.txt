@@ -192,6 +192,20 @@ A repository is scanned again when its last scan is older than `collection.distr
 
 The vulnerability scan takes the repository's own packages from these names. What the change means for findings is described under [The repository's own packages](vulnerability-and-sbom.md#the-repositorys-own-packages).
 
+#### The stored names compared with the analysis's reading (0.30.5)
+
+The analysis has a clone of the whole repository. Since 0.30.5 it can read the declared names from that clone and count how they differ from the rows this worker stored. The setting is `collection.own_package_names_compare`, and it is off by default. It is a measurement: one INFO line of counts for each analysed repository, and nothing stored. [Declared package names compared with the distribution worker](analysis.md#declared-package-names-compared-with-the-distribution-worker-0305) has the line, the meaning of each count and the way to run it.
+
+What that means on the worker's side:
+
+- **Nothing about the worker changes.** It lists, reads and stores as before, with the setting on or off. The comparison is one read-only statement per analysis, over `repo_distribution_manifest` and the repository's own row.
+- **The analysis reads names with this worker's name readers** and types files by the table above. What the readers are handed is not the same. The worker gets the root and first-level listing from GitHub at the time of its scan, and hands a reader each file's bytes as GitHub serves them. The analysis gets today's clone, at any depth, and reads a file with a byte-order mark dropped and UTF-16 turned into UTF-8 before the reader runs. So the two sides can differ in three ways: in which files they see, in when they saw them, and, for a file with a byte-order mark or in UTF-16, in the answer the same bytes give (the analysis page has the cases).
+- **The rows are read as they stand when the analysis runs.** They can be as old as the cadence, and older for an archived or sidelined repository.
+- **The line prints two columns of the repository's row as they are stored, and no verdict.** `worker_last_run_recorded` says whether `distribution_last_run` holds a time, and `worker_failed_attempts` is `distribution_failed_attempts`. A scan that ends without an error sets the time and puts the count back to 0. The tenth failed scan in a row sets the time too (§6.4). The reset of §6.4 clears the time and leaves the rows of the earlier scan. Failed scans leave the rows of the last scan that ended without an error. So a recorded time with no rows does not by itself mean that this worker looked and found no manifest.
+- **A repository that is not on github.com has no rows** (§7). The worker still claims it, asks the forge nothing, and records the pass as it records a scan that found no manifest: a last-run time and a failure count of 0. The comparison then shows `worker_last_run_recorded=true` with `worker_rows=0` for a repository the worker never looked into. The line does not say whether the worker lists a repository; its `platform` field is where to start.
+- **The two limits of the listing are on the line.** The worker descends into at most 50 first-level directories and gets at most 1,000 entries of each. The line gives the clone's own two counts beside those limits, so a reader can tell when the analysis counted manifests the worker cannot have listed.
+- **With this worker off, the comparison has one side.** The worker is off by default. Where it has never run there is no recorded time and no row for any repository, and the line counts only what the analysis read.
+
 ## 4. The headline analysis query
 
 The point of capturing *both* registry evidence AND in-repo manifest intent is to surface the gap between them:
@@ -420,7 +434,8 @@ See [`docs/getting-started/configuration.md`](../getting-started/configuration.m
 - **Architectural cousin**: [`scancode.md`](scancode.md) covers the v0.21.0 ScancodeWorker, which uses the same decoupled-pool pattern for a different domain (per-file license + copyright scanning). Read both to understand the shape Aveloxis applies to "work that doesn't fit the per-job budget".
 - **Schema rationale**: history-table UNIQUE constraint drop is documented in the v0.25.1 release notes — explains why `LIKE … INCLUDING ALL` was wrong for history tables and how the fix preserves the PK while dropping the natural-key constraints.
 - **Source-of-truth files**:
-  - `internal/collector/distribution/` — worker + scanner + manifest parsers
+  - `internal/collector/distribution/` — worker + scanner
+  - `internal/manifest/declared_name.go` — the manifest type table and the declared-name readers (since 0.30.5; in `internal/collector/distribution/` and `internal/platform/github/` before)
   - `internal/platform/depsdev/`, `internal/platform/ecosystems/` — external API clients
   - `internal/platform/github/distribution.go` — release-asset / Packages / Contents handlers
   - `internal/db/distribution_store.go` — claim / mark-complete / record-failure
@@ -438,10 +453,10 @@ The DistributionWorker subsystem accumulated several operator-facing controls du
 - `distribution_tracking_cross_check_sources` (v0.25.0, default `true`) — operator-mandated lock-in that both deps.dev AND ecosyste.ms are queried for every repo. Trades ~2× external-registry API budget for cross-source verification.
 - `distribution_tracking_immediate_partial_reclaim` (v0.25.3, default `true`) — controls whether the v0.25.0 partial-scan immediate-reclaim semantic is active. When `false`, partial scans wait for normal cadence; the ORDER BY tiebreaker still prioritizes them among cadence-elapsed rows.
 
-**Three one-shot migrations** that run on every `aveloxis migrate`, all self-disabling via WHERE-clause filters once their target cohort is processed:
+**Three migration steps** that run on every `aveloxis migrate`. Each was written for one cohort, and each is held back only by its own predicate, so a step whose predicate keeps matching runs again at every migrate:
 
-- **v0.24.1 reset** — fixes the silent-data-loss cohort from the v0.24.0 deps.dev URL-encoding bug. Predicate: `distribution_last_run IS NOT NULL AND NOT EXISTS (any deps.dev row in repo_distribution)`.
-- **v0.25.0 reset** — clears failure-tracking columns for repos sidelined under the pre-v0.25.0 strict scanner contract. Predicate: `distribution_failed_attempts > 0`.
+- **v0.24.1 reset** — fixes the silent-data-loss cohort from the v0.24.0 deps.dev URL-encoding bug. Predicate: `distribution_last_run IS NOT NULL AND NOT EXISTS (any deps.dev row in repo_distribution)`. On a database that never holds a deps.dev row, this clears every last-run time at every migrate. The v0.25.3 repair below then gives a last-run time back to each repository that holds rows, so the worker claims again only the repositories that hold none.
+- **v0.25.0 reset** — clears failure-tracking columns for repos sidelined under the pre-v0.25.0 strict scanner contract. Predicate: `distribution_failed_attempts > 0`. This matches at every migrate: each upgrade sets the failure count of every repository the worker had set aside after failed scans to 0 and clears its last-run time. The v0.25.3 repair gives the time back to those that hold rows; the others are claimed again.
 - **v0.25.3 repair** — stamps `distribution_last_run = MAX(data_collection_date)` for the v0.25.0/v0.25.1 transition cohort whose scans rolled back on the 23505 rotation bug. Predicate: `distribution_last_run IS NULL AND EXISTS (row in either distribution table)`.
 
 ### Why they exist

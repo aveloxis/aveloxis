@@ -22,7 +22,10 @@ import (
 // EXISTS over an unindexed column). On production that was 123 million
 // statements since 2026-11-05 for 1,167 new rows, 10.1% of all statement
 // time. Now each address is recorded once per run; what the table ends up
-// holding is unchanged.
+// holding is unchanged. (0.30.5: the write is store.RecordUnresolvedEmail,
+// which also carries GitHub's "no account" stamp; the answer served
+// here names no commit, so nothing is stamped and each address gets its
+// first-seen row.)
 func TestUnresolvedAddressIsRecordedOncePerRun(t *testing.T) {
 	dsn := os.Getenv("AVELOXIS_TEST_DB")
 	if dsn == "" {
@@ -74,9 +77,12 @@ func TestUnresolvedAddressIsRecordedOncePerRun(t *testing.T) {
 	r.searchClient = &fakeSearchClient{} // both searches answer no match
 	recorded := map[string]int{}
 	inner := r.recordUnresolved
-	r.recordUnresolved = func(ctx context.Context, email string) {
+	r.recordUnresolved = func(ctx context.Context, email string, tried bool) error {
 		recorded[email]++
-		inner(ctx, email)
+		if tried {
+			t.Errorf("%s was stamped: the commit lookup's answer did not name the commit asked about", email)
+		}
+		return inner(ctx, email, tried)
 	}
 
 	res, err := r.ResolveCommits(ctx, repoID, "_av_cr_once", "repo")

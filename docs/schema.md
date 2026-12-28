@@ -400,14 +400,23 @@ Records contributor activity events tied to specific repositories. Tracks which 
 
 #### unresolved_commit_emails
 
-Holds email addresses found in git commits that could not be resolved to a known contributor. The commit resolver processes these to attempt matching.
+The commit resolver's record of commit author addresses that it could not match to a GitHub account. One row per address, compared without letter case. Only commits of GitHub repositories reach it, because the commit resolver runs for GitHub repositories only.
+
+The resolver writes a row the first time a collection ends with a commit of the address unresolved. It reads the table at the start of each run, to find the addresses it does not ask GitHub about again yet: an address whose `last_tried_at` is less than 30 days old is held, and the commit lookup and the e-mail searches are skipped for it ([Contributor resolution, R12](architecture/contributor-resolution.md#r12-commit-author-resolution-chain-order)). Apart from the migrate's removal of duplicate rows, nothing else reads the table, and nothing works through its rows to match them later.
+
+A row does not say that the address is unresolved today. No row is removed or changed when its address later resolves; the resolver asks the contributor tables first, and then does not act on the row. The table holds no identity.
 
 | Column | Type | Source | Description |
 |--------|------|--------|-------------|
 | `email_unresolved_id` | BIGSERIAL (PK) | Auto-generated | Primary key. |
-| `email` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | The unresolved email from a commit. |
-| `name` | TEXT | Git: `git log --numstat` (default branch only, per v0.16.4) | The name associated with the email in the commit. |
+| `email` | TEXT NOT NULL | `aveloxis-commit-resolver`, from the commit's author address (`commits.cmt_author_raw_email`) | The address, with its letter case kept as first seen. A row written since 0.30.5 holds it with surrounding whitespace removed; an older row holds it as the commit gave it, and the migrate does not change stored addresses. |
+| `name` | TEXT | Not written | Aveloxis writes nothing to it: it records the address alone. The column is kept for Augur schema parity. |
+| `last_tried_at` | TIMESTAMPTZ | `aveloxis-commit-resolver` (0.30.5) | When GitHub last answered "no account" for the address: the commit lookup answered that no account is linked to the commit's author, and the e-mail searches found no one or GitHub answered that the address cannot be searched. NULL: never asked, or never answered so. It is the answer of the one GitHub API the deployment collects from (github.com, or the server `github.base_url` names); the table has no column for which server answered. It only moves forward. |
 | | | | *Standard metadata columns* |
+
+For this table `tool_source` is `aveloxis-commit-resolver`, `data_source` is `git`, and `data_collection_date` is when the address was first recorded. A later `last_tried_at` does not change it.
+
+**Unique index:** `uq_unresolved_commit_emails_email_lower` on `lower(email)` (0.30.5). The migrate builds it with `CREATE UNIQUE INDEX CONCURRENTLY`, after it removes duplicate rows: of the rows that are one address it keeps the earliest and gives it the newest `last_tried_at` among them. The index is not in `schema.sql`. The migrate skips it with a WARN, and still succeeds, while duplicate rows remain or while an address is too long to be an index entry; the commit resolver works without it. See [The migrate skipped the unresolved-address index](guide/troubleshooting.md#the-migrate-skipped-the-unresolved-address-index).
 
 ---
 
@@ -924,14 +933,14 @@ Commit data from `git log --numstat` on the repo's **default branch only** (reso
 | `cmt_commit_hash` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Full SHA-1 hash. |
 | `cmt_author_name` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Author name from the commit. |
 | `cmt_author_raw_email` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Author email exactly as it appears in the commit. |
-| `cmt_author_email` | TEXT NOT NULL | `aveloxis-commit-resolver` | Resolved/canonical author email. |
+| `cmt_author_email` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Author email. Stored with the same value as `cmt_author_raw_email`; no later step rewrites it. |
 | `cmt_author_date` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Author date string. |
-| `cmt_author_affiliation` | TEXT | `aveloxis-commit-resolver` | Resolved organizational affiliation of the author. |
+| `cmt_author_affiliation` | TEXT | Facade: the email domain matched against `contributor_affiliations` | Organizational affiliation of the author, set when the commit is stored. |
 | `cmt_committer_name` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Committer name. |
 | `cmt_committer_raw_email` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Committer email exactly as in the commit. |
-| `cmt_committer_email` | TEXT NOT NULL | `aveloxis-commit-resolver` | Resolved/canonical committer email. |
+| `cmt_committer_email` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Committer email. Stored with the same value as `cmt_committer_raw_email`; no later step rewrites it. |
 | `cmt_committer_date` | TEXT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Committer date string. |
-| `cmt_committer_affiliation` | TEXT | `aveloxis-commit-resolver` | Resolved organizational affiliation of the committer. |
+| `cmt_committer_affiliation` | TEXT | Facade: the email domain matched against `contributor_affiliations` | Organizational affiliation of the committer, set when the commit is stored. |
 | `cmt_added` | INT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Lines added in this file. |
 | `cmt_removed` | INT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Lines removed in this file. |
 | `cmt_whitespace` | INT NOT NULL | Git: `git log --numstat` (default branch only, per v0.16.4) | Whitespace-only changes in this file. |
@@ -2918,13 +2927,14 @@ The tables below list the main additional indexes, not every index. The complete
 | `idx_contributors_email_lower` | contributors | `(lower(cntrb_email))` | |
 | `idx_contributors_aliases_email_lower` | contributors_aliases | `(lower(alias_email))` | |
 | `idx_contributor_identities_email_lower` | contributor_identities | `(lower(email))` | |
+| `uq_unresolved_commit_emails_email_lower` | unresolved_commit_emails | `(lower(email))`, unique | |
 | `idx_commit_parents_cmt` | commit_parents | `(cmt_id)` | |
 | `idx_repo_labor_repo_id` | repo_labor | `(repo_id)` | |
 | `idx_repo_deps_libyear_repo_id` | repo_deps_libyear | `(repo_id)` | |
 | `idx_repo_deps_scorecard_repo_id` | repo_deps_scorecard | `(repo_id)` | |
 | `idx_repo_dependencies_repo_id` | repo_dependencies | `(repo_id)` | |
 
-The three `lower()` e-mail indexes (0.29.141) are built by the migrate with `CREATE INDEX CONCURRENTLY`, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve's author resolution. The two open-item indexes and the contributor enrichment index (0.30.4) are built the same way: the first two serve the open-item refresh's listings of open pull requests and issues, the third the enrichment's claims.
+The three `lower()` e-mail indexes (0.29.141) are built by the migrate with `CREATE INDEX CONCURRENTLY`, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve's author resolution. The two open-item indexes and the contributor enrichment index (0.30.4) are built the same way: the first two serve the open-item refresh's listings of open pull requests and issues, the third the enrichment's claims. The unique index of `unresolved_commit_emails` (0.30.5) is the migrate's too, built after it removes duplicate rows and skipped with a WARN when it cannot be built. It is not one of the three `lower()` e-mail indexes above.
 
 ### aveloxis_ops indexes
 

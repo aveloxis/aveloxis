@@ -633,7 +633,17 @@ CREATE TABLE IF NOT EXISTS aveloxis_data.unresolved_commit_emails (
     tool_source    TEXT DEFAULT 'aveloxis',
     tool_version   TEXT DEFAULT '',
     data_source    TEXT DEFAULT '',
-    data_collection_date TIMESTAMPTZ DEFAULT NOW()
+    data_collection_date TIMESTAMPTZ DEFAULT NOW(),
+    -- When the deployment's one GitHub API (platform 1: github.com, or the
+    -- GitHub Enterprise server github.base_url names) last answered "no
+    -- account is linked to the author" for a commit of this address, with
+    -- the e-mail searches finding no one or GitHub answering that the
+    -- address cannot be searched (0.30.5). That one server's answer and no
+    -- other's: the table has no platform or server column. NULL: never
+    -- asked, or never answered so. Last, where the migrate's ADD COLUMN
+    -- puts it on a database that had the table. The unique index on
+    -- lower(email) is the migrate's, after its dedup.
+    last_tried_at  TIMESTAMPTZ
 );
 
 -- ============================================================

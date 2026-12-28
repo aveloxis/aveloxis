@@ -34,7 +34,8 @@
     "scancode_start_interval_s": 90,
     "scancode_cadence_days": 180,
     "scancode_clone_dir": "/tmp/aveloxis-scancode",
-    "scancode_shutdown_grace_minutes": 0
+    "scancode_shutdown_grace_minutes": 0,
+    "own_package_names_compare": false
   },
   "web": {
     "addr": ":8082",

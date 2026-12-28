@@ -836,12 +836,19 @@ For repos with **>10,000 commits** (detected from repo_info metadata), steps 3-5
 
 1. **Noreply email parse** (free) — `12345+user@users.noreply.github.com` extracts login and `gh_user_id` directly from the email format
 2. **Database lookup** — checks `contributors` (cntrb_email, cntrb_canonical) and `contributors_aliases` (alias_email)
-3. **GitHub Commits API** — `GET /repos/{owner}/{repo}/commits/{sha}` returns the linked GitHub user with all profile fields (`gh_user_id`, `gh_node_id`, `gh_avatar_url`, all `gh_*` URLs, etc.)
-4. **GitHub Search API** — `GET /search/users?q=email+in:email` for remaining non-noreply emails
+3. **GitHub Commits API** — `GET /repos/{owner}/{repo}/commits/{sha}` names the GitHub account linked to the commit's **author**. Only that account is taken, and only its login and user id are kept from the answer
+4. **GitHub Search API** — `GET /search/users?q=email+in:email`, then, when that finds no one, the commit search `GET /search/commits?q=author-email:email`
+
+Two rules since 0.30.5:
+
+- **A commit is credited only to its author's account.** Until 0.30.5, when GitHub named no account for a commit's author, the commit was credited to the account that committed it, if GitHub named one: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a patch. Now such a commit goes on to step 4 and stays unresolved when the searches find no one. Attributions stored before 0.30.5 are not changed.
+- **An address GitHub has no account for is held for 30 days.** When step 3 answers that no account is linked to the commit's author, and step 4 finds no one for the address (or GitHub answers that the address cannot be searched), the address is recorded with the time in `unresolved_commit_emails.last_tried_at`. While that time is less than 30 days old, steps 3 and 4 are skipped for the address. Steps 1 and 2 still run first at every collection. A commit lookup that answers 404, and a search that was refused or failed for another reason, do not start a hold. An author who links the address to an account during a hold is credited through steps 3 and 4 only after the hold ends, at the next collection of a repository that still has an unresolved commit of the address. There is no setting for the 30 days. A hold is not a promise that an address is asked about once in 30 days: [contributor resolution](docs/architecture/contributor-resolution.md#the-unresolved-address-hold-0305) lists the cases in which it is asked about sooner.
+
+This phase does not run for GitLab repositories or for git-only repositories: their commits are not resolved to forge accounts, so none was ever credited to a committer. See [contributor resolution](docs/architecture/contributor-resolution.md) for the exact rules.
 
 For each resolved commit author:
 - `cmt_author_platform_username` is set on all commit rows with that hash
-- The contributor row is created/updated with the deterministic `GithubUUID` (Augur-compatible) and all `gh_*` profile fields are backfilled
+- The contributor row is created/updated with the deterministic `GithubUUID` (Augur-compatible). It gets the account's login and user id; five profile columns (`gh_node_id`, `gh_avatar_url`, `gh_url`, `gh_html_url`, `gh_type`) are filled where they are empty, from the account's identity row when it has one
 - Login renames are detected (same `gh_user_id`, different login) and the contributor's `gh_login` is updated
 - An alias is created in `contributors_aliases` linking the commit email to the contributor
 - After all commits are resolved, a bulk SQL backfill sets `cmt_ght_author_id` by joining `cmt_author_platform_username` to `contributors.gh_login`
@@ -906,8 +913,8 @@ There are two layers of contributor resolution:
 
 1. **Noreply parse** (free) — extract login + user ID from GitHub noreply email format
 2. **DB lookup** — check contributors and aliases tables by email
-3. **GitHub Commits API** — `GET /repos/{owner}/{repo}/commits/{sha}` for the linked GitHub user
-4. **GitHub Search API** — `GET /search/users?q=email` for remaining emails
+3. **GitHub Commits API** — `GET /repos/{owner}/{repo}/commits/{sha}` for the GitHub account linked to the commit's author. The committer's account is never taken for the author (since 0.30.5)
+4. **GitHub Search API** — `GET /search/users?q=email`, then the commit search by author address, for remaining emails. An address GitHub has no account for is held for 30 days (since 0.30.5): the commit lookup and the searches are skipped for it, with the exceptions the [contributor resolution page](docs/architecture/contributor-resolution.md#the-unresolved-address-hold-0305) lists
 5. **Backfill** — bulk SQL join to set `cmt_ght_author_id` from resolved logins
 
 ### Deterministic Contributor IDs (GithubUUID)
@@ -1096,7 +1103,7 @@ Both platforms collect the same data types. Most fields have full parity; known 
 | Traffic: views, top paths and referrers, 14-day and weekly unique visitors and cloners (v0.29.118) | `/traffic/views` (daily and weekly), `/traffic/clones?per=week`, `/traffic/popular/paths`, `/traffic/popular/referrers` | Not available via API | `repo_views` + `repo_traffic_paths` + `repo_traffic_referrers` + `repo_traffic_windows` + `repo_traffic_weeks` |
 | Commits (git) | `git clone --bare` + `git log --numstat` (default branch) | Same | `commits` + `commit_parents` + `commit_messages` |
 | Facade Aggregates | Computed from commits table | Same | `dm_repo_annual/monthly/weekly` |
-| Commit Author Resolution | Noreply parse + Commits API + Search API (GitHub only) | N/A (GitLab identity from API) | `contributors` + `contributor_aliases` |
+| Commit Author Resolution | Noreply parse + DB lookup + Commits API (the author's linked account only) + Search API (GitHub only) | N/A (GitLab identity from API) | `contributors` + `contributors_aliases` + `unresolved_commit_emails` |
 | Dependencies | File scan: 14 ecosystems (package.json, go.mod, pom.xml, Cargo.toml, etc.) | Same | `repo_dependencies` |
 | Libyear | 13 registries (npm, PyPI, Go, Cargo, RubyGems, Maven, Packagist, Hex, NuGet, pub.dev, Hackage, SwiftPM, CRAN) | Same | `repo_deps_libyear` |
 | Code Complexity | `scc --by-file` (if installed) | Same | `repo_labor` |

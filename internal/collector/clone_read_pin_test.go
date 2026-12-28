@@ -126,6 +126,15 @@ var manifestUsesThatReadNothing = map[string]bool{
 	// 0.29.294: the one reading of a gradle.lockfile's bytes, shared with
 	// the Gradle reader's lock stage; it is handed the bytes.
 	"ParseGradleLockfile": true,
+	// 0.30.5: what the worker asks about a manifest's NAME when it checks
+	// and compares the declared package names its child read: the type a
+	// file name has, the list of the types, whether a file name is a pom's
+	// and whether its type has a name reader. Each answers from the name it
+	// is handed and tables of the package; none opens a file. (The reader
+	// of a declared name itself, manifest.DeclaredName, is NOT here: the
+	// child alone calls it, on text it read under its limits.)
+	"DeclaredNameManifestType": true, "DeclaredNameManifestTypes": true,
+	"IsPomManifest": true, "HasDeclaredNameReader": true,
 }
 
 // A workerBound registers one function the worker runs that takes such
@@ -538,7 +547,7 @@ func workerDataEntryReport(t *testing.T, extra map[string]string) (bad, stale []
 	}
 	worker := reach(workerRoots, childEntry)
 	child := reach([]string{"ManifestChildMain"}, nil)
-	for _, must := range []string{"readManifestDeclarations", "walkLockfiles", "readManifestNames", "classifyGoModTestOnlyDeps"} {
+	for _, must := range []string{"readManifestDeclarations", "walkLockfiles", "readManifestNames", "classifyGoModTestOnlyDeps", "readOwnNames", "ownNameOf", "ownNamesMavenTrees"} {
 		if !child[must] {
 			t.Fatalf("the child does not reach %s: the reading of the package's uses is broken", must)
 		}

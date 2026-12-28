@@ -130,12 +130,12 @@ Following Augur's data model, the `commits` table stores **one row per file per 
 | `cmt_commit_hash` | `%H` | Full SHA-1 hash |
 | `cmt_author_name` | `%an` | Author name |
 | `cmt_author_raw_email` | `%ae` | Author email as-is |
-| `cmt_author_email` | `%ae` | Initially same as raw; updated by commit resolver |
+| `cmt_author_email` | `%ae` | Same value as the raw column; no later step rewrites it |
 | `cmt_author_date` | `%ad` | Author date string |
 | `cmt_author_timestamp` | Parsed from `%ad` | Parsed timestamp |
 | `cmt_committer_name` | `%cn` | Committer name |
 | `cmt_committer_raw_email` | `%ce` | Committer email as-is |
-| `cmt_committer_email` | `%ce` | Initially same as raw; updated by commit resolver |
+| `cmt_committer_email` | `%ce` | Same value as the raw column; no later step rewrites it |
 | `cmt_committer_date` | `%cd` | Committer date string |
 | `cmt_committer_timestamp` | Parsed from `%cd` | Parsed timestamp |
 | `cmt_added` | numstat | Lines added in this file |
@@ -143,12 +143,12 @@ Following Augur's data model, the `commits` table stores **one row per file per 
 | `cmt_whitespace` | Computed | Augur-parity whitespace/reformat count (v0.27.105); `cmt_added`/`cmt_removed` are adjusted to Augur's semantics on walked rows |
 | `cmt_filename` | numstat | File path |
 
-### Upsert behavior
+### Insert behavior
 
-Commits are upserted with `ON CONFLICT (repo_id, cmt_commit_hash, cmt_filename) DO UPDATE`. This means:
+Commit rows are inserted with `ON CONFLICT (repo_id, cmt_commit_hash, cmt_filename) DO NOTHING`. Both writers, the batch insert and the single-row insert, use that clause. This means:
 
-- New commits are inserted
-- Existing commits are updated (e.g., after commit resolver fills in `cmt_author_platform_username`)
+- A row for a commit and file that is not stored yet is inserted
+- A row that is already stored is left exactly as it is by this insert. Other steps change stored rows with statements of their own: the commit resolver writes `cmt_author_platform_username` and `cmt_ght_author_id`, and the whitespace walk adjusts `cmt_added`, `cmt_removed` and `cmt_whitespace`. A later insert of the same commit and file overwrites none of that
 - Re-running facade on the same repo is safe and idempotent
 
 ---

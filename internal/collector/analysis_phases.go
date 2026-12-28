@@ -45,6 +45,9 @@ type AnalysisPhases struct {
 	TransitiveLockfiles bool
 	DevBuildDeps        bool
 	GitHubActionsDeps   bool
+	// OwnPackageNamesCompare is the analysis collector's field of the same
+	// name (0.30.5, collection.own_package_names_compare; measure only).
+	OwnPackageNamesCompare bool
 	// GitHubAPI is the key-pooled GitHub REST client for the libyear lookups
 	// GitHub hosts; nil when no GitHub keys are loaded.
 	GitHubAPI *platform.HTTPClient
@@ -87,16 +90,22 @@ func NewAnalysisPhases(store *db.PostgresStore, logger *slog.Logger, cc *config.
 		TransitiveLockfiles: transitive,
 		DevBuildDeps:        cc.DevBuildDeps,
 		GitHubActionsDeps:   cc.GitHubActionsDeps,
-		GitHubAPI:           githubAPI,
-		OSVCache:            osv,
-		ScanTransitive:      transitive,
+		// A bool whose zero value is its default (off): the field is the
+		// one layer, as dev_build_deps is.
+		OwnPackageNamesCompare: cc.OwnPackageNamesCompare,
+		GitHubAPI:              githubAPI,
+		OSVCache:               osv,
+		ScanTransitive:         transitive,
 	}
 }
 
 // SettingsAttrs is the phases' EFFECTIVE settings as log attributes: what
 // each phase will use, after the config's defaults.
+//
+// own_package_names_compare (0.30.5) is among them only when it is ON: with
+// the key off the line that carries these is the one 0.30.4 wrote.
 func (p *AnalysisPhases) SettingsAttrs() []any {
-	return []any{
+	attrs := []any{
 		"repo_clone_dir", p.CloneDir,
 		"transitive_lockfiles", p.TransitiveLockfiles,
 		"dev_build_deps", p.DevBuildDeps,
@@ -106,6 +115,10 @@ func (p *AnalysisPhases) SettingsAttrs() []any {
 		"osv_cache", p.OSVCache != nil,
 		"retain_clone", p.RetainClone,
 	}
+	if p.OwnPackageNamesCompare {
+		attrs = append(attrs, "own_package_names_compare", true)
+	}
+	return attrs
 }
 
 // newCollector builds the analysis collector with the phases' settings: the
@@ -116,6 +129,7 @@ func (p *AnalysisPhases) newCollector() *AnalysisCollector {
 	ac.TransitiveLockfiles = p.TransitiveLockfiles
 	ac.DevBuildDeps = p.DevBuildDeps
 	ac.GitHubActionsDeps = p.GitHubActionsDeps
+	ac.OwnPackageNamesCompare = p.OwnPackageNamesCompare
 	if p.GitHubAPI != nil {
 		// Guarded: a nil *HTTPClient in the interface field would read as
 		// a client and panic on the first lookup.

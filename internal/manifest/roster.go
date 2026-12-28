@@ -95,6 +95,9 @@ type Walk struct {
 	cargo  *cargoWorkspaceIndex
 	pom    *pomTree
 	gradle *gradleTree
+	// trees: the walk was asked to keep the poms of its Maven trees
+	// (KeepMavenTrees, mvn_trees_kept.go); nil when it was not.
+	trees *mavenTreesKeep
 }
 
 // NewWalk starts a pass over the clone rooted at root. A nil logger is

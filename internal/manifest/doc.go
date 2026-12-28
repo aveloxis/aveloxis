@@ -27,6 +27,12 @@
 // in a clone, and the registry resolvers that turn a declared dependency
 // into a libyear row, stay in internal/collector.
 //
+// One more thing a manifest says is read here since 0.30.5: the name it
+// gives its OWN package (declared_name.go: which file carries one, of which
+// type, and the reader of each). The distribution worker's scanner and the
+// analysis's reading of a clone both ask it, so the two cannot answer
+// differently for one file.
+//
 // It imports internal/model, and internal/platform for exactly one function:
 // platform.CanonicalWebHost, the one spelling of "these two host strings name
 // the same web host", which the SwiftPM URL reader shares with the forge

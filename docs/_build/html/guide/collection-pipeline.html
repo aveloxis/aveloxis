@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Collection Pipeline &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Collection Pipeline &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -2186,22 +2216,41 @@ git<span class="w"> </span>-C<span class="w"> </span><span class="s2">&quot;</sp
 <hr class="docutils" />
 <section id="phase-5-commit-author-resolution">
 <h2>Phase 5: Commit author resolution<a class="headerlink" href="#phase-5-commit-author-resolution" title="Link to this heading"></a></h2>
-<p>After facade completes, git commit author emails are resolved to GitHub user accounts. This is the Go implementation of the <a class="reference external" href="https://github.com/aveloxis/augur-contributor-resolver">augur-contributor-resolver</a> scripts.</p>
+<p>After facade completes, git commit author emails are resolved to GitHub user accounts. This is the Go implementation of the <a class="reference external" href="https://github.com/aveloxis/augur-contributor-resolver">augur-contributor-resolver</a> scripts. The phase runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts keep the author name and email from the git log.</p>
 <section id="resolution-strategy-cheapest-first">
 <h3>Resolution strategy (cheapest first)<a class="headerlink" href="#resolution-strategy-cheapest-first" title="Link to this heading"></a></h3>
 <ol class="arabic simple">
 <li><p><strong>Noreply email parse</strong> (free, no API call) – <code class="docutils literal notranslate"><span class="pre">12345+user&#64;users.noreply.github.com</span></code> extracts the login and <code class="docutils literal notranslate"><span class="pre">gh_user_id</span></code> directly from the email format</p></li>
 <li><p><strong>Database lookup</strong> – checks <code class="docutils literal notranslate"><span class="pre">contributors</span></code> (by <code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code>, <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code>) and <code class="docutils literal notranslate"><span class="pre">contributors_aliases</span></code> (by <code class="docutils literal notranslate"><span class="pre">alias_email</span></code>)</p></li>
-<li><p><strong>GitHub Commits API</strong> – <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{owner}/{repo}/commits/{sha}</span></code> returns the linked GitHub user with all profile fields</p></li>
-<li><p><strong>GitHub Search API</strong> – <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/search/users?q=email+in:email</span></code> for remaining non-noreply emails</p></li>
+<li><p><strong>GitHub Commits API</strong> – <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{owner}/{repo}/commits/{sha}</span></code> names the GitHub account linked to the commit’s <strong>author</strong>. Only that account is taken, and only its login and user id are kept from the answer</p></li>
+<li><p><strong>GitHub Search API</strong> – <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/search/users?q=email+in:email</span></code>, then, when that finds no one, the commit search <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/search/commits?q=author-email:email</span></code></p></li>
 </ol>
+<p>A commit that no step resolves stays unresolved: its <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> stays empty, and it is read again at the next collection.</p>
+</section>
+<section id="a-commit-is-credited-only-to-its-author-s-account-0-30-5">
+<h3>A commit is credited only to its author’s account (0.30.5)<a class="headerlink" href="#a-commit-is-credited-only-to-its-author-s-account-0-30-5" title="Link to this heading"></a></h3>
+<p>The answer of step 3 can name the account that <strong>committed</strong> the commit as well as the account of its author. Until 0.30.5, when it named no author account, the resolver took the committer’s, if it named one. That credited a contributor’s commit to the account that applied it: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a patch. The author’s address was also attached to that account.</p>
+<p>Since 0.30.5 the committer’s account is not read. A commit whose author has no linked account goes on to step 4, and stays unresolved when the searches find no one. Those searches are requests the fallback used to save, so <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code> on the <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> line rise for such commits. Attributions stored before 0.30.5 are not changed by it, and an address that was attached to an account before the upgrade still resolves to that account through step 2.</p>
+</section>
+<section id="an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">
+<h3>An address GitHub has no account for is held for 30 days (0.30.5)<a class="headerlink" href="#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5" title="Link to this heading"></a></h3>
+<p>Steps 3 and 4 cost API requests, and an unresolved commit is tried again at every collection. To stop asking the same question each time, the resolver records the addresses it could not resolve in <code class="docutils literal notranslate"><span class="pre">aveloxis_data.unresolved_commit_emails</span></code>.</p>
+<ul class="simple">
+<li><p><strong>What starts a hold.</strong> Step 3 answers for the commit that was asked about, with no account linked to its author, <strong>and</strong> step 4 ends with an answer about the address: both searches find no one, or GitHub answers that the address cannot be searched (a 422). The address’s row then gets the time in <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code>.</p></li>
+<li><p><strong>What a hold does.</strong> While <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> is less than 30 days old, steps 3 and 4 are skipped for the address. Steps 1 and 2 still run first at every collection, so an address that step 2 can answer resolves there whether it is held or not. Step 2 answers when one live contributor row that has a GitHub login holds the address, itself or through an alias, in the spelling the commit has. It compares the address exactly, letter case included; the hold ignores letter case.</p></li>
+<li><p><strong>What does not start a hold.</strong> A 404 for the commit, a commit that is no longer on the default branch, a search that was refused or failed for any reason other than that 422, running out of API keys, a shutdown, and an automated sender’s address. Each of these is tried again at the next collection, except an automated sender’s address, which is never asked about.</p></li>
+<li><p><strong>What a hold costs.</strong> An author who links the address to a GitHub account during a hold is credited through steps 3 and 4 only after the hold ends, at the next collection of a repository that still has an unresolved commit of the address.</p></li>
+<li><p><strong>What a hold is not.</strong> It is not a promise that an address is asked about once in 30 days. <a class="reference internal" href="../architecture/contributor-resolution.html#the-unresolved-address-hold-0-30-5"><span class="std std-ref">Contributor resolution</span></a> lists the cases in which it is asked about sooner, and the addresses that are never held.</p></li>
+</ul>
+<p>The 30 days have no configuration key. The answer recorded is that of the GitHub API the deployment collects from: github.com unless <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> names another server. After <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> is changed, holds started from the old server’s answers stay in force until each is 30 days old.</p>
+<p><a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order"><span class="std std-ref">Contributor resolution, R12</span></a> has the exact rules and the log fields, and <a class="reference internal" href="troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved"><span class="std std-ref">troubleshooting</span></a> what to check when a known author stays unresolved. A commit lookup that GitHub answers with a 422 is an error, and 50 of them in a row stop the run: see <a class="reference internal" href="troubleshooting.html#commit-resolution-stops-after-fifty-422-answers"><span class="std std-ref">Commit resolution stops after fifty 422 answers</span></a>.</p>
 </section>
 <section id="for-each-resolved-author">
 <h3>For each resolved author<a class="headerlink" href="#for-each-resolved-author" title="Link to this heading"></a></h3>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> is set on all commit rows with that hash</p></li>
 <li><p>The contributor row is created or updated with a deterministic <strong>GithubUUID</strong></p></li>
-<li><p>All <code class="docutils literal notranslate"><span class="pre">gh_*</span></code> profile fields are backfilled</p></li>
+<li><p>The row gets the account’s login and user id. Five profile columns (<code class="docutils literal notranslate"><span class="pre">gh_node_id</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_avatar_url</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_url</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_html_url</span></code>, <code class="docutils literal notranslate"><span class="pre">gh_type</span></code>) are filled where they are empty, from the account’s identity row when it has one. The profile fields of the commit lookup’s own answer are not stored</p></li>
 <li><p>Login renames are detected (same <code class="docutils literal notranslate"><span class="pre">gh_user_id</span></code>, different login) and updated</p></li>
 <li><p>An alias is created in <code class="docutils literal notranslate"><span class="pre">contributors_aliases</span></code> linking the commit email to the contributor</p></li>
 <li><p>After all commits are resolved, a bulk SQL backfill sets <code class="docutils literal notranslate"><span class="pre">cmt_ght_author_id</span></code> by joining <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> to <code class="docutils literal notranslate"><span class="pre">contributors.gh_login</span></code></p></li>

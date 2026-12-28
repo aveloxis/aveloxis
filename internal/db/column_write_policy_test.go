@@ -1525,6 +1525,15 @@ func builtByQueuePageSQL(t *testing.T) {
 // as two identifiers, where they stood in the text unquoted). The calls
 // are read from the source; a name that comes from a list is checked in
 // the list.
+// objDecl is what the parser resolved a name to within its file (a
+// parameter is an *ast.Field), nil for a name it did not resolve.
+func objDecl(id *ast.Ident) any {
+	if id.Obj == nil {
+		return nil
+	}
+	return id.Obj.Decl
+}
+
 // indexLists are the five lists of indexes the migrate builds in loops:
 // the names of their members are checked by the test below.
 var indexLists = map[string]bool{"cntrbIDFKIndexes": true, "emailMessageFKIndexes": true, "fkExtraIndexes": true, "repoGroupFKIndexes": true, "perfWaveIndexDDL": true}
@@ -1538,11 +1547,50 @@ func indexListNames() []string {
 	return out
 }
 
+// indexHelperArgs are the functions that are handed an index as a schema and
+// a name, with how many arguments each takes and where the two stand
+// (0.30.5: the build half of execCreateIndexConcurrently and the drop of an
+// INVALID leftover are called directly by one step; before, only the
+// helper's own calls were read).
+var indexHelperArgs = map[string]struct{ args, schema, index int }{
+	"execCreateIndexConcurrently": {7, 4, 5},
+	"buildIndexConcurrently":      {7, 4, 5},
+	"dropInvalidIndexSQL":         {2, 0, 1},
+}
+
 func TestEveryIndexHelperCallNamesAPlainSchemaAndIndex(t *testing.T) {
 	plain := regexp.MustCompile(`^[a-z_][a-z0-9_]*$`)
 	fset := token.NewFileSet()
-	calls, fromLists := 0, 0
-	for name, src := range srctest.PackageFiles(t, "internal/db", 30) {
+	calls, fromLists, direct := 0, 0, 0
+	files := srctest.PackageFiles(t, "internal/db", 30)
+	// The package's string constants given one literal: a helper may be
+	// handed such a constant for a name (its value is checked as a literal
+	// in its place would be). A constant declared twice, or by anything but
+	// one literal, is not taken.
+	pkgConsts, twice := map[string]ast.Expr{}, map[string]bool{}
+	for name, src := range files {
+		af, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			gd, ok := d.(*ast.GenDecl)
+			if !ok || gd.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gd.Specs {
+				vs := spec.(*ast.ValueSpec)
+				if len(vs.Names) != 1 || len(vs.Values) != 1 {
+					continue
+				}
+				if _, seen := pkgConsts[vs.Names[0].Name]; seen {
+					twice[vs.Names[0].Name] = true
+				}
+				pkgConsts[vs.Names[0].Name] = vs.Values[0]
+			}
+		}
+	}
+	for name, src := range files {
 		af, err := parser.ParseFile(fset, name, src, 0)
 		if err != nil {
 			t.Fatal(err)
@@ -1604,16 +1652,45 @@ func TestEveryIndexHelperCallNamesAPlainSchemaAndIndex(t *testing.T) {
 			if !ok {
 				return true
 			}
-			if id, ok := c.Fun.(*ast.Ident); !ok || id.Name != "execCreateIndexConcurrently" {
+			id, ok := c.Fun.(*ast.Ident)
+			if !ok {
 				return true
 			}
-			calls++
-			if len(c.Args) != 7 {
-				t.Errorf("%s: execCreateIndexConcurrently called with %d arguments", fset.Position(c.Pos()), len(c.Args))
+			helper, ok := indexHelperArgs[id.Name]
+			if !ok {
 				return true
 			}
-			for i, what := range map[int]string{4: "schema", 5: "index name"} {
+			if id.Name == "execCreateIndexConcurrently" {
+				calls++
+			} else {
+				direct++
+			}
+			if len(c.Args) != helper.args {
+				t.Errorf("%s: %s called with %d arguments", fset.Position(c.Pos()), id.Name, len(c.Args))
+				return true
+			}
+			// The index helper this call stands in, if any: a helper hands
+			// its own parameters on to another, and its callers are the
+			// ones read.
+			inHelper := false
+			for _, n := range stack {
+				if fd, ok := n.(*ast.FuncDecl); ok {
+					_, inHelper = indexHelperArgs[fd.Name.Name]
+				}
+			}
+			for i, what := range map[int]string{helper.schema: "schema", helper.index: "index name"} {
 				at := fset.Position(c.Args[i].Pos())
+				if a, ok := c.Args[i].(*ast.Ident); ok {
+					if _, isParam := objDecl(a).(*ast.Field); isParam && inHelper {
+						continue
+					}
+					if lit, isConst := pkgConsts[a.Name]; isConst && !twice[a.Name] && (a.Obj == nil || a.Obj.Kind == ast.Con) {
+						if !plainLit(lit) {
+							t.Errorf("%s: the %s is the constant %s, whose value is not a plain lower-case name", at, what, a.Name)
+						}
+						continue
+					}
+				}
 				switch a := c.Args[i].(type) {
 				case *ast.BasicLit:
 					if !plainLit(a) {
@@ -1649,6 +1726,11 @@ func TestEveryIndexHelperCallNamesAPlainSchemaAndIndex(t *testing.T) {
 	}
 	if calls < 20 || fromLists == 0 {
 		t.Fatalf("%d calls of execCreateIndexConcurrently read (%d naming their index from a list): the store has more", calls, fromLists)
+	}
+	// The direct calls of the build half and of the leftover drop: the
+	// helper's own two, and the unresolved-address step's.
+	if direct < 5 {
+		t.Fatalf("%d direct calls of buildIndexConcurrently and dropInvalidIndexSQL read: the store has more", direct)
 	}
 	var names []string
 	for _, idx := range cntrbIDFKIndexes {

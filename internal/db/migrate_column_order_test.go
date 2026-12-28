@@ -184,8 +184,44 @@ func migrationColumnOrderViolations(files map[string]string) columnOrderResult {
 	// Plain / ledgered steps carry (label, sql); CONCURRENTLY index builds
 	// carry (schema, name, sql) — an index on a column added later is the
 	// same 42703 on first migrate.
+	// A CONCURRENTLY build whose statement is a named constant, not a
+	// literal at the call (0.30.5: a step that uses its statement twice),
+	// is read too: the constant's text stands for the statement, and the
+	// constant must be ONE raw literal declared on its own line (`const
+	// <name> = `...``). A statement name the reader cannot read whole is an
+	// ERROR, never a skip: a name no file declares so (a const block, a
+	// typed or double-quoted constant, a variable) and a constant built
+	// from pieces (a literal followed by `+`), whose later pieces could
+	// name a column the reader would not see.
+	//
+	// KNOWN LIMITS, as before this alternative existed (the file's header:
+	// steps built by concatenation are not scanned). A build whose
+	// statement argument is none of a raw literal, a plain name, or a
+	// plain name followed by a comma is not read and not reported: a
+	// function call (reposTrgmIndexSQL(schema)), a concatenation at the
+	// call that starts with a name (name+`...`), a selector (the lists of
+	// indexes built in loops: idx.sql), a parenthesised name. Such a step
+	// is absent from the golden and from the column check.
+	// TestStepOrderReaderSeesAStatementPassedAsAConstant plants each.
 	stepRe := regexp.MustCompile("(?s)(?:execMigrationStep|runOnceStep)\\(ctx, pg, logger, &?errs,\\s*\"((?:[^\"\\\\]|\\\\.)*)\"\\s*,\\s*`([^`]*)`" +
-		"|execCreateIndexConcurrently\\(ctx, pg, logger, &?errs,\\s*\"[^\"]*\",\\s*\"([^\"]*)\",\\s*`([^`]*)`")
+		"|execCreateIndexConcurrently\\(ctx, pg, logger, &?errs,\\s*\"[^\"]*\",\\s*\"([^\"]*)\",\\s*`([^`]*)`" +
+		"|execCreateIndexConcurrently\\(ctx, pg, logger, &?errs,\\s*\"[^\"]*\",\\s*\"([^\"]*)\",\\s*([A-Za-z_]\\w*)\\s*,?\\s*\\)")
+	// constText is the text of the package constant `const <name> = `...``
+	// when that one raw literal is the whole constant. It answers with an
+	// error when no file declares the name so, and when the literal is
+	// followed by more (the constant is built from pieces).
+	constText := func(name string) (string, error) {
+		re := regexp.MustCompile("(?m)^const " + regexp.QuoteMeta(name) + " = `([^`]*)`([^\n]*)$")
+		for _, f := range names {
+			if m := re.FindStringSubmatch(files[f]); m != nil {
+				if rest := strings.TrimSpace(m[2]); rest != "" {
+					return "", fmt.Errorf("the constant %s is built from pieces (its first literal is followed by %q): make the statement one raw literal, so that all of it is read", name, rest)
+				}
+				return m[1], nil
+			}
+		}
+		return "", fmt.Errorf("no file declares %s as `const %s = `...`` on a line of its own", name, name)
+	}
 	var adds, steps []event
 	unresolved := map[string]bool{}
 	for _, f := range names {
@@ -206,6 +242,17 @@ func migrationColumnOrderViolations(files map[string]string) columnOrderResult {
 			if m[2] < 0 { // the CONCURRENTLY alternative: label = index name
 				m[2], m[3], m[4], m[5] = m[6], m[7], m[8], m[9]
 			}
+			sqlText := ""
+			if m[2] < 0 { // the statement is a named constant
+				m[2], m[3] = m[10], m[11]
+				var err error
+				if sqlText, err = constText(src[m[12]:m[13]]); err != nil {
+					res.err = fmt.Errorf("%s: the statement of index %s is passed by the name %s and cannot be read whole: %w", f, src[m[2]:m[3]], src[m[12]:m[13]], err)
+					return res
+				}
+			} else {
+				sqlText = src[m[4]:m[5]]
+			}
 			k, ok := order.Key(f, m[0])
 			if !ok {
 				if fn, ok := order.Enclosing(f, m[0]); ok {
@@ -216,7 +263,7 @@ func migrationColumnOrderViolations(files map[string]string) columnOrderResult {
 			if len(k) > 2 {
 				res.viaHelper++ // RunMigrations → stage → helper (or deeper)
 			}
-			steps = append(steps, event{label: src[m[2]:m[3]], sql: src[m[4]:m[5]], file: f, pos: m[0], key: k})
+			steps = append(steps, event{label: src[m[2]:m[3]], sql: sqlText, file: f, pos: m[0], key: k})
 		}
 	}
 	for n := range unresolved {

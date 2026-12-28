@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Analysis &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Analysis &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -3403,7 +3433,7 @@ is its own tree.</p>
 <section id="the-clone-is-read-by-a-process-of-its-own-0-29-213">
 <h2>The clone is read by a process of its own (0.29.213)<a class="headerlink" href="#the-clone-is-read-by-a-process-of-its-own-0-29-213" title="Link to this heading"></a></h2>
 <p>Manifests and lockfiles are written by whoever owns the repository. A file can be shaped, by accident or on purpose, so that reading it takes minutes of processor time or gigabytes of memory, and counting work inside the readers does not find every such shape. So nothing in the collection worker reads what a repository’s files say. Each analysis starts one child process (<code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">manifest-read</span></code>, the same program) and the child reads the clone.</p>
-<p><strong>What the child does.</strong> Three readings, each ending with its own completion message: the dependency names (with a list of the lockfile paths present, read from the directory, not from the files), the declarations with their versions (the walk the sections above describe, with Maven’s and Gradle’s trees and Go’s test-only imports), and the lockfiles. Lockfiles are last because they are the only reading with no largest honest input.</p>
+<p><strong>What the child does.</strong> Three readings, each ending with its own completion message: the dependency names (with a list of the lockfile paths present, read from the directory, not from the files), the declarations with their versions (the walk the sections above describe, with Maven’s and Gradle’s trees and Go’s test-only imports), and the lockfiles. Lockfiles are last because they are the only reading with no largest honest input. With <code class="docutils literal notranslate"><span class="pre">collection.own_package_names_compare</span></code> on (0.30.5, off by default) the child takes one more step after the three: it reads the package name each manifest declares for itself, for a count that is only logged (<a class="reference internal" href="#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker</a>).</p>
 <p><strong>What the child has.</strong> The clone directory and the options, and nothing else: an empty environment, no configuration file, no database connection, no network. A Maven parent or BOM that is not in the clone is asked of the analysis over the same pipe; the analysis answers from the configured repositories under the rules it always applied, and counts the coordinates asked (at most 1,000 an analysis; one more is a failed lookup).</p>
 <p><strong>What the analysis trusts.</strong> Nothing the child says. Every path must be inside the clone and in its plain form, every kind, ecosystem and reason must be one the roster knows, every count must add up, and a message that is too large, malformed or out of order ends the reading with nothing kept. The lockfile results are checked as they arrive and written to a temporary file (at most sixteen times the lockfiles’ own size), so the worker does not hold them in memory.</p>
 <p><strong>The two limits.</strong> The child watches its own processor time and its Go heap against <code class="docutils literal notranslate"><span class="pre">collection.manifest_read_cpu_seconds</span></code> and <code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>, ten times a second, and ends itself past either. Processor time, not clock time: waiting for the analysis to answer a pom does not count. Before any file is read, its size times what reading its format costs (a factor per format; 0.29.216 measured each again on dense files and added a margin of one half to what was measured: from 6 for <code class="docutils literal notranslate"><span class="pre">Package.resolved</span></code> to 52 for <code class="docutils literal notranslate"><span class="pre">pubspec.lock</span></code> among lockfiles, from 15 for <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> to 100 for <code class="docutils literal notranslate"><span class="pre">requirements.txt</span></code> among manifests; <a class="reference internal" href="../getting-started/configuration.html"><span class="std std-doc">the configuration page</span></a> has the table) is compared with the memory left: a file that cannot fit is not read. It is recorded as one manifest or lockfile that could not be read, the rest of the repository is read, and a lockfile left unread this way keeps its previous rows and raises the caution. A file that passes is read into one buffer of its size. The factors are the highest cost over the shapes that were measured, not a bound over every file a reader accepts. A file of a shape that was not measured can cost more than its factor: a lockfile whose entries are almost all dependency edges with one-letter names (measured in review at two to three and a half times the factor for <code class="docutils literal notranslate"><span class="pre">Cargo.lock</span></code>, <code class="docutils literal notranslate"><span class="pre">uv.lock</span></code>, <code class="docutils literal notranslate"><span class="pre">pdm.lock</span></code>, <code class="docutils literal notranslate"><span class="pre">poetry.lock</span></code>, <code class="docutils literal notranslate"><span class="pre">Gemfile.lock</span></code>, <code class="docutils literal notranslate"><span class="pre">renv.lock</span></code> and <code class="docutils literal notranslate"><span class="pre">gradle.lockfile</span></code>), a <code class="docutils literal notranslate"><span class="pre">requirements.txt</span></code> of one-letter lines (twice its factor), and text that is not a file of its kind at all, which can cost more before the reader rejects it (a <code class="docutils literal notranslate"><span class="pre">pnpm-lock.yaml</span></code> of collections nested nine thousand deep, 97 times its length). Such a file is let by when it is small, and the child is stopped at its memory limit, which ends that repository’s reading and no other’s. The limit is on the Go heap; the child’s resident memory has been measured at up to about one and a half times the setting. The same rule covers a file a reader opens for itself (a Gradle catalogue or applied script, a Maven parent, a Cargo workspace root, a Composer path repository): refused, it makes the build that needs it unread, never silently smaller. The analysis also stops the child by the clock (one minute plus four times the processor limit, not counting its own time answering), and the child ends itself if the analysis is gone.</p>
@@ -3601,6 +3631,524 @@ is its own tree.</p>
 </ul>
 <p>Known differences from Gradle (platforms and Spring’s plugin): a written version is not raised or replaced by a platform’s; <code class="docutils literal notranslate"><span class="pre">overriddenByDependencies</span> <span class="pre">=</span> <span class="pre">false</span></code> is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (<code class="docutils literal notranslate"><span class="pre">value_not_read</span></code>), because when the plugin reads it is not modelled; an entry of a map (<code class="docutils literal notranslate"><span class="pre">ext.log4j2</span> <span class="pre">=</span> <span class="pre">[version:</span> <span class="pre">'...']</span></code>) is no property <code class="docutils literal notranslate"><span class="pre">log4j2.version</span></code>, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.295 a Spring BOM’s property is the project’s own as Gradle’s evaluation leaves it (its file, the blocks of other files run on it, its <code class="docutils literal notranslate"><span class="pre">gradle.properties</span></code>, its parents’), not a reading of the directories above.</p>
 <p>These Maven rules are from the tool’s documentation. The Gradle rules for platforms and Spring’s plugin are too; Gradle’s evaluation order, which feeds them, was checked against Gradle 9.9.1 (“Gradle build files” above).</p>
+</section>
+<section id="declared-package-names-compared-with-the-distribution-worker-0-30-5">
+<h2>Declared package names compared with the distribution worker (0.30.5)<a class="headerlink" href="#declared-package-names-compared-with-the-distribution-worker-0-30-5" title="Link to this heading"></a></h2>
+<p>A manifest often names the package it describes: the <code class="docutils literal notranslate"><span class="pre">name</span></code> of a <code class="docutils literal notranslate"><span class="pre">package.json</span></code>, the <code class="docutils literal notranslate"><span class="pre">groupId:artifactId</span></code> of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code>, the module path of a <code class="docutils literal notranslate"><span class="pre">go.mod</span></code>. This page calls that the manifest’s <em>declared name</em>. The <a class="reference internal" href="distribution.html"><span class="std std-doc">distribution worker</span></a> reads declared names over GitHub’s API, for the manifests at a repository’s root and one directory below it, and stores them in <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code>. The analysis has the whole clone. Since 0.30.5 the analysis can read the declared names from the clone and count how its answer differs from the worker’s.</p>
+<p><strong>It is a measurement and nothing else.</strong> The setting is <code class="docutils literal notranslate"><span class="pre">collection.own_package_names_compare</span></code>, and its default is <code class="docutils literal notranslate"><span class="pre">false</span></code>. With <code class="docutils literal notranslate"><span class="pre">true</span></code>, each analysis writes one INFO line of counts for its repository. Nothing is stored and nothing reads the result. No stored name, finding, own-package list, coverage record or analysis result changes. A comparison that fails writes a line to the log and changes nothing else. Because nothing is stored, the log is the data.</p>
+<section id="what-an-analysis-does-with-the-setting-on">
+<h3>What an analysis does with the setting on<a class="headerlink" href="#what-an-analysis-does-with-the-setting-on" title="Link to this heading"></a></h3>
+<ol class="arabic simple">
+<li><p>The child process that reads the clone finishes its three readings as before (<a class="reference internal" href="#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own</a>). Their results are complete before anything else happens.</p></li>
+<li><p>The same child then takes one more step. It walks the clone and reads every <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> again, to work out which poms form one Maven build; the Maven reader walks the clone once more for its own index of the poms. It uses the clone’s files alone for that: no package repository is asked. Then it walks the clone again and reads each file that is named as a manifest and whose type has a name reader (the table in section 3.5 of <a class="reference internal" href="distribution.html"><span class="std std-doc">the worker’s page</span></a> lists the names and which of them have one). The name readers are the worker’s own. The walks follow the rules of the other readings: <code class="docutils literal notranslate"><span class="pre">vendor</span></code>, <code class="docutils literal notranslate"><span class="pre">node_modules</span></code> and <code class="docutils literal notranslate"><span class="pre">.git</span></code> are not entered, a symbolic link is not followed, and a file too large for the memory left is not read.</p></li>
+<li><p>No declared name leaves the child. A name is sent as the SHA-256 of its text, which is all a test for equality needs. So no name reaches the collection worker or the log.</p></li>
+<li><p>When the analysis has finished its own phases (dependencies, libyear, lockfiles, scc), it reads the repository’s row and its <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code> rows with one statement, matches the two sides by path, and writes the line.</p></li>
+</ol>
+<p>It runs for every repository that is analysed: on GitHub, on GitLab and on other git hosts, in <code class="docutils literal notranslate"><span class="pre">serve</span></code> and in <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span> <span class="pre">--analysis</span></code>. The distribution worker itself reads GitHub only. For a repository on GitLab or another git host the line counts the analysis’s side against no worker rows.</p>
+<p>With the setting off, the child is asked for nothing more than in 0.30.4 and no such line is written.</p>
+</section>
+<section id="running-the-measurement">
+<h3>Running the measurement<a class="headerlink" href="#running-the-measurement" title="Link to this heading"></a></h3>
+<ol class="arabic">
+<li><p>Check that the distribution worker has been running. The comparison reads what the worker stored. The worker is off by default (<code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_enabled</span></code>). Where it has never run, every line shows <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code> and <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code>, and the measurement compares nothing useful.</p></li>
+<li><p>Set <code class="docutils literal notranslate"><span class="pre">&quot;own_package_names_compare&quot;:</span> <span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">collection</span></code> in <code class="docutils literal notranslate"><span class="pre">aveloxis.json</span></code>.</p></li>
+<li><p>Check that <code class="docutils literal notranslate"><span class="pre">log_level</span></code> is <code class="docutils literal notranslate"><span class="pre">info</span></code> (the default) or <code class="docutils literal notranslate"><span class="pre">debug</span></code>. The count line and the start-up line are both INFO. At <code class="docutils literal notranslate"><span class="pre">warn</span></code> or <code class="docutils literal notranslate"><span class="pre">error</span></code> neither is written, and the measurement produces nothing.</p></li>
+<li><p>Restart <code class="docutils literal notranslate"><span class="pre">serve</span></code>. At every start the scheduler logs the value in use once, with <code class="docutils literal notranslate"><span class="pre">on=false</span></code> when the setting is off:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=INFO msg=&quot;own package names compare&quot; on=true what=&quot;measure only: with on=true each analysis logs one INFO line of counts (\&quot;own package names: the analysis compared with the distribution worker\&quot;); nothing is stored and no finding changes&quot;
+</pre></div>
+</div>
+<p>In the log every line begins with <code class="docutils literal notranslate"><span class="pre">time=</span></code> and the time. The examples on this page leave that out.</p>
+<p><code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span> <span class="pre">--analysis</span></code> does not write that line. It shows <code class="docutils literal notranslate"><span class="pre">own_package_names_compare=true</span></code> on its settings line at start, and only when the setting is on.</p>
+</li>
+<li><p>Let collection run. A repository gets one line each time it is analysed, so one full collection cycle gives a line for every repository that is analysed, except those that got one of the messages under <a class="reference internal" href="#when-there-is-no-line">When there is no line</a> instead.</p></li>
+<li><p>Read the lines from <code class="docutils literal notranslate"><span class="pre">serve</span></code>’s log. Search for the message with <code class="docutils literal notranslate"><span class="pre">msg=&quot;</span></code> in front of it, as below. The start-up line of step 4 is not a comparison line, but it quotes the comparison’s message inside its <code class="docutils literal notranslate"><span class="pre">what</span></code> field, at every start and with the setting off too. A search for the bare message counts it as well.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Count the comparison lines written so far</span>
+grep<span class="w"> </span>-c<span class="w"> </span><span class="s1">&#39;msg=&quot;own package names: the analysis compared with the distribution worker&quot;&#39;</span><span class="w"> </span>~/.aveloxis/aveloxis.log
+</pre></div>
+</div>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Copy the comparison lines to a file of their own</span>
+grep<span class="w"> </span><span class="s1">&#39;msg=&quot;own package names: the analysis compared with the distribution worker&quot;&#39;</span><span class="w"> </span>~/.aveloxis/aveloxis.log<span class="w"> </span>&gt;<span class="w"> </span>own-package-names.log
+</pre></div>
+</div>
+</li>
+<li><p>Set the key back to <code class="docutils literal notranslate"><span class="pre">false</span></code> and restart <code class="docutils literal notranslate"><span class="pre">serve</span></code>. Keep the log or the copied lines: nothing else records the measurement.</p></li>
+</ol>
+</section>
+<section id="the-line">
+<h3>The line<a class="headerlink" href="#the-line" title="Link to this heading"></a></h3>
+<p>One line for each analysed repository for which both sides could be read. This one is for a made-up repository:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=INFO msg=&quot;own package names: the analysis compared with the distribution worker&quot; repo_id=7 platform=GitHub worker_last_run_recorded=true worker_failed_attempts=0 worker_rows=6 worker_named=4 manifests=12 named=9 agree=3 differ=0 worker_only_not_in_clone=1 worker_only_skipped_directory=0 worker_only_too_large_or_unreadable=0 worker_only_no_name_read=0 worker_only_not_compared=0 analysis_only_root_or_first_level=2 analysis_only_worker_row_unnamed=1 analysis_only_deeper=4 analysis_only_no_worker_rows=0 analysis_named_not_compared=0 neither_named=1 worker_unnamed_not_compared=0 first_level_directories=9 first_level_directories_over_worker_limit=false first_level_directory_entries_max=41 first_level_entries_over_worker_limit=false evidence_root=1 evidence_maven_module=0 evidence_maven_module_tree_not_whole=0 evidence_standalone=8 evidence_maven_not_measured=0 module_of_a_build_measured_for=&quot;maven, from the clone&#39;s files alone (no repository is asked)&quot; maven_trees=maven_trees_not_settled maven_builds_read_whole=0 maven_builds_not_read_whole=0 no_name_reader=2 no_name_read=1 name_not_storable=0 too_large=0 unreadable=0 symlinks_skipped=0 directories_skipped=2 entries_unreadable=0 not_listed=0 paths_not_storable=0 deeper_by_type=&quot;npm=4&quot; deeper_example=packages/core/lib/package.json read_cpu_ms=12
+</pre></div>
+</div>
+<p>Every count of manifests is a count of <strong>files</strong>, not of distinct package names. A few fields count other things, as their rows below say: directories and their entries (the <code class="docutils literal notranslate"><span class="pre">first_level_</span></code> fields, <code class="docutils literal notranslate"><span class="pre">directories_skipped</span></code>, <code class="docutils literal notranslate"><span class="pre">entries_unreadable</span></code>) and Maven builds (the two <code class="docutils literal notranslate"><span class="pre">maven_builds_</span></code> fields). No declared name is in the line. The one text taken from the repository is <code class="docutils literal notranslate"><span class="pre">deeper_example</span></code>, which is a path.</p>
+<p><strong>Start from <code class="docutils literal notranslate"><span class="pre">platform</span></code>.</strong> The worker lists manifests only for a repository on github.com, and the line does not say whether the worker lists this repository at all. For a repository on GitLab or another git host the worker’s side is empty by design, whatever the other fields say (<a class="reference internal" href="#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a>).</p>
+<p>The words used below:</p>
+<ul class="simple">
+<li><p>A <strong>manifest</strong> is a file whose name the worker’s table knows (<code class="docutils literal notranslate"><span class="pre">package.json</span></code>, <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code>, <code class="docutils literal notranslate"><span class="pre">Cargo.toml</span></code>, <code class="docutils literal notranslate"><span class="pre">go.mod</span></code>, a <code class="docutils literal notranslate"><span class="pre">*.gemspec</span></code> and the rest), wherever it lies in the clone. The name is matched without regard to letter case.</p></li>
+<li><p>A manifest is <strong>named</strong> when a name was read from it and the name can be stored as written.</p></li>
+<li><p><strong>Root or first level</strong> means at the clone’s root or one directory below it. That is the depth the worker lists. <strong>Deeper</strong> means two directories down or more.</p></li>
+<li><p>The two sides are matched by path, exactly. Two names agree when they are the same text, letter case included.</p></li>
+</ul>
+<p><strong>The repository and the worker’s side</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>The repository.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">platform</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">GitHub</span></code>, <code class="docutils literal notranslate"><span class="pre">GitLab</span></code>, or <code class="docutils literal notranslate"><span class="pre">Git</span></code> for another git host. <code class="docutils literal notranslate"><span class="pre">Unknown</span></code> for a platform the program has no name for. Read this first.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> when the repository’s row holds a time in <code class="docutils literal notranslate"><span class="pre">repos.distribution_last_run</span></code>. A stored fact and nothing more: it does not say that the worker listed the repository. See <a class="reference internal" href="#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_failed_attempts</span></code></p></td>
+<td><p>The stored count of the worker’s failed scans in a row (<code class="docutils literal notranslate"><span class="pre">repos.distribution_failed_attempts</span></code>; an empty value reads as 0).</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_rows</span></code></p></td>
+<td><p>The repository’s rows in <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code>: one for each manifest the worker listed at the last scan that ended without an error. They can be older than the two values above.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_named</span></code></p></td>
+<td><p>Those rows that hold a declared name.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The analysis’s side</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">manifests</span></code></p></td>
+<td><p>The manifests the walk reached, at any depth.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">named</span></code></p></td>
+<td><p>Those that are named.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The same path on both sides</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">agree</span></code></p></td>
+<td><p>The worker’s row has a name, the analysis read a name from the file at that path, and the two are the same.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">differ</span></code></p></td>
+<td><p>Both have a name and the two are not the same.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Only the worker has a name.</strong> Each worker row with a name that is not in <code class="docutils literal notranslate"><span class="pre">agree</span></code> or <code class="docutils literal notranslate"><span class="pre">differ</span></code> is in one of these five, by the reason the analysis has no name for its path.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_only_not_in_clone</span></code></p></td>
+<td><p>The walk looked at every entry it met and found no regular file at that path. The file was removed, renamed or replaced by a symbolic link after the worker’s scan.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_only_skipped_directory</span></code></p></td>
+<td><p>The path lies under <code class="docutils literal notranslate"><span class="pre">vendor</span></code>, <code class="docutils literal notranslate"><span class="pre">node_modules</span></code> or <code class="docutils literal notranslate"><span class="pre">.git</span></code>, which the analysis does not enter.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_only_too_large_or_unreadable</span></code></p></td>
+<td><p>The file is in the clone and was not read.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_only_no_name_read</span></code></p></td>
+<td><p>The file is in the clone and the analysis got no name from it that can be stored.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_only_not_compared</span></code></p></td>
+<td><p>Not known. The row’s path is deeper than the first level, or the analysis’s list of root and first-level manifests is not complete: <code class="docutils literal notranslate"><span class="pre">not_listed</span></code>, <code class="docutils literal notranslate"><span class="pre">paths_not_storable</span></code> or <code class="docutils literal notranslate"><span class="pre">entries_unreadable</span></code> is above 0.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Only the analysis has a name</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">analysis_only_root_or_first_level</span></code></p></td>
+<td><p>In a repository the worker holds rows for: named manifests at the root or first level for which the worker has no name. This states a depth. It does not say that the worker could have listed the file.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">analysis_only_worker_row_unnamed</span></code></p></td>
+<td><p>The part of the count above for which the worker does have a row, with no name in it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">analysis_only_deeper</span></code></p></td>
+<td><p>In a repository the worker holds rows for: named manifests deeper than the first level, where the worker never lists.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">analysis_only_no_worker_rows</span></code></p></td>
+<td><p>In a repository the worker holds no row for: every named manifest, at any depth. The line does not say why the worker holds none.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">analysis_named_not_compared</span></code></p></td>
+<td><p>In a repository the worker holds rows for: named manifests at the root or first level that were left out of the analysis’s list (<code class="docutils literal notranslate"><span class="pre">not_listed</span></code>, <code class="docutils literal notranslate"><span class="pre">paths_not_storable</span></code>), so they could not be matched with a row.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">neither_named</span></code></p></td>
+<td><p>Worker rows with no name, for a path the analysis is known to have no name for either: it listed the file without a name, the path lies under a directory no walk enters, or its list is complete and the path is not in it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_unnamed_not_compared</span></code></p></td>
+<td><p>Worker rows with no name where the analysis’s side is not known: the path is deeper than the first level, or the analysis’s list of root and first-level manifests is not complete (<code class="docutils literal notranslate"><span class="pre">not_listed</span></code>, <code class="docutils literal notranslate"><span class="pre">paths_not_storable</span></code> or <code class="docutils literal notranslate"><span class="pre">entries_unreadable</span></code> is above 0).</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The clone’s first level, beside the worker’s two limits.</strong> On GitHub the worker descends into at most 50 of the root’s directories and gets at most 1,000 entries of each. The two <code class="docutils literal notranslate"><span class="pre">_over_worker_limit</span></code> fields hold the clone against those limits for every repository; for one that is not on GitHub no listing applied them, and they mean nothing.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">first_level_directories</span></code></p></td>
+<td><p>The directories directly under the clone’s root. <code class="docutils literal notranslate"><span class="pre">.git</span></code> is not counted. <code class="docutils literal notranslate"><span class="pre">vendor</span></code>, <code class="docutils literal notranslate"><span class="pre">node_modules</span></code>, a submodule’s directory and a directory that cannot be read are.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">first_level_directories_over_worker_limit</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> when that is more than 50.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">first_level_directory_entries_max</span></code></p></td>
+<td><p>The most entries one of those directories holds, among the directories the walk enters and can read. An entry that cannot be looked at counts as an entry.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">first_level_entries_over_worker_limit</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">true</span></code> when that is more than 1,000.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The kind of evidence each named manifest is.</strong> Each named manifest is in exactly one of the five <code class="docutils literal notranslate"><span class="pre">evidence_</span></code> counts.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">evidence_root</span></code></p></td>
+<td><p>Named manifests at the clone’s root.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">evidence_maven_module</span></code></p></td>
+<td><p>Named <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> files below the root that belong to a Maven build of two or more poms (as a module or as the parent), where this step read the build whole from the clone’s files.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">evidence_maven_module_tree_not_whole</span></code></p></td>
+<td><p>The same, where this step did not read the build whole. A build of two or more poms whose parent or imported BOM is outside the clone is counted here. A single pom with a parent outside the clone is not: it is <code class="docutils literal notranslate"><span class="pre">evidence_standalone</span></code>, or <code class="docutils literal notranslate"><span class="pre">evidence_root</span></code> at the root.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">evidence_standalone</span></code></p></td>
+<td><p>Every other named manifest: a file that merely lies in the clone, as far as this step can tell. That includes a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> the step could not join to any build, such as one whose parent is in the clone and cannot be read.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">evidence_maven_not_measured</span></code></p></td>
+<td><p>Named <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> files below the root when the step does not know the clone’s Maven builds (<code class="docutils literal notranslate"><span class="pre">maven_trees</span></code> is not <code class="docutils literal notranslate"><span class="pre">measured</span></code>).</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">module_of_a_build_measured_for</span></code></p></td>
+<td><p>Always <code class="docutils literal notranslate"><span class="pre">maven,</span> <span class="pre">from</span> <span class="pre">the</span> <span class="pre">clone's</span> <span class="pre">files</span> <span class="pre">alone</span> <span class="pre">(no</span> <span class="pre">repository</span> <span class="pre">is</span> <span class="pre">asked)</span></code>. A reminder that the counts above are measured for Maven only.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">maven_trees</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">measured</span></code>: the builds were worked out. <code class="docutils literal notranslate"><span class="pre">maven_trees_not_settled</span></code>: the clone holds no <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code>, or none that was read declares a dependency (an entry under <code class="docutils literal notranslate"><span class="pre">dependencyManagement</span></code> counts as one), so no build was worked out. <code class="docutils literal notranslate"><span class="pre">maven_tree_list_too_large</span></code>: the paths of the poms of the builds of two or more poms come to more than 1 MiB, counting each path’s text and a small fixed amount for each path, and none is kept.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">maven_builds_read_whole</span></code></p></td>
+<td><p>Maven builds of two or more poms that this step read whole.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">maven_builds_not_read_whole</span></code></p></td>
+<td><p>Maven builds of two or more poms that it did not. This is not the stored <code class="docutils literal notranslate"><span class="pre">repo_dependency_coverage.maven_trees_not_whole</span></code>: see <a class="reference internal" href="#what-the-counts-do-not-mean">What the counts do not mean</a>.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Manifests that are not named.</strong> Each manifest that is not named is in exactly one of these.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">no_name_reader</span></code></p></td>
+<td><p>Its type has no name reader: Gradle build files, <code class="docutils literal notranslate"><span class="pre">Gemfile</span></code>, <code class="docutils literal notranslate"><span class="pre">mix.exs</span></code>, <code class="docutils literal notranslate"><span class="pre">Package.swift</span></code>, <code class="docutils literal notranslate"><span class="pre">pubspec.yaml</span></code>, the conan files, the .NET project files, <code class="docutils literal notranslate"><span class="pre">*.cabal</span></code>, <code class="docutils literal notranslate"><span class="pre">*.podspec</span></code>. The file is not opened.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">no_name_read</span></code></p></td>
+<td><p>The reader ran and gave no name.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">name_not_storable</span></code></p></td>
+<td><p>The reader gave a name that holds a zero byte, another control character or bytes that are not UTF-8. The worker stores such a name as no name.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">too_large</span></code></p></td>
+<td><p>Not read: reading it would take more memory than the limit then left.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unreadable</span></code></p></td>
+<td><p>It could not be read, or it is not a regular file.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>What the walk passed over, and what the comparison left out</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">symlinks_skipped</span></code></p></td>
+<td><p>Entries named as a manifest that are symbolic links. They are not followed and are in no count of manifests. (A link in a first-level directory is still one of that directory’s entries.)</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">directories_skipped</span></code></p></td>
+<td><p>Directories the walk did not enter: <code class="docutils literal notranslate"><span class="pre">vendor</span></code>, <code class="docutils literal notranslate"><span class="pre">node_modules</span></code>, <code class="docutils literal notranslate"><span class="pre">.git</span></code>. What they hold is in no count. A clone’s own <code class="docutils literal notranslate"><span class="pre">.git</span></code> is one of them.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">entries_unreadable</span></code></p></td>
+<td><p>Entries of the clone the walk could not look at.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">not_listed</span></code></p></td>
+<td><p>Manifests at the root or first level that are counted and were left out of the list the paths are matched from, because the list was full. The list has a size limit that a repository with thousands of such manifests can reach.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">paths_not_storable</span></code></p></td>
+<td><p>The same, left out because the path cannot be stored as written (a control character, or bytes that are not UTF-8). The worker stores such a path cleaned, so the two could not be matched.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">deeper_by_type</span></code></p></td>
+<td><p>The named manifests deeper than the first level, by the worker’s manifest type, such as <code class="docutils literal notranslate"><span class="pre">maven=12,npm=3</span></code>. Empty when there is none. It is filled whether or not the worker holds rows.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">deeper_example</span></code></p></td>
+<td><p>The path of the first such manifest the walk met whose path can be stored as written. Empty when there is none.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Cost</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">read_cpu_ms</span></code></p></td>
+<td><p>The processor time the child used for the extra step, in milliseconds: its walks of the clone, its readings of the poms and the reading of the names.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The sums that hold on every line</strong></p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">worker_named</span></code> = <code class="docutils literal notranslate"><span class="pre">agree</span></code> + <code class="docutils literal notranslate"><span class="pre">differ</span></code> + the five <code class="docutils literal notranslate"><span class="pre">worker_only_</span></code> counts.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> = <code class="docutils literal notranslate"><span class="pre">worker_named</span></code> + <code class="docutils literal notranslate"><span class="pre">analysis_only_worker_row_unnamed</span></code> + <code class="docutils literal notranslate"><span class="pre">neither_named</span></code> + <code class="docutils literal notranslate"><span class="pre">worker_unnamed_not_compared</span></code>.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> at 0: <code class="docutils literal notranslate"><span class="pre">named</span></code> = <code class="docutils literal notranslate"><span class="pre">analysis_only_no_worker_rows</span></code>, and the other <code class="docutils literal notranslate"><span class="pre">analysis_only_</span></code> counts and <code class="docutils literal notranslate"><span class="pre">analysis_named_not_compared</span></code> are 0.</p></li>
+<li><p>With <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> above 0: <code class="docutils literal notranslate"><span class="pre">named</span></code> = <code class="docutils literal notranslate"><span class="pre">agree</span></code> + <code class="docutils literal notranslate"><span class="pre">differ</span></code> + <code class="docutils literal notranslate"><span class="pre">analysis_only_root_or_first_level</span></code> + <code class="docutils literal notranslate"><span class="pre">analysis_only_deeper</span></code> + <code class="docutils literal notranslate"><span class="pre">analysis_named_not_compared</span></code>, and <code class="docutils literal notranslate"><span class="pre">analysis_only_no_worker_rows</span></code> is 0.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">named</span></code> = the five <code class="docutils literal notranslate"><span class="pre">evidence_</span></code> counts.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">manifests</span></code> = <code class="docutils literal notranslate"><span class="pre">named</span></code> + <code class="docutils literal notranslate"><span class="pre">no_name_reader</span></code> + <code class="docutils literal notranslate"><span class="pre">no_name_read</span></code> + <code class="docutils literal notranslate"><span class="pre">name_not_storable</span></code> + <code class="docutils literal notranslate"><span class="pre">too_large</span></code> + <code class="docutils literal notranslate"><span class="pre">unreadable</span></code>.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">analysis_only_worker_row_unnamed</span></code> is part of <code class="docutils literal notranslate"><span class="pre">analysis_only_root_or_first_level</span></code>, so it is not added again in the fourth sum.</p>
+</section>
+<section id="what-the-worker-s-stored-facts-show">
+<h3>What the worker’s stored facts show<a class="headerlink" href="#what-the-worker-s-stored-facts-show" title="Link to this heading"></a></h3>
+<p>The line prints three things that are stored for the repository and draws no conclusion from them: whether a last-run time is recorded, the count of failed scans in a row, and the manifest rows. It does not print whether the worker lists the repository at all. Read them with what follows.</p>
+<p><strong>The worker claims repositories of every forge, and lists manifests only for those on github.com.</strong> It claims every collected repository that is not archived, in turn. For one whose URL is not on github.com it asks the forge nothing and stores no rows, and it records the pass exactly as it records a scan of a GitHub repository in which it found no manifest: a last-run time and a failure count of 0. So on a line with <code class="docutils literal notranslate"><span class="pre">platform=GitLab</span></code> or <code class="docutils literal notranslate"><span class="pre">platform=Git</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=true</span></code> with <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code> means only that the worker has passed over the repository. A migrate can clear that time again (below).</p>
+<p><strong>Who writes each fact</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Written</p></th>
+<th class="head"><p>Left alone, or cleared</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded</span></code></p></td>
+<td><p>Set at the end of every scan that ended without an error, whatever the scan listed, and for a repository the worker does not list. Also set by the tenth failed scan in a row and by each failed scan after it: that is how the worker sets a failing repository aside for a full interval.</p></td>
+<td><p>The reset that the worker’s page gives for retrying a repository sooner (<a class="reference internal" href="distribution.html"><span class="std std-doc">section 6.4</span></a>) clears it, and leaves the rows of the earlier scan.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_failed_attempts</span></code></p></td>
+<td><p>A failed scan adds one.</p></td>
+<td><p>A scan that ended without an error sets it to 0, and so does the reset.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_rows</span></code></p></td>
+<td><p>Replaced by each scan that ended without an error, with what that scan listed.</p></td>
+<td><p>A failed scan and the reset leave them as they are.</p></td>
+</tr>
+</tbody>
+</table>
+<p><strong>A migrate writes two of these facts as well.</strong> Every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> (each upgrade runs one) runs three steps on them, in this order:</p>
+<ol class="arabic simple">
+<li><p>When the database holds no row from deps.dev in <code class="docutils literal notranslate"><span class="pre">repo_distribution</span></code>, it clears the last-run time of every repository. A deployment with only GitLab or other git hosts is such a database. So is one where the worker is on and deps.dev knows none of its repositories.</p></li>
+<li><p>It sets the failed-scan count to 0 and clears the last-run time of every repository whose count is above 0.</p></li>
+<li><p>It gives a last-run time to every repository that has none and holds a row in <code class="docutils literal notranslate"><span class="pre">repo_distribution</span></code> or <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code>: the newest collection date of those rows.</p></li>
+</ol>
+<p>What follows from the three:</p>
+<ul class="simple">
+<li><p>The count on a line is the failures since the last migrate.</p></li>
+<li><p>A last-run time can come from a migrate as well as from a scan.</p></li>
+<li><p>After a migrate a repository that had been set aside reads like any other until its scans fail again.</p></li>
+<li><p>On a database with no deps.dev row, after each migrate only the repositories that hold rows have a last-run time. Every other repository reads <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code> until the worker reaches it again, although the worker may have scanned it without an error before. That includes every repository that is not on github.com.</p></li>
+</ul>
+<p><strong><code class="docutils literal notranslate"><span class="pre">platform</span></code> is the repository’s forge, not the worker’s own test.</strong> The worker lists a repository when its stored URL contains the text <code class="docutils literal notranslate"><span class="pre">github.com</span></code>. A line whose <code class="docutils literal notranslate"><span class="pre">platform</span></code> is not <code class="docutils literal notranslate"><span class="pre">GitHub</span></code> and whose <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> is above 0 is such a URL, for example a mirror whose path holds <code class="docutils literal notranslate"><span class="pre">github.com</span></code>: its rows came from the GitHub repository of the owner and name stored in the repository’s row.</p>
+<p><strong>What some lines show, and what they do not</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>On the line</p></th>
+<th class="head"><p>What it shows</p></th>
+<th class="head"><p>What it does not show</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code></p></td>
+<td><p>No last-run time is stored now, and no rows. The worker is off or has not reached the repository, the repository is archived (the worker does not scan archived repositories), its scans have failed fewer than ten times in a row, or a migrate cleared the time since the worker’s last scan (above).</p></td>
+<td><p>That the repository has no manifest, or that the worker never scanned it.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> above 0</p></td>
+<td><p>The last-run time was cleared after a scan stored these rows.</p></td>
+<td><p>How old the rows are.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=true</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_failed_attempts=0</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> above 0</p></td>
+<td><p>A scan that ended without an error stored these rows, and no failed scan has been counted since then or since the last migrate.</p></td>
+<td><p>That the scan was recent: the worker scans a repository once per interval. That no scan has failed since: a migrate puts the count back to 0.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=true</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_failed_attempts=0</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code></p></td>
+<td><p>On GitHub: the last scan ended without an error and stored no manifest row. On any other platform: the worker passed over the repository.</p></td>
+<td><p>That the worker looked and found no manifest. That is true only on GitHub, and there only of the part of the repository the worker lists.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">worker_failed_attempts</span></code> above 0, <code class="docutils literal notranslate"><span class="pre">worker_rows</span></code> above 0</p></td>
+<td><p>Scans have failed since the scan that stored these rows.</p></td>
+<td><p>Anything about the repository as it is now: the rows are older than the failures.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=true</span></code>, <code class="docutils literal notranslate"><span class="pre">worker_failed_attempts</span></code> at 10 or more</p></td>
+<td><p>The repository is set aside after failed scans, and the recorded time may be the time it was set aside.</p></td>
+<td><p>What the worker would list. With no rows this is “not known”, not “no manifest”.</p></td>
+</tr>
+</tbody>
+</table>
+<p>These columns can also be changed by hand, and the line prints them as they are.</p>
+<p><strong>With the worker off, the measurement compares nothing.</strong> The worker is off by default (<code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_enabled</span></code>). Where it has never run, every line shows <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code> and <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code>, and every named manifest is in <code class="docutils literal notranslate"><span class="pre">analysis_only_no_worker_rows</span></code>. The line then counts the analysis’s side and nothing else. The reverse does not hold: lines that all show no last-run time and no rows can also come from a deployment where the worker runs, soon after a migrate (above).</p>
+</section>
+<section id="what-the-counts-do-not-mean">
+<h3>What the counts do not mean<a class="headerlink" href="#what-the-counts-do-not-mean" title="Link to this heading"></a></h3>
+<p>The line measures a difference between two readers that were built for different jobs. It is not a list of defects. Several counts are expected to be large.</p>
+<ul class="simple">
+<li><p><strong>GitLab and other git hosts have no worker rows.</strong> Every named manifest of such a repository is in <code class="docutils literal notranslate"><span class="pre">analysis_only_no_worker_rows</span></code>, whether <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded</span></code> is <code class="docutils literal notranslate"><span class="pre">true</span></code> or <code class="docutils literal notranslate"><span class="pre">false</span></code>. That is the size of what the worker does not cover. It is not a failure, and it is not “the worker found nothing”.</p></li>
+<li><p><strong>The worker lists only part of a repository.</strong> It lists the root and the root’s directories, at most the first 50 directories in the order GitHub gives them, and at most 1,000 entries of each. <code class="docutils literal notranslate"><span class="pre">analysis_only_deeper</span></code> is everything below that depth, and it is large for any repository with nested packages. <code class="docutils literal notranslate"><span class="pre">analysis_only_root_or_first_level</span></code> includes manifests in a directory past the first 50 and entries past the first 1,000. When either <code class="docutils literal notranslate"><span class="pre">_over_worker_limit</span></code> field is <code class="docutils literal notranslate"><span class="pre">true</span></code>, some of that count may be files the worker cannot have listed. The two fields compare only the clone’s number of first-level directories and its largest first-level directory with the limits; they do not say where the counted manifests lie. Which 50 directories the worker listed is not known to the analysis. The worker also passes over a directory GitHub answers “not found” for.</p></li>
+<li><p><strong>The worker gets no content for some files.</strong> GitHub gives no content for a file larger than 1 MB, and the worker’s row for it has no name. The analysis reads the file from the clone. Such a file is in <code class="docutils literal notranslate"><span class="pre">analysis_only_worker_row_unnamed</span></code>.</p></li>
+<li><p><strong>The two sides are from different days.</strong> The worker scans a repository once per cadence (<code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_interval_days</span></code>, 180 by default). The analysis reads today’s clone. A package renamed since the scan is a <code class="docutils literal notranslate"><span class="pre">differ</span></code>. A manifest removed or moved since is <code class="docutils literal notranslate"><span class="pre">worker_only_not_in_clone</span></code>. One added since is <code class="docutils literal notranslate"><span class="pre">analysis_only_root_or_first_level</span></code>.</p></li>
+<li><p><strong>The same bytes can be read differently.</strong> The analysis reads a file through its manifest reader, which drops a UTF-8 byte-order mark and turns UTF-16 into UTF-8 before the name is read. The worker hands the name reader the bytes GitHub serves. A <code class="docutils literal notranslate"><span class="pre">package.json</span></code> or <code class="docutils literal notranslate"><span class="pre">composer.json</span></code> that starts with a byte-order mark has a name for the analysis and none for the worker (<code class="docutils literal notranslate"><span class="pre">analysis_only_worker_row_unnamed</span></code>). For a manifest that is read line by line the mark spoils only the first line, so it depends on what that line is: a <code class="docutils literal notranslate"><span class="pre">Cargo.toml</span></code> whose first line is <code class="docutils literal notranslate"><span class="pre">[package]</span></code>, a <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> whose first line is <code class="docutils literal notranslate"><span class="pre">[project]</span></code> and a <code class="docutils literal notranslate"><span class="pre">go.mod</span></code> whose first line is the <code class="docutils literal notranslate"><span class="pre">module</span></code> line have no name for the worker, and a <code class="docutils literal notranslate"><span class="pre">Cargo.toml</span></code> that starts with a comment line has the same name on both sides. A <code class="docutils literal notranslate"><span class="pre">*.gemspec</span></code> in UTF-16 gives the analysis its real name and the worker a name made from the file name (<code class="docutils literal notranslate"><span class="pre">differ</span></code>). A <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> with a byte-order mark is read alike by both.</p></li>
+<li><p><strong>Types with no name reader have no name on either side.</strong> They are in <code class="docutils literal notranslate"><span class="pre">no_name_reader</span></code>, and the worker’s rows for them are in <code class="docutils literal notranslate"><span class="pre">neither_named</span></code> (or in <code class="docutils literal notranslate"><span class="pre">worker_unnamed_not_compared</span></code> when the analysis’s list is not complete).</p></li>
+<li><p><strong>A name is whatever the reader gives.</strong> A <code class="docutils literal notranslate"><span class="pre">*.gemspec</span></code> with no name line gets a name from its file name, on both sides. <code class="docutils literal notranslate"><span class="pre">DESCRIPTION</span></code>, <code class="docutils literal notranslate"><span class="pre">meta.yaml</span></code>, <code class="docutils literal notranslate"><span class="pre">recipe.yaml</span></code> and <code class="docutils literal notranslate"><span class="pre">Project.toml</span></code> are matched by name alone at any depth, so files of those names that are not package manifests are counted too. <code class="docutils literal notranslate"><span class="pre">deeper_by_type</span></code> gives the types of the deeper ones.</p></li>
+<li><p><strong>“Module of a build” is measured for Maven only, and from the clone alone.</strong> A workspace member of npm, Cargo, Go or any other ecosystem is counted <code class="docutils literal notranslate"><span class="pre">evidence_root</span></code> or <code class="docutils literal notranslate"><span class="pre">evidence_standalone</span></code>. So is every test fixture and example that is a manifest. The step asks no package repository, so the poms of a Maven build of two or more poms whose parent or imported BOM is not in the clone are counted <code class="docutils literal notranslate"><span class="pre">evidence_maven_module_tree_not_whole</span></code>, although the analysis itself, which does ask the configured repositories, may have read that build whole (<a class="reference internal" href="#maven-read-as-a-tree-0-29-178">Maven: read as a tree</a>). <code class="docutils literal notranslate"><span class="pre">maven_builds_not_read_whole</span></code> is not the stored <code class="docutils literal notranslate"><span class="pre">repo_dependency_coverage.maven_trees_not_whole</span></code>. The stored list is settled with the configured repositories, holds only trees that have <code class="docutils literal notranslate"><span class="pre">dependencyManagement</span></code> entries, and includes a tree of a single pom. The line counts every build of two or more poms, from the clone alone. A pom counts as part of a build here only when the build has two or more poms: a single pom whose parent is outside the clone is <code class="docutils literal notranslate"><span class="pre">evidence_standalone</span></code>, and so is a module whose parent is in the clone and cannot be read. A repository with poms that declare no dependency has <code class="docutils literal notranslate"><span class="pre">maven_trees=maven_trees_not_settled</span></code>, and its poms below the root are <code class="docutils literal notranslate"><span class="pre">evidence_maven_not_measured</span></code>, which is “not known”, not “standalone”.</p></li>
+<li><p><strong>The first-level counts are of the clone, not of GitHub’s listing.</strong> A submodule’s directory counts as a first-level directory, although the worker does not descend into one. So does a directory the walk cannot read; its entries are not known and are not counted. The entries of <code class="docutils literal notranslate"><span class="pre">vendor</span></code> and <code class="docutils literal notranslate"><span class="pre">node_modules</span></code> are not counted in <code class="docutils literal notranslate"><span class="pre">first_level_directory_entries_max</span></code>, because no walk enters them.</p></li>
+<li><p><strong>One unreadable entry makes almost every unmatched worker row “not compared”.</strong> The step does not record where in the clone the entry lay. With <code class="docutils literal notranslate"><span class="pre">entries_unreadable</span></code> above 0 no worker row is counted <code class="docutils literal notranslate"><span class="pre">worker_only_not_in_clone</span></code>: a row with a name that the analysis did not list goes to <code class="docutils literal notranslate"><span class="pre">worker_only_not_compared</span></code>, and one without a name to <code class="docutils literal notranslate"><span class="pre">worker_unnamed_not_compared</span></code>. The exception is a row under <code class="docutils literal notranslate"><span class="pre">vendor</span></code>, <code class="docutils literal notranslate"><span class="pre">node_modules</span></code> or <code class="docutils literal notranslate"><span class="pre">.git</span></code>. That test comes first, and such a row stays in <code class="docutils literal notranslate"><span class="pre">worker_only_skipped_directory</span></code>, or in <code class="docutils literal notranslate"><span class="pre">neither_named</span></code> when it has no name.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">worker_named</span></code> can be lower than a count from SQL.</strong> A stored name that today’s rule would not store (it holds a control character) is counted as no name.</p></li>
+<li><p><strong>Counts are files.</strong> Ten manifests that declare one name are ten.</p></li>
+</ul>
+<p><code class="docutils literal notranslate"><span class="pre">deeper_by_type</span></code> holds an <code class="docutils literal notranslate"><span class="pre">=</span></code>, so the log writes it in quotes. A script that splits the line on spaces must allow for quoted values; <code class="docutils literal notranslate"><span class="pre">module_of_a_build_measured_for</span></code> is quoted too.</p>
+</section>
+<section id="what-it-costs">
+<h3>What it costs<a class="headerlink" href="#what-it-costs" title="Link to this heading"></a></h3>
+<p>With the setting on, each analysis does this more:</p>
+<ul class="simple">
+<li><p>In the child: the clone is walked twice more, once for the poms and once for the names. When the clone holds a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> that the step reads, the Maven reader walks the clone a third time for its own index of the poms, whether or not a pom declares a dependency. Each <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> is read from disk four times in the step: three times while the Maven builds are worked out, and once for its name. Every other manifest whose type has a name reader is read once. (The reads were counted on small made-up builds.)</p></li>
+<li><p>In the collection worker: one statement against the database, which reads the repository’s row and the worker’s rows.</p></li>
+</ul>
+<p><strong>The analysis waits for it.</strong> The analysis phases start when the child has ended, so each analysis starts its own work later by the time the extra step takes. The job’s duration figures include it: <code class="docutils literal notranslate"><span class="pre">duration</span></code> and <code class="docutils literal notranslate"><span class="pre">phase.facade_analysis</span></code> on the <code class="docutils literal notranslate"><span class="pre">job</span> <span class="pre">complete</span></code> line, and the last duration the monitor shows for the repository. They are for reading; nothing is decided from them.</p>
+<p><strong>It has no limit of its own.</strong> The step runs inside the child’s existing limits. The processor limit (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_cpu_seconds</span></code>) counts the three readings and the step together. The memory limit (<code class="docutils literal notranslate"><span class="pre">collection.manifest_read_memory_mb</span></code>) is on what the child holds at any moment. The clock runs from the child’s start (one minute plus four times the processor limit). A step stopped at a limit is a WARN and no line; the three readings were complete before it began, so the analysis is the same as with the setting off. Two things follow:</p>
+<ul class="simple">
+<li><p>A repository whose three readings already use most of its processor limit gets the WARN and no comparison line, at every collection.</p></li>
+<li><p>A clone on which the step itself is slow can hold a collection worker for as long as the limits leave, at every collection of that repository. Nothing counts those stops and nothing spaces them out.</p></li>
+</ul>
+<p><strong>What was measured.</strong> On one development machine, through the real child process, three runs each:</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Clone</p></th>
+<th class="head"><p>The three readings</p></th>
+<th class="head"><p>The extra step</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>A made-up Maven build of 664 poms, each a few lines</p></td>
+<td><p>0.18 to 0.20 s</p></td>
+<td><p>0.13 to 0.15 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>The same with 3,001 poms</p></td>
+<td><p>0.79 to 0.83 s</p></td>
+<td><p>0.62 to 0.65 s</p></td>
+</tr>
+<tr class="row-even"><td><p>The same with 12,001 poms</p></td>
+<td><p>3.4 to 3.6 s</p></td>
+<td><p>2.7 to 2.8 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>The source tree of Aveloxis itself, about 5,500 files</p></td>
+<td><p>0.22 to 0.31 s</p></td>
+<td><p>0.05 s</p></td>
+</tr>
+</tbody>
+</table>
+<p>All figures are processor time. In the Maven cases the step cost about three quarters of what the three readings cost, because it reads and works out every pom again. An earlier set of runs on the same machine was faster throughout by a tenth to a seventh, with the same proportion, so take the figures as a size and not as a rate.</p>
+<p><strong>What was not measured.</strong> Real Maven builds, whose poms are larger than these. Any repository but the one named. A fleet. A Linux server. The effect on the length of a collection cycle. The statement against a large database. <code class="docutils literal notranslate"><span class="pre">read_cpu_ms</span></code> is on every line so that the cost can be read from the fleet it runs on.</p>
+</section>
+<section id="when-there-is-no-line">
+<h3>When there is no line<a class="headerlink" href="#when-there-is-no-line" title="Link to this heading"></a></h3>
+<p>A repository that is not analysed (it has no clone) gets no line and no message. A stop of <code class="docutils literal notranslate"><span class="pre">serve</span></code> is silent. The messages below are the ones the comparison writes when it has no line. Each of them means only this: there is no comparison line for this repository at this analysis. No stored row, finding or coverage record is different because of it.</p>
+<p><strong>WARN: the names were not read</strong></p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=WARN msg=&quot;own package names: the manifests&#39; declared names were not read — no comparison for this repository&quot; repo_id=7 error=&quot;...&quot; result=manifest_read_cpu_limit manifest_read_cpu_seconds=180 manifest_read_memory_mb=2048
+</pre></div>
+</div>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>The repository.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">error</span></code></p></td>
+<td><p>Why, in words.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">result</span></code></p></td>
+<td><p>Present when the child ended in one of its named ways: <code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_timed_out</span></code> or <code class="docutils literal notranslate"><span class="pre">manifest_read_failed</span></code>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_seconds</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_mb</span></code></p></td>
+<td><p>The limits the child ran under.</p></td>
+</tr>
+</tbody>
+</table>
+<p>The causes:</p>
+<ul class="simple">
+<li><p>The extra step was stopped at the processor limit, the memory limit or the clock. <code class="docutils literal notranslate"><span class="pre">error</span></code> says “while it read the declared package names”.</p></li>
+<li><p>One of the three readings was stopped or failed before the step began. The analysis logs that as it does with the setting off, and this WARN follows. The cause is that reading, not the comparison (<a class="reference internal" href="../guide/troubleshooting.html"><span class="std std-doc">troubleshooting</span></a> has the entry for a reading stopped at a limit).</p></li>
+<li><p>The child sent something the analysis refused, ended without sending the names, or could not read the clone’s root.</p></li>
+</ul>
+<p>When the reason is that the manifest reader is another version of Aveloxis, which the log says once at ERROR for the whole process, this line is written at DEBUG.</p>
+<p><strong>WARN: the worker’s rows were not read</strong></p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=WARN msg=&quot;own package names: the distribution worker&#39;s rows could not be read — no comparison for this repository&quot; repo_id=7 error=&quot;...&quot;
+</pre></div>
+</div>
+<p>The statement that reads the repository’s row and its <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code> rows failed. <code class="docutils literal notranslate"><span class="pre">error</span></code> says why. A line with the worker’s side missing would count “the worker has none” where the truth is “not known”, so no line is written.</p>
+<p><strong>ERROR: a defect in the measurement</strong></p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>level=ERROR msg=&quot;goroutine panic recovered (safego)&quot; repo_id=7 name=own-names-comparison panic=&quot;...&quot; stack=&quot;...&quot;
+</pre></div>
+</div>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">repo_id</span></code></p></td>
+<td><p>The repository.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">own-names-comparison</span></code>: the comparison in the collection worker failed. <code class="docutils literal notranslate"><span class="pre">own-names-reading</span></code>: the handling of what the child sent failed; the first WARN above follows, with <code class="docutils literal notranslate"><span class="pre">handling</span> <span class="pre">the</span> <span class="pre">reading's</span> <span class="pre">frames</span> <span class="pre">panicked</span></code> in its <code class="docutils literal notranslate"><span class="pre">error</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">panic</span></code>, <code class="docutils literal notranslate"><span class="pre">stack</span></code></p></td>
+<td><p>What failed and where.</p></td>
+</tr>
+</tbody>
+</table>
+<p>This is a defect in the measurement, and the analysis and its collection job go on. Please report it with the line. Turning the setting off stops it.</p>
+</section>
 </section>
 <section id="code-complexity-via-scc">
 <h2>Code complexity via scc<a class="headerlink" href="#code-complexity-via-scc" title="Link to this heading"></a></h2>

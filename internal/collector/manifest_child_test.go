@@ -701,6 +701,13 @@ func runMisbehavingManifestChildIfAsked() {
 	dep := func(path string) model.LibyearDep {
 		return model.LibyearDep{Name: "n", Manager: "npm", ManifestPath: path}
 	}
+	// The stand-ins for the reading of the declared package names (0.30.5)
+	// are in own_names_read_test.go; the call does not return for one.
+	reqDir := ""
+	if req != nil && req.Request != nil {
+		reqDir = req.Request.Dir
+	}
+	ownNamesMisbehave(os.Args[2], reqDir, frame, raw, end)
 	switch os.Args[2] {
 	case "oversized":
 		raw(uint32(manifestFrameLimit)+1, "x")

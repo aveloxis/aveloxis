@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Database Package (internal/db) &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Database Package (internal/db) &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>

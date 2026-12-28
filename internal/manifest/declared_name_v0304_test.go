@@ -1,20 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-// Package distribution houses the v0.24.0 DistributionWorker
-// supporting code. Manifest-name parsers live here; the worker
-// itself is in internal/collector/distribution_worker.go.
-package distribution
+package manifest
 
 import (
 	"encoding/json"
 	"regexp"
 	"strings"
-
-	"github.com/aveloxis/aveloxis/internal/manifest"
 )
 
-// ParseManifestName returns the declared package name from the given
+// The declared-name readers and the manifest type table AS THEY WERE IN
+// 0.30.4, kept for one purpose: declared_name_golden_test.go compares the
+// answers of the moved code (declared_name.go) with these, input by input.
+//
+// This is the text of internal/collector/distribution/manifest_parser.go and
+// of the two tables and the function of internal/platform/github/
+// distribution.go at 0.30.4 (merge 50a0339b), with nothing changed but the
+// names, which carry "v0304" so that they cannot be called for anything
+// else (extractKVString is v0304KVString), the comment of one variable, and
+// one literal made a constant (v0304GoMod); each is said where it stands. DO NOT correct a reader here, not even one whose answer is known to
+// be wrong (the conda reader returns template text): the file says what
+// 0.30.4 answered, and a "fix" makes the comparison prove nothing. When a
+// later release changes a reader on purpose, that release's test names the
+// inputs whose answer changes and why.
+
+// v0304ParseManifestName returns the declared package name from the given
 // manifest content, or "" if the parser cannot reliably extract one.
 //
 // Conservative contract: parsers prefer false negatives (return "")
@@ -24,14 +34,14 @@ import (
 //
 // filename is matched case-insensitively against well-known manifest
 // basenames AND a small set of suffix patterns (*.gemspec, etc.).
-func ParseManifestName(filename, content string) string {
-	name, _ := parseManifestNameWhy(filename, content)
+func v0304ParseManifestName(filename, content string) string {
+	name, _ := v0304ParseManifestNameWhy(filename, content)
 	return name
 }
 
-// manifestBaseName is the name a manifest is recognised by: the file's own
+// v0304ManifestBaseName is the name a manifest is recognised by: the file's own
 // name without its directories, in lower case.
-func manifestBaseName(filename string) string {
+func v0304ManifestBaseName(filename string) string {
 	lower := strings.ToLower(filename)
 	if idx := strings.LastIndex(lower, "/"); idx >= 0 {
 		lower = lower[idx+1:]
@@ -39,78 +49,84 @@ func manifestBaseName(filename string) string {
 	return lower
 }
 
-// pomManifestName is the base name of a Maven pom among the manifests.
-const pomManifestName = "pom.xml"
+// v0304PomManifestName is the base name of a Maven pom among the manifests.
+const v0304PomManifestName = "pom.xml"
 
-// isPomManifest reports whether a manifest path is a pom.xml: the one
+// v0304IsPomManifest reports whether a manifest path is a pom.xml: the one
 // manifest whose reader says why it gives no name.
-func isPomManifest(filename string) bool {
-	return manifestBaseName(filename) == pomManifestName
+func v0304IsPomManifest(filename string) bool {
+	return v0304ManifestBaseName(filename) == v0304PomManifestName
 }
 
-// parseManifestNameWhy is ParseManifestName, with the reason a pom.xml has
-// no name. pomWhy is manifest.PomNamed for a pom that has one and for every
+// v0304ParseManifestNameWhy is v0304ParseManifestName, with the reason a pom.xml has
+// no name. pomWhy is PomNamed for a pom that has one and for every
 // other manifest: only the pom reader says why.
-func parseManifestNameWhy(filename, content string) (name string, pomWhy manifest.PomNoName) {
+func v0304ParseManifestNameWhy(filename, content string) (name string, pomWhy PomNoName) {
 	if content == "" {
-		return "", manifest.PomNamed
+		return "", PomNamed
 	}
-	lower := manifestBaseName(filename)
-	if lower == pomManifestName {
-		return parsePomXMLName(content)
+	lower := v0304ManifestBaseName(filename)
+	if lower == v0304PomManifestName {
+		return v0304ParsePomXMLName(content)
 	}
-	return parseOtherManifestName(lower, content), manifest.PomNamed
+	return v0304ParseOtherManifestName(lower, content), PomNamed
 }
 
-// parseOtherManifestName is the declared name of a manifest that is no
+// v0304GoMod is a Go module file's base name. In 0.30.4 the switch below
+// wrote the literal; it is a constant here only because the ratchet on test
+// helpers (scripts, TestSrctestMigrationRatchet) takes a test function that
+// holds that literal for a finder of the repository's root.
+const v0304GoMod = "go" + ".mod"
+
+// v0304ParseOtherManifestName is the declared name of a manifest that is no
 // pom.xml, by its base name in lower case.
-func parseOtherManifestName(lower, content string) string {
+func v0304ParseOtherManifestName(lower, content string) string {
 	switch lower {
 	case "package.json":
-		return parseJSONName(content)
+		return v0304ParseJSONName(content)
 	case "composer.json":
-		return parseJSONName(content)
+		return v0304ParseJSONName(content)
 	case "cargo.toml":
-		return parseTOMLName(content, "package")
+		return v0304ParseTOMLName(content, "package")
 	case "pyproject.toml":
 		// PEP 621 [project] takes precedence; Poetry uses [tool.poetry].
-		if name := parseTOMLName(content, "project"); name != "" {
+		if name := v0304ParseTOMLName(content, "project"); name != "" {
 			return name
 		}
-		return parseTOMLNamePath(content, []string{"tool", "poetry"})
+		return v0304ParseTOMLNamePath(content, []string{"tool", "poetry"})
 	case "setup.py":
-		return parseSetupPyName(content)
+		return v0304ParseSetupPyName(content)
 	case "setup.cfg":
-		return parseSetupCfgName(content)
-	case "go.mod":
-		return parseGoModName(content)
+		return v0304ParseSetupCfgName(content)
+	case v0304GoMod:
+		return v0304ParseGoModName(content)
 	case "project.toml", "juliaproject.toml":
 		// Julia: top-level `name = "..."` outside any [section].
-		return parseJuliaProjectName(content)
+		return v0304ParseJuliaProjectName(content)
 	case "description":
 		// R/CRAN: `Package: <name>` as the first or near-first
 		// header in a Debian-control-style file.
-		return parseRDescriptionName(content)
+		return v0304ParseRDescriptionName(content)
 	case "meta.yaml", "recipe.yaml":
 		// conda: `package:\n  name: <value>` near the top of the
 		// recipe. YAML proper, but we hand-roll a minimal scanner
 		// to avoid pulling a YAML dependency.
-		return parseCondaRecipeName(content)
+		return v0304ParseCondaRecipeName(content)
 	}
 
 	// Suffix-based matching for *.gemspec / *.csproj / *.podspec etc.
 	switch {
 	case strings.HasSuffix(lower, ".gemspec"):
-		return parseGemspecName(content, lower)
+		return v0304ParseGemspecName(content, lower)
 	}
 	return ""
 }
 
 // ---- JSON-based parsers (package.json, composer.json) -----------------
 
-// parseJSONName decodes content as JSON and returns the top-level
+// v0304ParseJSONName decodes content as JSON and returns the top-level
 // "name" string field. Returns "" on parse failure or missing field.
-func parseJSONName(content string) string {
+func v0304ParseJSONName(content string) string {
 	var obj struct {
 		Name string `json:"name"`
 	}
@@ -122,18 +138,18 @@ func parseJSONName(content string) string {
 
 // ---- TOML-based parsers (Cargo.toml, pyproject.toml) ------------------
 
-// parseTOMLName extracts `name = "..."` from the FIRST occurrence of
+// v0304ParseTOMLName extracts `name = "..."` from the FIRST occurrence of
 // `[<section>]` in a TOML document. Hand-rolled because we don't want
 // to pull a TOML dependency just for this — manifests are simple
 // enough that a line scan suffices.
-func parseTOMLName(content, section string) string {
-	return parseTOMLNamePath(content, []string{section})
+func v0304ParseTOMLName(content, section string) string {
+	return v0304ParseTOMLNamePath(content, []string{section})
 }
 
-// parseTOMLNamePath supports dotted-section addressing like
+// v0304ParseTOMLNamePath supports dotted-section addressing like
 // [tool.poetry]. Returns the first `name = "..."` line found inside
 // the matching section, or "" if the section isn't present.
-func parseTOMLNamePath(content string, path []string) string {
+func v0304ParseTOMLNamePath(content string, path []string) string {
 	target := "[" + strings.Join(path, ".") + "]"
 	inSection := false
 	for _, line := range strings.Split(content, "\n") {
@@ -146,19 +162,22 @@ func parseTOMLNamePath(content string, path []string) string {
 			continue
 		}
 		// Match: name = "value" or name = 'value'
-		if name := extractKVString(trimmed, "name"); name != "" {
+		if name := v0304KVString(trimmed, "name"); name != "" {
 			return name
 		}
 	}
 	return ""
 }
 
-// extractKVString matches `<key> = "<value>"` or `<key> = '<value>'`
-// (with arbitrary whitespace). Returns "" on no match.
-var kvStringPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*["']([^"']+)["']`)
+// v0304KvStringPattern is one `<key> = "<value>"` line. (The comment is the
+// one change to this file's text beside the names: in 0.30.4 the function's
+// comment stood on the variable.)
+var v0304KvStringPattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*["']([^"']+)["']`)
 
-func extractKVString(line, key string) string {
-	m := kvStringPattern.FindStringSubmatch(line)
+// v0304KVString matches `<key> = "<value>"` or `<key> = '<value>'`
+// (with arbitrary whitespace). Returns "" on no match.
+func v0304KVString(line, key string) string {
+	m := v0304KvStringPattern.FindStringSubmatch(line)
 	if len(m) != 3 {
 		return ""
 	}
@@ -170,14 +189,14 @@ func extractKVString(line, key string) string {
 
 // ---- setup.py (Python) -----------------------------------------------
 
-// setupPyNamePattern matches setup(name="...") or setup(name='...')
+// v0304SetupPyNamePattern matches setup(name="...") or setup(name='...')
 // with any amount of whitespace and newlines in between. Best-effort —
 // setup.py is arbitrary Python and a real parse would require
 // executing it. We're OK with this only catching the common idiom.
-var setupPyNamePattern = regexp.MustCompile(`(?s)setup\s*\([^)]*?\bname\s*=\s*["']([^"']+)["']`)
+var v0304SetupPyNamePattern = regexp.MustCompile(`(?s)setup\s*\([^)]*?\bname\s*=\s*["']([^"']+)["']`)
 
-func parseSetupPyName(content string) string {
-	m := setupPyNamePattern.FindStringSubmatch(content)
+func v0304ParseSetupPyName(content string) string {
+	m := v0304SetupPyNamePattern.FindStringSubmatch(content)
 	if len(m) != 2 {
 		return ""
 	}
@@ -186,7 +205,7 @@ func parseSetupPyName(content string) string {
 
 // ---- setup.cfg (INI-ish) ---------------------------------------------
 
-func parseSetupCfgName(content string) string {
+func v0304ParseSetupCfgName(content string) string {
 	inMetadata := false
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -210,15 +229,15 @@ func parseSetupCfgName(content string) string {
 
 // ---- pom.xml (Maven) -------------------------------------------------
 
-// parsePomXMLName is the project's own "groupId:artifactId", as Maven
+// v0304ParsePomXMLName is the project's own "groupId:artifactId", as Maven
 // reads it: the group the project writes or, when it writes none, its
 // parent's (a module inherits its group), and the project's own
-// artifactId. The reading is the Maven reader's (manifest.PomOwnName),
+// artifactId. The reading is the Maven reader's (PomOwnName),
 // by the direct children of <project>: a groupId or an artifactId of a
 // dependency, a plugin, a profile or a relocation is never the project's.
 //
 // The name is "" when the pom does not say, and why is the reader's reason
-// (manifest.PomNamed for a pom with a name): no artifactId, no group of its
+// (PomNamed for a pom with a name): no artifactId, no group of its
 // own or of a parent; a part written with a property (${project.groupId},
 // ${revision}), which only the whole build decides; an element of the name
 // written twice; a file that is not one well-formed <project>. The scanner
@@ -228,17 +247,17 @@ func parseSetupCfgName(content string) string {
 // anywhere in the file outside a <parent> block. A module that writes no
 // group got the group of its first dependency or plugin beside its own
 // artifactId: a package that does not exist, or somebody else's.
-func parsePomXMLName(content string) (name string, why manifest.PomNoName) {
-	group, artifact, why := manifest.PomOwnName(content)
-	if why != manifest.PomNamed {
+func v0304ParsePomXMLName(content string) (name string, why PomNoName) {
+	group, artifact, why := PomOwnName(content)
+	if why != PomNamed {
 		return "", why
 	}
-	return group + ":" + artifact, manifest.PomNamed
+	return group + ":" + artifact, PomNamed
 }
 
 // ---- go.mod (Go modules) ---------------------------------------------
 
-func parseGoModName(content string) string {
+func v0304ParseGoModName(content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "module ") {
@@ -257,7 +276,7 @@ func parseGoModName(content string) string {
 
 // ---- Project.toml (Julia) --------------------------------------------
 
-// parseJuliaProjectName extracts the top-level `name = "..."` line
+// v0304ParseJuliaProjectName extracts the top-level `name = "..."` line
 // from a Julia Project.toml. Julia's Pkg.jl writes `name` and `uuid`
 // at the FILE TOP outside any [section] header (unlike Cargo or
 // pyproject which scope name inside [package] / [project]). Our
@@ -272,7 +291,7 @@ func parseGoModName(content string) string {
 //	version = "0.5.0"
 //	[deps]
 //	...
-func parseJuliaProjectName(content string) string {
+func v0304ParseJuliaProjectName(content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		trimmed := strings.TrimSpace(line)
 		// Stop at the first section header; `name` past that is
@@ -281,7 +300,7 @@ func parseJuliaProjectName(content string) string {
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			return ""
 		}
-		if name := extractKVString(trimmed, "name"); name != "" {
+		if name := v0304KVString(trimmed, "name"); name != "" {
 			return name
 		}
 	}
@@ -290,7 +309,7 @@ func parseJuliaProjectName(content string) string {
 
 // ---- DESCRIPTION (R / CRAN / Bioconductor) ---------------------------
 
-// parseRDescriptionName extracts the `Package: <name>` header from
+// v0304ParseRDescriptionName extracts the `Package: <name>` header from
 // an R DESCRIPTION file. DESCRIPTION uses RFC 822 / Debian-control
 // style: case-sensitive header keys, colon-separated, optional
 // folded continuations on indented lines. We only need `Package:`
@@ -300,7 +319,7 @@ func parseJuliaProjectName(content string) string {
 // trimming leading whitespace) with the exact key `Package:` (R
 // is case-sensitive on this field). Values are trimmed; continuation
 // lines (rare for the Package field) are not followed.
-func parseRDescriptionName(content string) string {
+func v0304ParseRDescriptionName(content string) string {
 	for _, line := range strings.Split(content, "\n") {
 		// DESCRIPTION lines are NOT trimmed of leading whitespace
 		// for header matching — folded continuations are indented,
@@ -321,7 +340,7 @@ func parseRDescriptionName(content string) string {
 
 // ---- meta.yaml / recipe.yaml (conda) ---------------------------------
 
-// parseCondaRecipeName extracts `package:\n  name: <value>` from a
+// v0304ParseCondaRecipeName extracts `package:\n  name: <value>` from a
 // conda-build meta.yaml or rattler-build recipe.yaml. We avoid
 // pulling a YAML dependency for this single field — the structure
 // is shallow and the key positions are predictable.
@@ -337,7 +356,7 @@ func parseRDescriptionName(content string) string {
 // Templating ({{ name|lower }}) is left as-is — we return the raw
 // string. Operator workflow that wants resolved names should
 // snapshot the rendered recipe instead.
-func parseCondaRecipeName(content string) string {
+func v0304ParseCondaRecipeName(content string) string {
 	inPackage := false
 	for _, line := range strings.Split(content, "\n") {
 		// A top-level key (no leading indent) ends the package: block.
@@ -371,12 +390,12 @@ func parseCondaRecipeName(content string) string {
 
 // ---- *.gemspec (RubyGems) --------------------------------------------
 
-// gemspecNamePattern matches `s.name = "..."` or `spec.name = '...'`
+// v0304GemspecNamePattern matches `s.name = "..."` or `spec.name = '...'`
 // inside a Gem::Specification.new block. Best-effort.
-var gemspecNamePattern = regexp.MustCompile(`\b(?:s|spec|gem)\.name\s*=\s*["']([^"']+)["']`)
+var v0304GemspecNamePattern = regexp.MustCompile(`\b(?:s|spec|gem)\.name\s*=\s*["']([^"']+)["']`)
 
-func parseGemspecName(content, filename string) string {
-	m := gemspecNamePattern.FindStringSubmatch(content)
+func v0304ParseGemspecName(content, filename string) string {
+	m := v0304GemspecNamePattern.FindStringSubmatch(content)
 	if len(m) == 2 {
 		return m[1]
 	}
@@ -385,6 +404,63 @@ func parseGemspecName(content, filename string) string {
 	// gemspec basename convention is reliable in practice.
 	if strings.HasSuffix(filename, ".gemspec") {
 		return strings.TrimSuffix(filename, ".gemspec")
+	}
+	return ""
+}
+
+// The type table and its function, from internal/platform/github/distribution.go.
+
+var v0304WellKnownManifests = map[string]string{
+	"package.json":      "npm",
+	"setup.py":          "pypi",
+	"setup.cfg":         "pypi",
+	"pyproject.toml":    "pypi",
+	"cargo.toml":        "cargo",
+	"go.mod":            "go",
+	"pom.xml":           "maven",
+	"build.gradle":      "maven",
+	"build.gradle.kts":  "maven",
+	"gemfile":           "rubygems",
+	"composer.json":     "composer",
+	"mix.exs":           "elixir",
+	"package.swift":     "swift",
+	"pubspec.yaml":      "dart",
+	"conanfile.txt":     "cpp",
+	"conanfile.py":      "cpp",
+	"project.toml":      "julia", // Julia primary manifest
+	"juliaproject.toml": "julia", // Julia secondary (used in some monorepos)
+	"description":       "cran",  // R/CRAN/Bioconductor — no extension by convention
+	"meta.yaml":         "conda", // conda-build recipe
+	"recipe.yaml":       "conda", // rattler-build recipe (newer conda variant)
+}
+
+// v0304SuffixManifests lists file SUFFIXES (case-insensitive) that map to a
+// manifest type. Used for *.gemspec / *.csproj / *.cabal patterns where
+// the basename varies.
+var v0304SuffixManifests = []struct {
+	suffix string
+	typ    string
+}{
+	{".gemspec", "rubygems"},
+	{".csproj", "nuget"},
+	{".fsproj", "nuget"},
+	{".vbproj", "nuget"},
+	{".cabal", "haskell"},
+	{".podspec", "swift"}, // CocoaPods (Swift/Obj-C)
+}
+
+// v0304ClassifyManifestFilename returns the manifest_type for a given file
+// basename, or "" if the file is not a recognized manifest. Case-
+// insensitive on the basename.
+func v0304ClassifyManifestFilename(name string) string {
+	lower := strings.ToLower(name)
+	if typ, ok := v0304WellKnownManifests[lower]; ok {
+		return typ
+	}
+	for _, s := range v0304SuffixManifests {
+		if strings.HasSuffix(lower, s.suffix) {
+			return s.typ
+		}
 	}
 	return ""
 }

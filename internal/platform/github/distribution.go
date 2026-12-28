@@ -12,6 +12,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/aveloxis/aveloxis/internal/manifest"
 	"github.com/aveloxis/aveloxis/internal/model"
 	"github.com/aveloxis/aveloxis/internal/platform"
 )
@@ -247,80 +248,25 @@ type ghContentsEntry struct {
 	Type string `json:"type"` // "file" | "dir" | "symlink"
 }
 
-// wellKnownManifests maps the basename (or extension) of a manifest
-// file to its normalized manifest_type. Used by ListRootManifests
-// to identify which files in a contents listing are package manifests.
-//
-// v0.25.0 added Julia (Project.toml, JuliaProject.toml), R/CRAN
-// (DESCRIPTION), and conda (meta.yaml) recognition after a
-// 2026-05-23 production diagnostic showed every distribution-scan
-// failure on one production fleet was a Julia or R repo —
-// repos whose manifests existed in the GitHub Contents listing but
-// were dropped on the floor because classifyManifestFilename
-// returned "" for them. Pre-v0.25.0 these ecosystems had no working
-// source whenever ecosyste.ms had an outage (deps.dev doesn't index
-// Julia or CRAN/Bioconductor).
-var wellKnownManifests = map[string]string{
-	"package.json":      "npm",
-	"setup.py":          "pypi",
-	"setup.cfg":         "pypi",
-	"pyproject.toml":    "pypi",
-	"cargo.toml":        "cargo",
-	"go.mod":            "go",
-	"pom.xml":           "maven",
-	"build.gradle":      "maven",
-	"build.gradle.kts":  "maven",
-	"gemfile":           "rubygems",
-	"composer.json":     "composer",
-	"mix.exs":           "elixir",
-	"package.swift":     "swift",
-	"pubspec.yaml":      "dart",
-	"conanfile.txt":     "cpp",
-	"conanfile.py":      "cpp",
-	"project.toml":      "julia", // Julia primary manifest
-	"juliaproject.toml": "julia", // Julia secondary (used in some monorepos)
-	"description":       "cran",  // R/CRAN/Bioconductor — no extension by convention
-	"meta.yaml":         "conda", // conda-build recipe
-	"recipe.yaml":       "conda", // rattler-build recipe (newer conda variant)
-}
-
-// suffixManifests lists file SUFFIXES (case-insensitive) that map to a
-// manifest type. Used for *.gemspec / *.csproj / *.cabal patterns where
-// the basename varies.
-var suffixManifests = []struct {
-	suffix string
-	typ    string
-}{
-	{".gemspec", "rubygems"},
-	{".csproj", "nuget"},
-	{".fsproj", "nuget"},
-	{".vbproj", "nuget"},
-	{".cabal", "haskell"},
-	{".podspec", "swift"}, // CocoaPods (Swift/Obj-C)
-}
-
 // classifyManifestFilename returns the manifest_type for a given file
 // basename, or "" if the file is not a recognized manifest. Case-
 // insensitive on the basename.
+//
+// The table is the manifest package's (manifest.DeclaredNameManifestType)
+// since 0.30.5: one owner for "which file is a name-bearing manifest, and of
+// what type" (SR-17), which the analysis of a clone asks too. Until then the
+// two tables were in this file.
 func classifyManifestFilename(name string) string {
-	lower := strings.ToLower(name)
-	if typ, ok := wellKnownManifests[lower]; ok {
-		return typ
-	}
-	for _, s := range suffixManifests {
-		if strings.HasSuffix(lower, s.suffix) {
-			return s.typ
-		}
-	}
-	return ""
+	return manifest.DeclaredNameManifestType(name)
 }
 
 // ListRootManifests enumerates well-known package manifests at the
 // root of the repo AND one level deep (to catch monorepo cases like
 // `packages/foo/package.json`). Returns model.DistributionManifest
 // rows with manifest_path + manifest_type populated. The declared
-// package name is left empty here — content parsing happens in Phase
-// D's manifest_parser.go.
+// package name is left empty here — content parsing happens in the
+// distribution scanner, with the manifest package's readers
+// (manifest.DeclaredNameWhy).
 //
 // Optional endpoint: 404 on contents (a repository deleted or made private
 // since its last collection; an empty repository is observed to answer it
@@ -364,11 +310,11 @@ func (c *Client) ListRootManifests(ctx context.Context, owner, repo string) ([]m
 		}
 	}
 
-	// Bound: descend into at most the first 50 first-level dirs to
-	// keep the per-claim API budget predictable on pathological
-	// monorepos.
-	if len(firstLevelDirs) > 50 {
-		firstLevelDirs = firstLevelDirs[:50]
+	// Bound: descend into at most the first ManifestListingMaxDirectories
+	// first-level dirs to keep the per-claim API budget predictable on
+	// pathological monorepos.
+	if len(firstLevelDirs) > ManifestListingMaxDirectories {
+		firstLevelDirs = firstLevelDirs[:ManifestListingMaxDirectories]
 	}
 
 	for _, dir := range firstLevelDirs {
@@ -437,6 +383,22 @@ func (c *Client) fetchContentsDir(ctx context.Context, owner, repo, dirPath stri
 // directory; a listing that long is not known to be complete.
 const contentsCap = 1000
 
+// The two limits of ListRootManifests' listing, by name, for a reader of its
+// result that must say what the listing cannot have seen (0.30.5: the
+// analysis's comparison of declared package names holds a clone's first
+// directories against them). They are the listing's own values: the numbers
+// are written nowhere else.
+const (
+	// ManifestListingMaxDirectories is how many of the root's directories
+	// the listing descends into (the first so many, in the order the forge
+	// lists them). Until 0.30.5 the number stood in the listing itself.
+	ManifestListingMaxDirectories = 50
+	// ManifestListingMaxEntries is the most entries of one of those
+	// directories the listing can hold (contentsCap: the Contents API stops
+	// there without saying so, and only the root is read again another way).
+	ManifestListingMaxEntries = contentsCap
+)
+
 // packagesPageSize is the one page of an owner's packages read per package
 // type (GitHub's maximum per_page). A full page is logged as possibly
 // incomplete; see ListRepoPackages.
@@ -490,8 +452,8 @@ func (c *Client) fetchRootTree(ctx context.Context, owner, repo string) ([]ghCon
 }
 
 // FetchManifestContent fetches the raw text of a single manifest file
-// from the repo via the GitHub Contents API. Used by Phase D's
-// manifest_parser.go to extract declared package names. Returns the
+// from the repo via the GitHub Contents API. Used by the distribution
+// scanner to extract declared package names. Returns the
 // decoded UTF-8 string; binary or oversized manifests return ""
 // (per the GitHub API's `content` field being base64'd for files
 // under 1MB and absent for larger files — we treat both cases as

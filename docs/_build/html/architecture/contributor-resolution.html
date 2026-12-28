@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Contributor Resolution &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Contributor Resolution &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -2108,12 +2138,13 @@
 <p><strong>A row with an empty <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> is not looked up on GitHub</strong>, even when it carries a GitHub user id and its login in <code class="docutils literal notranslate"><span class="pre">gh_login</span></code>. The lookup offers a row by its <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>. When that was decided the answer was written back by login (the batch upsert’s conflict target is <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>, and the cooldown stamp was by <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>), so it could not reach that row: it would land on the row that holds the login in <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code>, which may be another person, or create a second row for the same person. The answer is written back beside the row’s own id now (next paragraph), but such a row is still not offered, and keeps a thin profile until the lookup offers rows by their <code class="docutils literal notranslate"><span class="pre">gh_login</span></code>.</p>
 <p><strong>An answer is written only for the row it was asked for.</strong> GitHub is asked by a row’s login, and a login is not an identity (<a class="reference internal" href="#login-is-not-identity">Login is not identity</a>): the account that answers is whichever holds the login today. The collector hands each answer to the store beside the <strong>id of the row it asked about</strong> (<code class="docutils literal notranslate"><span class="pre">RecordEnrichmentAnswers</span></code>), and rows are stamped by that id. When the answer’s GitHub number differs from a GitHub number the row carries (a positive mirror number, a numbered GitHub identity row, or the row’s own derived id), the answer is another account’s: nothing of it is written, to that row or to any other, the row is stamped so that it is not asked again before the cooldown, and the pass reports its count in one line (<code class="docutils literal notranslate"><span class="pre">contributor</span> <span class="pre">enrichment:</span> <span class="pre">answers</span> <span class="pre">that</span> <span class="pre">were</span> <span class="pre">not</span> <span class="pre">the</span> <span class="pre">offered</span> <span class="pre">contributor's</span> <span class="pre">were</span> <span class="pre">not</span> <span class="pre">written</span></code>). Any number the row carries counts: a row that carries two GitHub numbers (its own, and the identity row of a second account an earlier release attached) differs from every answer and is not filled by the enrichment. The enrichment never makes a contributors row: an account it alone has heard of was not observed acting. Where the batch upsert would have made one for an answer (GitHub spells the login in another letter case than the row holds it in; a row numbered on GitLab whose address differs from the answer’s), nothing is written and the answer is counted in the same line. A row that carries no GitHub number takes its answer as before. The pass costs what it did (the batch upsert’s statements and one stamp for each answer, by primary key) and one statement more, which asks for all its answers at once whose account each is.</p>
 <p><strong>An identity with no forge user id has no identity row (0.29.278).</strong> <code class="docutils literal notranslate"><span class="pre">contributor_identities</span></code> is keyed by platform and user id. <code class="docutils literal notranslate"><span class="pre">Resolve</span></code> has written no row for id 0 since v0.27.108; the batch upsert did until 0.29.278, so every such identity of a platform shared one row. The login observation in <code class="docutils literal notranslate"><span class="pre">contributor_login_history</span></code> is still recorded.</p>
-<p>Two separate cooldown columns track two distinct background tasks:</p>
+<p>Two separate cooldown columns on <code class="docutils literal notranslate"><span class="pre">contributors</span></code> track two distinct background tasks:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">cntrb_last_enriched_at</span></code> — <code class="docutils literal notranslate"><span class="pre">runEnrichment</span></code> cooldown (the separate <code class="docutils literal notranslate"><span class="pre">ResolveEmailsToCanonical</span></code> pass was removed in v0.29.68; it had not run since v0.19.7).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">cntrb_last_search_attempted_at</span></code> — <code class="docutils literal notranslate"><span class="pre">runSearchResolve</span></code> (search-by-email) cooldown.</p></li>
 </ul>
 <p>Without these cooldowns, every periodic tick would re-process the same “genuinely empty” rows forever, wasting GitHub Search API and core API quota.</p>
+<p>A third stamp of the same kind is on another table (since 0.30.5): <code class="docutils literal notranslate"><span class="pre">aveloxis_data.unresolved_commit_emails.last_tried_at</span></code>. It is the commit resolver’s 30-day hold on a commit author address that GitHub has no account for. It is written per address, not per contributor: the address resolved to no contributor. <a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a> describes it.</p>
 </section>
 <section id="r7-cached-resolution-on-the-hot-path">
 <h3>R7: Cached resolution on the hot path<a class="headerlink" href="#r7-cached-resolution-on-the-hot-path" title="Link to this heading"></a></h3>
@@ -2145,17 +2176,111 @@
 </section>
 <section id="r12-commit-author-resolution-chain-order">
 <h3>R12: Commit author resolution chain order<a class="headerlink" href="#r12-commit-author-resolution-chain-order" title="Link to this heading"></a></h3>
-<p><code class="docutils literal notranslate"><span class="pre">CommitResolver.resolveOne</span></code> tries strategies in this exact order, stopping at the first hit:</p>
+<p><code class="docutils literal notranslate"><span class="pre">CommitResolver.resolveOne</span></code> tries these steps in this exact order for each unresolved commit, and stops at the first one that answers:</p>
 <ol class="arabic simple">
 <li><p>In-memory hash cache — same SHA seen this job</p></li>
-<li><p>In-memory email cache — same email seen this job</p></li>
+<li><p>In-memory email cache — same email seen this job. A “not found” answer is cached too, so it answers here for the address’s other commits</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">ParseNoreplyEmail</span></code> — extracts login + user_id from <code class="docutils literal notranslate"><span class="pre">12345+username&#64;users.noreply.github.com</span></code> (free, no API call)</p></li>
 <li><p>Bot/junk email skip</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">FindContributorByEmail</span></code> — DB lookup against existing <code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code> / <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> / <code class="docutils literal notranslate"><span class="pre">contributors_aliases</span></code>; it answers with the contributor ROW, and the commit is attributed to that row. The row’s empty mirror profile is copied from its account’s identity row (<code class="docutils literal notranslate"><span class="pre">FillGitHubMirrorProfile</span></code>, below), once per row per run</p></li>
-<li><p>GitHub Commits API (<code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/commits/{sha}</span></code>) — 1 token call (commit-specific; uses the SHA, not the email)</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">FindContributorByEmail</span></code> — DB lookup against existing <code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code> / <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> / <code class="docutils literal notranslate"><span class="pre">contributors_aliases</span></code>, comparing the address exactly as the commit spells it, letter case included; it answers with the contributor ROW, and the commit is attributed to that row. The row’s empty mirror profile is copied from its account’s identity row (<code class="docutils literal notranslate"><span class="pre">FillGitHubMirrorProfile</span></code>, below), once per row per run</p></li>
+<li><p>GitHub Commits API (<code class="docutils literal notranslate"><span class="pre">/repos/{o}/{r}/commits/{sha}</span></code>) — one request (commit-specific; uses the SHA, not the email). It takes only the account GitHub links to the commit’s <strong>author</strong> (<a class="reference internal" href="#only-the-author-s-account-is-taken-0-30-5">below</a>)</p></li>
 <li><p>The <strong>shared API tail</strong> <code class="docutils literal notranslate"><span class="pre">ResolveEmailViaAPI</span></code> (Search API by email → global commit-search by author-email) — 1–2 search-budget calls</p></li>
 </ol>
-<p>Strategies 1–5 are free. Strategies 6–7 cost API quota and fire only on first observation. Step 7 is NOT commit-specific — it is the same chain the mailing-list sender resolver uses (see <a class="reference internal" href="#shared-emailidentity-resolution">Shared email→identity resolution</a>). The commit resolver keeps its SHA lookup (step 6) ahead of it because the SHA is a stronger signal than an email for a commit.</p>
+<p>Two checks sit between steps 5 and 6. Neither makes a request. A commit that is no longer on the default branch is skipped once the run has listed the branch (it lists it after the first 422 from step 6), and counted as <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code>. Then an address under the <a class="reference internal" href="#the-unresolved-address-hold-0-30-5">unresolved-address hold</a> stops here: steps 6 and 7 are not run for it.</p>
+<p>Steps 1–5 make no API request. Steps 6 and 7 do. Step 7 is NOT commit-specific — it is the same chain the mailing-list sender resolver uses (see <a class="reference internal" href="#shared-emailidentity-resolution">Shared email→identity resolution</a>). The commit resolver keeps its SHA lookup (step 6) ahead of it because the SHA is a stronger signal than an email for a commit.</p>
+<p><strong>How often an address is asked about.</strong> Within one run, an address that gets an answer from steps 6 and 7 is asked about once: the answer, a hit or a miss, is kept in the email cache and replayed for the address’s other commits. The cache is keyed by the address exactly as the commit spells it. An address whose search failed without an answer (a rate limit, a transport failure, a server error) is not cached. Each of its further commits gets the step-6 lookup, and when that names no author the commit is counted as <code class="docutils literal notranslate"><span class="pre">transient_skipped</span></code> and no search is sent for it. Across runs, a commit that was resolved is not read again. A commit that stays unresolved is read again at every collection of its repository. Until 0.30.5 its address was then asked about again every time. Since 0.30.5 the hold below stops that for an address GitHub has answered about.</p>
+<section id="only-the-author-s-account-is-taken-0-30-5">
+<h4>Only the author’s account is taken (0.30.5)<a class="headerlink" href="#only-the-author-s-account-is-taken-0-30-5" title="Link to this heading"></a></h4>
+<p>The answer of step 6 can name two GitHub accounts: the one linked to the address the commit was <strong>authored</strong> with, and the one that <strong>committed</strong> it. The resolver reads the first and does not read the second.</p>
+<p>Until 0.30.5, when the answer named no author account, the resolver took the committer’s account instead, if the answer named one. The committer is the account that applied the commit, and often not the person who wrote it: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a contributor’s patch. Each such commit was credited to that account, and the author’s address was written as that account’s alias.</p>
+<p>The fallback is removed. A commit whose author has no linked account goes on to step 7, and when the searches find no one either it stays unresolved: <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> stays empty, and no contributor row and no alias is written for it. No rule on names or addresses replaces the link. A committer whose name equals the author’s is still not taken.</p>
+<p>This costs requests. A commit that the fallback ended at step 6 now reaches step 7: one or two search requests the first time a run meets its address, at every collection until the address is held. <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code> on the completion line rise for such a repository, most of all at the first collection of a long history.</p>
+<p><strong>Attributions stored before 0.30.5 are not changed by it.</strong> A commit already credited to its committer keeps that login and that contributor. An address the fallback wrote as an account’s alias still resolves to that account at step 5, for commits collected after the upgrade too.</p>
+<p>The commit resolver runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts were never credited to a committer’s account, and no hold applies to them.</p>
+<p>Step 6 has four answers, and the run’s completion line counts each (<a class="reference internal" href="#what-the-run-logs">What the run logs</a>):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Answer of step 6</p></th>
+<th class="head"><p>What the resolver does</p></th>
+<th class="head"><p>Counted as</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>200, an account is linked to the author</p></td>
+<td><p>The commit is resolved to that account</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">api</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>200 for the commit that was asked about, no account linked to the author</p></td>
+<td><p>Goes on to step 7</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code></p></td>
+</tr>
+<tr class="row-even"><td><p>404</p></td>
+<td><p>Goes on to step 7. It says nothing about the address</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p>200 with a body that names no author account and is not the commit that was asked about (no <code class="docutils literal notranslate"><span class="pre">sha</span></code>, or another one)</p></td>
+<td><p>Goes on to step 7. It says nothing about the address</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lookup_unrecognised</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>Any other failure of step 6 is not an answer: nothing is cached and nothing is stamped for the address. One of them has rules of its own, the 422.</p>
+</section>
+<section id="when-the-commit-lookup-answers-422">
+<h4>When the commit lookup answers 422<a class="headerlink" href="#when-the-commit-lookup-answers-422" title="Link to this heading"></a></h4>
+<p>GitHub can refuse a commit lookup with a 404 or with a 422. The resolver does not decide why GitHub chose one or the other; it handles the two statuses differently. A 404 is an answer (the table above). A 422 is an error:</p>
+<ul class="simple">
+<li><p>The commit is counted under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, and the run logs a WARN <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">resolve</span> <span class="pre">commit</span></code> with <code class="docutils literal notranslate"><span class="pre">hash</span></code> (the first eight characters) and <code class="docutils literal notranslate"><span class="pre">error</span></code>. The searches are not run for it.</p></li>
+<li><p>After the first 422 of a run the resolver lists the repository’s default branch from its bare clone, once. A commit that answered 422 and is not on that branch is rewritten history: it is counted under <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code>, with no WARN, and from then on the run skips every commit that is not on the branch before it makes a request. The run reports the total in one INFO line, <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">unresolved</span> <span class="pre">commits</span> <span class="pre">no</span> <span class="pre">longer</span> <span class="pre">on</span> <span class="pre">the</span> <span class="pre">default</span> <span class="pre">branch</span> <span class="pre">were</span> <span class="pre">skipped</span> <span class="pre">(history</span> <span class="pre">rewritten</span> <span class="pre">upstream)</span> <span class="pre">—</span> <span class="pre">their</span> <span class="pre">rows</span> <span class="pre">are</span> <span class="pre">kept</span></code>. When the listing fails the run logs a WARN, <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">listing</span> <span class="pre">the</span> <span class="pre">default</span> <span class="pre">branch</span> <span class="pre">failed</span> <span class="pre">—</span> <span class="pre">commits</span> <span class="pre">not</span> <span class="pre">on</span> <span class="pre">it</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">told</span> <span class="pre">apart</span> <span class="pre">this</span> <span class="pre">run</span></code>, and every 422 is an error.</p></li>
+<li><p><strong>After 50 errors of this kind in a row the run stops</strong>, with the ERROR <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">aborted:</span> <span class="pre">commits</span> <span class="pre">do</span> <span class="pre">not</span> <span class="pre">belong</span> <span class="pre">to</span> <span class="pre">this</span> <span class="pre">repo</span></code>. Its fields are <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">owner</span></code>, <code class="docutils literal notranslate"><span class="pre">repo</span></code>, <code class="docutils literal notranslate"><span class="pre">consecutive_422</span></code>, <code class="docutils literal notranslate"><span class="pre">remaining</span></code> and <code class="docutils literal notranslate"><span class="pre">hint</span></code> (<code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">bare</span> <span class="pre">clone</span> <span class="pre">may</span> <span class="pre">be</span> <span class="pre">stale</span> <span class="pre">—</span> <span class="pre">delete</span> <span class="pre">the</span> <span class="pre">clone</span> <span class="pre">dir</span> <span class="pre">and</span> <span class="pre">re-collect</span></code>). The commits it did not reach are counted under <code class="docutils literal notranslate"><span class="pre">errors</span></code>. The stop is for a clone whose commits are another repository’s: every lookup would answer 422.</p></li>
+</ul>
+<p><strong>What starts the fifty again.</strong> Any commit the run handles without an error: one that is resolved, one that ends unresolved, one answered from the run’s cache, and one that is held. Any error that is not a 422 starts it again too. A commit skipped as <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code> or <code class="docutils literal notranslate"><span class="pre">transient_skipped</span></code> does not.</p>
+<p>So the stop comes only when 50 commits in a row answer 422. Two cases follow.</p>
+<ul class="simple">
+<li><p><strong>A clone that is partly out of date: as in 0.30.4.</strong> Commits that answer 422 stand between commits the run handles without an error. Unless fifty of them stand in a row, the stop does not come, and each such commit costs one lookup and one WARN at every collection. 0.30.4 behaved the same.</p></li>
+<li><p><strong>A clone that is wholly out of date and has commits of held addresses: new in 0.30.5.</strong> A held commit is handled without a lookup, and starts the fifty again. 0.30.4 looked such a commit up, the lookup answered 422, and it counted toward the fifty. So a clone that 0.30.4 stopped at fifty can go on in 0.30.5, when commits of held addresses stand fewer than fifty apart in it. Every commit that is not held then costs one lookup and one WARN at every collection, and the ERROR with the <code class="docutils literal notranslate"><span class="pre">hint</span></code> is not logged.</p></li>
+</ul>
+</section>
+<section id="the-unresolved-address-hold-0-30-5">
+<h4>The unresolved-address hold (0.30.5)<a class="headerlink" href="#the-unresolved-address-hold-0-30-5" title="Link to this heading"></a></h4>
+<p><code class="docutils literal notranslate"><span class="pre">aveloxis_data.unresolved_commit_emails</span></code> records the author addresses that a run ended without resolving, one row per address. Its column <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> is the time GitHub last answered “no account” for the address. <strong>An address is held while that time is less than 30 days old.</strong> For a held address the resolver runs neither step 6 nor step 7. The commit stays unresolved, and is counted in <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> and in <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code>.</p>
+<p>The hold only delays the API steps. Steps 1–5 run first at every collection, so an address that step 5 can answer resolves there whether it is held or not.</p>
+<p><strong>What step 5 answers.</strong> It answers when the address, in the spelling the commit has, names one live contributor row that has a GitHub login: the address is that row’s <code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code> or <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code>, or an alias of that row. It does not answer for a row that has no GitHub login, for a soft-deleted row, or for an address that two live rows hold as their own with no alias row to say which of the two (<a class="reference internal" href="#two-live-rows-with-one-gh-login">Two live rows with one <code class="docutils literal notranslate"><span class="pre">gh_login</span></code></a>). Such a commit goes on to the hold check like any other. Step 5 compares exactly; see <a class="reference internal" href="#letter-case-in-the-hold-and-in-the-database-lookup">Letter case</a> below.</p>
+<p><strong>What starts a hold.</strong> <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> is written only when both of these happened for the same commit in the run:</p>
+<ul class="simple">
+<li><p>step 6 answered 200 for the commit that was asked about, with no account linked to its author (<code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code>); and</p></li>
+<li><p>step 7 ended with an answer about the address: the user search and the commit search both found no one, or GitHub answered a search with a 422, its answer for an address that cannot be searched. The searches end at the 422.</p></li>
+</ul>
+<p><strong>What does not start a hold.</strong> None of these does:</p>
+<ul class="simple">
+<li><p>step 6 answered 404, or with a body that is not the commit asked about;</p></li>
+<li><p>step 6 failed in any other way, a 422 included (<a class="reference internal" href="#when-the-commit-lookup-answers-422">above</a>);</p></li>
+<li><p>a search was refused with a status that is an answer, but not one about the address: for example a plain 403, a 404, a 410 or a 400. The resolver takes it as “no match” for the run. There is no WARN and no <code class="docutils literal notranslate"><span class="pre">errors</span></code> count: the commit is counted under <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>, and the address is recorded without a stamp. At the default log level the only sign is an <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> that rises with no <code class="docutils literal notranslate"><span class="pre">addresses_stamped</span></code> to match; at <code class="docutils literal notranslate"><span class="pre">debug</span></code> the line <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">author</span> <span class="pre">email</span> <span class="pre">search</span> <span class="pre">gave</span> <span class="pre">a</span> <span class="pre">definitive</span> <span class="pre">no-match</span></code> names the address and the error;</p></li>
+<li><p>a search failed without an answer: a rate limit, a transport failure, a server error. That commit is an error (<code class="docutils literal notranslate"><span class="pre">errors</span></code>, and a WARN <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">resolve</span> <span class="pre">commit</span></code>), and the address’s further commits in the run are counted under <code class="docutils literal notranslate"><span class="pre">transient_skipped</span></code>;</p></li>
+<li><p>the run ran out of API keys, or was stopped;</p></li>
+<li><p>the commit is not on the default branch;</p></li>
+<li><p>the address is an automated sender’s, or the author string has no <code class="docutils literal notranslate"><span class="pre">&#64;</span></code>. Such an address is never asked about. An automated sender’s address gets a row in the table and never a <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code>.</p></li>
+</ul>
+<p>Except in the last case, the address is asked about again at the next collection that meets one of its unresolved commits.</p>
+<p><strong>How a hold ends.</strong> A hold ends when <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> is 30 days old. A skipped lookup does not move the stamp, so the 30 days run from GitHub’s answer, not from the last collection. The next collection that meets an unresolved commit of the address then asks again, and the same answer starts a new hold. There is no configuration key for the 30 days, and no jitter: addresses stamped in the same collection cycle come due together. <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs the value once at start, as <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolver:</span> <span class="pre">unresolved-address</span> <span class="pre">hold</span></code> with <code class="docutils literal notranslate"><span class="pre">hold</span></code>.</p>
+<p><strong>What a hold costs.</strong> An author who links the address to a GitHub account during a hold is credited through steps 6 and 7 only after the hold ends: at the first collection, 30 days or more after the stamp, of a repository that still has an unresolved commit of the address. How long after the 30 days that is depends on when the repository is next collected (<code class="docutils literal notranslate"><span class="pre">collection.days_until_recollect</span></code>, and the state of the queue). The commit is credited sooner when step 5 comes to answer for the address by another path: a live contributor row that has a GitHub login gets it, in the same spelling, as its address or as an alias.</p>
+<p><strong>What the hold does not promise.</strong> It does not bound the requests about an address to one in 30 days:</p>
+<ul class="simple">
+<li><p>A run reads the table once, at its start. A run that started before another repository’s run stored a stamp still asks about the address.</p></li>
+<li><p>A stamp that could not be written holds nothing. The run counts it (<code class="docutils literal notranslate"><span class="pre">unresolved_record_failed</span></code>), logs one WARN, and the address is asked about again at the next collection.</p></li>
+<li><p>No stamp exists for an answer given before the upgrade to 0.30.5, so no address is held when the upgrade is done. An address that still has an unresolved commit is asked about again at the first collection that meets one, and is held from then on only when that collection’s answers start a hold.</p></li>
+<li><p>An address that never gets the two answers that start a hold is never held. One whose commit answers 404, or whose search is refused, is asked about at every collection, as before 0.30.5.</p></li>
+<li><p>A run asks about an address through one of its commits: the first it reaches, in commit-hash order. When GitHub answers 404 for that commit, the address is not stamped in that run, whatever its other commits would have been answered. <code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code> counts those answers.</p></li>
+</ul>
+<p><strong>Whose answer the stamp is.</strong> The stamp records the answer of the one GitHub API the deployment collects from: github.com, or the server that <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> names. The table has no column for which server answered. After <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> is changed to another server, the stamps written from the old server’s answers still hold their addresses against the new server, each until it is 30 days old.</p>
+<p><strong>When the table cannot be read.</strong> The run reads the table before it makes any request. When that read fails the run ends there, with the error <code class="docutils literal notranslate"><span class="pre">loading</span> <span class="pre">the</span> <span class="pre">unresolved-address</span> <span class="pre">state:</span> <span class="pre">...</span></code>. <code class="docutils literal notranslate"><span class="pre">serve</span></code> logs it as a <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">failed</span></code> WARN, and <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> records it among that repository’s errors. No request is made and nothing is written. The next collection tries again.</p>
+<p>The stamp holds no identity and never means “resolved”. Nothing removes a row when its address later resolves. The row is not acted on then, because step 5 answers first.</p>
+</section>
+<section id="letter-case-in-the-hold-and-in-the-database-lookup">
+<h4>Letter case in the hold and in the database lookup<a class="headerlink" href="#letter-case-in-the-hold-and-in-the-database-lookup" title="Link to this heading"></a></h4>
+<p>For the hold, addresses are compared without letter case: a stamp written for <code class="docutils literal notranslate"><span class="pre">Ann&#64;Example.org</span></code> holds <code class="docutils literal notranslate"><span class="pre">ann&#64;example.org</span></code>. A row written since 0.30.5 stores the address as it was first seen, with surrounding whitespace removed.</p>
+<p>Step 5, the database lookup, is different. It compares the address exactly as the commit spells it with <code class="docutils literal notranslate"><span class="pre">cntrb_email</span></code>, <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code> and <code class="docutils literal notranslate"><span class="pre">alias_email</span></code>. A commit authored as <code class="docutils literal notranslate"><span class="pre">Ann&#64;Example.org</span></code> is not resolved by a contributor row or an alias that holds <code class="docutils literal notranslate"><span class="pre">ann&#64;example.org</span></code>. It goes on to the hold check, and when the address is held it stays unresolved until the hold ends.</p>
+</section>
 </section>
 <section id="r13-documentation-as-a-first-class-deliverable">
 <h3>R13: Documentation as a first-class deliverable<a class="headerlink" href="#r13-documentation-as-a-first-class-deliverable" title="Link to this heading"></a></h3>
@@ -2306,13 +2431,17 @@
 </section>
 <section id="layer-2-git-phase-resolution-after-facade">
 <h3>Layer 2: Git-phase resolution (after facade)<a class="headerlink" href="#layer-2-git-phase-resolution-after-facade" title="Link to this heading"></a></h3>
-<p>After the facade phase loads commits, <code class="docutils literal notranslate"><span class="pre">CommitResolver.ResolveCommits</span></code> walks every commit with <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> and tries the seven-step chain in <a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a>. On a hit, it calls <code class="docutils literal notranslate"><span class="pre">UpsertContributorFull</span></code> to create or update the contributor row, then <code class="docutils literal notranslate"><span class="pre">EnsureContributorAlias</span></code> to record the commit email.</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>For each unresolved commit:
+<p>After the facade phase loads commits, <code class="docutils literal notranslate"><span class="pre">CommitResolver.ResolveCommits</span></code> reads the unresolved-address table once for the run’s addresses, then walks every commit of the repository whose <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> is NULL or empty and tries the chain in <a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a>. On a hit, it calls <code class="docutils literal notranslate"><span class="pre">UpsertContributorFull</span></code> to create or update the contributor row, then <code class="docutils literal notranslate"><span class="pre">EnsureContributorAlias</span></code> to record the commit email. On a miss, it records the address in the unresolved-address table, at most once per address per run. It runs for GitHub repositories only.</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>LoadUnresolvedEmailState(the run&#39;s addresses)  — which addresses are held
+
+For each unresolved commit:
         |
         v
   resolveOne(hash, email)
         |
-        ├── hash cache → email cache → noreply parse → bot skip → DB lookup → Commits API → shared API tail (Search → global commit-search)
+        ├── hash cache → email cache → noreply parse → bot skip → DB lookup
+        |      → hold check (a held address stops here, unresolved)
+        |      → Commits API (the author&#39;s account only) → shared API tail (Search → global commit-search)
         |
         v
   on hit:
@@ -2321,12 +2450,56 @@
         ├── UpsertContributorFull(deterministic-uuid, login, gh_user_id, email)  — R1, R2
         └── EnsureContributorAlias(cntrb_id, email)                              — R5
 
+  on no hit:
+        |
+        └── RecordUnresolvedEmail(email, tried)  — the first-seen row, or the
+                                                   &quot;no account&quot; stamp (R12)
+
 After all commits resolved:
         |
         └── BackfillCommitAuthorIDs(repo) — bulk UPDATE commits SET cmt_ght_author_id = ...
 </pre></div>
 </div>
+<section id="what-the-run-logs">
+<h4>What the run logs<a class="headerlink" href="#what-the-run-logs" title="Link to this heading"></a></h4>
+<p>A run that had unresolved commits and ran to its end logs one line: <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> at INFO, or <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">FAILED</span> <span class="pre">(no</span> <span class="pre">API</span> <span class="pre">keys</span> <span class="pre">available</span> <span class="pre">—</span> <span class="pre">most</span> <span class="pre">commits</span> <span class="pre">unresolved)</span></code> at ERROR. A run that was stopped, or that could not read the unresolved-address table, does not log it. The table has the six fields 0.30.5 added, and after them two older fields that are read with them (<code class="docutils literal notranslate"><span class="pre">unresolved</span></code> and <code class="docutils literal notranslate"><span class="pre">api</span></code>):</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>What it counts</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code></p></td>
+<td><p>The part of <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> that was not asked about, because the commit’s address is held. It is not a count beside <code class="docutils literal notranslate"><span class="pre">unresolved</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">addresses_stamped</span></code></p></td>
+<td><p>Addresses the run stored GitHub’s “no account” answer for. Each starts a hold</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code></p></td>
+<td><p>Commit lookups that answered 200 with no account linked to the author</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code></p></td>
+<td><p>Commit lookups that answered 404</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_unrecognised</span></code></p></td>
+<td><p>Commit lookups that answered 200 with a body that is not the commit asked about. Never stamped</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">unresolved_record_failed</span></code></p></td>
+<td><p>Addresses whose write to the unresolved-address table failed in this run</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unresolved</span></code> (older)</p></td>
+<td><p>Commits that were handled without an error and ended with no author. It includes the held ones. Commits counted under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, <code class="docutils literal notranslate"><span class="pre">transient_skipped</span></code>, <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code> or <code class="docutils literal notranslate"><span class="pre">key_exhausted</span></code> have no author either, and are not in it</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">api</span></code> (older)</p></td>
+<td><p>Commit lookups that named an account. Since 0.30.5 only an account linked to the author counts, so the number is lower than it was. The address’s other commits in the run are answered from the cache and counted under <code class="docutils literal notranslate"><span class="pre">db_hit</span></code></p></td>
+</tr>
+</tbody>
+</table>
+<p>The caller logs a second, shorter line, always <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> at INFO, whenever the run returned without an error. Under <code class="docutils literal notranslate"><span class="pre">serve</span></code> it is the scheduler’s: <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">resolved_api</span></code>, <code class="docutils literal notranslate"><span class="pre">resolved_noreply</span></code>, <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> and, since 0.30.5, <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code>. Under <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> it has the same fields without <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>. Two things follow. After a long line that says <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">FAILED</span> <span class="pre">(...)</span></code> at ERROR, the short line still says <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code>. And for a repository with no unresolved commit the short line is the only one, with every count 0. A search of the log for <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> finds both kinds; the long line is the one that carries <code class="docutils literal notranslate"><span class="pre">total</span></code>.</p>
+<p>When a write to the unresolved-address table failed, the run logs one WARN however many writes failed: <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">unresolved</span> <span class="pre">addresses</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">recorded;</span> <span class="pre">each</span> <span class="pre">is</span> <span class="pre">asked</span> <span class="pre">about</span> <span class="pre">again</span> <span class="pre">at</span> <span class="pre">the</span> <span class="pre">next</span> <span class="pre">collection</span></code>, with <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">owner</span></code>, <code class="docutils literal notranslate"><span class="pre">repo</span></code>, <code class="docutils literal notranslate"><span class="pre">failed</span></code> (the count) and <code class="docutils literal notranslate"><span class="pre">first_error</span></code>. The run goes on, and a failed write never starts a hold. A run that is being stopped logs nothing for it.</p>
 <p><code class="docutils literal notranslate"><span class="pre">UpsertContributorFull</span></code> carries the most defensive logic in the codebase. Its row-exists-by-<code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> branch updates <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> and backfills <code class="docutils literal notranslate"><span class="pre">gh_user_id</span></code> / <code class="docutils literal notranslate"><span class="pre">cntrb_canonical</span></code>, and deliberately leaves <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> alone per <a class="reference internal" href="#r2-identity-key-immutability">R2</a> — so the partial-unique-index trip described in <a class="reference internal" href="#r3-cntrb-login-partial-uniqueness">R3</a> is not something it has to recover from, because it can no longer cause one. A rename it observes is reported as an Info line (<code class="docutils literal notranslate"><span class="pre">contributor</span> <span class="pre">rename</span> <span class="pre">observed</span> <span class="pre">by</span> <span class="pre">commit</span> <span class="pre">resolver</span></code>), which is the counterpart of the batch path’s <code class="docutils literal notranslate"><span class="pre">contributor</span> <span class="pre">rename</span> <span class="pre">recovered</span> <span class="pre">in</span> <span class="pre">batch</span> <span class="pre">upsert</span></code>.</p>
+</section>
 </section>
 <section id="layer-3-background-tasks">
 <h3>Layer 3: Background tasks<a class="headerlink" href="#layer-3-background-tasks" title="Link to this heading"></a></h3>
@@ -2380,7 +2553,7 @@ After all commits resolved:
 <ul class="simple">
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">ResolveEmailToIdentity</span></code></strong> is the full chain (noreply → bot → DB → API tail). The mailing-list sender resolver and the batch <code class="docutils literal notranslate"><span class="pre">MailingListProcessor</span></code> call this.</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">ResolveEmailViaAPI</span></code></strong> is just the API tail (Search → global commit-search). The <code class="docutils literal notranslate"><span class="pre">CommitResolver</span></code> calls this directly as its step 7, keeping its commit-specific SHA lookup (step 6) ahead of it — see <a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a>.</p></li>
-<li><p>A no-resolution outcome is <code class="docutils literal notranslate"><span class="pre">(&quot;&quot;,</span> <span class="pre">0,</span> <span class="pre">&quot;&quot;,</span> <span class="pre">nil)</span></code> — <strong>not</strong> an error. Errors are returned only on transport/5xx failures the caller should retry. This matches the platform search-method contract.</p></li>
+<li><p>A no-resolution outcome is <code class="docutils literal notranslate"><span class="pre">(&quot;&quot;,</span> <span class="pre">0,</span> <span class="pre">&quot;&quot;,</span> <span class="pre">nil)</span></code> — <strong>not</strong> an error. Every error of a search is returned to the caller: a refusal (a 403, a 404, the 422 for an address that cannot be searched) as well as a rate limit, a transport failure or a response that does not decode. The caller decides which of them is an answer (<code class="docutils literal notranslate"><span class="pre">platform.IsDefinitiveAnswer</span></code>) and which is a failure to retry.</p></li>
 <li><p>The returned <code class="docutils literal notranslate"><span class="pre">source</span></code> (<code class="docutils literal notranslate"><span class="pre">noreply</span></code> / <code class="docutils literal notranslate"><span class="pre">db</span></code> / <code class="docutils literal notranslate"><span class="pre">search</span></code> / <code class="docutils literal notranslate"><span class="pre">commit-search</span></code>) is telemetry: it tells operators <em>how</em> an email was resolved, which is the signal for tuning the API budget.</p></li>
 </ul>
 <p>Global commit-search is the reason mailing-list senders resolve at all for the common case (a participant who keeps their profile email private but has authored a public commit somewhere on GitHub). It is the single highest-yield step and is why the chain is shared rather than duplicated per origin.</p>
@@ -2661,6 +2834,11 @@ After all commits resolved:
 <h3>Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?<a class="headerlink" href="#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author" title="Link to this heading"></a></h3>
 <p>The commit-author resolver may set <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> to the resolved platform login at the time of resolution, and it stays at that historical value (it represents “who authored the commit at the time of authoring”). <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> is <em>also</em> historical — the login as first observed for that contributor (<a class="reference internal" href="#r2-identity-key-immutability">R2</a>) — so the two can differ simply because they were captured at different moments. Neither follows a rename; <code class="docutils literal notranslate"><span class="pre">gh_login</span></code> is the column that does. Use <code class="docutils literal notranslate"><span class="pre">cmt_ght_author_id</span></code> (the <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code>) for current-identity joins.</p>
 </section>
+<section id="why-is-a-commit-unresolved-when-its-author-has-a-github-account">
+<h3>Why is a commit unresolved when its author has a GitHub account?<a class="headerlink" href="#why-is-a-commit-unresolved-when-its-author-has-a-github-account" title="Link to this heading"></a></h3>
+<p>The commit resolver credits a commit only to the account GitHub links to the commit’s <strong>author</strong> address (<a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a>). An author who has an account, and whose commit address is not linked to it on GitHub, is not found by the commit lookup. Until 0.30.5 such a commit was credited to its committer instead, so it looked resolved. It now goes on to the e-mail searches, and when they find no one it stays unresolved, with an empty <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code>.</p>
+<p>A second cause since 0.30.5: the address is under the 30-day <a class="reference internal" href="#the-unresolved-address-hold-0-30-5">unresolved-address hold</a>, because GitHub answered “no account” for it before the author linked it. <a class="reference internal" href="../guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved"><span class="std std-ref">Troubleshooting</span></a> has the query that shows an address’s hold and the log fields to read.</p>
+</section>
 <section id="why-does-my-query-show-contributors-with-no-commits">
 <h3>Why does my query show contributors with no commits?<a class="headerlink" href="#why-does-my-query-show-contributors-with-no-commits" title="Link to this heading"></a></h3>
 <p>Contributors are created lazily from any UserRef — issue reporter, PR author, message author, etc. — not just commit authors. A contributor who only opened an issue but never authored a commit is legitimate.</p>
@@ -2816,6 +2994,7 @@ After all commits resolved:
 <section id="cooldown-windows-are-30-days-not-configurable">
 <h3>Cooldown windows are 30 days, not configurable<a class="headerlink" href="#cooldown-windows-are-30-days-not-configurable" title="Link to this heading"></a></h3>
 <p>Per <a class="reference internal" href="#r6-enrichment-is-best-effort-cooldown-bounded">R6</a>, <code class="docutils literal notranslate"><span class="pre">cntrb_last_enriched_at</span></code> and <code class="docutils literal notranslate"><span class="pre">cntrb_last_search_attempted_at</span></code> use a hard-coded 30-day cooldown. A user who unlocks their public profile within the cooldown window will not have their <code class="docutils literal notranslate"><span class="pre">cntrb_company</span></code> / <code class="docutils literal notranslate"><span class="pre">cntrb_location</span></code> updated until the window expires. The cooldown was chosen empirically to balance freshness against API quota.</p>
+<p>The commit resolver’s unresolved-address hold (<a class="reference internal" href="#r12-commit-author-resolution-chain-order">R12</a>, since 0.30.5) is 30 days too and has no configuration key. An author who links a commit address to a GitHub account inside the hold is credited through the commit lookup and the searches only after it ends.</p>
 </section>
 <section id="search-resolve-is-github-only-low-yield">
 <h3>Search-resolve is GitHub-only, low-yield<a class="headerlink" href="#search-resolve-is-github-only-low-yield" title="Link to this heading"></a></h3>
@@ -2996,15 +3175,19 @@ between 2026-09-14 and 2026-09-17, with 1.2 million contributors never checked.<
 <td><p><code class="docutils literal notranslate"><span class="pre">internal/collector/commit_resolver.go</span></code></p></td>
 <td><p>Layer 2: per-job commit-author chain (calls <code class="docutils literal notranslate"><span class="pre">ResolveEmailViaAPI</span></code> as step 7).</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">MailingListProcessor</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">LoadUnresolvedEmailState</span></code> / <code class="docutils literal notranslate"><span class="pre">RecordUnresolvedEmail</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">internal/db/unresolved_email_store.go</span></code></p></td>
+<td><p>Layer 2: the unresolved-address table. The read that decides which addresses are held, and the one writer collection has for the table (R12). The migrate’s removal of duplicate rows also updates and deletes rows.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">MailingListProcessor</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">internal/collector/mailinglist_processor.go</span></code></p></td>
 <td><p>Drains staged mailing-list messages; resolves senders via <code class="docutils literal notranslate"><span class="pre">ResolveEmailToIdentity</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ParseNoreplyEmail</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ParseNoreplyEmail</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">internal/collector/noreply.go</span></code></p></td>
 <td><p>R12 strategy 3 / shared-chain strategy 1.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">PlatformUUID</span></code> / <code class="docutils literal notranslate"><span class="pre">GithubUUID</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">PlatformUUID</span></code> / <code class="docutils literal notranslate"><span class="pre">GithubUUID</span></code></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">internal/db/github_uuid.go</span></code></p></td>
 <td><p>R1 deterministic encoding (GitLab: <code class="docutils literal notranslate"><span class="pre">PlatformUUID(2,</span> <span class="pre">id)</span></code>).</p></td>
 </tr>

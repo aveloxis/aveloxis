@@ -1323,7 +1323,7 @@ The reasons, as stored in `reason`. A tree with more than one reports one of the
 
 Manifests and lockfiles are written by whoever owns the repository. A file can be shaped, by accident or on purpose, so that reading it takes minutes of processor time or gigabytes of memory, and counting work inside the readers does not find every such shape. So nothing in the collection worker reads what a repository's files say. Each analysis starts one child process (`aveloxis manifest-read`, the same program) and the child reads the clone.
 
-**What the child does.** Three readings, each ending with its own completion message: the dependency names (with a list of the lockfile paths present, read from the directory, not from the files), the declarations with their versions (the walk the sections above describe, with Maven's and Gradle's trees and Go's test-only imports), and the lockfiles. Lockfiles are last because they are the only reading with no largest honest input.
+**What the child does.** Three readings, each ending with its own completion message: the dependency names (with a list of the lockfile paths present, read from the directory, not from the files), the declarations with their versions (the walk the sections above describe, with Maven's and Gradle's trees and Go's test-only imports), and the lockfiles. Lockfiles are last because they are the only reading with no largest honest input. With `collection.own_package_names_compare` on (0.30.5, off by default) the child takes one more step after the three: it reads the package name each manifest declares for itself, for a count that is only logged ([Declared package names compared with the distribution worker](#declared-package-names-compared-with-the-distribution-worker-0305)).
 
 **What the child has.** The clone directory and the options, and nothing else: an empty environment, no configuration file, no database connection, no network. A Maven parent or BOM that is not in the clone is asked of the analysis over the same pipe; the analysis answers from the configured repositories under the rules it always applied, and counts the coordinates asked (at most 1,000 an analysis; one more is a failed lookup).
 
@@ -1450,6 +1450,317 @@ What 0.29.216 changed:
 Known differences from Gradle (platforms and Spring's plugin): a written version is not raised or replaced by a platform's; `overriddenByDependencies = false` is not read; a project property a Spring BOM uses that the project was given more than one value, or one that is not read, is not known (`value_not_read`), because when the plugin reads it is not modelled; an entry of a map (`ext.log4j2 = [version: '...']`) is no property `log4j2.version`, and a dotted write into a name that is no map leaves that property unknown (Gradle fails). Since 0.29.295 a Spring BOM's property is the project's own as Gradle's evaluation leaves it (its file, the blocks of other files run on it, its `gradle.properties`, its parents'), not a reading of the directories above.
 
 These Maven rules are from the tool's documentation. The Gradle rules for platforms and Spring's plugin are too; Gradle's evaluation order, which feeds them, was checked against Gradle 9.9.1 ("Gradle build files" above).
+
+## Declared package names compared with the distribution worker (0.30.5)
+
+A manifest often names the package it describes: the `name` of a `package.json`, the `groupId:artifactId` of a `pom.xml`, the module path of a `go.mod`. This page calls that the manifest's *declared name*. The [distribution worker](distribution.md) reads declared names over GitHub's API, for the manifests at a repository's root and one directory below it, and stores them in `repo_distribution_manifest`. The analysis has the whole clone. Since 0.30.5 the analysis can read the declared names from the clone and count how its answer differs from the worker's.
+
+**It is a measurement and nothing else.** The setting is `collection.own_package_names_compare`, and its default is `false`. With `true`, each analysis writes one INFO line of counts for its repository. Nothing is stored and nothing reads the result. No stored name, finding, own-package list, coverage record or analysis result changes. A comparison that fails writes a line to the log and changes nothing else. Because nothing is stored, the log is the data.
+
+### What an analysis does with the setting on
+
+1. The child process that reads the clone finishes its three readings as before ([The clone is read by a process of its own](#the-clone-is-read-by-a-process-of-its-own-029213)). Their results are complete before anything else happens.
+2. The same child then takes one more step. It walks the clone and reads every `pom.xml` again, to work out which poms form one Maven build; the Maven reader walks the clone once more for its own index of the poms. It uses the clone's files alone for that: no package repository is asked. Then it walks the clone again and reads each file that is named as a manifest and whose type has a name reader (the table in section 3.5 of [the worker's page](distribution.md) lists the names and which of them have one). The name readers are the worker's own. The walks follow the rules of the other readings: `vendor`, `node_modules` and `.git` are not entered, a symbolic link is not followed, and a file too large for the memory left is not read.
+3. No declared name leaves the child. A name is sent as the SHA-256 of its text, which is all a test for equality needs. So no name reaches the collection worker or the log.
+4. When the analysis has finished its own phases (dependencies, libyear, lockfiles, scc), it reads the repository's row and its `repo_distribution_manifest` rows with one statement, matches the two sides by path, and writes the line.
+
+It runs for every repository that is analysed: on GitHub, on GitLab and on other git hosts, in `serve` and in `aveloxis collect --analysis`. The distribution worker itself reads GitHub only. For a repository on GitLab or another git host the line counts the analysis's side against no worker rows.
+
+With the setting off, the child is asked for nothing more than in 0.30.4 and no such line is written.
+
+### Running the measurement
+
+1. Check that the distribution worker has been running. The comparison reads what the worker stored. The worker is off by default (`collection.distribution_tracking_enabled`). Where it has never run, every line shows `worker_last_run_recorded=false` and `worker_rows=0`, and the measurement compares nothing useful.
+2. Set `"own_package_names_compare": true` under `collection` in `aveloxis.json`.
+3. Check that `log_level` is `info` (the default) or `debug`. The count line and the start-up line are both INFO. At `warn` or `error` neither is written, and the measurement produces nothing.
+4. Restart `serve`. At every start the scheduler logs the value in use once, with `on=false` when the setting is off:
+
+   ```text
+   level=INFO msg="own package names compare" on=true what="measure only: with on=true each analysis logs one INFO line of counts (\"own package names: the analysis compared with the distribution worker\"); nothing is stored and no finding changes"
+   ```
+
+   In the log every line begins with `time=` and the time. The examples on this page leave that out.
+
+   `aveloxis collect --analysis` does not write that line. It shows `own_package_names_compare=true` on its settings line at start, and only when the setting is on.
+5. Let collection run. A repository gets one line each time it is analysed, so one full collection cycle gives a line for every repository that is analysed, except those that got one of the messages under [When there is no line](#when-there-is-no-line) instead.
+6. Read the lines from `serve`'s log. Search for the message with `msg="` in front of it, as below. The start-up line of step 4 is not a comparison line, but it quotes the comparison's message inside its `what` field, at every start and with the setting off too. A search for the bare message counts it as well.
+
+   ```bash
+   # Count the comparison lines written so far
+   grep -c 'msg="own package names: the analysis compared with the distribution worker"' ~/.aveloxis/aveloxis.log
+   ```
+
+   ```bash
+   # Copy the comparison lines to a file of their own
+   grep 'msg="own package names: the analysis compared with the distribution worker"' ~/.aveloxis/aveloxis.log > own-package-names.log
+   ```
+
+7. Set the key back to `false` and restart `serve`. Keep the log or the copied lines: nothing else records the measurement.
+
+### The line
+
+One line for each analysed repository for which both sides could be read. This one is for a made-up repository:
+
+```text
+level=INFO msg="own package names: the analysis compared with the distribution worker" repo_id=7 platform=GitHub worker_last_run_recorded=true worker_failed_attempts=0 worker_rows=6 worker_named=4 manifests=12 named=9 agree=3 differ=0 worker_only_not_in_clone=1 worker_only_skipped_directory=0 worker_only_too_large_or_unreadable=0 worker_only_no_name_read=0 worker_only_not_compared=0 analysis_only_root_or_first_level=2 analysis_only_worker_row_unnamed=1 analysis_only_deeper=4 analysis_only_no_worker_rows=0 analysis_named_not_compared=0 neither_named=1 worker_unnamed_not_compared=0 first_level_directories=9 first_level_directories_over_worker_limit=false first_level_directory_entries_max=41 first_level_entries_over_worker_limit=false evidence_root=1 evidence_maven_module=0 evidence_maven_module_tree_not_whole=0 evidence_standalone=8 evidence_maven_not_measured=0 module_of_a_build_measured_for="maven, from the clone's files alone (no repository is asked)" maven_trees=maven_trees_not_settled maven_builds_read_whole=0 maven_builds_not_read_whole=0 no_name_reader=2 no_name_read=1 name_not_storable=0 too_large=0 unreadable=0 symlinks_skipped=0 directories_skipped=2 entries_unreadable=0 not_listed=0 paths_not_storable=0 deeper_by_type="npm=4" deeper_example=packages/core/lib/package.json read_cpu_ms=12
+```
+
+Every count of manifests is a count of **files**, not of distinct package names. A few fields count other things, as their rows below say: directories and their entries (the `first_level_` fields, `directories_skipped`, `entries_unreadable`) and Maven builds (the two `maven_builds_` fields). No declared name is in the line. The one text taken from the repository is `deeper_example`, which is a path.
+
+**Start from `platform`.** The worker lists manifests only for a repository on github.com, and the line does not say whether the worker lists this repository at all. For a repository on GitLab or another git host the worker's side is empty by design, whatever the other fields say ([What the worker's stored facts show](#what-the-workers-stored-facts-show)).
+
+The words used below:
+
+- A **manifest** is a file whose name the worker's table knows (`package.json`, `pom.xml`, `Cargo.toml`, `go.mod`, a `*.gemspec` and the rest), wherever it lies in the clone. The name is matched without regard to letter case.
+- A manifest is **named** when a name was read from it and the name can be stored as written.
+- **Root or first level** means at the clone's root or one directory below it. That is the depth the worker lists. **Deeper** means two directories down or more.
+- The two sides are matched by path, exactly. Two names agree when they are the same text, letter case included.
+
+**The repository and the worker's side**
+
+| Field | Meaning |
+|---|---|
+| `repo_id` | The repository. |
+| `platform` | `GitHub`, `GitLab`, or `Git` for another git host. `Unknown` for a platform the program has no name for. Read this first. |
+| `worker_last_run_recorded` | `true` when the repository's row holds a time in `repos.distribution_last_run`. A stored fact and nothing more: it does not say that the worker listed the repository. See [What the worker's stored facts show](#what-the-workers-stored-facts-show). |
+| `worker_failed_attempts` | The stored count of the worker's failed scans in a row (`repos.distribution_failed_attempts`; an empty value reads as 0). |
+| `worker_rows` | The repository's rows in `repo_distribution_manifest`: one for each manifest the worker listed at the last scan that ended without an error. They can be older than the two values above. |
+| `worker_named` | Those rows that hold a declared name. |
+
+**The analysis's side**
+
+| Field | Meaning |
+|---|---|
+| `manifests` | The manifests the walk reached, at any depth. |
+| `named` | Those that are named. |
+
+**The same path on both sides**
+
+| Field | Meaning |
+|---|---|
+| `agree` | The worker's row has a name, the analysis read a name from the file at that path, and the two are the same. |
+| `differ` | Both have a name and the two are not the same. |
+
+**Only the worker has a name.** Each worker row with a name that is not in `agree` or `differ` is in one of these five, by the reason the analysis has no name for its path.
+
+| Field | Meaning |
+|---|---|
+| `worker_only_not_in_clone` | The walk looked at every entry it met and found no regular file at that path. The file was removed, renamed or replaced by a symbolic link after the worker's scan. |
+| `worker_only_skipped_directory` | The path lies under `vendor`, `node_modules` or `.git`, which the analysis does not enter. |
+| `worker_only_too_large_or_unreadable` | The file is in the clone and was not read. |
+| `worker_only_no_name_read` | The file is in the clone and the analysis got no name from it that can be stored. |
+| `worker_only_not_compared` | Not known. The row's path is deeper than the first level, or the analysis's list of root and first-level manifests is not complete: `not_listed`, `paths_not_storable` or `entries_unreadable` is above 0. |
+
+**Only the analysis has a name**
+
+| Field | Meaning |
+|---|---|
+| `analysis_only_root_or_first_level` | In a repository the worker holds rows for: named manifests at the root or first level for which the worker has no name. This states a depth. It does not say that the worker could have listed the file. |
+| `analysis_only_worker_row_unnamed` | The part of the count above for which the worker does have a row, with no name in it. |
+| `analysis_only_deeper` | In a repository the worker holds rows for: named manifests deeper than the first level, where the worker never lists. |
+| `analysis_only_no_worker_rows` | In a repository the worker holds no row for: every named manifest, at any depth. The line does not say why the worker holds none. |
+| `analysis_named_not_compared` | In a repository the worker holds rows for: named manifests at the root or first level that were left out of the analysis's list (`not_listed`, `paths_not_storable`), so they could not be matched with a row. |
+| `neither_named` | Worker rows with no name, for a path the analysis is known to have no name for either: it listed the file without a name, the path lies under a directory no walk enters, or its list is complete and the path is not in it. |
+| `worker_unnamed_not_compared` | Worker rows with no name where the analysis's side is not known: the path is deeper than the first level, or the analysis's list of root and first-level manifests is not complete (`not_listed`, `paths_not_storable` or `entries_unreadable` is above 0). |
+
+**The clone's first level, beside the worker's two limits.** On GitHub the worker descends into at most 50 of the root's directories and gets at most 1,000 entries of each. The two `_over_worker_limit` fields hold the clone against those limits for every repository; for one that is not on GitHub no listing applied them, and they mean nothing.
+
+| Field | Meaning |
+|---|---|
+| `first_level_directories` | The directories directly under the clone's root. `.git` is not counted. `vendor`, `node_modules`, a submodule's directory and a directory that cannot be read are. |
+| `first_level_directories_over_worker_limit` | `true` when that is more than 50. |
+| `first_level_directory_entries_max` | The most entries one of those directories holds, among the directories the walk enters and can read. An entry that cannot be looked at counts as an entry. |
+| `first_level_entries_over_worker_limit` | `true` when that is more than 1,000. |
+
+**The kind of evidence each named manifest is.** Each named manifest is in exactly one of the five `evidence_` counts.
+
+| Field | Meaning |
+|---|---|
+| `evidence_root` | Named manifests at the clone's root. |
+| `evidence_maven_module` | Named `pom.xml` files below the root that belong to a Maven build of two or more poms (as a module or as the parent), where this step read the build whole from the clone's files. |
+| `evidence_maven_module_tree_not_whole` | The same, where this step did not read the build whole. A build of two or more poms whose parent or imported BOM is outside the clone is counted here. A single pom with a parent outside the clone is not: it is `evidence_standalone`, or `evidence_root` at the root. |
+| `evidence_standalone` | Every other named manifest: a file that merely lies in the clone, as far as this step can tell. That includes a `pom.xml` the step could not join to any build, such as one whose parent is in the clone and cannot be read. |
+| `evidence_maven_not_measured` | Named `pom.xml` files below the root when the step does not know the clone's Maven builds (`maven_trees` is not `measured`). |
+| `module_of_a_build_measured_for` | Always `maven, from the clone's files alone (no repository is asked)`. A reminder that the counts above are measured for Maven only. |
+| `maven_trees` | `measured`: the builds were worked out. `maven_trees_not_settled`: the clone holds no `pom.xml`, or none that was read declares a dependency (an entry under `dependencyManagement` counts as one), so no build was worked out. `maven_tree_list_too_large`: the paths of the poms of the builds of two or more poms come to more than 1 MiB, counting each path's text and a small fixed amount for each path, and none is kept. |
+| `maven_builds_read_whole` | Maven builds of two or more poms that this step read whole. |
+| `maven_builds_not_read_whole` | Maven builds of two or more poms that it did not. This is not the stored `repo_dependency_coverage.maven_trees_not_whole`: see [What the counts do not mean](#what-the-counts-do-not-mean). |
+
+**Manifests that are not named.** Each manifest that is not named is in exactly one of these.
+
+| Field | Meaning |
+|---|---|
+| `no_name_reader` | Its type has no name reader: Gradle build files, `Gemfile`, `mix.exs`, `Package.swift`, `pubspec.yaml`, the conan files, the .NET project files, `*.cabal`, `*.podspec`. The file is not opened. |
+| `no_name_read` | The reader ran and gave no name. |
+| `name_not_storable` | The reader gave a name that holds a zero byte, another control character or bytes that are not UTF-8. The worker stores such a name as no name. |
+| `too_large` | Not read: reading it would take more memory than the limit then left. |
+| `unreadable` | It could not be read, or it is not a regular file. |
+
+**What the walk passed over, and what the comparison left out**
+
+| Field | Meaning |
+|---|---|
+| `symlinks_skipped` | Entries named as a manifest that are symbolic links. They are not followed and are in no count of manifests. (A link in a first-level directory is still one of that directory's entries.) |
+| `directories_skipped` | Directories the walk did not enter: `vendor`, `node_modules`, `.git`. What they hold is in no count. A clone's own `.git` is one of them. |
+| `entries_unreadable` | Entries of the clone the walk could not look at. |
+| `not_listed` | Manifests at the root or first level that are counted and were left out of the list the paths are matched from, because the list was full. The list has a size limit that a repository with thousands of such manifests can reach. |
+| `paths_not_storable` | The same, left out because the path cannot be stored as written (a control character, or bytes that are not UTF-8). The worker stores such a path cleaned, so the two could not be matched. |
+| `deeper_by_type` | The named manifests deeper than the first level, by the worker's manifest type, such as `maven=12,npm=3`. Empty when there is none. It is filled whether or not the worker holds rows. |
+| `deeper_example` | The path of the first such manifest the walk met whose path can be stored as written. Empty when there is none. |
+
+**Cost**
+
+| Field | Meaning |
+|---|---|
+| `read_cpu_ms` | The processor time the child used for the extra step, in milliseconds: its walks of the clone, its readings of the poms and the reading of the names. |
+
+**The sums that hold on every line**
+
+- `worker_named` = `agree` + `differ` + the five `worker_only_` counts.
+- `worker_rows` = `worker_named` + `analysis_only_worker_row_unnamed` + `neither_named` + `worker_unnamed_not_compared`.
+- With `worker_rows` at 0: `named` = `analysis_only_no_worker_rows`, and the other `analysis_only_` counts and `analysis_named_not_compared` are 0.
+- With `worker_rows` above 0: `named` = `agree` + `differ` + `analysis_only_root_or_first_level` + `analysis_only_deeper` + `analysis_named_not_compared`, and `analysis_only_no_worker_rows` is 0.
+- `named` = the five `evidence_` counts.
+- `manifests` = `named` + `no_name_reader` + `no_name_read` + `name_not_storable` + `too_large` + `unreadable`.
+
+`analysis_only_worker_row_unnamed` is part of `analysis_only_root_or_first_level`, so it is not added again in the fourth sum.
+
+### What the worker's stored facts show
+
+The line prints three things that are stored for the repository and draws no conclusion from them: whether a last-run time is recorded, the count of failed scans in a row, and the manifest rows. It does not print whether the worker lists the repository at all. Read them with what follows.
+
+**The worker claims repositories of every forge, and lists manifests only for those on github.com.** It claims every collected repository that is not archived, in turn. For one whose URL is not on github.com it asks the forge nothing and stores no rows, and it records the pass exactly as it records a scan of a GitHub repository in which it found no manifest: a last-run time and a failure count of 0. So on a line with `platform=GitLab` or `platform=Git`, `worker_last_run_recorded=true` with `worker_rows=0` means only that the worker has passed over the repository. A migrate can clear that time again (below).
+
+**Who writes each fact**
+
+| Field | Written | Left alone, or cleared |
+|---|---|---|
+| `worker_last_run_recorded` | Set at the end of every scan that ended without an error, whatever the scan listed, and for a repository the worker does not list. Also set by the tenth failed scan in a row and by each failed scan after it: that is how the worker sets a failing repository aside for a full interval. | The reset that the worker's page gives for retrying a repository sooner ([section 6.4](distribution.md)) clears it, and leaves the rows of the earlier scan. |
+| `worker_failed_attempts` | A failed scan adds one. | A scan that ended without an error sets it to 0, and so does the reset. |
+| `worker_rows` | Replaced by each scan that ended without an error, with what that scan listed. | A failed scan and the reset leave them as they are. |
+
+**A migrate writes two of these facts as well.** Every `aveloxis migrate` (each upgrade runs one) runs three steps on them, in this order:
+
+1. When the database holds no row from deps.dev in `repo_distribution`, it clears the last-run time of every repository. A deployment with only GitLab or other git hosts is such a database. So is one where the worker is on and deps.dev knows none of its repositories.
+2. It sets the failed-scan count to 0 and clears the last-run time of every repository whose count is above 0.
+3. It gives a last-run time to every repository that has none and holds a row in `repo_distribution` or `repo_distribution_manifest`: the newest collection date of those rows.
+
+What follows from the three:
+
+- The count on a line is the failures since the last migrate.
+- A last-run time can come from a migrate as well as from a scan.
+- After a migrate a repository that had been set aside reads like any other until its scans fail again.
+- On a database with no deps.dev row, after each migrate only the repositories that hold rows have a last-run time. Every other repository reads `worker_last_run_recorded=false` until the worker reaches it again, although the worker may have scanned it without an error before. That includes every repository that is not on github.com.
+
+**`platform` is the repository's forge, not the worker's own test.** The worker lists a repository when its stored URL contains the text `github.com`. A line whose `platform` is not `GitHub` and whose `worker_rows` is above 0 is such a URL, for example a mirror whose path holds `github.com`: its rows came from the GitHub repository of the owner and name stored in the repository's row.
+
+**What some lines show, and what they do not**
+
+| On the line | What it shows | What it does not show |
+|---|---|---|
+| `worker_last_run_recorded=false`, `worker_rows=0` | No last-run time is stored now, and no rows. The worker is off or has not reached the repository, the repository is archived (the worker does not scan archived repositories), its scans have failed fewer than ten times in a row, or a migrate cleared the time since the worker's last scan (above). | That the repository has no manifest, or that the worker never scanned it. |
+| `worker_last_run_recorded=false`, `worker_rows` above 0 | The last-run time was cleared after a scan stored these rows. | How old the rows are. |
+| `worker_last_run_recorded=true`, `worker_failed_attempts=0`, `worker_rows` above 0 | A scan that ended without an error stored these rows, and no failed scan has been counted since then or since the last migrate. | That the scan was recent: the worker scans a repository once per interval. That no scan has failed since: a migrate puts the count back to 0. |
+| `worker_last_run_recorded=true`, `worker_failed_attempts=0`, `worker_rows=0` | On GitHub: the last scan ended without an error and stored no manifest row. On any other platform: the worker passed over the repository. | That the worker looked and found no manifest. That is true only on GitHub, and there only of the part of the repository the worker lists. |
+| `worker_failed_attempts` above 0, `worker_rows` above 0 | Scans have failed since the scan that stored these rows. | Anything about the repository as it is now: the rows are older than the failures. |
+| `worker_last_run_recorded=true`, `worker_failed_attempts` at 10 or more | The repository is set aside after failed scans, and the recorded time may be the time it was set aside. | What the worker would list. With no rows this is "not known", not "no manifest". |
+
+These columns can also be changed by hand, and the line prints them as they are.
+
+**With the worker off, the measurement compares nothing.** The worker is off by default (`collection.distribution_tracking_enabled`). Where it has never run, every line shows `worker_last_run_recorded=false` and `worker_rows=0`, and every named manifest is in `analysis_only_no_worker_rows`. The line then counts the analysis's side and nothing else. The reverse does not hold: lines that all show no last-run time and no rows can also come from a deployment where the worker runs, soon after a migrate (above).
+
+### What the counts do not mean
+
+The line measures a difference between two readers that were built for different jobs. It is not a list of defects. Several counts are expected to be large.
+
+- **GitLab and other git hosts have no worker rows.** Every named manifest of such a repository is in `analysis_only_no_worker_rows`, whether `worker_last_run_recorded` is `true` or `false`. That is the size of what the worker does not cover. It is not a failure, and it is not "the worker found nothing".
+- **The worker lists only part of a repository.** It lists the root and the root's directories, at most the first 50 directories in the order GitHub gives them, and at most 1,000 entries of each. `analysis_only_deeper` is everything below that depth, and it is large for any repository with nested packages. `analysis_only_root_or_first_level` includes manifests in a directory past the first 50 and entries past the first 1,000. When either `_over_worker_limit` field is `true`, some of that count may be files the worker cannot have listed. The two fields compare only the clone's number of first-level directories and its largest first-level directory with the limits; they do not say where the counted manifests lie. Which 50 directories the worker listed is not known to the analysis. The worker also passes over a directory GitHub answers "not found" for.
+- **The worker gets no content for some files.** GitHub gives no content for a file larger than 1 MB, and the worker's row for it has no name. The analysis reads the file from the clone. Such a file is in `analysis_only_worker_row_unnamed`.
+- **The two sides are from different days.** The worker scans a repository once per cadence (`collection.distribution_tracking_interval_days`, 180 by default). The analysis reads today's clone. A package renamed since the scan is a `differ`. A manifest removed or moved since is `worker_only_not_in_clone`. One added since is `analysis_only_root_or_first_level`.
+- **The same bytes can be read differently.** The analysis reads a file through its manifest reader, which drops a UTF-8 byte-order mark and turns UTF-16 into UTF-8 before the name is read. The worker hands the name reader the bytes GitHub serves. A `package.json` or `composer.json` that starts with a byte-order mark has a name for the analysis and none for the worker (`analysis_only_worker_row_unnamed`). For a manifest that is read line by line the mark spoils only the first line, so it depends on what that line is: a `Cargo.toml` whose first line is `[package]`, a `pyproject.toml` whose first line is `[project]` and a `go.mod` whose first line is the `module` line have no name for the worker, and a `Cargo.toml` that starts with a comment line has the same name on both sides. A `*.gemspec` in UTF-16 gives the analysis its real name and the worker a name made from the file name (`differ`). A `pom.xml` with a byte-order mark is read alike by both.
+- **Types with no name reader have no name on either side.** They are in `no_name_reader`, and the worker's rows for them are in `neither_named` (or in `worker_unnamed_not_compared` when the analysis's list is not complete).
+- **A name is whatever the reader gives.** A `*.gemspec` with no name line gets a name from its file name, on both sides. `DESCRIPTION`, `meta.yaml`, `recipe.yaml` and `Project.toml` are matched by name alone at any depth, so files of those names that are not package manifests are counted too. `deeper_by_type` gives the types of the deeper ones.
+- **"Module of a build" is measured for Maven only, and from the clone alone.** A workspace member of npm, Cargo, Go or any other ecosystem is counted `evidence_root` or `evidence_standalone`. So is every test fixture and example that is a manifest. The step asks no package repository, so the poms of a Maven build of two or more poms whose parent or imported BOM is not in the clone are counted `evidence_maven_module_tree_not_whole`, although the analysis itself, which does ask the configured repositories, may have read that build whole ([Maven: read as a tree](#maven-read-as-a-tree-029178)). `maven_builds_not_read_whole` is not the stored `repo_dependency_coverage.maven_trees_not_whole`. The stored list is settled with the configured repositories, holds only trees that have `dependencyManagement` entries, and includes a tree of a single pom. The line counts every build of two or more poms, from the clone alone. A pom counts as part of a build here only when the build has two or more poms: a single pom whose parent is outside the clone is `evidence_standalone`, and so is a module whose parent is in the clone and cannot be read. A repository with poms that declare no dependency has `maven_trees=maven_trees_not_settled`, and its poms below the root are `evidence_maven_not_measured`, which is "not known", not "standalone".
+- **The first-level counts are of the clone, not of GitHub's listing.** A submodule's directory counts as a first-level directory, although the worker does not descend into one. So does a directory the walk cannot read; its entries are not known and are not counted. The entries of `vendor` and `node_modules` are not counted in `first_level_directory_entries_max`, because no walk enters them.
+- **One unreadable entry makes almost every unmatched worker row "not compared".** The step does not record where in the clone the entry lay. With `entries_unreadable` above 0 no worker row is counted `worker_only_not_in_clone`: a row with a name that the analysis did not list goes to `worker_only_not_compared`, and one without a name to `worker_unnamed_not_compared`. The exception is a row under `vendor`, `node_modules` or `.git`. That test comes first, and such a row stays in `worker_only_skipped_directory`, or in `neither_named` when it has no name.
+- **`worker_named` can be lower than a count from SQL.** A stored name that today's rule would not store (it holds a control character) is counted as no name.
+- **Counts are files.** Ten manifests that declare one name are ten.
+
+`deeper_by_type` holds an `=`, so the log writes it in quotes. A script that splits the line on spaces must allow for quoted values; `module_of_a_build_measured_for` is quoted too.
+
+### What it costs
+
+With the setting on, each analysis does this more:
+
+- In the child: the clone is walked twice more, once for the poms and once for the names. When the clone holds a `pom.xml` that the step reads, the Maven reader walks the clone a third time for its own index of the poms, whether or not a pom declares a dependency. Each `pom.xml` is read from disk four times in the step: three times while the Maven builds are worked out, and once for its name. Every other manifest whose type has a name reader is read once. (The reads were counted on small made-up builds.)
+- In the collection worker: one statement against the database, which reads the repository's row and the worker's rows.
+
+**The analysis waits for it.** The analysis phases start when the child has ended, so each analysis starts its own work later by the time the extra step takes. The job's duration figures include it: `duration` and `phase.facade_analysis` on the `job complete` line, and the last duration the monitor shows for the repository. They are for reading; nothing is decided from them.
+
+**It has no limit of its own.** The step runs inside the child's existing limits. The processor limit (`collection.manifest_read_cpu_seconds`) counts the three readings and the step together. The memory limit (`collection.manifest_read_memory_mb`) is on what the child holds at any moment. The clock runs from the child's start (one minute plus four times the processor limit). A step stopped at a limit is a WARN and no line; the three readings were complete before it began, so the analysis is the same as with the setting off. Two things follow:
+
+- A repository whose three readings already use most of its processor limit gets the WARN and no comparison line, at every collection.
+- A clone on which the step itself is slow can hold a collection worker for as long as the limits leave, at every collection of that repository. Nothing counts those stops and nothing spaces them out.
+
+**What was measured.** On one development machine, through the real child process, three runs each:
+
+| Clone | The three readings | The extra step |
+|---|---|---|
+| A made-up Maven build of 664 poms, each a few lines | 0.18 to 0.20 s | 0.13 to 0.15 s |
+| The same with 3,001 poms | 0.79 to 0.83 s | 0.62 to 0.65 s |
+| The same with 12,001 poms | 3.4 to 3.6 s | 2.7 to 2.8 s |
+| The source tree of Aveloxis itself, about 5,500 files | 0.22 to 0.31 s | 0.05 s |
+
+All figures are processor time. In the Maven cases the step cost about three quarters of what the three readings cost, because it reads and works out every pom again. An earlier set of runs on the same machine was faster throughout by a tenth to a seventh, with the same proportion, so take the figures as a size and not as a rate.
+
+**What was not measured.** Real Maven builds, whose poms are larger than these. Any repository but the one named. A fleet. A Linux server. The effect on the length of a collection cycle. The statement against a large database. `read_cpu_ms` is on every line so that the cost can be read from the fleet it runs on.
+
+### When there is no line
+
+A repository that is not analysed (it has no clone) gets no line and no message. A stop of `serve` is silent. The messages below are the ones the comparison writes when it has no line. Each of them means only this: there is no comparison line for this repository at this analysis. No stored row, finding or coverage record is different because of it.
+
+**WARN: the names were not read**
+
+```text
+level=WARN msg="own package names: the manifests' declared names were not read — no comparison for this repository" repo_id=7 error="..." result=manifest_read_cpu_limit manifest_read_cpu_seconds=180 manifest_read_memory_mb=2048
+```
+
+| Field | Meaning |
+|---|---|
+| `repo_id` | The repository. |
+| `error` | Why, in words. |
+| `result` | Present when the child ended in one of its named ways: `manifest_read_cpu_limit`, `manifest_read_memory_limit`, `manifest_read_timed_out` or `manifest_read_failed`. |
+| `manifest_read_cpu_seconds`, `manifest_read_memory_mb` | The limits the child ran under. |
+
+The causes:
+
+- The extra step was stopped at the processor limit, the memory limit or the clock. `error` says "while it read the declared package names".
+- One of the three readings was stopped or failed before the step began. The analysis logs that as it does with the setting off, and this WARN follows. The cause is that reading, not the comparison ([troubleshooting](../guide/troubleshooting.md) has the entry for a reading stopped at a limit).
+- The child sent something the analysis refused, ended without sending the names, or could not read the clone's root.
+
+When the reason is that the manifest reader is another version of Aveloxis, which the log says once at ERROR for the whole process, this line is written at DEBUG.
+
+**WARN: the worker's rows were not read**
+
+```text
+level=WARN msg="own package names: the distribution worker's rows could not be read — no comparison for this repository" repo_id=7 error="..."
+```
+
+The statement that reads the repository's row and its `repo_distribution_manifest` rows failed. `error` says why. A line with the worker's side missing would count "the worker has none" where the truth is "not known", so no line is written.
+
+**ERROR: a defect in the measurement**
+
+```text
+level=ERROR msg="goroutine panic recovered (safego)" repo_id=7 name=own-names-comparison panic="..." stack="..."
+```
+
+| Field | Meaning |
+|---|---|
+| `repo_id` | The repository. |
+| `name` | `own-names-comparison`: the comparison in the collection worker failed. `own-names-reading`: the handling of what the child sent failed; the first WARN above follows, with `handling the reading's frames panicked` in its `error`. |
+| `panic`, `stack` | What failed and where. |
+
+This is a defect in the measurement, and the analysis and its collection job go on. Please report it with the line. Turning the setting off stops it.
 
 ## Code complexity via scc
 

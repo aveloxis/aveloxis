@@ -223,20 +223,42 @@ The per-repo helpers `RefreshRepoAggregates(repoID)` and `RefreshRepoGroupAggreg
 
 ## Phase 5: Commit author resolution
 
-After facade completes, git commit author emails are resolved to GitHub user accounts. This is the Go implementation of the [augur-contributor-resolver](https://github.com/aveloxis/augur-contributor-resolver) scripts.
+After facade completes, git commit author emails are resolved to GitHub user accounts. This is the Go implementation of the [augur-contributor-resolver](https://github.com/aveloxis/augur-contributor-resolver) scripts. The phase runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts keep the author name and email from the git log.
 
 ### Resolution strategy (cheapest first)
 
 1. **Noreply email parse** (free, no API call) -- `12345+user@users.noreply.github.com` extracts the login and `gh_user_id` directly from the email format
 2. **Database lookup** -- checks `contributors` (by `cntrb_email`, `cntrb_canonical`) and `contributors_aliases` (by `alias_email`)
-3. **GitHub Commits API** -- `GET /repos/{owner}/{repo}/commits/{sha}` returns the linked GitHub user with all profile fields
-4. **GitHub Search API** -- `GET /search/users?q=email+in:email` for remaining non-noreply emails
+3. **GitHub Commits API** -- `GET /repos/{owner}/{repo}/commits/{sha}` names the GitHub account linked to the commit's **author**. Only that account is taken, and only its login and user id are kept from the answer
+4. **GitHub Search API** -- `GET /search/users?q=email+in:email`, then, when that finds no one, the commit search `GET /search/commits?q=author-email:email`
+
+A commit that no step resolves stays unresolved: its `cmt_author_platform_username` stays empty, and it is read again at the next collection.
+
+### A commit is credited only to its author's account (0.30.5)
+
+The answer of step 3 can name the account that **committed** the commit as well as the account of its author. Until 0.30.5, when it named no author account, the resolver took the committer's, if it named one. That credited a contributor's commit to the account that applied it: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a patch. The author's address was also attached to that account.
+
+Since 0.30.5 the committer's account is not read. A commit whose author has no linked account goes on to step 4, and stays unresolved when the searches find no one. Those searches are requests the fallback used to save, so `search_attempts` and `search_time` on the `commit resolution complete` line rise for such commits. Attributions stored before 0.30.5 are not changed by it, and an address that was attached to an account before the upgrade still resolves to that account through step 2.
+
+### An address GitHub has no account for is held for 30 days (0.30.5)
+
+Steps 3 and 4 cost API requests, and an unresolved commit is tried again at every collection. To stop asking the same question each time, the resolver records the addresses it could not resolve in `aveloxis_data.unresolved_commit_emails`.
+
+- **What starts a hold.** Step 3 answers for the commit that was asked about, with no account linked to its author, **and** step 4 ends with an answer about the address: both searches find no one, or GitHub answers that the address cannot be searched (a 422). The address's row then gets the time in `last_tried_at`.
+- **What a hold does.** While `last_tried_at` is less than 30 days old, steps 3 and 4 are skipped for the address. Steps 1 and 2 still run first at every collection, so an address that step 2 can answer resolves there whether it is held or not. Step 2 answers when one live contributor row that has a GitHub login holds the address, itself or through an alias, in the spelling the commit has. It compares the address exactly, letter case included; the hold ignores letter case.
+- **What does not start a hold.** A 404 for the commit, a commit that is no longer on the default branch, a search that was refused or failed for any reason other than that 422, running out of API keys, a shutdown, and an automated sender's address. Each of these is tried again at the next collection, except an automated sender's address, which is never asked about.
+- **What a hold costs.** An author who links the address to a GitHub account during a hold is credited through steps 3 and 4 only after the hold ends, at the next collection of a repository that still has an unresolved commit of the address.
+- **What a hold is not.** It is not a promise that an address is asked about once in 30 days. [Contributor resolution](../architecture/contributor-resolution.md#the-unresolved-address-hold-0305) lists the cases in which it is asked about sooner, and the addresses that are never held.
+
+The 30 days have no configuration key. The answer recorded is that of the GitHub API the deployment collects from: github.com unless `github.base_url` names another server. After `github.base_url` is changed, holds started from the old server's answers stay in force until each is 30 days old.
+
+[Contributor resolution, R12](../architecture/contributor-resolution.md#r12-commit-author-resolution-chain-order) has the exact rules and the log fields, and [troubleshooting](troubleshooting.md#a-commit-author-with-a-github-account-stays-unresolved) what to check when a known author stays unresolved. A commit lookup that GitHub answers with a 422 is an error, and 50 of them in a row stop the run: see [Commit resolution stops after fifty 422 answers](troubleshooting.md#commit-resolution-stops-after-fifty-422-answers).
 
 ### For each resolved author
 
 - `cmt_author_platform_username` is set on all commit rows with that hash
 - The contributor row is created or updated with a deterministic **GithubUUID**
-- All `gh_*` profile fields are backfilled
+- The row gets the account's login and user id. Five profile columns (`gh_node_id`, `gh_avatar_url`, `gh_url`, `gh_html_url`, `gh_type`) are filled where they are empty, from the account's identity row when it has one. The profile fields of the commit lookup's own answer are not stored
 - Login renames are detected (same `gh_user_id`, different login) and updated
 - An alias is created in `contributors_aliases` linking the commit email to the contributor
 - After all commits are resolved, a bulk SQL backfill sets `cmt_ght_author_id` by joining `cmt_author_platform_username` to `contributors.gh_login`

@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -28,6 +29,7 @@ import (
 	"github.com/aveloxis/aveloxis/internal/db"
 	"github.com/aveloxis/aveloxis/internal/manifest"
 	"github.com/aveloxis/aveloxis/internal/model"
+	"github.com/aveloxis/aveloxis/internal/safego"
 )
 
 // The analysis's side of the child that reads a repository's manifests
@@ -298,6 +300,14 @@ type manifestRun struct {
 	// logDropped is how many of the child's log records were not logged
 	// (manifestLogRecords, manifestLogBytes).
 	logDropped int
+	// ownNames is the reading of the declared package names (0.30.5), when
+	// the request asked for it and it arrived whole; ownNamesErr is why it
+	// did not, and ownNamesCPU the CPU time the child used for it. They are
+	// that reading's alone: no pass's result, and nothing passErr answers,
+	// depends on them.
+	ownNames    *ownNamesRead
+	ownNamesErr error
+	ownNamesCPU time.Duration
 }
 
 // close lets go of what the run holds outside memory: the lockfile pass's
@@ -449,7 +459,8 @@ func runManifestChild(ctx context.Context, req manifestRequest, limits ManifestL
 		watch.Wait()
 	}()
 
-	run, complete, protoErr := manifestConverse(req, limits, src, logger, bufio.NewReader(swept.Stdout), inW, &answering)
+	out := bufio.NewReader(swept.Stdout)
+	run, complete, protoErr := manifestConverse(req, limits, src, logger, out, inW, &answering)
 	if run != nil {
 		run.program = exe
 	}
@@ -459,6 +470,27 @@ func runManifestChild(ctx context.Context, req manifestRequest, limits ManifestL
 		cancel()
 		run.close()
 		run = &manifestRun{}
+	}
+	// 0.30.5: every pass asked for is whole, and the request also asked for
+	// the declared package names, which the child reads now. From here on
+	// nothing can change a pass's result: the run holds them, and what
+	// follows is that reading's alone (ownNamesOutcome).
+	// (complete: manifestConverse says so only of a run with no error.)
+	measuring := req.OwnNames && complete
+	var ownErr error
+	if measuring {
+		passesCPU := run.cpu
+		var cpu time.Duration
+		if run.ownNames, cpu, ownErr = manifestConverseOwnNames(out, logger, req.RepoID); run.ownNames != nil {
+			run.ownNamesCPU = cpu - passesCPU
+		}
+		if ownErr != nil {
+			// As above: a child that sent what the reading does not send is
+			// ended. The passes it had finished stand: they were whole
+			// before the reading began, and they are what an analysis with
+			// the key off would hold from this same child.
+			cancel()
+		}
 	}
 	if run != nil && run.logDropped > 0 {
 		logger.Warn("the manifest reader logged more than one analysis writes to the log — the rest of its records were dropped",
@@ -470,6 +502,21 @@ func runManifestChild(ctx context.Context, req manifestRequest, limits ManifestL
 		waitErr = nil // the child itself ended; only something else held its standard error
 	}
 
+	// finished is the one line of a reader that read every pass asked for:
+	// the passes' own figures (the child's at its last pass's done frame),
+	// whether or not the declared names were read after them.
+	finished := func() {
+		logger.Debug("manifest reader finished", "repo_id", req.RepoID, "passes", strings.Join(req.Passes, ","), "cpu", run.cpu.Round(time.Millisecond).String(), "heap_peak_mb", run.heapPeak>>20, "rss_peak_mb", run.maxRSS>>20,
+			"took", time.Since(started).Round(time.Millisecond).String(), "answering", answering.spent().Round(time.Millisecond).String())
+	}
+	if measuring && ctx.Err() == nil {
+		// The passes are whole and the run is theirs, as it would be from a
+		// child that was not asked for the names: the error returned is nil
+		// whatever became of the reading of the names.
+		run.ownNamesErr = ownNamesOutcome(run.ownNames != nil, ownErr, timedOut.Load(), exitStatus(waitErr), waitErr, limits, stderr.tail())
+		finished()
+		return run, nil
+	}
 	switch {
 	case ctx.Err() != nil:
 		run.close()
@@ -512,9 +559,96 @@ func runManifestChild(ctx context.Context, req manifestRequest, limits ManifestL
 	case !complete:
 		return run, manifestChildFailed("the manifest reader ended without a result%s", stderr.tail())
 	}
-	logger.Debug("manifest reader finished", "repo_id", req.RepoID, "passes", strings.Join(req.Passes, ","), "cpu", run.cpu.Round(time.Millisecond).String(), "heap_peak_mb", run.heapPeak>>20, "rss_peak_mb", run.maxRSS>>20,
-		"took", time.Since(started).Round(time.Millisecond).String(), "answering", answering.spent().Round(time.Millisecond).String())
+	finished()
 	return run, nil
+}
+
+// manifestConverseOwnNames is the exchange for the declared package names
+// (0.30.5), with a child that has finished every pass it was asked for: one
+// piece that holds the names and nothing else, then the done frame of that
+// reading. The reading is returned only WHOLE, with the child's CPU time at
+// its done frame. Nil with a nil error: the child's output ended first (its
+// exit status says why). An error: the child sent something the reading
+// does not send, or the clone's root could not be read.
+//
+// What this process holds of it is one frame (manifestFrameLimit): the child
+// cuts the list by a charge (readOwnNames), and a second piece is refused.
+//
+// A panic in the handling of the reading's frames is the reading's failure
+// too: it is recovered, logged once with the repository, and returned as
+// the error, so that runManifestChild ends the child and hands the passes
+// on as it does for a frame it refuses. It must not unwind the analysis,
+// whose every pass is whole by now.
+func manifestConverseOwnNames(out *bufio.Reader, logger *slog.Logger, repoID int64) (whole *ownNamesRead, cpu time.Duration, err error) {
+	defer safego.RecoverWith(logger.With("repo_id", repoID), ownNamesReadingLabel, func(r any) {
+		whole, cpu, err = nil, 0, fmt.Errorf("handling the reading's frames panicked: %v", r)
+	})
+	var read *ownNamesRead
+	for {
+		body, err := readManifestFrameBytes(out)
+		if err != nil {
+			if errors.Is(err, errManifestFrameShort) || errors.Is(err, io.EOF) {
+				return nil, 0, nil // the child ended: its exit status says why
+			}
+			return nil, 0, err
+		}
+		f, _, err := decodeManifestFrame(body)
+		if err != nil {
+			return nil, 0, err
+		}
+		switch {
+		case f.T == framePart && f.Part != nil && f.Part.OwnNames != nil && read == nil && reflect.DeepEqual(*f.Part, manifestPart{OwnNames: f.Part.OwnNames}):
+			if read, err = ownNamesCheck(f.Part.OwnNames); err != nil {
+				return nil, 0, err
+			}
+		case f.T == frameDone && f.Done != nil && f.Done.Pass == manifestPassOwnNames:
+			switch {
+			case f.Done.RootError != "":
+				return nil, 0, &errManifestRoot{errors.New(f.Done.RootError)}
+			case read == nil:
+				return nil, 0, errors.New("it ended the reading of the declared names without sending them")
+			}
+			return read, time.Duration(f.Done.CPUNanos), nil
+		default:
+			return nil, 0, fmt.Errorf("it sent a %q frame, which a child does not send while it reads the declared names", f.T)
+		}
+	}
+}
+
+// ownNamesReadingLabel names the handling of the reading's frames in the
+// line of a recovered panic. ownNamesCheck is checkOwnNames; a variable so
+// that a test can plant a panic where a frame is handled.
+const ownNamesReadingLabel = "own-names-reading"
+
+var ownNamesCheck = checkOwnNames
+
+// ownNamesOutcome says why the declared package names were not read, nil
+// when they were (whole): the one place the ways a child ends are told for
+// that reading, in the order runManifestChild tells them for the passes.
+func ownNamesOutcome(whole bool, converseErr error, timedOut bool, exit int, waitErr error, limits ManifestLimits, stderrTail string) error {
+	var root *errManifestRoot
+	switch {
+	case whole:
+		// It arrived whole: as a pass that finished stands whatever ended
+		// the child after it (passErr), so does this.
+		return nil
+	case errors.As(converseErr, &root):
+		return converseErr
+	case timedOut:
+		return &errManifestChild{Attempt: model.InventoryAttemptReadTimedOut,
+			detail: fmt.Sprintf("the manifest reader was stopped by the clock while it read the declared package names (it may run for %s)", manifestWallAllowance(limits.CPU))}
+	case exit == manifestExitCPU:
+		return &errManifestChild{Attempt: model.InventoryAttemptReadCPULimit,
+			detail: fmt.Sprintf("the manifest reader stopped itself while it read the declared package names: the reading of this repository used more CPU time than collection.manifest_read_cpu_seconds allows (%s)", limits.CPU)}
+	case exit == manifestExitMemory:
+		return &errManifestChild{Attempt: model.InventoryAttemptReadMemoryLimit,
+			detail: fmt.Sprintf("the manifest reader stopped itself while it read the declared package names: it held more memory than collection.manifest_read_memory_mb allows (%d MiB)", limits.HeapBytes>>20)}
+	case converseErr != nil:
+		return manifestChildFailed("the manifest reader's declared package names were refused: %v%s", converseErr, stderrTail)
+	case waitErr != nil:
+		return manifestChildFailed("the manifest reader failed while it read the declared package names: %v%s", waitErr, stderrTail)
+	}
+	return manifestChildFailed("the manifest reader ended without the declared package names%s", stderrTail)
 }
 
 // exitStatus is a finished child's exit status; -1 when it did not exit
@@ -873,6 +1007,11 @@ func addCount(a, b int) (int, bool) {
 }
 
 func (c *manifestCheck) part(pass string, p *manifestPart, pending *manifestPending) error {
+	if p.OwnNames != nil {
+		// The declared package names follow the last pass (0.30.5): no pass
+		// sends them.
+		return errors.New("a pass sent declared package names")
+	}
 	if pass == manifestPassLockfiles {
 		return c.lockPart(p, pending)
 	}

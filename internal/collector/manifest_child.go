@@ -346,7 +346,34 @@ func (c *manifestChild) serve(req *manifestRequest) error {
 			break // nothing is reading: the passes left would be read for no one
 		}
 	}
+	// 0.30.5: the declared package names, for a request that asks. HERE,
+	// after the last pass's done frame, and nowhere above: the passes do
+	// not look at the field, and nothing of theirs is kept for this (review
+	// round 1: a list kept from the declarations pass moved what the
+	// lockfile pass could read). The reading is skipped when a frame could
+	// not be written, as the passes left are in the loop above: nothing is
+	// reading, and what it read would be read for no one. That costs a
+	// worker nothing to leave out and a child's whole reading to do.
+	if req.OwnNames && c.failed == nil {
+		c.serveOwnNames(req)
+	}
 	return c.failed
+}
+
+// serveOwnNames is the reading of the declared package names (0.30.5,
+// own_names_read.go): after the last pass, only when the request asked. Its
+// result is one piece and one done frame; a clone whose root cannot be read
+// has no piece, and the done frame says so.
+func (c *manifestChild) serveOwnNames(req *manifestRequest) {
+	done := &manifestDone{Pass: manifestPassOwnNames}
+	names, err := readOwnNames(req.Dir)
+	if err != nil {
+		done.RootError = err.Error()
+	} else {
+		c.send(&manifestFrame{T: framePart, Part: &manifestPart{OwnNames: names}})
+	}
+	done.CPUNanos, done.HeapPeakBytes, done.MaxRSSBytes = int64(processCPUTime()), max(c.heapPeak.Load(), processHeapBytes()), processMaxRSS()
+	c.send(&manifestFrame{T: frameDone, Done: done})
 }
 
 func (c *manifestChild) serveNames(req *manifestRequest, done *manifestDone, parts *manifestPartWriter, logger *slog.Logger) {

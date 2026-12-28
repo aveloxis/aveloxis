@@ -324,6 +324,7 @@ var safegoRecoverReviewed = map[string]string{
 	"internal/collector/breadth.go breadth-feeder":                    "feeds a channel; it closes the channel in a defer, so the pool ends",
 	"internal/collector/breadth.go breadth-fetcher":                   "PRE-EXISTING, on the worklist: the contributor being fetched gets no outcome, so it is neither stamped nor counted and is claimed again; the pool runs one fetcher short for the rest of the tick",
 	"internal/collector/breadth.go breadth-fetchers-wait":             "waits and closes a channel",
+	"internal/collector/own_names_compare.go own-names-comparison":    "0.30.5: the measure-only comparison of declared package names, called once at the end of an analysis: it returns nothing and nothing reads what it finds, so a panic there loses only that repository's comparison line; the recover is its first statement and it holds no release, and the analysis goes on to its own last line",
 	"internal/collector/distribution/worker.go distribution-runner":   "the runner's loop around processJob, which recovers a panic of its own scan (a failed scan recorded, or the claim rolled back) and returns, so the loop takes the next job; this recover is left with a panic in that recover itself, and it logs before the worker counts the runner as ended",
 	"internal/collector/scan_withdrawn.go osv-detail-fetch":           "the worker loop around a call that has its own RecoverWith, which records the id",
 	"internal/collector/scancode_worker.go scancode-bookkeeping-wait": "waits on bookkeeping goroutines",

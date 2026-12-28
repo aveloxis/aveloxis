@@ -283,7 +283,7 @@ With `--analysis`, each repository collected also gets, in the scheduler's order
 2. **SBOM generation** (CycloneDX and SPDX);
 3. the **vulnerability scan**.
 
-The phases use the same settings as `serve` (`collection.vuln_scan_transitive`, `collection.dev_build_deps`, `collection.github_actions_deps`, the GitHub key pool for the lookups GitHub hosts); both build them through one constructor, and `collect` logs the effective values once at start. A phase that fails is logged and does not stop the ones after it. A repository with no bare clone (the facade could not fetch it) is not analysed; that is recorded in its coverage record, and SBOMs and the scan still run, as in a scheduler job.
+The phases use the same settings as `serve` (`collection.vuln_scan_transitive`, `collection.dev_build_deps`, `collection.github_actions_deps`, `collection.own_package_names_compare`, the GitHub key pool for the lookups GitHub hosts); both build them through one constructor, and `collect` logs the effective values once at start. `own_package_names_compare` (0.30.5, a measurement that only logs: see [the analysis page](../architecture/analysis.md#declared-package-names-compared-with-the-distribution-worker-0305)) is on that line only when it is `true`. A phase that fails is logged and does not stop the ones after it. A repository with no bare clone (the facade could not fetch it) is not analysed; that is recorded in its coverage record, and SBOMs and the scan still run, as in a scheduler job.
 
 - **Network.** These phases contact the package registries (libyear) and OSV.dev (the scan) from the host `collect` runs on.
 - **Scorecard is not run.** OpenSSF Scorecard is a remote run with its own concurrency limits, which only `serve` applies (see also `aveloxis run-scorecard`).
@@ -1493,7 +1493,15 @@ also a WARN: a sign-in page stored as a redirect target; since 0.29.251
 `finding copies hold nothing the advisory store lacks`, described below;
 since 0.30.4 `repository search index`, a WARN when
 `idx_repos_owner_name_trgm`, the index of the monitor's repository search,
-is missing or INVALID: the migrate only warns when it cannot create or find the `pg_trgm` operator class, and builds nothing then),
+is missing or INVALID: the migrate only warns when it cannot create or find the `pg_trgm` operator class, and builds nothing then;
+since 0.30.5 `unresolved-address index`, a WARN when
+`uq_unresolved_commit_emails_email_lower`, the unique index that keeps the
+commit resolver's table of unresolved author addresses at one row per
+address, is missing or INVALID: the migrate only warns when duplicate rows
+remain or an address is too long to be an index entry, and leaves no index
+then. The commit resolver works without it; the
+[troubleshooting page](troubleshooting.md#the-migrate-skipped-the-unresolved-address-index)
+has what to do in each case),
 sampled count-integrity (cached queue
 counts vs actual rows, gathered vs forge metadata at the gap
 detector's 5% line, batch-vs-single stats agreement), and fill rates

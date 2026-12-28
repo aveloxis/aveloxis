@@ -3196,6 +3196,10 @@ func migrateStage10RecentReleases(ctx context.Context, pg *PostgresStore, logger
 		`CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_contributors_history_active_due
 		 ON aveloxis_data.contributors (gh_history_backfilled_at ASC NULLS FIRST)
 		 WHERE `+historyActiveClassSQL)
+	// 0.30.5: the unresolved-address record gets its stamp column, one row
+	// per address compared without letter case, and the unique index that
+	// keeps it so. The end of stage 10: it depends on no other step.
+	migrateUnresolvedEmailRecord(ctx, pg, logger, errs)
 }
 
 // migrateAdvisoryStore runs the advisory store's migrate steps
@@ -3435,30 +3439,7 @@ const invalidIndexLeftoverSQL = `
 // query.
 func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error, schema, indexName, sql string) {
 	label := "create index " + indexName
-	// The invalid-index drop runs inside the retried unit: a CONCURRENTLY
-	// build that lost a deadlock leaves an INVALID index behind, and the
-	// next attempt must drop it first.
-	err := retryOnDeadlock(ctx, logger, label, func() error {
-		var isInvalid bool
-		err := pg.pool.QueryRow(ctx, invalidIndexLeftoverSQL, schema, indexName).Scan(&isInvalid)
-		// Only no rows means "no such index" (nothing to drop). Any other
-		// probe failure is the step's error, not "valid" (SR-5, SR-16): a
-		// build over an unseen INVALID leftover is skipped as "already
-		// exists", and the step reports success over an index no query can
-		// use.
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("probe %s.%s for an invalid leftover: %w", schema, indexName, err)
-		}
-		if err == nil && isInvalid {
-			logger.Warn("dropping invalid index from prior interrupted CONCURRENT build",
-				"index", schema+"."+indexName)
-			if _, derr := pg.pool.Exec(ctx, dropInvalidIndexSQL(schema, indexName)); derr != nil {
-				return fmt.Errorf("drop invalid %s: %w", indexName, derr)
-			}
-		}
-		_, err = pg.pool.Exec(ctx, sql)
-		return err
-	})
+	err := buildIndexConcurrently(ctx, pg, logger, label, schema, indexName, sql)
 	if err != nil {
 		logger.Error("schema migration error", "step", label, "error", err)
 		*errs = append(*errs, fmt.Errorf("%s: %w", label, err))
@@ -3494,6 +3475,59 @@ func execCreateIndexConcurrently(ctx context.Context, pg *PostgresStore, logger 
 		logger.Error("schema migration error", "step", analyzeLabel, "error", err)
 		*errs = append(*errs, fmt.Errorf("%s: %w", analyzeLabel, err))
 	}
+}
+
+// buildIndexConcurrently is the build of execCreateIndexConcurrently: it
+// drops an INVALID index of the name and runs the CREATE INDEX CONCURRENTLY
+// statement, under the deadlock retry, and returns the build's error for
+// its caller to log and collect. execCreateIndexConcurrently is its caller
+// for every index but one; ensureUnresolvedEmailFoldedUnique calls it
+// itself, because two refusals of that build are the data's state and not
+// a failed step (indexBuildMetADuplicate, indexEntryTooLarge).
+func buildIndexConcurrently(ctx context.Context, pg *PostgresStore, logger *slog.Logger, label, schema, indexName, sql string) error {
+	// The invalid-index drop runs inside the retried unit: a CONCURRENTLY
+	// build that lost a deadlock leaves an INVALID index behind, and the
+	// next attempt must drop it first.
+	return retryOnDeadlock(ctx, logger, label, func() error {
+		var isInvalid bool
+		err := pg.pool.QueryRow(ctx, invalidIndexLeftoverSQL, schema, indexName).Scan(&isInvalid)
+		// Only no rows means "no such index" (nothing to drop). Any other
+		// probe failure is the step's error, not "valid" (SR-5, SR-16): a
+		// build over an unseen INVALID leftover is skipped as "already
+		// exists", and the step reports success over an index no query can
+		// use.
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("probe %s.%s for an invalid leftover: %w", schema, indexName, err)
+		}
+		if err == nil && isInvalid {
+			logger.Warn("dropping invalid index from prior interrupted CONCURRENT build",
+				"index", schema+"."+indexName)
+			if _, derr := pg.pool.Exec(ctx, dropInvalidIndexSQL(schema, indexName)); derr != nil {
+				return fmt.Errorf("drop invalid %s: %w", indexName, derr)
+			}
+		}
+		_, err = pg.pool.Exec(ctx, sql)
+		return err
+	})
+}
+
+// indexBuildMetADuplicate reports whether err is PostgreSQL refusing a
+// unique index build because two rows hold one key (SQLSTATE 23505,
+// unique_violation). Asked only of the error of one index's own build, so
+// the violation is that index's. Decided on the typed code.
+func indexBuildMetADuplicate(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// indexEntryTooLarge reports whether err is PostgreSQL refusing an index
+// entry for its size (SQLSTATE 54000, program_limit_exceeded): a btree
+// entry holds at most about a third of a page, and a value longer than
+// that cannot be entered whatever the migrate does. Decided on the typed
+// code, never on the message.
+func indexEntryTooLarge(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "54000"
 }
 
 // expressionIndexWithoutStatisticsSQL reads the table of the VALID index $2 of
@@ -4946,6 +4980,271 @@ func ensureRepoGitCaseInsensitiveUnique(ctx context.Context, pg *PostgresStore, 
 		return
 	}
 	logger.Info("created case-insensitive unique index uq_repos_repo_git_ci — case-variant duplicate repos are now blocked at the database level")
+}
+
+// unresolvedEmailMigrateHook is a test seam: called at four points of
+// ensureUnresolvedEmailFoldedUnique, where a test inserts the row a writer
+// left running beside the migrate would, ends the step's context, or makes
+// the next statement one the database refuses. ueBeforeLeftoverDrop: an
+// INVALID leftover was found and is about to be dropped. ueAfterDedup:
+// between the dedup and the count that gates the unique index.
+// ueBeforeBuild: between that count and the build. ueBeforeRefusedBuildDrop:
+// the build was refused for a duplicate or an entry too large, and what it
+// left is about to be dropped. Nil outside tests.
+var unresolvedEmailMigrateHook func(at string)
+
+const (
+	ueBeforeLeftoverDrop     = "before the drop of an INVALID leftover"
+	ueAfterDedup             = "after the dedup"
+	ueBeforeBuild            = "before the build"
+	ueBeforeRefusedBuildDrop = "before the drop of what a refused build left"
+)
+
+// dedupUnresolvedEmailsSQL leaves one row per address of
+// unresolved_commit_emails, addresses compared as the record's unique index
+// compares them (unresolvedEmailFoldedSQL). Of each group of rows that are
+// one address it keeps the first sighting (the lowest email_unresolved_id),
+// gives that row the group's newest stamp, and deletes the others. The
+// carried stamp is the "no account" answer of the deployment's one GitHub
+// API for that same address, recorded on another of its rows: an answer
+// that was given, never a made one. One statement, so the rows it deletes
+// and the row it keeps are read in one snapshot. It returns the rows
+// deleted.
+//
+// The carry only moves a stamp FORWARD, and its guard says so in the
+// UPDATE's own WHERE: the kept row takes the group's newest stamp only
+// while it holds none or an older one. On one snapshot that is every kept
+// row whose stamp is not already the newest. The form matters beside a
+// writer: a resolver that stamps the address while this statement waits
+// for the row leaves a NEWER stamp than the one read here, PostgreSQL
+// checks the WHERE again against the row as it then is, and the newer
+// stamp stays (a guard of "differs from" put the older one back).
+const dedupUnresolvedEmailsSQL = `
+		WITH grp AS (
+			SELECT ` + unresolvedEmailFoldedSQL + ` AS folded, min(email_unresolved_id) AS keep_id, max(last_tried_at) AS newest
+			FROM aveloxis_data.unresolved_commit_emails
+			GROUP BY ` + unresolvedEmailFoldedSQL + `
+			HAVING count(*) > 1),
+		carried AS (
+			UPDATE aveloxis_data.unresolved_commit_emails kept
+			SET last_tried_at = grp.newest
+			FROM grp
+			WHERE kept.email_unresolved_id = grp.keep_id
+			  AND grp.newest IS NOT NULL
+			  AND (kept.last_tried_at IS NULL OR kept.last_tried_at < grp.newest))
+		DELETE FROM aveloxis_data.unresolved_commit_emails
+		USING grp
+		WHERE ` + unresolvedEmailFoldedSQL + ` = grp.folded AND email_unresolved_id <> grp.keep_id`
+
+// unresolvedEmailUniqueIndexSQL builds the record's unique index. One
+// spelling for the step's two uses of it, and ONE literal: the reader of
+// the migrate's steps (the step-order golden; the check that no step names
+// a column before it is added) reads a statement passed by name from its
+// constant's one literal, and refuses a constant built from pieces. So the
+// index's name (unresolvedEmailFoldedUniqueIndex) and its expression
+// (unresolvedEmailFoldedSQL) are written out here, and
+// TestUnresolvedEmailIndexStatementSpellsTheSharedNameAndFold holds them
+// to the two constants.
+const unresolvedEmailUniqueIndexSQL = `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_unresolved_commit_emails_email_lower
+		 ON aveloxis_data.unresolved_commit_emails (lower(email))`
+
+// unresolvedEmailDuplicateGroupsSQL counts the addresses that still have
+// more than one row.
+const unresolvedEmailDuplicateGroupsSQL = `
+		SELECT COUNT(*) FROM (
+			SELECT 1 FROM aveloxis_data.unresolved_commit_emails
+			GROUP BY ` + unresolvedEmailFoldedSQL + `
+			HAVING COUNT(*) > 1) dup`
+
+// migrateUnresolvedEmailRecord is the 0.30.5 step of the unresolved-address
+// record (aveloxis_data.unresolved_commit_emails), in the order its parts
+// need:
+//
+//  1. the stamp column last_tried_at. The table exists on every database, so
+//     the column needs its guard (SR-8). Nullable with no default: a catalog
+//     change, no rewrite. NULL is "GitHub has not answered 'no account'
+//     for this address", which is true of every row until the resolver
+//     writes one: there is no backfill, since a stamp is written only over an
+//     answer that was given (SR-3).
+//  2. one row per address, addresses compared without letter case
+//     (ensureUnresolvedEmailFoldedUnique: the dedup, then the unique index).
+//
+// When the column could not be added the rest is not tried: the dedup reads
+// the column.
+func migrateUnresolvedEmailRecord(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	before := len(*errs)
+	addColumnIfMissing(ctx, pg, logger, errs, "aveloxis_data.unresolved_commit_emails", "last_tried_at", "TIMESTAMPTZ")
+	if len(*errs) > before {
+		return
+	}
+	ensureUnresolvedEmailFoldedUnique(ctx, pg, logger, errs)
+}
+
+// ensureUnresolvedEmailFoldedUnique leaves unresolved_commit_emails with one
+// row per address and the unique index uq_unresolved_commit_emails_email_lower
+// on lower(email) that keeps it so. The old writer compared addresses
+// exactly and raced with itself, so a database holds exact duplicates and
+// rows that differ only in letter case (production, 2026-12: about a
+// thousand of 175,000 rows). Shaped as ensureRepoGitCaseInsensitiveUnique:
+//
+//   - a VALID index of the name is there: the dedup and the count are not
+//     run again (no duplicate can exist under the index), and the build
+//     step below finds the index and builds nothing;
+//   - an INVALID index of the name (an interrupted build, or one that met a
+//     duplicate) is dropped at once, BEFORE the dedup. It serves no query,
+//     and one whose build got far enough still refuses duplicate keys on
+//     every new index entry: the dedup's own stamp carry writes a new row
+//     version while its duplicates are still there, and could be refused
+//     by the leftover at every migrate;
+//   - the dedup (dedupUnresolvedEmailsSQL), which says how many rows it
+//     removed. Not ledgered: it gates a unique index, and a database whose
+//     index was skipped needs it again at the next migrate;
+//   - rows that are duplicates all the same (a writer left running beside the
+//     migrate inserted one since the dedup): a WARN with the count, and the
+//     index is skipped (SR-1: a unique index is never built over rows that
+//     may hold duplicates). The migrate goes on and the next one tries
+//     again. The store's statements work without the index;
+//   - the build, CONCURRENTLY (SR-2), by the build half of
+//     execCreateIndexConcurrently (buildIndexConcurrently, which drops an
+//     INVALID leftover itself should a deadlock retry leave one). Two of
+//     its refusals are the data's state and are a WARN and a skip too,
+//     each with its own message: what the refused build left is dropped
+//     and the migrate goes on. A duplicate the build met (SQLSTATE 23505)
+//     is "duplicates remain" found after the count, which only checked:
+//     the next migrate removes it and builds. An address too long to be an
+//     index entry (SQLSTATE 54000): every later migrate warns again until
+//     the row is removed by hand;
+//   - execCreateIndexConcurrently itself, reached with a valid index
+//     (found so, or just built): it builds nothing and analyzes the table
+//     when the index's expression has no statistics yet (at this migrate
+//     or, should that ANALYZE fail, at the next). The index is not in
+//     schema.sql.
+//
+// The name has never been used for another definition and must not be
+// (SR-4). A probe, the dedup, the count, a drop or any other build error is
+// the step's error, logged with the part that failed (SR-5: a catalog read
+// that failed is not "no index", and a count that failed is not "no
+// duplicates"); only duplicates (counted, or met by the build) and an
+// address too long to index are warnings.
+func ensureUnresolvedEmailFoldedUnique(ctx context.Context, pg *PostgresStore, logger *slog.Logger, errs *[]error) {
+	const label = "unresolved_commit_emails: one row per address"
+	fail := func(what string, err error) {
+		logger.Error("schema migration error", "step", label+": "+what, "error", err)
+		*errs = append(*errs, fmt.Errorf("%s: %s: %w", label, what, err))
+	}
+
+	// invalidIndexLeftoverSQL answers true for an INVALID index, false for a
+	// valid one and no row for none.
+	var invalid bool
+	err := pg.pool.QueryRow(ctx, invalidIndexLeftoverSQL, "aveloxis_data", unresolvedEmailFoldedUniqueIndex).Scan(&invalid)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		fail("probe "+unresolvedEmailFoldedUniqueIndex, err)
+		return
+	}
+	if valid := err == nil && !invalid; !valid {
+		if err == nil {
+			if unresolvedEmailMigrateHook != nil {
+				unresolvedEmailMigrateHook(ueBeforeLeftoverDrop)
+			}
+			logger.Warn("dropping invalid index from prior interrupted CONCURRENT build",
+				"index", "aveloxis_data."+unresolvedEmailFoldedUniqueIndex)
+			if _, derr := pg.pool.Exec(ctx, dropInvalidIndexSQL("aveloxis_data", unresolvedEmailFoldedUniqueIndex)); derr != nil {
+				fail("drop the invalid "+unresolvedEmailFoldedUniqueIndex, derr)
+				return
+			}
+		}
+
+		var deleted int64
+		err = retryOnDeadlock(ctx, logger, label, func() error {
+			tag, err := pg.pool.Exec(ctx, dedupUnresolvedEmailsSQL)
+			deleted = tag.RowsAffected()
+			return err
+		})
+		if err != nil {
+			fail("dedup", err)
+			return
+		}
+		if deleted > 0 {
+			logger.Info("removed duplicate rows of unresolved_commit_emails: one row is kept per address, compared without letter case (the first sighting, with the newest last_tried_at of its duplicates)",
+				"rows_deleted", deleted)
+		}
+		if unresolvedEmailMigrateHook != nil {
+			unresolvedEmailMigrateHook(ueAfterDedup)
+		}
+
+		var dupGroups int64
+		if err := pg.pool.QueryRow(ctx, unresolvedEmailDuplicateGroupsSQL).Scan(&dupGroups); err != nil {
+			fail("count the duplicates that remain", err)
+			return
+		}
+		if dupGroups > 0 {
+			logger.Warn("duplicate addresses remain in unresolved_commit_emails; skipping its unique index (the commit resolver works without it)",
+				"index", "aveloxis_data."+unresolvedEmailFoldedUniqueIndex,
+				"duplicate_groups", dupGroups,
+				"hint", "something wrote to the table while the migrate ran: stop every aveloxis process, then run "+DeployStepsAdvice)
+			return
+		}
+		if unresolvedEmailMigrateHook != nil {
+			unresolvedEmailMigrateHook(ueBeforeBuild)
+		}
+
+		// The build, here and not left to execCreateIndexConcurrently below,
+		// for its two refusals that are the data's state and not a failed
+		// step:
+		//
+		//   - a duplicate (SQLSTATE 23505). The count above only checked;
+		//     a writer left running beside the migrate can commit a
+		//     duplicate before the build has read the table. That is
+		//     "duplicates remain", found a moment later, and it is the
+		//     same warning-and-skip: the next migrate removes it;
+		//   - an address too long to be an index entry (SQLSTATE 54000).
+		//     Nothing bounded an address before there was an index, no
+		//     migrate can index such a row, and a step that failed on it
+		//     would fail every migrate of that database. Nothing is deleted
+		//     and no length is compared: PostgreSQL's own refusal is the
+		//     test.
+		//
+		// What the refused build left (an index of the name that is not
+		// valid) is dropped at once, so that the database is left with no
+		// index, which data-verify reports as a warning, and not with an
+		// INVALID one, which it reports as a failure. Any other build error
+		// is the step's error, as it is for every index.
+		buildLabel := "create index " + unresolvedEmailFoldedUniqueIndex
+		err = buildIndexConcurrently(ctx, pg, logger, buildLabel, "aveloxis_data", unresolvedEmailFoldedUniqueIndex, unresolvedEmailUniqueIndexSQL)
+		duplicate, tooLarge := indexBuildMetADuplicate(err), indexEntryTooLarge(err)
+		if duplicate || tooLarge {
+			if unresolvedEmailMigrateHook != nil {
+				unresolvedEmailMigrateHook(ueBeforeRefusedBuildDrop)
+			}
+			if _, derr := pg.pool.Exec(ctx, dropInvalidIndexSQL("aveloxis_data", unresolvedEmailFoldedUniqueIndex)); derr != nil {
+				fail("drop what the refused build of "+unresolvedEmailFoldedUniqueIndex+" left", derr)
+				return
+			}
+			if duplicate {
+				logger.Warn("a duplicate address appeared in unresolved_commit_emails while its unique index was being built; skipping the index (the commit resolver works without it)",
+					"step", buildLabel,
+					"index", "aveloxis_data."+unresolvedEmailFoldedUniqueIndex,
+					"error", err,
+					"hint", "something wrote to the table while the migrate ran: stop every aveloxis process, then run "+DeployStepsAdvice)
+				return
+			}
+			logger.Warn("an address in unresolved_commit_emails is too long to index; skipping its unique index (the commit resolver works without it)",
+				"step", buildLabel,
+				"index", "aveloxis_data."+unresolvedEmailFoldedUniqueIndex,
+				"error", err,
+				"hint", "a row whose address is too long to be an index entry can be found among the longest (ORDER BY octet_length(lower(email)) DESC) and removed by hand; it is not always the longest one, because an index entry is compressed before it is measured, and there can be several: remove one, migrate, and repeat while this warning returns. Until then the table has no unique index and the commit resolver works without it. To migrate again, stop every aveloxis process and run "+DeployStepsAdvice)
+			return
+		}
+		if err != nil {
+			logger.Error("schema migration error", "step", buildLabel, "error", err)
+			*errs = append(*errs, fmt.Errorf("%s: %w", buildLabel, err))
+			return
+		}
+	}
+
+	// The index is there and valid (found so, or just built): this builds
+	// nothing, and analyzes the table when the expression has no statistics.
+	execCreateIndexConcurrently(ctx, pg, logger, errs, "aveloxis_data", "uq_unresolved_commit_emails_email_lower", unresolvedEmailUniqueIndexSQL)
 }
 
 // ensureLibyearHistoryColumns adds to repo_deps_libyear_history every column

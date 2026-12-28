@@ -24,7 +24,6 @@
 cmd/aveloxis/shadow_diff.go::shadowTable<-shadowTables
 internal/api/analytics.go::recordComparison<-resolveEntityRepos
 internal/api/portal.go::homeReposMaxLimit<-homeCacheKey
-internal/collector/distribution/manifest_parser.go::kvStringPattern<-extractKVString
 internal/collector/prelim.go::ResolveRedirectTarget<-resolveRedirects
 internal/collector/scancode_worker.go::checkOwnLocks<-recoverOrphans
 internal/config/config.go::ActivityHistoryWindowDaysOrDefault<-MatviewRebuildWeekday

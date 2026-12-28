@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-package distribution
+package manifest
 
 import "testing"
 
@@ -207,7 +207,7 @@ var pomNameCases = []struct {
 `},
 }
 
-func TestParseManifestNamePomIsTheProjectsOwnCoordinates(t *testing.T) {
+func TestDeclaredNamePomIsTheProjectsOwnCoordinates(t *testing.T) {
 	if len(pomNameCases) < 12 {
 		t.Fatalf("%d cases: the table lost rows", len(pomNameCases))
 	}
@@ -215,7 +215,7 @@ func TestParseManifestNamePomIsTheProjectsOwnCoordinates(t *testing.T) {
 		// The scanner hands the repository path; a module pom sits one
 		// directory down.
 		for _, path := range []string{"pom.xml", "services/pom.xml"} {
-			if got := ParseManifestName(path, c.pom); got != c.want {
+			if got := declaredNameAs0304(t, path, c.pom); got != c.want {
 				t.Errorf("%s as %s (%s): name = %q, want %q. Maven printed: %s. The first-match reader gave %q.",
 					c.name, path, c.what, got, c.want, c.maven, c.before)
 			}
@@ -225,7 +225,7 @@ func TestParseManifestNamePomIsTheProjectsOwnCoordinates(t *testing.T) {
 
 // The case the rule exists for, on its own: the module's group is its
 // parent's, never the group of the dependency written first.
-func TestParseManifestNamePomModuleInheritsItsParentsGroup(t *testing.T) {
+func TestDeclaredNamePomModuleInheritsItsParentsGroup(t *testing.T) {
 	const module = `<project>
   <parent>
     <groupId>org.keycloak</groupId>
@@ -240,7 +240,7 @@ func TestParseManifestNamePomModuleInheritsItsParentsGroup(t *testing.T) {
     </dependency>
   </dependencies>
 </project>`
-	got := ParseManifestName("common/pom.xml", module)
+	got := declaredNameAs0304(t, "common/pom.xml", module)
 	if got == "org.jboss.logging:keycloak-common" {
 		t.Fatalf("name = %q: the group of the first dependency, with the module's artifactId, names a package that does not exist", got)
 	}
@@ -253,7 +253,7 @@ func TestParseManifestNamePomModuleInheritsItsParentsGroup(t *testing.T) {
 // that does not say its group or its artifact has no name. The scanner
 // keeps the manifest row with an empty name, as it does for every manifest
 // the parsers cannot name.
-func TestParseManifestNamePomWithholdsWhatItDoesNotDecide(t *testing.T) {
+func TestDeclaredNamePomWithholdsWhatItDoesNotDecide(t *testing.T) {
 	for name, pom := range map[string]string{
 		"a group written as a property":          `<project><groupId>${project.groupId}</groupId><artifactId>a</artifactId></project>`,
 		"an artifactId written with ${revision}": `<project><groupId>org.example</groupId><artifactId>a-${revision}</artifactId></project>`,
@@ -261,7 +261,7 @@ func TestParseManifestNamePomWithholdsWhatItDoesNotDecide(t *testing.T) {
 		"a parent and no artifactId":             `<project><parent><groupId>org.example</groupId><artifactId>parent</artifactId></parent></project>`,
 		"not XML":                                `this is not a pom`,
 	} {
-		if got := ParseManifestName("pom.xml", pom); got != "" {
+		if got := declaredNameAs0304(t, "pom.xml", pom); got != "" {
 			t.Errorf("%s: name = %q, want none", name, got)
 		}
 	}

@@ -393,6 +393,9 @@ func (w *Walk) SettleMavenManaged(deps []model.LibyearDep) MavenManaged {
 			treeGap[root] = gapOf[p]
 		}
 	}
+	// 0.30.5: a walk that was asked keeps the poms of its trees
+	// (KeepMavenTrees). Read-only: nothing below depends on it.
+	w.keepTrees(members, treeGap)
 
 	abs := func(d model.LibyearDep) string {
 		return filepath.Clean(filepath.Join(t.root, filepath.FromSlash(d.ManifestPath)))

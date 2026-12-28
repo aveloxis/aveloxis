@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Sean Goggins, University of Missouri, Derek Howard
 // SPDX-License-Identifier: MIT
 
-package distribution
+package manifest
 
 import "testing"
 
@@ -27,7 +27,7 @@ func TestManifestKindsWhoseDeclaredNameIsNotRead(t *testing.T) {
 		"conanfile.txt":    "[requires]\nzlib/1.2.13\n",
 		"Widget.podspec":   "Pod::Spec.new do |s|\n  s.name = 'Widget'\nend\n",
 	} {
-		if got := ParseManifestName(file, content); got != "" {
+		if got := declaredNameAs0304(t, file, content); got != "" {
 			t.Errorf("%s: the declared name is %q; the distribution page says this kind's name is not read. If a reader was added, change the page's row with it", file, got)
 		}
 	}
@@ -39,7 +39,7 @@ func TestManifestKindsWhoseDeclaredNameIsNotRead(t *testing.T) {
 		"go.mod":         {"module example.org/widget\n\ngo 1.22\n", "example.org/widget"},
 		"widget.gemspec": {"Gem::Specification.new do |s|\n  s.name = 'widget'\nend\n", "widget"},
 	} {
-		if got := ParseManifestName(file, c.content); got != c.want {
+		if got := declaredNameAs0304(t, file, c.content); got != c.want {
 			t.Errorf("%s: the declared name is %q, want %q", file, got, c.want)
 		}
 	}

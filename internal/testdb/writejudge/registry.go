@@ -211,6 +211,25 @@ var Policies = []sqlscan.Registered{
 		Reason: "snapshot row, as repo_traffic_paths (v0.29.118)"},
 	{Table: "aveloxis_data.repo_traffic_referrers", Column: "unique_views", Policy: sqlscan.InsertOnly,
 		Reason: "as total_views (v0.29.118)"},
+	// 0.30.5: when the deployment's one GitHub API (platform 1) last
+	// answered "no account is linked to the author" for a commit of the
+	// address, with the e-mail searches finding no one or GitHub answering
+	// that the address cannot be searched. The one writer keeps the stored
+	// time or stamps the database server's now. KeepCarryOrNow and not
+	// GreatestNonNull, because the time is the server's own NOW() (the
+	// freshness check compares with the same clock) and GreatestNonNull
+	// takes a handed-in operand.
+	//
+	// What this policy does NOT enforce: that the stamp only moves forward.
+	// KeepCarryOrNow reads a CASE whose results are the stored value, a
+	// handed-in value or NOW(), and judges neither its conditions nor an
+	// INSERT's value: a second writer that hands an older time in through a
+	// CASE is accepted. Forward-only is held for the one writer by a
+	// behavioural test (TestRecordUnresolvedEmailStampMovesForwardOnly) and
+	// for the migrate's carry by TestUnresolvedEmailDedupNeverMovesAStampBack;
+	// a new writer of this column needs its own.
+	{Table: "aveloxis_data.unresolved_commit_emails", Column: "last_tried_at", Policy: sqlscan.KeepCarryOrNow,
+		Reason: "0.30.5: RecordUnresolvedEmail keeps the stored time or stamps the server's now (its CASE keeps a stored time that is not older than now; that it never moves the stamp back is pinned by TestRecordUnresolvedEmailStampMovesForwardOnly, not by this policy); WHEN it is written is the commit resolver's rule, pinned by the resolver's stamp tests (TestUnresolvedStampIsWrittenOnlyOverAProvenAnswer, TestOnlyAnAnswerAboutTheAddressStamps)"},
 }
 
 // Exceptions are the deliberate, reviewed deviations. An entry that
@@ -230,6 +249,24 @@ var Policies = []sqlscan.Registered{
 // The comments of the store's own copy are left out of these (a comment is
 // not part of the tree).
 var Exceptions = append(append([]sqlscan.Exception{
+	{Table: "aveloxis_data.unresolved_commit_emails", Column: "last_tried_at", Kind: sqlscan.KindAssign, File: "internal/db/migrate.go", Decl: "ensureUnresolvedEmailFoldedUnique",
+		Fragment: "grp.newest",
+		Statement: `WITH grp AS (
+			SELECT lower(email) AS folded, min(email_unresolved_id) AS keep_id, max(last_tried_at) AS newest
+			FROM aveloxis_data.unresolved_commit_emails
+			GROUP BY lower(email)
+			HAVING count(*) > 1),
+			carried AS (
+			UPDATE aveloxis_data.unresolved_commit_emails kept
+			SET last_tried_at = grp.newest
+			FROM grp
+			WHERE kept.email_unresolved_id = grp.keep_id
+			AND grp.newest IS NOT NULL
+			AND (kept.last_tried_at IS NULL OR kept.last_tried_at < grp.newest))
+			DELETE FROM aveloxis_data.unresolved_commit_emails
+			USING grp
+			WHERE lower(email) = grp.folded AND email_unresolved_id <> grp.keep_id`,
+		Reason: "0.30.5: the migrate's dedup of the unresolved-address record keeps the first row of each address and gives it the NEWEST stamp among the rows it deletes in the same statement. The value comes from other rows of the table, which no policy shape allows, but it is a stamp the answer of the deployment's one GitHub API was stored under for the same address (grp groups by lower(email), the index's own expression). It only moves the kept row's stamp forward, by the guard pinned here in the UPDATE's own WHERE (the kept row holds no stamp or an older one), which PostgreSQL checks again against the row after a lock wait: a stamp a resolver stored meanwhile stays (TestUnresolvedEmailDedupNeverMovesAStampBack). The group is restricted to addresses with more than one row (HAVING, pinned here), so a single row is never touched"},
 	{Table: "aveloxis_data.repos", Column: "platform_repo_id", Kind: sqlscan.KindAssign, File: "internal/db/repo_forge_id_changes.go", Decl: "PostgresStore.adoptForgeIDInTx",
 		Fragment: "$3",
 		Statement: `UPDATE aveloxis_data.repos SET platform_repo_id = $3

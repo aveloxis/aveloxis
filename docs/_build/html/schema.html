@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Aveloxis Schema Documentation &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -516,6 +516,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="guide/collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="guide/collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -716,6 +718,9 @@
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -795,6 +800,7 @@
 <li class="toctree-l3"><a class="reference internal" href="guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -934,7 +940,13 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="architecture/contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="architecture/contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="architecture/contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="architecture/contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -952,7 +964,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="architecture/contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -977,6 +992,7 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1025,7 +1041,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="architecture/facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="architecture/facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1078,6 +1094,16 @@
 <li class="toctree-l2"><a class="reference internal" href="architecture/analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="architecture/analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="architecture/analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="architecture/analysis.html#execution">Execution</a></li>
@@ -1179,6 +1205,7 @@
 <li class="toctree-l3"><a class="reference internal" href="architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="architecture/distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1547,7 +1574,10 @@
 <li class="toctree-l3"><a class="reference internal" href="contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -3197,7 +3227,9 @@ preserved (SR-6). See the identity chapter in
 <hr class="docutils" />
 <section id="unresolved-commit-emails">
 <h4>unresolved_commit_emails<a class="headerlink" href="#unresolved-commit-emails" title="Link to this heading"></a></h4>
-<p>Holds email addresses found in git commits that could not be resolved to a known contributor. The commit resolver processes these to attempt matching.</p>
+<p>The commit resolver’s record of commit author addresses that it could not match to a GitHub account. One row per address, compared without letter case. Only commits of GitHub repositories reach it, because the commit resolver runs for GitHub repositories only.</p>
+<p>The resolver writes a row the first time a collection ends with a commit of the address unresolved. It reads the table at the start of each run, to find the addresses it does not ask GitHub about again yet: an address whose <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> is less than 30 days old is held, and the commit lookup and the e-mail searches are skipped for it (<a class="reference internal" href="architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order"><span class="std std-ref">Contributor resolution, R12</span></a>). Apart from the migrate’s removal of duplicate rows, nothing else reads the table, and nothing works through its rows to match them later.</p>
+<p>A row does not say that the address is unresolved today. No row is removed or changed when its address later resolves; the resolver asks the contributor tables first, and then does not act on the row. The table holds no identity.</p>
 <table class="docutils align-default">
 <thead>
 <tr class="row-odd"><th class="head"><p>Column</p></th>
@@ -3214,21 +3246,28 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">email</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
-<td><p>Git: <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--numstat</span></code> (default branch only, per v0.16.4)</p></td>
-<td><p>The unresolved email from a commit.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code>, from the commit’s author address (<code class="docutils literal notranslate"><span class="pre">commits.cmt_author_raw_email</span></code>)</p></td>
+<td><p>The address, with its letter case kept as first seen. A row written since 0.30.5 holds it with surrounding whitespace removed; an older row holds it as the commit gave it, and the migrate does not change stored addresses.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">name</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p>Git: <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--numstat</span></code> (default branch only, per v0.16.4)</p></td>
-<td><p>The name associated with the email in the commit.</p></td>
+<td><p>Not written</p></td>
+<td><p>Aveloxis writes nothing to it: it records the address alone. The column is kept for Augur schema parity.</p></td>
 </tr>
-<tr class="row-odd"><td><p></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code></p></td>
+<td><p>TIMESTAMPTZ</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code> (0.30.5)</p></td>
+<td><p>When GitHub last answered “no account” for the address: the commit lookup answered that no account is linked to the commit’s author, and the e-mail searches found no one or GitHub answered that the address cannot be searched. NULL: never asked, or never answered so. It is the answer of the one GitHub API the deployment collects from (github.com, or the server <code class="docutils literal notranslate"><span class="pre">github.base_url</span></code> names); the table has no column for which server answered. It only moves forward.</p></td>
+</tr>
+<tr class="row-even"><td><p></p></td>
 <td><p></p></td>
 <td><p></p></td>
 <td><p><em>Standard metadata columns</em></p></td>
 </tr>
 </tbody>
 </table>
+<p>For this table <code class="docutils literal notranslate"><span class="pre">tool_source</span></code> is <code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code>, <code class="docutils literal notranslate"><span class="pre">data_source</span></code> is <code class="docutils literal notranslate"><span class="pre">git</span></code>, and <code class="docutils literal notranslate"><span class="pre">data_collection_date</span></code> is when the address was first recorded. A later <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> does not change it.</p>
+<p><strong>Unique index:</strong> <code class="docutils literal notranslate"><span class="pre">uq_unresolved_commit_emails_email_lower</span></code> on <code class="docutils literal notranslate"><span class="pre">lower(email)</span></code> (0.30.5). The migrate builds it with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">UNIQUE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>, after it removes duplicate rows: of the rows that are one address it keeps the earliest and gives it the newest <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code> among them. The index is not in <code class="docutils literal notranslate"><span class="pre">schema.sql</span></code>. The migrate skips it with a WARN, and still succeeds, while duplicate rows remain or while an address is too long to be an index entry; the commit resolver works without it. See <a class="reference internal" href="guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index"><span class="std std-ref">The migrate skipped the unresolved-address index</span></a>.</p>
 </section>
 </section>
 <hr class="docutils" />
@@ -4884,8 +4923,8 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_author_email</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code></p></td>
-<td><p>Resolved/canonical author email.</p></td>
+<td><p>Git: <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--numstat</span></code> (default branch only, per v0.16.4)</p></td>
+<td><p>Author email. Stored with the same value as <code class="docutils literal notranslate"><span class="pre">cmt_author_raw_email</span></code>; no later step rewrites it.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_author_date</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
@@ -4894,8 +4933,8 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_author_affiliation</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code></p></td>
-<td><p>Resolved organizational affiliation of the author.</p></td>
+<td><p>Facade: the email domain matched against <code class="docutils literal notranslate"><span class="pre">contributor_affiliations</span></code></p></td>
+<td><p>Organizational affiliation of the author, set when the commit is stored.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_committer_name</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
@@ -4909,8 +4948,8 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_committer_email</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code></p></td>
-<td><p>Resolved/canonical committer email.</p></td>
+<td><p>Git: <code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">log</span> <span class="pre">--numstat</span></code> (default branch only, per v0.16.4)</p></td>
+<td><p>Committer email. Stored with the same value as <code class="docutils literal notranslate"><span class="pre">cmt_committer_raw_email</span></code>; no later step rewrites it.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_committer_date</span></code></p></td>
 <td><p>TEXT NOT NULL</p></td>
@@ -4919,8 +4958,8 @@ preserved (SR-6). See the identity chapter in
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_committer_affiliation</span></code></p></td>
 <td><p>TEXT</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">aveloxis-commit-resolver</span></code></p></td>
-<td><p>Resolved organizational affiliation of the committer.</p></td>
+<td><p>Facade: the email domain matched against <code class="docutils literal notranslate"><span class="pre">contributor_affiliations</span></code></p></td>
+<td><p>Organizational affiliation of the committer, set when the commit is stored.</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cmt_added</span></code></p></td>
 <td><p>INT NOT NULL</p></td>
@@ -11052,34 +11091,39 @@ advisory lock per database since 0.29.124); nothing else reads or writes it.</p>
 <td><p><code class="docutils literal notranslate"><span class="pre">(lower(email))</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_commit_parents_cmt</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">uq_unresolved_commit_emails_email_lower</span></code></p></td>
+<td><p>unresolved_commit_emails</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">(lower(email))</span></code>, unique</p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_commit_parents_cmt</span></code></p></td>
 <td><p>commit_parents</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(cmt_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_labor_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_labor_repo_id</span></code></p></td>
 <td><p>repo_labor</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_libyear_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_libyear_repo_id</span></code></p></td>
 <td><p>repo_deps_libyear</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_scorecard_repo_id</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_deps_scorecard_repo_id</span></code></p></td>
 <td><p>repo_deps_scorecard</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_dependencies_repo_id</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">idx_repo_dependencies_repo_id</span></code></p></td>
 <td><p>repo_dependencies</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(repo_id)</span></code></p></td>
 <td><p></p></td>
 </tr>
 </tbody>
 </table>
-<p>The three <code class="docutils literal notranslate"><span class="pre">lower()</span></code> e-mail indexes (0.29.141) are built by the migrate with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve’s author resolution. The two open-item indexes and the contributor enrichment index (0.30.4) are built the same way: the first two serve the open-item refresh’s listings of open pull requests and issues, the third the enrichment’s claims.</p>
+<p>The three <code class="docutils literal notranslate"><span class="pre">lower()</span></code> e-mail indexes (0.29.141) are built by the migrate with <code class="docutils literal notranslate"><span class="pre">CREATE</span> <span class="pre">INDEX</span> <span class="pre">CONCURRENTLY</span></code>, not by schema.sql, so they serve case-insensitive e-mail lookups such as aveloxis-cve’s author resolution. The two open-item indexes and the contributor enrichment index (0.30.4) are built the same way: the first two serve the open-item refresh’s listings of open pull requests and issues, the third the enrichment’s claims. The unique index of <code class="docutils literal notranslate"><span class="pre">unresolved_commit_emails</span></code> (0.30.5) is the migrate’s too, built after it removes duplicate rows and skipped with a WARN when it cannot be built. It is not one of the three <code class="docutils literal notranslate"><span class="pre">lower()</span></code> e-mail indexes above.</p>
 </section>
 <section id="aveloxis-ops-indexes">
 <h3>aveloxis_ops indexes<a class="headerlink" href="#aveloxis-ops-indexes" title="Link to this heading"></a></h3>

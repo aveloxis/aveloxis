@@ -700,6 +700,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 	// (those would orphan FK refs / trip the partial unique index).
 	searchResolveTicker := time.NewTicker(s.cfg.Collection.SearchResolveIntervalDuration())
 	defer searchResolveTicker.Stop()
+	// 0.30.5: the commit resolver's hold on an author address GitHub
+	// answered "no account" for. The effective value (it has no
+	// configuration key), logged at start as the other cadences are.
+	collector.LogUnresolvedAddressHold(s.logger)
 
 	// v0.19.7: contributor_affiliations population. Was per-job
 	// (Phase 5b in runJob), where every of N workers fired
@@ -885,6 +889,10 @@ func (s *Scheduler) Run(ctx context.Context) {
 		"configured_hosts", hostCheck.configured, "declared_hosts_contacted", hostCheck.declared,
 		"registration_dates_checked", hostCheck.registration != nil, "threat_list", s.cfg.Collection.RepositoryHostThreatListURLValue())
 	safego.Go(s.logger, "repository-host-check", func() { hostCheck.run(ctx) })
+
+	// 0.30.5: the effective value of collection.own_package_names_compare
+	// (measure only), said once where the analyses that use it are started.
+	collector.LogOwnPackageNamesCompare(s.logger, s.cfg.Collection)
 
 	// DB-health monitor: probes the database and pauses collection while it's
 	// unavailable (the nightly unattended-upgrades Postgres restart). The DB
@@ -2591,7 +2599,8 @@ func (s *Scheduler) runCommitResolution(ctx context.Context, repoID int64, repo 
 			"repo_id", repoID,
 			"resolved_api", resolveResult.ResolvedAPI,
 			"resolved_noreply", resolveResult.ResolvedNoreply,
-			"unresolved", resolveResult.Unresolved)
+			"unresolved", resolveResult.Unresolved,
+			"unresolved_cached", resolveResult.UnresolvedCached)
 	}
 	// v0.19.7: ResolveEmailsToCanonical removed from the per-job hot
 	// path. It selected up to 500 contributors fleet-wide and called

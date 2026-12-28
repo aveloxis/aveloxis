@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Troubleshooting &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Troubleshooting &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../architecture/analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../architecture/analysis.html#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../architecture/distribution.html#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="../architecture/distribution.html#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -2185,7 +2215,10 @@ of the database’s <code class="docutils literal notranslate"><span class="pre"
 100 means anti-wraparound vacuums are due.</p></li>
 <li><p><strong>Commit resolution’s completion line</strong> now carries <code class="docutils literal notranslate"><span class="pre">duration</span></code>,
 <code class="docutils literal notranslate"><span class="pre">backfill_duration</span></code> (the author-ID backfill, which ran for over an hour
-on large repositories), <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code>.</p></li>
+on large repositories), <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code>. Since 0.30.5
+it also carries <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code>, <code class="docutils literal notranslate"><span class="pre">addresses_stamped</span></code>, <code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code>,
+<code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code>, <code class="docutils literal notranslate"><span class="pre">lookup_unrecognised</span></code> and <code class="docutils literal notranslate"><span class="pre">unresolved_record_failed</span></code>:
+see <a class="reference internal" href="#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a>.</p></li>
 <li><p><strong><code class="docutils literal notranslate"><span class="pre">response</span> <span class="pre">size</span> <span class="pre">high-water</span> <span class="pre">mark</span></code></strong> (INFO, since 0.29.71): one line each
 time a data response is larger than any earlier one from the same source
 (<code class="docutils literal notranslate"><span class="pre">source</span></code>: <code class="docutils literal notranslate"><span class="pre">github-rest</span></code>, <code class="docutils literal notranslate"><span class="pre">gitlab-rest</span></code>, <code class="docutils literal notranslate"><span class="pre">github-graphql</span></code>,
@@ -2293,6 +2326,139 @@ grep<span class="w"> </span><span class="s2">&quot;loaded.*keys&quot;</span><spa
 <li><p>If keys were loaded but all were invalidated, check for <code class="docutils literal notranslate"><span class="pre">&quot;API</span> <span class="pre">key</span> <span class="pre">invalidated&quot;</span></code> messages in the log. This usually means the tokens have been revoked or expired on GitHub.</p></li>
 <li><p>The resolver uses noreply-email parsing and database lookups before making API calls, so it can still resolve many commits without API access. The <code class="docutils literal notranslate"><span class="pre">key_exhausted</span></code> count shows how many commits could not be resolved due to missing keys.</p></li>
 </ol>
+</section>
+<hr class="docutils" />
+<section id="a-commit-author-with-a-github-account-stays-unresolved">
+<h2>A commit author with a GitHub account stays unresolved<a class="headerlink" href="#a-commit-author-with-a-github-account-stays-unresolved" title="Link to this heading"></a></h2>
+<p><strong>Symptom:</strong> A commit’s <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> is empty although you know its author has a GitHub account. Or, after the upgrade to 0.30.5, the <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> line shows a lower <code class="docutils literal notranslate"><span class="pre">api</span></code>, a higher <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>, and higher <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code> than before.</p>
+<p><strong>What the resolver does.</strong> For each unresolved commit of a GitHub repository, the commit resolver first tries what costs no request: the GitHub noreply address format, then the contributor tables. Then it asks GitHub about the commit (the commit lookup), and then searches GitHub for the address. <a class="reference internal" href="../architecture/contributor-resolution.html#r12-commit-author-resolution-chain-order"><span class="std std-ref">Contributor resolution, R12</span></a> has the full order. Two rules of 0.30.5 explain most of what you see:</p>
+<ul class="simple">
+<li><p><strong>Only the account linked to the commit’s author is taken.</strong> Until 0.30.5, when GitHub named no account for the author, the resolver took the committer’s account, if GitHub named one. The committer is the account that applied the commit: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a patch. Such a commit looked resolved and was credited to the wrong account. It now goes on to the searches, and stays unresolved when they find no one. Commits credited that way before the upgrade are not changed by it.</p></li>
+<li><p><strong>An address GitHub has no account for is held for 30 days.</strong> When the commit lookup answers that no account is linked to the author, and the searches find no one for the address (or GitHub answers that the address cannot be searched), the resolver stores the time in <code class="docutils literal notranslate"><span class="pre">aveloxis_data.unresolved_commit_emails.last_tried_at</span></code>. While that time is less than 30 days old, a collection asks GitHub nothing about the address. The contributor tables are still read first at every collection. They are compared with the address exactly as the commit spells it, letter case included; the hold ignores letter case.</p></li>
+</ul>
+<p><strong>Causes, and what to read for each:</strong></p>
+<ol class="arabic">
+<li><p><strong>GitHub does not link the address to the account.</strong> The author has an account, but the address on the commit is not linked to it on GitHub. The commit lookup then names no author, and the run counts it under <code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code>. Linking an address to an account is done on GitHub, by the owner of the account. Aveloxis cannot do it.</p></li>
+<li><p><strong>The address is held.</strong> GitHub answered “no account” within the last 30 days, and the author linked the address after that. The commit is counted under <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code>. It is asked about again at the first collection, after the hold ends, of a repository that still has an unresolved commit of the address. No command or setting ends a hold early. This query shows the row of one address. It only reads:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="n">email</span><span class="p">,</span>
+<span class="w">       </span><span class="n">data_collection_date</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">first_seen</span><span class="p">,</span>
+<span class="w">       </span><span class="n">last_tried_at</span><span class="p">,</span>
+<span class="w">       </span><span class="n">last_tried_at</span><span class="w"> </span><span class="o">&gt;</span><span class="w"> </span><span class="n">now</span><span class="p">()</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="nb">interval</span><span class="w"> </span><span class="s1">&#39;30 days&#39;</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">held</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">unresolved_commit_emails</span>
+<span class="w"> </span><span class="k">WHERE</span><span class="w"> </span><span class="n">lower</span><span class="p">(</span><span class="n">email</span><span class="p">)</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="n">lower</span><span class="p">(</span><span class="s1">&#39;ann@example.org&#39;</span><span class="p">);</span>
+</pre></div>
+</div>
+<p>No row: no collection has recorded the address as unresolved. A row with an empty <code class="docutils literal notranslate"><span class="pre">last_tried_at</span></code>: the address is not held. A collection that meets an unresolved commit of it asks GitHub again, unless the address is an automated sender’s, which is never asked about.</p>
+</li>
+<li><p><strong>GitHub would not serve the commit.</strong> There are three shapes, and none says anything about the address, so none starts a hold:</p>
+<ul class="simple">
+<li><p>the commit lookup answered 404: counted under <code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code>, and the searches still run;</p></li>
+<li><p>the commit lookup answered 422: an error, counted under <code class="docutils literal notranslate"><span class="pre">errors</span></code> with a <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">resolve</span> <span class="pre">commit</span></code> WARN, and no search is run. Fifty in a row stop the run: see <a class="reference internal" href="#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a>;</p></li>
+<li><p>the commit is no longer on the default branch: counted under <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code>. The run lists the branch only after one of its commits has answered 422. From then on such a commit costs no request; until then each one costs its lookup.</p></li>
+</ul>
+</li>
+<li><p><strong>A search was refused.</strong> GitHub refused the search with a status that is an answer but is not about the address, for example a plain 403 or a 404. The resolver takes that as “no match” for the run. It logs no WARN and counts no error: the commit is counted under <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>, and nothing is added to <code class="docutils literal notranslate"><span class="pre">addresses_stamped</span></code>. At <code class="docutils literal notranslate"><span class="pre">log_level</span></code> <code class="docutils literal notranslate"><span class="pre">debug</span></code> the line <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">author</span> <span class="pre">email</span> <span class="pre">search</span> <span class="pre">gave</span> <span class="pre">a</span> <span class="pre">definitive</span> <span class="pre">no-match</span></code> names the address and the error. The address is asked about again at the next collection.</p></li>
+<li><p><strong>A request failed without an answer.</strong> A rate limit, a transport failure or a server error is counted under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, with a <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">resolve</span> <span class="pre">commit</span></code> WARN. After a search fails that way, the address’s further commits in the run are counted under <code class="docutils literal notranslate"><span class="pre">transient_skipped</span></code> and no search is sent for them. The commits are tried again at the next collection.</p></li>
+<li><p><strong>The repository is not a GitHub repository.</strong> The commit resolver runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts keep the author name and address from the git log.</p></li>
+</ol>
+<p><strong>The fields of <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> that 0.30.5 added:</strong></p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Field</p></th>
+<th class="head"><p>Meaning</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code></p></td>
+<td><p>Unresolved commits that were not asked about because their address is held. A part of <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>, not a count beside it</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">addresses_stamped</span></code></p></td>
+<td><p>Addresses this run started a hold for</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_no_link</span></code></p></td>
+<td><p>Commit lookups that answered with no account linked to the author</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_not_found</span></code></p></td>
+<td><p>Commit lookups that answered 404</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lookup_unrecognised</span></code></p></td>
+<td><p>Commit lookups whose answer was not the commit asked about. GitHub does not answer in this shape; a proxy in front of it may. Such an answer never starts a hold</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">unresolved_record_failed</span></code></p></td>
+<td><p>Addresses whose write to <code class="docutils literal notranslate"><span class="pre">unresolved_commit_emails</span></code> failed in this run</p></td>
+</tr>
+</tbody>
+</table>
+<p><code class="docutils literal notranslate"><span class="pre">api</span></code> counts only answers that named the author’s account, so it is lower after the upgrade than before. <code class="docutils literal notranslate"><span class="pre">search_attempts</span></code> and <code class="docutils literal notranslate"><span class="pre">search_time</span></code> are higher: a commit that used to end at the commit lookup, credited to its committer, now goes on to the searches, one or two requests the first time a run meets its address, until the address is held. The rise is largest at the first collection of a long history.</p>
+<p><strong>The first collection after the upgrade.</strong> No address is held yet, so unresolved addresses are asked about as they were before the upgrade. From then on the addresses a run stamped are counted under <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code> and cost no request until their holds end. An address that was not stamped, because its commit answered 404 or its search was refused or failed, is asked about at every collection as before.</p>
+<p><strong>The short line.</strong> The caller logs a second line with the message <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code>: <code class="docutils literal notranslate"><span class="pre">resolved_api</span></code>, <code class="docutils literal notranslate"><span class="pre">resolved_noreply</span></code>, <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> and <code class="docutils literal notranslate"><span class="pre">unresolved_cached</span></code>, and under <code class="docutils literal notranslate"><span class="pre">serve</span></code> <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>. It is logged at INFO with that message even after the long line said <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">FAILED</span> <span class="pre">(...)</span></code>, and it is the only line, with every count 0, for a repository with no unresolved commit. The long line is the one that carries <code class="docutils literal notranslate"><span class="pre">total</span></code>.</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">unresolved</span> <span class="pre">addresses</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">recorded;</span> <span class="pre">each</span> <span class="pre">is</span> <span class="pre">asked</span> <span class="pre">about</span> <span class="pre">again</span> <span class="pre">at</span> <span class="pre">the</span> <span class="pre">next</span> <span class="pre">collection</span></code></strong> (WARN, at most one per run, with <code class="docutils literal notranslate"><span class="pre">failed</span></code> and <code class="docutils literal notranslate"><span class="pre">first_error</span></code>): a write to <code class="docutils literal notranslate"><span class="pre">unresolved_commit_emails</span></code> failed. The run goes on and the commits are handled as usual. The addresses whose write failed are not held, so they are asked about again at the next collection. Read <code class="docutils literal notranslate"><span class="pre">first_error</span></code> for the cause.</p>
+<p><strong><code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">failed</span></code></strong> (WARN, under <code class="docutils literal notranslate"><span class="pre">serve</span></code>) <strong>with an error that starts <code class="docutils literal notranslate"><span class="pre">loading</span> <span class="pre">the</span> <span class="pre">unresolved-address</span> <span class="pre">state</span></code>:</strong> the run could not read <code class="docutils literal notranslate"><span class="pre">unresolved_commit_emails</span></code>, and ended before it asked GitHub anything. The next collection tries again. Read the rest of the error for the database’s reason. Under <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">collect</span></code> there is no such WARN: the same failure is one of the repository’s errors, and starts <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">loading</span> <span class="pre">the</span> <span class="pre">unresolved-address</span> <span class="pre">state</span></code>.</p>
+</section>
+<hr class="docutils" />
+<section id="commit-resolution-stops-after-fifty-422-answers">
+<h2>Commit resolution stops after fifty 422 answers<a class="headerlink" href="#commit-resolution-stops-after-fifty-422-answers" title="Link to this heading"></a></h2>
+<p><strong>Symptom:</strong> The log shows the ERROR <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">aborted:</span> <span class="pre">commits</span> <span class="pre">do</span> <span class="pre">not</span> <span class="pre">belong</span> <span class="pre">to</span> <span class="pre">this</span> <span class="pre">repo</span></code>, with <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">owner</span></code>, <code class="docutils literal notranslate"><span class="pre">repo</span></code>, <code class="docutils literal notranslate"><span class="pre">consecutive_422</span></code>, <code class="docutils literal notranslate"><span class="pre">remaining</span></code> and <code class="docutils literal notranslate"><span class="pre">hint</span></code>. Or it shows many <code class="docutils literal notranslate"><span class="pre">failed</span> <span class="pre">to</span> <span class="pre">resolve</span> <span class="pre">commit</span></code> WARNs for one repository at every collection, whose <code class="docutils literal notranslate"><span class="pre">error</span></code> is a 422, and the <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution</span> <span class="pre">complete</span></code> line has a high <code class="docutils literal notranslate"><span class="pre">errors</span></code>.</p>
+<p><strong>What it is.</strong> GitHub answered 422 to the commit lookup: it refused the commit hash for this repository. For each such commit the resolver logs the WARN, counts the commit under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, and runs no search. When 50 commits in a row answer 422, the resolver takes the clone’s commits to be another repository’s, logs the ERROR, counts the commits it did not reach under <code class="docutils literal notranslate"><span class="pre">errors</span></code>, and stops asking. The <code class="docutils literal notranslate"><span class="pre">hint</span></code> field says <code class="docutils literal notranslate"><span class="pre">the</span> <span class="pre">bare</span> <span class="pre">clone</span> <span class="pre">may</span> <span class="pre">be</span> <span class="pre">stale</span> <span class="pre">—</span> <span class="pre">delete</span> <span class="pre">the</span> <span class="pre">clone</span> <span class="pre">dir</span> <span class="pre">and</span> <span class="pre">re-collect</span></code>.</p>
+<p><strong>Rewritten history is told apart.</strong> After the first 422 of a run the resolver lists the default branch of the repository’s bare clone, once. A commit that is not on it is counted under <code class="docutils literal notranslate"><span class="pre">not_on_default_branch</span></code>, with no WARN, and does not count toward the fifty. Its rows are kept. If the listing fails, the run logs <code class="docutils literal notranslate"><span class="pre">commit</span> <span class="pre">resolution:</span> <span class="pre">listing</span> <span class="pre">the</span> <span class="pre">default</span> <span class="pre">branch</span> <span class="pre">failed</span> <span class="pre">—</span> <span class="pre">commits</span> <span class="pre">not</span> <span class="pre">on</span> <span class="pre">it</span> <span class="pre">cannot</span> <span class="pre">be</span> <span class="pre">told</span> <span class="pre">apart</span> <span class="pre">this</span> <span class="pre">run</span></code>, and every 422 counts.</p>
+<p><strong>Why the stop may not come.</strong> The fifty must be in a row. Any commit the run handles without an error starts the count again: one that is resolved, one that ends unresolved, one answered from the run’s cache, and one whose address is held. Any error that is not a 422 starts it again too. Two cases follow.</p>
+<ul class="simple">
+<li><p><strong>A clone that is only partly out of date.</strong> Commits that answer 422 stand between commits that are handled. Unless fifty of them stand in a row, the run does not reach the stop, and each such commit costs one lookup and one WARN at every collection. 0.30.4 behaved the same.</p></li>
+<li><p><strong>A clone that is wholly out of date and has commits of held addresses.</strong> This case is new in 0.30.5. A held commit makes no request and still starts the count again. 0.30.4 looked such a commit up, and its 422 counted. So a clone that 0.30.4 stopped at fifty can go on in 0.30.5 when commits of held addresses stand fewer than fifty apart in it: every commit that is not held costs one lookup and one WARN at every collection, and the ERROR is not logged.</p></li>
+</ul>
+<p><strong>What to do.</strong> Read <code class="docutils literal notranslate"><span class="pre">consecutive_422</span></code> and <code class="docutils literal notranslate"><span class="pre">errors</span></code> on the lines above, and the <code class="docutils literal notranslate"><span class="pre">error</span></code> of the WARNs. If the commits are not this repository’s, follow the <code class="docutils literal notranslate"><span class="pre">hint</span></code>: delete the repository’s clone directory and collect the repository again.</p>
+</section>
+<hr class="docutils" />
+<section id="the-migrate-skipped-the-unresolved-address-index">
+<h2>The migrate skipped the unresolved-address index<a class="headerlink" href="#the-migrate-skipped-the-unresolved-address-index" title="Link to this heading"></a></h2>
+<p><strong>Symptom:</strong> <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code> logs one of the three WARN lines below, or <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">data-verify</span></code> reports a WARN for <code class="docutils literal notranslate"><span class="pre">unresolved-address</span> <span class="pre">index</span></code>.</p>
+<p>Since 0.30.5 the migrate removes duplicate rows from <code class="docutils literal notranslate"><span class="pre">aveloxis_data.unresolved_commit_emails</span></code> and then builds the unique index <code class="docutils literal notranslate"><span class="pre">uq_unresolved_commit_emails_email_lower</span></code> on <code class="docutils literal notranslate"><span class="pre">lower(email)</span></code>. The index keeps the table at one row per address, compared without letter case. In three cases the migrate cannot build it. Each time it logs a WARN, leaves no index of that name, and still succeeds.</p>
+<p><strong>What the missing index costs.</strong> The commit resolver works without it, and so does the 30-day hold. Two things differ: the table can again receive two rows for one address (the next migrate removes the extra row), and reads of the table by address are not served by an index.</p>
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>WARN</p></th>
+<th class="head"><p>Cause</p></th>
+<th class="head"><p>What to do</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">duplicate</span> <span class="pre">addresses</span> <span class="pre">remain</span> <span class="pre">in</span> <span class="pre">unresolved_commit_emails;</span> <span class="pre">skipping</span> <span class="pre">its</span> <span class="pre">unique</span> <span class="pre">index</span> <span class="pre">(the</span> <span class="pre">commit</span> <span class="pre">resolver</span> <span class="pre">works</span> <span class="pre">without</span> <span class="pre">it)</span></code>, with <code class="docutils literal notranslate"><span class="pre">duplicate_groups</span></code></p></td>
+<td><p>A row was written to the table between the migrate’s removal of duplicates and its check</p></td>
+<td><p>Stop every aveloxis process and migrate again</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">a</span> <span class="pre">duplicate</span> <span class="pre">address</span> <span class="pre">appeared</span> <span class="pre">in</span> <span class="pre">unresolved_commit_emails</span> <span class="pre">while</span> <span class="pre">its</span> <span class="pre">unique</span> <span class="pre">index</span> <span class="pre">was</span> <span class="pre">being</span> <span class="pre">built;</span> <span class="pre">skipping</span> <span class="pre">the</span> <span class="pre">index</span> <span class="pre">(the</span> <span class="pre">commit</span> <span class="pre">resolver</span> <span class="pre">works</span> <span class="pre">without</span> <span class="pre">it)</span></code>, with PostgreSQL’s <code class="docutils literal notranslate"><span class="pre">error</span></code></p></td>
+<td><p>The same, a moment later: the build itself met the duplicate</p></td>
+<td><p>Stop every aveloxis process and migrate again</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">an</span> <span class="pre">address</span> <span class="pre">in</span> <span class="pre">unresolved_commit_emails</span> <span class="pre">is</span> <span class="pre">too</span> <span class="pre">long</span> <span class="pre">to</span> <span class="pre">index;</span> <span class="pre">skipping</span> <span class="pre">its</span> <span class="pre">unique</span> <span class="pre">index</span> <span class="pre">(the</span> <span class="pre">commit</span> <span class="pre">resolver</span> <span class="pre">works</span> <span class="pre">without</span> <span class="pre">it)</span></code>, with PostgreSQL’s <code class="docutils literal notranslate"><span class="pre">error</span></code></p></td>
+<td><p>A stored address is too long to be an index entry. Migrating again does not help while the row is there</p></td>
+<td><p>Remove the row by hand, as below, then migrate again</p></td>
+</tr>
+</tbody>
+</table>
+<p>Each WARN carries a <code class="docutils literal notranslate"><span class="pre">hint</span></code> field with the advice for its case. To migrate again, stop every aveloxis process and follow the steps <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">deploy-checklist</span> <span class="pre">--pending</span></code> prints. When it prints no migrate step, run <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span> <span class="pre">--skip-views</span></code>. With every process stopped, nothing writes a duplicate during the migrate.</p>
+<p><strong>An address too long to index.</strong> PostgreSQL decides what is too long, and it compresses an index entry before it measures it. So the row at fault is among the longest addresses, and is not always the longest one. There can be more than one. This query lists the longest. It only reads:</p>
+<div class="highlight-sql notranslate"><div class="highlight"><pre><span></span><span class="k">SELECT</span><span class="w"> </span><span class="n">email_unresolved_id</span><span class="p">,</span><span class="w"> </span><span class="n">octet_length</span><span class="p">(</span><span class="n">lower</span><span class="p">(</span><span class="n">email</span><span class="p">))</span><span class="w"> </span><span class="k">AS</span><span class="w"> </span><span class="n">bytes</span>
+<span class="w">  </span><span class="k">FROM</span><span class="w"> </span><span class="n">aveloxis_data</span><span class="mf">.</span><span class="n">unresolved_commit_emails</span>
+<span class="w"> </span><span class="k">ORDER</span><span class="w"> </span><span class="k">BY</span><span class="w"> </span><span class="n">octet_length</span><span class="p">(</span><span class="n">lower</span><span class="p">(</span><span class="n">email</span><span class="p">))</span><span class="w"> </span><span class="k">DESC</span>
+<span class="w"> </span><span class="k">LIMIT</span><span class="w"> </span><span class="mf">5</span><span class="p">;</span>
+</pre></div>
+</div>
+<p>Delete one such row by its <code class="docutils literal notranslate"><span class="pre">email_unresolved_id</span></code>, migrate, and repeat while the warning returns. Nothing else is lost with the row: it records one address that resolved to no account.</p>
+<p>Once the index is built, the table cannot store an address that long. A collection that meets one counts it under <code class="docutils literal notranslate"><span class="pre">unresolved_record_failed</span></code>, logs the <code class="docutils literal notranslate"><span class="pre">unresolved</span> <span class="pre">addresses</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">recorded</span></code> WARN, and asks GitHub about the address again at every collection.</p>
+<p><strong>What <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">data-verify</span></code> says.</strong> The check <code class="docutils literal notranslate"><span class="pre">unresolved-address</span> <span class="pre">index</span></code> is OK when the index is valid, and a WARN otherwise. A WARN does not fail the battery.</p>
+<ul class="simple">
+<li><p><strong>Missing.</strong> This is what the three WARNs above leave. The text names both remedies, because the check cannot tell which case left the index out; the migrate’s own WARN can.</p></li>
+<li><p><strong>INVALID.</strong> This is not one of the three cases: each of them drops what its build left. An INVALID index of this name comes from a build that failed for another reason or was stopped, from a drop that failed, from a build run by hand, or from a build that is still running. The text says to stop every aveloxis process and migrate again; the next migrate drops the INVALID index and builds it. Two other checks say which it is. <code class="docutils literal notranslate"><span class="pre">invalid</span> <span class="pre">indexes</span></code>, a FAIL, lists an INVALID index that no running build is working on. <code class="docutils literal notranslate"><span class="pre">index</span> <span class="pre">builds</span> <span class="pre">in</span> <span class="pre">progress</span></code>, a WARN, lists one whose build is still running: wait for it and run <code class="docutils literal notranslate"><span class="pre">data-verify</span></code> again.</p></li>
+</ul>
+<p><strong>Any other failure of this migrate step fails the migrate</strong>, with an ERROR <code class="docutils literal notranslate"><span class="pre">schema</span> <span class="pre">migration</span> <span class="pre">error</span></code>. Its <code class="docutils literal notranslate"><span class="pre">step</span></code> field names the part that failed:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">add</span> <span class="pre">column</span> <span class="pre">aveloxis_data.unresolved_commit_emails.last_tried_at</span> <span class="pre">(TIMESTAMPTZ)</span></code>: the column could not be added. Nothing after it was tried;</p></li>
+<li><p>a text that starts <code class="docutils literal notranslate"><span class="pre">unresolved_commit_emails:</span> <span class="pre">one</span> <span class="pre">row</span> <span class="pre">per</span> <span class="pre">address</span></code> and ends with the part (for example <code class="docutils literal notranslate"><span class="pre">:</span> <span class="pre">dedup</span></code>): the removal of duplicates, or a catalog read or a drop around it;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">create</span> <span class="pre">index</span> <span class="pre">uq_unresolved_commit_emails_email_lower</span></code>: the build failed for a reason that is not one of the three above;</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">analyze</span> <span class="pre">for</span> <span class="pre">index</span> <span class="pre">uq_unresolved_commit_emails_email_lower</span></code>: the index is built. The migrate then analyzes the table when the index’s expression has no statistics yet, and that <code class="docutils literal notranslate"><span class="pre">ANALYZE</span></code>, or the catalog read before it, failed.</p></li>
+</ul>
+<p>Fix the cause the <code class="docutils literal notranslate"><span class="pre">error</span></code> field gives, and migrate again.</p>
 </section>
 <hr class="docutils" />
 <section id="no-data-collected">
@@ -3986,6 +4152,35 @@ explicit <code class="docutils literal notranslate"><span class="pre">aveloxis</
 </ul>
 <p><code class="docutils literal notranslate"><span class="pre">libyear:</span> <span class="pre">the</span> <span class="pre">stored</span> <span class="pre">inventory</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">read,</span> <span class="pre">so</span> <span class="pre">this</span> <span class="pre">analysis's</span> <span class="pre">not-found</span> <span class="pre">answers</span> <span class="pre">were</span> <span class="pre">not</span> <span class="pre">compared</span> <span class="pre">with</span> <span class="pre">it</span></code> (WARN, with <code class="docutils literal notranslate"><span class="pre">managers</span></code> and <code class="docutils literal notranslate"><span class="pre">error</span></code>): the read for that comparison failed. Nothing was claimed about the registry, and the analysis went on to replace the inventory; a failure of that has its own ERROR. Seen once, it needs nothing, though that repository’s warning above is then not raised. Seen often, look at the database.</p>
 </section>
+</section>
+<section id="the-comparison-of-declared-package-names-writes-no-line-0-30-5">
+<h2>The comparison of declared package names writes no line (0.30.5)<a class="headerlink" href="#the-comparison-of-declared-package-names-writes-no-line-0-30-5" title="Link to this heading"></a></h2>
+<p>This entry applies only with <code class="docutils literal notranslate"><span class="pre">collection.own_package_names_compare</span></code> set to <code class="docutils literal notranslate"><span class="pre">true</span></code>. The default is <code class="docutils literal notranslate"><span class="pre">false</span></code>. The setting is a measurement: each analysis logs one INFO line of counts, <code class="docutils literal notranslate"><span class="pre">own</span> <span class="pre">package</span> <span class="pre">names:</span> <span class="pre">the</span> <span class="pre">analysis</span> <span class="pre">compared</span> <span class="pre">with</span> <span class="pre">the</span> <span class="pre">distribution</span> <span class="pre">worker</span></code>, and stores nothing (<a class="reference internal" href="../architecture/analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5"><span class="std std-ref">what it is and what each count means</span></a>).</p>
+<p>Each message below means only that one repository has no comparison line at one analysis. No stored row, finding or coverage record is different because of it.</p>
+<p><strong>No line for any repository.</strong> Look for the start-up line. The scheduler writes it once at every start:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># Show the value the scheduler started with</span>
+grep<span class="w"> </span><span class="s1">&#39;msg=&quot;own package names compare&quot;&#39;</span><span class="w"> </span>~/.aveloxis/aveloxis.log
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>No such line since the last start: the likely cause is <code class="docutils literal notranslate"><span class="pre">log_level</span></code> at <code class="docutils literal notranslate"><span class="pre">warn</span></code> or <code class="docutils literal notranslate"><span class="pre">error</span></code>. The start-up line and the count line are both INFO. Set <code class="docutils literal notranslate"><span class="pre">log_level</span></code> to <code class="docutils literal notranslate"><span class="pre">info</span></code> and restart <code class="docutils literal notranslate"><span class="pre">serve</span></code>.</p></li>
+<li><p>The newest one says <code class="docutils literal notranslate"><span class="pre">on=false</span></code>: the key is not <code class="docutils literal notranslate"><span class="pre">true</span></code> under <code class="docutils literal notranslate"><span class="pre">collection</span></code> in the configuration file <code class="docutils literal notranslate"><span class="pre">serve</span></code> reads, or <code class="docutils literal notranslate"><span class="pre">serve</span></code> was not restarted after the change.</p></li>
+<li><p>It says <code class="docutils literal notranslate"><span class="pre">on=true</span></code> and there are still no lines: a line is written when a repository’s analysis ends, so wait for analyses to run, and look for the messages below.</p></li>
+</ul>
+<p><strong>Every line shows <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=false</span></code> and <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code>.</strong> The usual reason is that the distribution worker has not run on this deployment: it is off by default (<code class="docutils literal notranslate"><span class="pre">collection.distribution_tracking_enabled</span></code>). The line then counts only what the analysis read, and the measurement compares nothing. There is a second reason, soon after a migrate: on a database that holds no row from deps.dev in <code class="docutils literal notranslate"><span class="pre">repo_distribution</span></code>, every migrate clears every last-run time, and only repositories that hold rows get one back. The worker then scans the others again in its own time. <a class="reference internal" href="../architecture/analysis.html#what-the-worker-s-stored-facts-show"><span class="std std-ref">What the worker’s stored facts show</span></a> has the migrate’s steps. A line for a repository on GitLab or another git host has <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code> whatever the worker did, because the worker lists manifests on GitHub only.</p>
+<p><strong>WARN <code class="docutils literal notranslate"><span class="pre">own</span> <span class="pre">package</span> <span class="pre">names:</span> <span class="pre">the</span> <span class="pre">manifests'</span> <span class="pre">declared</span> <span class="pre">names</span> <span class="pre">were</span> <span class="pre">not</span> <span class="pre">read</span> <span class="pre">—</span> <span class="pre">no</span> <span class="pre">comparison</span> <span class="pre">for</span> <span class="pre">this</span> <span class="pre">repository</span></code></strong>, with <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">error</span></code>, <code class="docutils literal notranslate"><span class="pre">result</span></code> (when the reader ended in one of its named ways: <code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_limit</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_timed_out</span></code>, <code class="docutils literal notranslate"><span class="pre">manifest_read_failed</span></code>), <code class="docutils literal notranslate"><span class="pre">manifest_read_cpu_seconds</span></code> and <code class="docutils literal notranslate"><span class="pre">manifest_read_memory_mb</span></code>.</p>
+<p><em>What it means.</em> The process that reads the clone did not hand over the declared names. <code class="docutils literal notranslate"><span class="pre">error</span></code> says why.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">error</span></code> mentions the declared package names: the extra step of the comparison was stopped (at the processor limit, the memory limit or the clock), failed, or sent something the analysis refused. The readings the analysis needs were complete before the step began, and the analysis is the same as with the setting off.</p></li>
+<li><p>Otherwise look at the lines just before it for the same <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>. When one of the analysis’s own readings was stopped or failed, the analysis says so as it does with the setting off, and this WARN follows it. The entry <em>A repository’s dependency analysis is stopped at a limit</em> above is the one to read then.</p></li>
+</ul>
+<p><em>What to do.</em> Nothing for the data. A repository whose readings already use most of <code class="docutils literal notranslate"><span class="pre">collection.manifest_read_cpu_seconds</span></code> gets this WARN at every collection. So does one on which the extra step itself is slow, and that one holds a collection worker, at each collection, for as long as the limits leave. Setting the key back to <code class="docutils literal notranslate"><span class="pre">false</span></code> and restarting <code class="docutils literal notranslate"><span class="pre">serve</span></code> ends that. Raising the limits for the sake of the measurement is not needed: the line is a count, and a repository without one is a repository not measured.</p>
+<p><strong>WARN <code class="docutils literal notranslate"><span class="pre">own</span> <span class="pre">package</span> <span class="pre">names:</span> <span class="pre">the</span> <span class="pre">distribution</span> <span class="pre">worker's</span> <span class="pre">rows</span> <span class="pre">could</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">read</span> <span class="pre">—</span> <span class="pre">no</span> <span class="pre">comparison</span> <span class="pre">for</span> <span class="pre">this</span> <span class="pre">repository</span></code></strong>, with <code class="docutils literal notranslate"><span class="pre">repo_id</span></code> and <code class="docutils literal notranslate"><span class="pre">error</span></code>.</p>
+<p><em>What it means.</em> The one read-only statement that fetches the repository’s row and its <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code> rows failed. No line is written, because a line without the worker’s side would count “the worker has none” where the truth is “not known”.</p>
+<p><em>What to do.</em> Seen once, nothing. Seen for many repositories, look at the database: <code class="docutils literal notranslate"><span class="pre">error</span></code> carries its message.</p>
+<p><strong>ERROR <code class="docutils literal notranslate"><span class="pre">goroutine</span> <span class="pre">panic</span> <span class="pre">recovered</span> <span class="pre">(safego)</span></code></strong> with <code class="docutils literal notranslate"><span class="pre">name=own-names-comparison</span></code> or <code class="docutils literal notranslate"><span class="pre">name=own-names-reading</span></code>, and <code class="docutils literal notranslate"><span class="pre">repo_id</span></code>, <code class="docutils literal notranslate"><span class="pre">panic</span></code> and <code class="docutils literal notranslate"><span class="pre">stack</span></code>.</p>
+<p><em>What it means.</em> A defect in the measurement itself. The analysis and its collection job went on. With <code class="docutils literal notranslate"><span class="pre">own-names-reading</span></code>, the first WARN above follows for the same repository.</p>
+<p><em>What to do.</em> Please report it with the line. Setting the key back to <code class="docutils literal notranslate"><span class="pre">false</span></code> stops it.</p>
 </section>
 <section id="after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">
 <h2>After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data<a class="headerlink" href="#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data" title="Link to this heading"></a></h2>

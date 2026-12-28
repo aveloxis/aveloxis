@@ -94,6 +94,18 @@ type AnalysisCollector struct {
 	// registry answered for in the stored inventory
 	// (registriesThatStoppedAnswering).
 	libyearStored libyearStoredAnswers
+
+	// OwnPackageNamesCompare (0.30.5, collection.own_package_names_compare;
+	// MEASURE ONLY): the child that reads the clone also reads the package
+	// name each name-bearing manifest declares for itself, and the analysis
+	// compares them with the distribution worker's stored rows and logs the
+	// counts in one INFO line (own_names_compare.go). Default FALSE: the
+	// child is then asked exactly as in 0.30.4 and nothing is compared.
+	// True changes no stored value, no finding and no phase's result.
+	OwnPackageNamesCompare bool
+	// workerManifests, when set, is asked instead of the store for the
+	// distribution worker's manifest rows (compareOwnPackageNames).
+	workerManifests workerManifestRows
 }
 
 // libyearStoredAnswers reads, from a repository's stored dependency
@@ -253,6 +265,13 @@ func (ac *AnalysisCollector) AnalyzeRepo(ctx context.Context, repoID int64) (*An
 	// guard.
 
 	logAnalysisPhaseErrors(ac.logger, repoID, result.Errors)
+
+	// 0.30.5, measure only: the declared package names the child read,
+	// against the distribution worker's rows, as one INFO line. After every
+	// phase has written, and into nothing a phase or the result reads.
+	if ac.OwnPackageNamesCompare {
+		ac.compareOwnPackageNames(ctx, repoID, read)
+	}
 
 	// When RetainClone is true, hand the clone path to the caller for
 	// post-analysis work (e.g., local scorecard execution).

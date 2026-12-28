@@ -344,9 +344,8 @@ func (s *PostgresStore) MarkDistributionComplete(ctx context.Context, job *Distr
 		if manifestPath != m.ManifestPath {
 			withheld.pathsCleaned++
 		}
-		declared := m.PackageNameDeclared
-		if textclean.WouldChange(declared) {
-			declared = ""
+		declared, notStorable := StoredDeclaredName(m.PackageNameDeclared)
+		if notStorable {
 			withheld.declaredNames++
 			if withheld.sampleManifest == "" {
 				withheld.sampleManifest = manifestPath
@@ -615,6 +614,106 @@ type ManifestRow struct {
 	ManifestPath        string
 	ManifestType        string
 	PackageNameDeclared string
+}
+
+// StoredDeclaredName is a manifest's declared name as
+// repo_distribution_manifest.package_name_declared holds it: the name as it
+// was read, or no name when the name cannot be stored as it is (a zero
+// byte, another control character, bytes that are not UTF-8:
+// textclean.WouldChange). A name is never repaired: a cleaned name is one
+// nobody declared. notStorable says the name was such a value.
+//
+// The ONE rule (SR-17), for the writer (MarkDistributionComplete) and for a
+// reader that compares a name read elsewhere with a stored one (0.30.5, the
+// analysis's comparison of declared names): two names are the same stored
+// name exactly when this gives the same text for both.
+func StoredDeclaredName(declared string) (stored string, notStorable bool) {
+	if textclean.WouldChange(declared) {
+		return "", true
+	}
+	return declared, false
+}
+
+// RepoDistributionManifests is what is STORED of the distribution worker
+// for one repository: two columns of the repository's row and its manifest
+// rows. They are handed out as they are stored. Nothing here says what they
+// mean: 0.30.5's review found five states in which a value interpreted from
+// them was false (a repository of a forge the worker does not list is
+// stamped like one it listed; a stamp cleared for a new scan leaves the
+// earlier scan's rows; a failure count can be set by hand), so a reader is
+// given the facts and the writers, and no verdict.
+type RepoDistributionManifests struct {
+	// PlatformID is the repository's forge (repos.platform_id).
+	PlatformID int
+	// LastRunRecorded is whether repos.distribution_last_run holds a time
+	// (is not NULL). Its writers: MarkDistributionComplete sets it at the
+	// end of every scan that returned no error, whatever the scan listed
+	// and whether or not the scanner lists the repository's forge at all;
+	// RecordDistributionFailure sets it from the
+	// DistributionMaxFailures-th failure in a row on; the operator's
+	// statement at DistributionMaxFailures and two migrations (v0.24.1,
+	// v0.25.0) set it back to NULL and leave the manifest rows.
+	LastRunRecorded bool
+	// FailedAttempts is repos.distribution_failed_attempts, a NULL read as
+	// 0 (as the worker's own claim and failure record read it). Its
+	// writers: RecordDistributionFailure adds one; MarkDistributionComplete
+	// and the resets above set it to 0.
+	FailedAttempts int
+	// Rows are the repository's repo_distribution_manifest rows, in the
+	// database's order of their paths: all of them (nothing here cuts the
+	// list). MarkDistributionComplete, their one writer in this program,
+	// replaces them with what its scan listed.
+	Rows []ManifestRow
+}
+
+// GetRepoDistributionManifests reads the manifest rows the distribution
+// worker stored for one repository, with the two columns of the
+// repository's own row that the worker writes as it scans (0.30.5).
+// Read-only, and ONE statement, so the columns and the rows are of one
+// moment: a scan that completes while it runs is seen whole or not at all.
+//
+// An error is an error: a caller must not take it for "the worker holds no
+// rows" (SR-5). A repository that is not in the repos table is an error too
+// (pgx.ErrNoRows).
+func (s *PostgresStore) GetRepoDistributionManifests(ctx context.Context, repoID int64) (*RepoDistributionManifests, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT r.platform_id, r.distribution_last_run IS NOT NULL, COALESCE(r.distribution_failed_attempts, 0),
+		       m.manifest_path, m.manifest_type, COALESCE(m.package_name_declared, '')
+		FROM aveloxis_data.repos r
+		LEFT JOIN aveloxis_data.repo_distribution_manifest m ON m.repo_id = r.repo_id
+		WHERE r.repo_id = $1
+		ORDER BY m.manifest_path`, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("query the repository's distribution manifests: %w", err)
+	}
+	defer rows.Close()
+	var out *RepoDistributionManifests
+	for rows.Next() {
+		var (
+			platformID, failed int
+			stamped            bool
+			path, typ          *string
+			declared           string
+		)
+		if err := rows.Scan(&platformID, &stamped, &failed, &path, &typ, &declared); err != nil {
+			return nil, fmt.Errorf("read the repository's distribution manifests: %w", err)
+		}
+		if out == nil {
+			out = &RepoDistributionManifests{PlatformID: platformID, LastRunRecorded: stamped, FailedAttempts: failed}
+		}
+		// A repository with no manifest row is one line of the join, with
+		// no manifest in it.
+		if path != nil && typ != nil {
+			out.Rows = append(out.Rows, ManifestRow{ManifestPath: *path, ManifestType: *typ, PackageNameDeclared: declared})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read the repository's distribution manifests: %w", err)
+	}
+	if out == nil {
+		return nil, fmt.Errorf("read the repository's distribution manifests: repository %d: %w", repoID, pgx.ErrNoRows)
+	}
+	return out, nil
 }
 
 // GetRepoDistribution returns every distribution + manifest row for

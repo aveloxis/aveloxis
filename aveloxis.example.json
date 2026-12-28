@@ -90,6 +90,7 @@
     "vuln_scan_transitive": true,
     "dev_build_deps": false,
     "github_actions_deps": false,
+    "own_package_names_compare": false,
     "skip_largest_percent": 0,
     "scorecard_timeout_minutes": 15,
     "scorecard_token_count": 0,

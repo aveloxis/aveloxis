@@ -734,30 +734,6 @@ func (s *PostgresStore) FillGitHubMirrorProfile(ctx context.Context, cntrbID str
 	s.backfillGHColumns(ctx, cntrbID)
 }
 
-// InsertUnresolvedEmail records a commit email that could not be resolved to
-// any platform user. Stored for future resolution attempts or manual review.
-// Uses a single INSERT with a duplicate check in the WHERE clause to avoid
-// the race condition inherent in check-then-insert.
-func (s *PostgresStore) InsertUnresolvedEmail(ctx context.Context, email string) {
-	// v0.25.36: error captured + logged (was a bare Exec).
-	_, err := s.pool.Exec(ctx, `
-		INSERT INTO aveloxis_data.unresolved_commit_emails
-			(email, tool_source, tool_version, data_source, data_collection_date)
-		SELECT $1, 'aveloxis-commit-resolver', $2, 'git', NOW()
-		WHERE NOT EXISTS (
-			SELECT 1 FROM aveloxis_data.unresolved_commit_emails WHERE email = $1
-		)`,
-		email, ToolVersion)
-	if err != nil {
-		// Round-8 burn-down: a cancelled context is a `stop serve`, not a
-		// defect. Only the log is suppressed — surrounding behaviour is
-		// unchanged and the work is retried on the next cycle.
-		if !errors.Is(err, context.Canceled) {
-			s.logger.Warn("InsertUnresolvedEmail failed", "email", email, "error", err)
-		}
-	}
-}
-
 // contributorAliasInsertSQL + contributorAliasRepairSQL are the ONE
 // alias-upsert spelling (SR-17), shared by EnsureContributorAlias (pool)
 // and ensureAliasTx (the CreateEmailOnlyContributor transaction twin).

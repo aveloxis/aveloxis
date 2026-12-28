@@ -239,7 +239,10 @@ These only report; nothing acts on them.
   100 means anti-wraparound vacuums are due.
 - **Commit resolution's completion line** now carries `duration`,
   `backfill_duration` (the author-ID backfill, which ran for over an hour
-  on large repositories), `search_attempts` and `search_time`.
+  on large repositories), `search_attempts` and `search_time`. Since 0.30.5
+  it also carries `unresolved_cached`, `addresses_stamped`, `lookup_no_link`,
+  `lookup_not_found`, `lookup_unrecognised` and `unresolved_record_failed`:
+  see [A commit author with a GitHub account stays unresolved](#a-commit-author-with-a-github-account-stays-unresolved).
 - **`response size high-water mark`** (INFO, since 0.29.71): one line each
   time a data response is larger than any earlier one from the same source
   (`source`: `github-rest`, `gitlab-rest`, `github-graphql`,
@@ -351,6 +354,123 @@ If only GitHub tokens are configured, GitLab repos will not be collected (and vi
 3. If keys were loaded but all were invalidated, check for `"API key invalidated"` messages in the log. This usually means the tokens have been revoked or expired on GitHub.
 
 4. The resolver uses noreply-email parsing and database lookups before making API calls, so it can still resolve many commits without API access. The `key_exhausted` count shows how many commits could not be resolved due to missing keys.
+
+---
+
+## A commit author with a GitHub account stays unresolved
+
+**Symptom:** A commit's `cmt_author_platform_username` is empty although you know its author has a GitHub account. Or, after the upgrade to 0.30.5, the `commit resolution complete` line shows a lower `api`, a higher `unresolved`, and higher `search_attempts` and `search_time` than before.
+
+**What the resolver does.** For each unresolved commit of a GitHub repository, the commit resolver first tries what costs no request: the GitHub noreply address format, then the contributor tables. Then it asks GitHub about the commit (the commit lookup), and then searches GitHub for the address. [Contributor resolution, R12](../architecture/contributor-resolution.md#r12-commit-author-resolution-chain-order) has the full order. Two rules of 0.30.5 explain most of what you see:
+
+- **Only the account linked to the commit's author is taken.** Until 0.30.5, when GitHub named no account for the author, the resolver took the committer's account, if GitHub named one. The committer is the account that applied the commit: the account GitHub commits web edits and merges with, a mirror bot, a maintainer who applied a patch. Such a commit looked resolved and was credited to the wrong account. It now goes on to the searches, and stays unresolved when they find no one. Commits credited that way before the upgrade are not changed by it.
+- **An address GitHub has no account for is held for 30 days.** When the commit lookup answers that no account is linked to the author, and the searches find no one for the address (or GitHub answers that the address cannot be searched), the resolver stores the time in `aveloxis_data.unresolved_commit_emails.last_tried_at`. While that time is less than 30 days old, a collection asks GitHub nothing about the address. The contributor tables are still read first at every collection. They are compared with the address exactly as the commit spells it, letter case included; the hold ignores letter case.
+
+**Causes, and what to read for each:**
+
+1. **GitHub does not link the address to the account.** The author has an account, but the address on the commit is not linked to it on GitHub. The commit lookup then names no author, and the run counts it under `lookup_no_link`. Linking an address to an account is done on GitHub, by the owner of the account. Aveloxis cannot do it.
+2. **The address is held.** GitHub answered "no account" within the last 30 days, and the author linked the address after that. The commit is counted under `unresolved_cached`. It is asked about again at the first collection, after the hold ends, of a repository that still has an unresolved commit of the address. No command or setting ends a hold early. This query shows the row of one address. It only reads:
+
+   ```sql
+   SELECT email,
+          data_collection_date AS first_seen,
+          last_tried_at,
+          last_tried_at > now() - interval '30 days' AS held
+     FROM aveloxis_data.unresolved_commit_emails
+    WHERE lower(email) = lower('ann@example.org');
+   ```
+
+   No row: no collection has recorded the address as unresolved. A row with an empty `last_tried_at`: the address is not held. A collection that meets an unresolved commit of it asks GitHub again, unless the address is an automated sender's, which is never asked about.
+3. **GitHub would not serve the commit.** There are three shapes, and none says anything about the address, so none starts a hold:
+   - the commit lookup answered 404: counted under `lookup_not_found`, and the searches still run;
+   - the commit lookup answered 422: an error, counted under `errors` with a `failed to resolve commit` WARN, and no search is run. Fifty in a row stop the run: see [Commit resolution stops after fifty 422 answers](#commit-resolution-stops-after-fifty-422-answers);
+   - the commit is no longer on the default branch: counted under `not_on_default_branch`. The run lists the branch only after one of its commits has answered 422. From then on such a commit costs no request; until then each one costs its lookup.
+4. **A search was refused.** GitHub refused the search with a status that is an answer but is not about the address, for example a plain 403 or a 404. The resolver takes that as "no match" for the run. It logs no WARN and counts no error: the commit is counted under `unresolved`, and nothing is added to `addresses_stamped`. At `log_level` `debug` the line `commit author email search gave a definitive no-match` names the address and the error. The address is asked about again at the next collection.
+5. **A request failed without an answer.** A rate limit, a transport failure or a server error is counted under `errors`, with a `failed to resolve commit` WARN. After a search fails that way, the address's further commits in the run are counted under `transient_skipped` and no search is sent for them. The commits are tried again at the next collection.
+6. **The repository is not a GitHub repository.** The commit resolver runs for GitHub repositories only. Commits of GitLab repositories and of other git hosts keep the author name and address from the git log.
+
+**The fields of `commit resolution complete` that 0.30.5 added:**
+
+| Field | Meaning |
+|---|---|
+| `unresolved_cached` | Unresolved commits that were not asked about because their address is held. A part of `unresolved`, not a count beside it |
+| `addresses_stamped` | Addresses this run started a hold for |
+| `lookup_no_link` | Commit lookups that answered with no account linked to the author |
+| `lookup_not_found` | Commit lookups that answered 404 |
+| `lookup_unrecognised` | Commit lookups whose answer was not the commit asked about. GitHub does not answer in this shape; a proxy in front of it may. Such an answer never starts a hold |
+| `unresolved_record_failed` | Addresses whose write to `unresolved_commit_emails` failed in this run |
+
+`api` counts only answers that named the author's account, so it is lower after the upgrade than before. `search_attempts` and `search_time` are higher: a commit that used to end at the commit lookup, credited to its committer, now goes on to the searches, one or two requests the first time a run meets its address, until the address is held. The rise is largest at the first collection of a long history.
+
+**The first collection after the upgrade.** No address is held yet, so unresolved addresses are asked about as they were before the upgrade. From then on the addresses a run stamped are counted under `unresolved_cached` and cost no request until their holds end. An address that was not stamped, because its commit answered 404 or its search was refused or failed, is asked about at every collection as before.
+
+**The short line.** The caller logs a second line with the message `commit resolution complete`: `resolved_api`, `resolved_noreply`, `unresolved` and `unresolved_cached`, and under `serve` `repo_id`. It is logged at INFO with that message even after the long line said `commit resolution FAILED (...)`, and it is the only line, with every count 0, for a repository with no unresolved commit. The long line is the one that carries `total`.
+
+**`commit resolution: unresolved addresses could not be recorded; each is asked about again at the next collection`** (WARN, at most one per run, with `failed` and `first_error`): a write to `unresolved_commit_emails` failed. The run goes on and the commits are handled as usual. The addresses whose write failed are not held, so they are asked about again at the next collection. Read `first_error` for the cause.
+
+**`commit resolution failed`** (WARN, under `serve`) **with an error that starts `loading the unresolved-address state`:** the run could not read `unresolved_commit_emails`, and ended before it asked GitHub anything. The next collection tries again. Read the rest of the error for the database's reason. Under `aveloxis collect` there is no such WARN: the same failure is one of the repository's errors, and starts `commit resolution: loading the unresolved-address state`.
+
+---
+
+## Commit resolution stops after fifty 422 answers
+
+**Symptom:** The log shows the ERROR `commit resolution aborted: commits do not belong to this repo`, with `repo_id`, `owner`, `repo`, `consecutive_422`, `remaining` and `hint`. Or it shows many `failed to resolve commit` WARNs for one repository at every collection, whose `error` is a 422, and the `commit resolution complete` line has a high `errors`.
+
+**What it is.** GitHub answered 422 to the commit lookup: it refused the commit hash for this repository. For each such commit the resolver logs the WARN, counts the commit under `errors`, and runs no search. When 50 commits in a row answer 422, the resolver takes the clone's commits to be another repository's, logs the ERROR, counts the commits it did not reach under `errors`, and stops asking. The `hint` field says `the bare clone may be stale — delete the clone dir and re-collect`.
+
+**Rewritten history is told apart.** After the first 422 of a run the resolver lists the default branch of the repository's bare clone, once. A commit that is not on it is counted under `not_on_default_branch`, with no WARN, and does not count toward the fifty. Its rows are kept. If the listing fails, the run logs `commit resolution: listing the default branch failed — commits not on it cannot be told apart this run`, and every 422 counts.
+
+**Why the stop may not come.** The fifty must be in a row. Any commit the run handles without an error starts the count again: one that is resolved, one that ends unresolved, one answered from the run's cache, and one whose address is held. Any error that is not a 422 starts it again too. Two cases follow.
+
+- **A clone that is only partly out of date.** Commits that answer 422 stand between commits that are handled. Unless fifty of them stand in a row, the run does not reach the stop, and each such commit costs one lookup and one WARN at every collection. 0.30.4 behaved the same.
+- **A clone that is wholly out of date and has commits of held addresses.** This case is new in 0.30.5. A held commit makes no request and still starts the count again. 0.30.4 looked such a commit up, and its 422 counted. So a clone that 0.30.4 stopped at fifty can go on in 0.30.5 when commits of held addresses stand fewer than fifty apart in it: every commit that is not held costs one lookup and one WARN at every collection, and the ERROR is not logged.
+
+**What to do.** Read `consecutive_422` and `errors` on the lines above, and the `error` of the WARNs. If the commits are not this repository's, follow the `hint`: delete the repository's clone directory and collect the repository again.
+
+---
+
+## The migrate skipped the unresolved-address index
+
+**Symptom:** `aveloxis migrate` logs one of the three WARN lines below, or `aveloxis data-verify` reports a WARN for `unresolved-address index`.
+
+Since 0.30.5 the migrate removes duplicate rows from `aveloxis_data.unresolved_commit_emails` and then builds the unique index `uq_unresolved_commit_emails_email_lower` on `lower(email)`. The index keeps the table at one row per address, compared without letter case. In three cases the migrate cannot build it. Each time it logs a WARN, leaves no index of that name, and still succeeds.
+
+**What the missing index costs.** The commit resolver works without it, and so does the 30-day hold. Two things differ: the table can again receive two rows for one address (the next migrate removes the extra row), and reads of the table by address are not served by an index.
+
+| WARN | Cause | What to do |
+|---|---|---|
+| `duplicate addresses remain in unresolved_commit_emails; skipping its unique index (the commit resolver works without it)`, with `duplicate_groups` | A row was written to the table between the migrate's removal of duplicates and its check | Stop every aveloxis process and migrate again |
+| `a duplicate address appeared in unresolved_commit_emails while its unique index was being built; skipping the index (the commit resolver works without it)`, with PostgreSQL's `error` | The same, a moment later: the build itself met the duplicate | Stop every aveloxis process and migrate again |
+| `an address in unresolved_commit_emails is too long to index; skipping its unique index (the commit resolver works without it)`, with PostgreSQL's `error` | A stored address is too long to be an index entry. Migrating again does not help while the row is there | Remove the row by hand, as below, then migrate again |
+
+Each WARN carries a `hint` field with the advice for its case. To migrate again, stop every aveloxis process and follow the steps `aveloxis deploy-checklist --pending` prints. When it prints no migrate step, run `aveloxis migrate --skip-views`. With every process stopped, nothing writes a duplicate during the migrate.
+
+**An address too long to index.** PostgreSQL decides what is too long, and it compresses an index entry before it measures it. So the row at fault is among the longest addresses, and is not always the longest one. There can be more than one. This query lists the longest. It only reads:
+
+```sql
+SELECT email_unresolved_id, octet_length(lower(email)) AS bytes
+  FROM aveloxis_data.unresolved_commit_emails
+ ORDER BY octet_length(lower(email)) DESC
+ LIMIT 5;
+```
+
+Delete one such row by its `email_unresolved_id`, migrate, and repeat while the warning returns. Nothing else is lost with the row: it records one address that resolved to no account.
+
+Once the index is built, the table cannot store an address that long. A collection that meets one counts it under `unresolved_record_failed`, logs the `unresolved addresses could not be recorded` WARN, and asks GitHub about the address again at every collection.
+
+**What `aveloxis data-verify` says.** The check `unresolved-address index` is OK when the index is valid, and a WARN otherwise. A WARN does not fail the battery.
+
+- **Missing.** This is what the three WARNs above leave. The text names both remedies, because the check cannot tell which case left the index out; the migrate's own WARN can.
+- **INVALID.** This is not one of the three cases: each of them drops what its build left. An INVALID index of this name comes from a build that failed for another reason or was stopped, from a drop that failed, from a build run by hand, or from a build that is still running. The text says to stop every aveloxis process and migrate again; the next migrate drops the INVALID index and builds it. Two other checks say which it is. `invalid indexes`, a FAIL, lists an INVALID index that no running build is working on. `index builds in progress`, a WARN, lists one whose build is still running: wait for it and run `data-verify` again.
+
+**Any other failure of this migrate step fails the migrate**, with an ERROR `schema migration error`. Its `step` field names the part that failed:
+
+- `add column aveloxis_data.unresolved_commit_emails.last_tried_at (TIMESTAMPTZ)`: the column could not be added. Nothing after it was tried;
+- a text that starts `unresolved_commit_emails: one row per address` and ends with the part (for example `: dedup`): the removal of duplicates, or a catalog read or a drop around it;
+- `create index uq_unresolved_commit_emails_email_lower`: the build failed for a reason that is not one of the three above;
+- `analyze for index uq_unresolved_commit_emails_email_lower`: the index is built. The migrate then analyzes the table when the index's expression has no statistics yet, and that `ANALYZE`, or the catalog read before it, failed.
+
+Fix the cause the `error` field gives, and migrate again.
 
 ---
 
@@ -2286,6 +2406,46 @@ with `manager`, `not_found_deps` (the dependencies of the ecosystem answered "no
 - When the replace of the inventory fails, the line is not written; the next analysis raises it.
 
 `libyear: the stored inventory could not be read, so this analysis's not-found answers were not compared with it` (WARN, with `managers` and `error`): the read for that comparison failed. Nothing was claimed about the registry, and the analysis went on to replace the inventory; a failure of that has its own ERROR. Seen once, it needs nothing, though that repository's warning above is then not raised. Seen often, look at the database.
+
+## The comparison of declared package names writes no line (0.30.5)
+
+This entry applies only with `collection.own_package_names_compare` set to `true`. The default is `false`. The setting is a measurement: each analysis logs one INFO line of counts, `own package names: the analysis compared with the distribution worker`, and stores nothing ([what it is and what each count means](../architecture/analysis.md#declared-package-names-compared-with-the-distribution-worker-0305)).
+
+Each message below means only that one repository has no comparison line at one analysis. No stored row, finding or coverage record is different because of it.
+
+**No line for any repository.** Look for the start-up line. The scheduler writes it once at every start:
+
+```bash
+# Show the value the scheduler started with
+grep 'msg="own package names compare"' ~/.aveloxis/aveloxis.log
+```
+
+- No such line since the last start: the likely cause is `log_level` at `warn` or `error`. The start-up line and the count line are both INFO. Set `log_level` to `info` and restart `serve`.
+- The newest one says `on=false`: the key is not `true` under `collection` in the configuration file `serve` reads, or `serve` was not restarted after the change.
+- It says `on=true` and there are still no lines: a line is written when a repository's analysis ends, so wait for analyses to run, and look for the messages below.
+
+**Every line shows `worker_last_run_recorded=false` and `worker_rows=0`.** The usual reason is that the distribution worker has not run on this deployment: it is off by default (`collection.distribution_tracking_enabled`). The line then counts only what the analysis read, and the measurement compares nothing. There is a second reason, soon after a migrate: on a database that holds no row from deps.dev in `repo_distribution`, every migrate clears every last-run time, and only repositories that hold rows get one back. The worker then scans the others again in its own time. [What the worker's stored facts show](../architecture/analysis.md#what-the-workers-stored-facts-show) has the migrate's steps. A line for a repository on GitLab or another git host has `worker_rows=0` whatever the worker did, because the worker lists manifests on GitHub only.
+
+**WARN `own package names: the manifests' declared names were not read — no comparison for this repository`**, with `repo_id`, `error`, `result` (when the reader ended in one of its named ways: `manifest_read_cpu_limit`, `manifest_read_memory_limit`, `manifest_read_timed_out`, `manifest_read_failed`), `manifest_read_cpu_seconds` and `manifest_read_memory_mb`.
+
+*What it means.* The process that reads the clone did not hand over the declared names. `error` says why.
+
+- `error` mentions the declared package names: the extra step of the comparison was stopped (at the processor limit, the memory limit or the clock), failed, or sent something the analysis refused. The readings the analysis needs were complete before the step began, and the analysis is the same as with the setting off.
+- Otherwise look at the lines just before it for the same `repo_id`. When one of the analysis's own readings was stopped or failed, the analysis says so as it does with the setting off, and this WARN follows it. The entry *A repository's dependency analysis is stopped at a limit* above is the one to read then.
+
+*What to do.* Nothing for the data. A repository whose readings already use most of `collection.manifest_read_cpu_seconds` gets this WARN at every collection. So does one on which the extra step itself is slow, and that one holds a collection worker, at each collection, for as long as the limits leave. Setting the key back to `false` and restarting `serve` ends that. Raising the limits for the sake of the measurement is not needed: the line is a count, and a repository without one is a repository not measured.
+
+**WARN `own package names: the distribution worker's rows could not be read — no comparison for this repository`**, with `repo_id` and `error`.
+
+*What it means.* The one read-only statement that fetches the repository's row and its `repo_distribution_manifest` rows failed. No line is written, because a line without the worker's side would count "the worker has none" where the truth is "not known".
+
+*What to do.* Seen once, nothing. Seen for many repositories, look at the database: `error` carries its message.
+
+**ERROR `goroutine panic recovered (safego)`** with `name=own-names-comparison` or `name=own-names-reading`, and `repo_id`, `panic` and `stack`.
+
+*What it means.* A defect in the measurement itself. The analysis and its collection job went on. With `own-names-reading`, the first WARN above follows for the same repository.
+
+*What to do.* Please report it with the line. Setting the key back to `false` stops it.
 
 ## After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data
 

@@ -259,7 +259,8 @@ func (c *Collector) CollectRepo(ctx context.Context, repoID int64, owner, repo s
 			c.logger.Info("commit resolution complete",
 				"resolved_api", resolveResult.ResolvedAPI,
 				"resolved_noreply", resolveResult.ResolvedNoreply,
-				"unresolved", resolveResult.Unresolved)
+				"unresolved", resolveResult.Unresolved,
+				"unresolved_cached", resolveResult.UnresolvedCached)
 		}
 	}
 

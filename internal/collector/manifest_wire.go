@@ -32,6 +32,12 @@ import (
 //	child  -> parent  done         once for each pass asked for, in the order
 //	                               asked: that pass's result is complete
 //
+// And, only for a request that asks for it (OwnNames, 0.30.5), after the
+// last pass's done frame:
+//
+//	child  -> parent  part         the declared package names, in ONE piece
+//	child  -> parent  done         with the pass name manifestPassOwnNames
+//
 // The exchange is strictly in turn: the child reads only after it has asked
 // for a pom, and one goroutine on each side reads and writes.
 
@@ -109,6 +115,15 @@ type manifestRequest struct {
 	// looked would never be seen to go. 0: not watched (a child run inside
 	// another process, in a test).
 	ParentPID int `json:"parent_pid"`
+	// OwnNames (0.30.5, collection.own_package_names_compare): after the
+	// passes, the child also reads the package name each name-bearing
+	// manifest of the clone declares for itself (own_names_read.go), for the
+	// analysis to compare with the distribution worker's stored names. It
+	// is NOT one of Passes, on purpose: Passes stays the list an analysis
+	// asked for in 0.30.4, and the field is left out of the request when
+	// false, so a request without it is the 0.30.4 request byte for byte
+	// (TestARequestWithoutOwnNamesIsThe0304Request).
+	OwnNames bool `json:"own_names,omitempty"`
 }
 
 // manifestLog is one log record of the pass. An attribute's value travels
@@ -157,6 +172,9 @@ type manifestPart struct {
 	Lockfiles []manifestWireLockfile `json:"lockfiles,omitempty"`
 	Entries   []manifestWireEntry    `json:"entries,omitempty"`
 	Edges     []manifestWireEdge     `json:"edges,omitempty"`
+	// OwnNames is the whole result of the reading of declared package names
+	// (0.30.5): sent once, after the passes, only when the request asked.
+	OwnNames *manifestWireOwnNames `json:"own_names,omitempty"`
 }
 
 // manifestWireLockfile is a parsed lockfile without its entries and edges,

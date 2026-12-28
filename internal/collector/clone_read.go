@@ -48,8 +48,12 @@ func (ac *AnalysisCollector) readClone(ctx context.Context, repoID int64, workDi
 	// v0.29.182: a Maven parent or BOM that is not in the clone is obtained
 	// from the configured Maven repositories, and stored.
 	read.poms, read.pomsErr = newMavenPomSource(ctx, ac.store, ac.logger)
+	// OwnNames (0.30.5, collection.own_package_names_compare): the child
+	// also reads the declared package names, after its passes. False, the
+	// default, is the 0.30.4 request.
 	req := manifestRequest{Passes: manifestPassesAll, Dir: workDir, RepoID: repoID,
-		DevBuildDeps: ac.DevBuildDeps, GitHubActionsDeps: ac.GitHubActionsDeps, RemotePomLimit: maxRemotePomCoordinates}
+		DevBuildDeps: ac.DevBuildDeps, GitHubActionsDeps: ac.GitHubActionsDeps, RemotePomLimit: maxRemotePomCoordinates,
+		OwnNames: ac.OwnPackageNamesCompare}
 	if read.pomsErr != nil {
 		req.Passes = []string{manifestPassNames, manifestPassLockfiles}
 		read.passes = req.Passes
@@ -105,6 +109,24 @@ func (r *cloneRead) declaredKeys() map[string]bool {
 		keys[pkgid.MatchKey(d.Manager, d.Name)] = true
 	}
 	return keys
+}
+
+// ownNames is the reading of the declared package names (0.30.5), for the
+// comparison with the distribution worker's rows, or why there is none: the
+// reading's own failure; else why the child did not get as far as it (the
+// run's error: a pass was stopped, the child could not be started, a
+// shutdown); else that it was not asked for. It answers for the names alone:
+// no phase's part of the clone is read through it.
+func (r *cloneRead) ownNames() (*ownNamesRead, error) {
+	switch {
+	case r.run != nil && r.run.ownNames != nil:
+		return r.run.ownNames, nil
+	case r.run != nil && r.run.ownNamesErr != nil:
+		return nil, r.run.ownNamesErr
+	case r.runErr != nil:
+		return nil, r.runErr
+	}
+	return nil, manifestChildFailed("the declared package names were not asked of the reader")
 }
 
 // close lets go of what the reading holds outside memory (the lockfile

@@ -358,11 +358,14 @@ func (s *CompositeScanner) Scan(ctx context.Context, repoID int64, owner, repo, 
 						"repo_id", repoID, "path", m.ManifestPath, "error", fetchErr)
 					pomWhy = pomNoContent
 				} else if content != "" {
-					m.PackageNameDeclared, pomWhy = parseManifestNameWhy(m.ManifestPath, content)
+					// The readers are the manifest package's (0.30.5: one
+					// owner for the declared name, which the analysis
+					// reads from the clone with the same functions).
+					m.PackageNameDeclared, pomWhy = manifest.DeclaredNameWhy(m.ManifestPath, content)
 				} else {
 					pomWhy = pomNoContent
 				}
-				if isPomManifest(m.ManifestPath) {
+				if manifest.IsPomManifest(m.ManifestPath) {
 					pomNames.add(pomWhy)
 				}
 				manifests = append(manifests, m)

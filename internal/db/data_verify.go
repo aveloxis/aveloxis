@@ -336,6 +336,18 @@ func (s *PostgresStore) RunDataVerification(ctx context.Context, opts VerifyOpti
 		out = append(out, repoSearchIndexFinding(searchIndex))
 	}
 
+	// The unique index of the unresolved-address record (0.30.5). The
+	// migrate skips it with a warning while duplicate rows remain, or while
+	// an address is too long to be an index entry: see
+	// unresolvedEmailIndexFinding. A lookup error is a failed probe, never
+	// "missing".
+	var unresolvedIndex string
+	if err := s.pool.QueryRow(ctx, unresolvedEmailIndexStateSQL, unresolvedEmailFoldedUniqueIndex).Scan(&unresolvedIndex); err != nil {
+		probeErr(unresolvedEmailIndexCheck, err)
+	} else {
+		out = append(out, unresolvedEmailIndexFinding(unresolvedIndex))
+	}
+
 	// Cross-kind message corruption (v0.27.38 class). THREE states:
 	//   1. msg_kind column absent → the kinded arbiter is not in force;
 	//      collisions are the KNOWN pre-migration state (WARN with the
@@ -676,6 +688,70 @@ func repoSearchIndexFinding(state string) VerifyResult {
 		": the monitor's repository search reads the whole repos table at every search. The migrate builds this index; when it cannot" +
 		" (the pg_trgm extension could not be created or read) it warns and goes on. Run " + DeployStepsAdvice +
 		", and read the warnings it prints about pg_trgm: docs/guide/troubleshooting.md, \"Search keystrokes freeze the dashboard\", explains each"}
+}
+
+// unresolvedEmailIndexCheck is the data-verify check of the unique index of
+// the unresolved-address record.
+const unresolvedEmailIndexCheck = "unresolved-address index"
+
+// unresolvedEmailIndexStateSQL reads what the catalog holds of the index
+// named $1 in aveloxis_data: 'valid', 'invalid' (an interrupted or refused
+// concurrent build left it), or 'missing'. One row in every case, so that a
+// read that fails is an error and never "missing" (as
+// repoSearchIndexStateSQL, which names its own index in its text).
+const unresolvedEmailIndexStateSQL = `
+		SELECT COALESCE((
+			SELECT CASE WHEN x.indisvalid THEN 'valid' ELSE 'invalid' END
+			FROM pg_catalog.pg_class i
+			JOIN pg_catalog.pg_namespace n ON n.oid = i.relnamespace
+			JOIN pg_catalog.pg_index x ON x.indexrelid = i.oid
+			WHERE n.nspname = 'aveloxis_data' AND i.relname = $1), 'missing')`
+
+// unresolvedEmailIndexFinding words the result of
+// unresolvedEmailIndexStateSQL for uq_unresolved_commit_emails_email_lower.
+//
+// The migrate builds the index after its dedup and only warns, in two
+// cases, when it cannot (ensureUnresolvedEmailFoldedUnique): rows that are
+// duplicates remain (something wrote beside the migrate; the next migrate,
+// with everything stopped, builds it), or an address is too long to be an
+// index entry (migrating again does not help until the row is removed by
+// hand). So nothing else notices a database left without it, and this
+// check cannot tell the two apart: it names both and says where each is
+// told. An INVALID index of the name is another state with other causes:
+// both of the migrate's warnings drop what their refused build left, so an
+// INVALID one is left by a build that failed for another reason or was
+// stopped (the migrate then ended with an error or a stop, not a warning),
+// by a drop that failed, or by a build run by hand. A WARN, never a FAIL:
+// the commit resolver works without the index (each lookup of an address
+// then reads the whole table, and two workers can record one address
+// twice; the next migrate's dedup removes the second row). Any state but
+// 'valid' is a WARN, so a state this function does not know is never read
+// as a good one.
+func unresolvedEmailIndexFinding(state string) VerifyResult {
+	const name = unresolvedEmailFoldedUniqueIndex
+	// effect is what the table is like without a valid index, in every
+	// state but "valid".
+	const effect = ": unresolved_commit_emails is not held to one row per address, and the commit resolver reads the whole table for each address it looks up."
+	var is string
+	switch state {
+	case "valid":
+		return VerifyResult{Check: unresolvedEmailIndexCheck, Severity: "OK", Detail: name + " is valid"}
+	case "missing":
+		is = "is missing"
+	case "invalid":
+		// Not the two warning cases: each of those drops what its build
+		// left, and the index is then missing, not INVALID.
+		return VerifyResult{Check: unresolvedEmailIndexCheck, Severity: "WARN", Detail: name +
+			" is INVALID (a concurrent build of it failed or was stopped, or is still running: the `invalid indexes` and `index builds in progress` findings say which)" + effect +
+			" A migrate whose build of it failed ended with an error that says why. Stop every aveloxis process and run " + DeployStepsAdvice +
+			": the next migrate drops the INVALID index and builds it again"}
+	default:
+		is = fmt.Sprintf("is in a state this check does not know (%q)", state)
+	}
+	return VerifyResult{Check: unresolvedEmailIndexCheck, Severity: "WARN", Detail: name + " " + is + effect +
+		" The migrate builds this index after removing duplicate rows, and warns and goes on without it in two cases. The migrate's own warning says which." +
+		" (1) Rows that are duplicates were there when it built (something wrote to the table while it ran): Stop every aveloxis process and run " + DeployStepsAdvice + "." +
+		" (2) An address is too long to be an index entry: migrating again does not build it until that row is removed by hand; the migrate's warning says how to find it"}
 }
 
 // forgeAccountPageRegex is the POSIX pattern (matched with ~*, any case)

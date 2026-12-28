@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Distribution Worker (v0.24.0+) &mdash; Aveloxis 0.30.4 documentation</title>
+  <title>Distribution Worker (v0.24.0+) &mdash; Aveloxis 0.30.5 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=b86133f3" />
       <link rel="stylesheet" type="text/css" href="../_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="../_static/custom.css?v=d480f3dd" />
@@ -14,7 +14,7 @@
   
       <script src="../_static/jquery.js?v=5d32c60e"></script>
       <script src="../_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="../_static/documentation_options.js?v=5b9b47d0"></script>
+      <script src="../_static/documentation_options.js?v=ffe3c3c9"></script>
       <script src="../_static/doctools.js?v=fd6eb6e6"></script>
       <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/js/theme.js"></script>
@@ -517,6 +517,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/collection-pipeline.html#phase-5-commit-author-resolution">Phase 5: Commit author resolution</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#resolution-strategy-cheapest-first">Resolution strategy (cheapest first)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#a-commit-is-credited-only-to-its-author-s-account-0-30-5">A commit is credited only to its author’s account (0.30.5)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#an-address-github-has-no-account-for-is-held-for-30-days-0-30-5">An address GitHub has no account for is held for 30 days (0.30.5)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../guide/collection-pipeline.html#for-each-resolved-author">For each resolved author</a></li>
 </ul>
 </li>
@@ -717,6 +719,9 @@
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#fk-constraint-violations">FK constraint violations</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-api-keys-configured-startup-failure">“No API keys configured” / Startup failure</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-failed">“Commit resolution FAILED”</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#a-commit-author-with-a-github-account-stays-unresolved">A commit author with a GitHub account stays unresolved</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#commit-resolution-stops-after-fifty-422-answers">Commit resolution stops after fifty 422 answers</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-migrate-skipped-the-unresolved-address-index">The migrate skipped the unresolved-address index</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#no-data-collected">“No data collected”</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#unsupported-unicode-escape-sequence-sqlstate-22p05"><code class="docutils literal notranslate"><span class="pre">unsupported</span> <span class="pre">Unicode</span> <span class="pre">escape</span> <span class="pre">sequence</span> <span class="pre">(SQLSTATE</span> <span class="pre">22P05)</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#pull-requests-contributors-events-not-found-or-forbidden">“Pull requests / contributors / events: not found” or “forbidden”</a></li>
@@ -796,6 +801,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../guide/troubleshooting.html#dependencies-a-registry-answered-for-before-are-answered-not-found-now">“dependencies a registry answered for before are answered not found now”</a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#the-comparison-of-declared-package-names-writes-no-line-0-30-5">The comparison of declared package names writes no line (0.30.5)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#after-upgrading-to-0-29-214-0-29-215-or-0-29-216-what-changed-in-the-data">After upgrading to 0.29.214, 0.29.215 or 0.29.216: what changed in the data</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#next-steps">Next steps</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../guide/troubleshooting.html#issues-or-prs-missing-after-a-second-collection-round">Issues or PRs missing after a second collection round</a></li>
@@ -935,7 +941,13 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r9-idempotent-re-collection">R9: Idempotent re-collection</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r10-foreign-key-integrity">R10: Foreign-key integrity</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r11-search-resolve-never-modifies-identity">R11: Search-resolve never modifies identity</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r12-commit-author-resolution-chain-order">R12: Commit author resolution chain order</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#only-the-author-s-account-is-taken-0-30-5">Only the author’s account is taken (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#when-the-commit-lookup-answers-422">When the commit lookup answers 422</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#the-unresolved-address-hold-0-30-5">The unresolved-address hold (0.30.5)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#letter-case-in-the-hold-and-in-the-database-lookup">Letter case in the hold and in the database lookup</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#r13-documentation-as-a-first-class-deliverable">R13: Documentation as a first-class deliverable</a></li>
 </ul>
 </li>
@@ -953,7 +965,10 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="contributor-resolution.html#resolution-flow">Resolution flow</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-1-api-phase-resolution-during-collection">Layer 1: API-phase resolution (during collection)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-2-git-phase-resolution-after-facade">Layer 2: Git-phase resolution (after facade)</a><ul>
+<li class="toctree-l4"><a class="reference internal" href="contributor-resolution.html#what-the-run-logs">What the run logs</a></li>
+</ul>
+</li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#layer-3-background-tasks">Layer 3: Background tasks</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#shared-emailidentity-resolution">Shared email→identity resolution</a></li>
 </ul>
@@ -978,6 +993,7 @@
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#what-does-gh-user-id-is-null-mean">What does <code class="docutils literal notranslate"><span class="pre">gh_user_id</span> <span class="pre">IS</span> <span class="pre">NULL</span></code> mean?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-cntrb-id-random-instead-of-the-deterministic-uuid">Why is <code class="docutils literal notranslate"><span class="pre">cntrb_id</span></code> random instead of the deterministic UUID?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-cmt-author-platform-username-differ-from-cntrb-login-for-the-same-author">Why does <code class="docutils literal notranslate"><span class="pre">cmt_author_platform_username</span></code> differ from <code class="docutils literal notranslate"><span class="pre">cntrb_login</span></code> for the same author?</a></li>
+<li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-is-a-commit-unresolved-when-its-author-has-a-github-account">Why is a commit unresolved when its author has a GitHub account?</a></li>
 <li class="toctree-l3"><a class="reference internal" href="contributor-resolution.html#why-does-my-query-show-contributors-with-no-commits">Why does my query show contributors with no commits?</a></li>
 </ul>
 </li>
@@ -1026,7 +1042,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#per-file-commit-rows">Per-file commit rows</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="facade-commits.html#columns-populated-from-git-log">Columns populated from git log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#upsert-behavior">Upsert behavior</a></li>
+<li class="toctree-l3"><a class="reference internal" href="facade-commits.html#insert-behavior">Insert behavior</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="facade-commits.html#commit-parents">Commit parents</a></li>
@@ -1079,6 +1095,16 @@
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#gradle-build-files">Gradle build files</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#maven-read-as-a-tree-0-29-178">Maven: read as a tree (0.29.178)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#the-clone-is-read-by-a-process-of-its-own-0-29-213">The clone is read by a process of its own (0.29.213)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5">Declared package names compared with the distribution worker (0.30.5)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-an-analysis-does-with-the-setting-on">What an analysis does with the setting on</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#running-the-measurement">Running the measurement</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#the-line">The line</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-worker-s-stored-facts-show">What the worker’s stored facts show</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-the-counts-do-not-mean">What the counts do not mean</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#what-it-costs">What it costs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="analysis.html#when-there-is-no-line">When there is no line</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="analysis.html#code-complexity-via-scc">Code complexity via scc</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#installation">Installation</a></li>
 <li class="toctree-l3"><a class="reference internal" href="analysis.html#execution">Execution</a></li>
@@ -1180,6 +1206,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#in-repo-manifest-walk-get-repos-o-r-contents">3.5 In-repo manifest walk (<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/repos/{o}/{r}/contents/</span></code>)</a><ul>
 <li class="toctree-l4"><a class="reference internal" href="#a-declared-name-that-cannot-be-stored-unchanged-0-30-4">A declared name that cannot be stored unchanged (0.30.4)</a></li>
 <li class="toctree-l4"><a class="reference internal" href="#the-declared-name-of-a-pom-xml-0-30-4">The declared name of a <code class="docutils literal notranslate"><span class="pre">pom.xml</span></code> (0.30.4)</a></li>
+<li class="toctree-l4"><a class="reference internal" href="#the-stored-names-compared-with-the-analysis-s-reading-0-30-5">The stored names compared with the analysis’s reading (0.30.5)</a></li>
 </ul>
 </li>
 </ul>
@@ -1548,7 +1575,10 @@
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#integration-test-the-v0-21-1-lesson">Integration test (the v0.21.1 lesson)</a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-an-index">Adding an index</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#how-to-write-the-statement-so-that-the-step-order-tests-read-it">How to write the statement so that the step-order tests read it</a></li>
+</ul>
+</li>
 <li class="toctree-l2"><a class="reference internal" href="../contributing/schema-migrations.html#adding-a-backfill">Adding a backfill</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#idempotency-is-mandatory">Idempotency is mandatory</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../contributing/schema-migrations.html#id1">Source-contract test</a></li>
@@ -2271,6 +2301,20 @@ control character as it was.</p>
 </ul>
 <p>The vulnerability scan takes the repository’s own packages from these names. What the change means for findings is described under <a class="reference internal" href="vulnerability-and-sbom.html#the-repository-s-own-packages"><span class="std std-ref">The repository’s own packages</span></a>.</p>
 </section>
+<section id="the-stored-names-compared-with-the-analysis-s-reading-0-30-5">
+<h4>The stored names compared with the analysis’s reading (0.30.5)<a class="headerlink" href="#the-stored-names-compared-with-the-analysis-s-reading-0-30-5" title="Link to this heading"></a></h4>
+<p>The analysis has a clone of the whole repository. Since 0.30.5 it can read the declared names from that clone and count how they differ from the rows this worker stored. The setting is <code class="docutils literal notranslate"><span class="pre">collection.own_package_names_compare</span></code>, and it is off by default. It is a measurement: one INFO line of counts for each analysed repository, and nothing stored. <a class="reference internal" href="analysis.html#declared-package-names-compared-with-the-distribution-worker-0-30-5"><span class="std std-ref">Declared package names compared with the distribution worker</span></a> has the line, the meaning of each count and the way to run it.</p>
+<p>What that means on the worker’s side:</p>
+<ul class="simple">
+<li><p><strong>Nothing about the worker changes.</strong> It lists, reads and stores as before, with the setting on or off. The comparison is one read-only statement per analysis, over <code class="docutils literal notranslate"><span class="pre">repo_distribution_manifest</span></code> and the repository’s own row.</p></li>
+<li><p><strong>The analysis reads names with this worker’s name readers</strong> and types files by the table above. What the readers are handed is not the same. The worker gets the root and first-level listing from GitHub at the time of its scan, and hands a reader each file’s bytes as GitHub serves them. The analysis gets today’s clone, at any depth, and reads a file with a byte-order mark dropped and UTF-16 turned into UTF-8 before the reader runs. So the two sides can differ in three ways: in which files they see, in when they saw them, and, for a file with a byte-order mark or in UTF-16, in the answer the same bytes give (the analysis page has the cases).</p></li>
+<li><p><strong>The rows are read as they stand when the analysis runs.</strong> They can be as old as the cadence, and older for an archived or sidelined repository.</p></li>
+<li><p><strong>The line prints two columns of the repository’s row as they are stored, and no verdict.</strong> <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded</span></code> says whether <code class="docutils literal notranslate"><span class="pre">distribution_last_run</span></code> holds a time, and <code class="docutils literal notranslate"><span class="pre">worker_failed_attempts</span></code> is <code class="docutils literal notranslate"><span class="pre">distribution_failed_attempts</span></code>. A scan that ends without an error sets the time and puts the count back to 0. The tenth failed scan in a row sets the time too (§6.4). The reset of §6.4 clears the time and leaves the rows of the earlier scan. Failed scans leave the rows of the last scan that ended without an error. So a recorded time with no rows does not by itself mean that this worker looked and found no manifest.</p></li>
+<li><p><strong>A repository that is not on github.com has no rows</strong> (§7). The worker still claims it, asks the forge nothing, and records the pass as it records a scan that found no manifest: a last-run time and a failure count of 0. The comparison then shows <code class="docutils literal notranslate"><span class="pre">worker_last_run_recorded=true</span></code> with <code class="docutils literal notranslate"><span class="pre">worker_rows=0</span></code> for a repository the worker never looked into. The line does not say whether the worker lists a repository; its <code class="docutils literal notranslate"><span class="pre">platform</span></code> field is where to start.</p></li>
+<li><p><strong>The two limits of the listing are on the line.</strong> The worker descends into at most 50 first-level directories and gets at most 1,000 entries of each. The line gives the clone’s own two counts beside those limits, so a reader can tell when the analysis counted manifests the worker cannot have listed.</p></li>
+<li><p><strong>With this worker off, the comparison has one side.</strong> The worker is off by default. Where it has never run there is no recorded time and no row for any repository, and the line counts only what the analysis read.</p></li>
+</ul>
+</section>
 </section>
 </section>
 <section id="the-headline-analysis-query">
@@ -2496,7 +2540,8 @@ aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--repo
 <li><p><strong>Schema rationale</strong>: history-table UNIQUE constraint drop is documented in the v0.25.1 release notes — explains why <code class="docutils literal notranslate"><span class="pre">LIKE</span> <span class="pre">…</span> <span class="pre">INCLUDING</span> <span class="pre">ALL</span></code> was wrong for history tables and how the fix preserves the PK while dropping the natural-key constraints.</p></li>
 <li><p><strong>Source-of-truth files</strong>:</p>
 <ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">internal/collector/distribution/</span></code> — worker + scanner + manifest parsers</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">internal/collector/distribution/</span></code> — worker + scanner</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">internal/manifest/declared_name.go</span></code> — the manifest type table and the declared-name readers (since 0.30.5; in <code class="docutils literal notranslate"><span class="pre">internal/collector/distribution/</span></code> and <code class="docutils literal notranslate"><span class="pre">internal/platform/github/</span></code> before)</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">internal/platform/depsdev/</span></code>, <code class="docutils literal notranslate"><span class="pre">internal/platform/ecosystems/</span></code> — external API clients</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">internal/platform/github/distribution.go</span></code> — release-asset / Packages / Contents handlers</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">internal/db/distribution_store.go</span></code> — claim / mark-complete / record-failure</p></li>
@@ -2516,10 +2561,10 @@ aveloxis<span class="w"> </span>distribution-stats<span class="w"> </span>--repo
 <li><p><code class="docutils literal notranslate"><span class="pre">distribution_tracking_cross_check_sources</span></code> (v0.25.0, default <code class="docutils literal notranslate"><span class="pre">true</span></code>) — operator-mandated lock-in that both deps.dev AND ecosyste.ms are queried for every repo. Trades ~2× external-registry API budget for cross-source verification.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">distribution_tracking_immediate_partial_reclaim</span></code> (v0.25.3, default <code class="docutils literal notranslate"><span class="pre">true</span></code>) — controls whether the v0.25.0 partial-scan immediate-reclaim semantic is active. When <code class="docutils literal notranslate"><span class="pre">false</span></code>, partial scans wait for normal cadence; the ORDER BY tiebreaker still prioritizes them among cadence-elapsed rows.</p></li>
 </ul>
-<p><strong>Three one-shot migrations</strong> that run on every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>, all self-disabling via WHERE-clause filters once their target cohort is processed:</p>
+<p><strong>Three migration steps</strong> that run on every <code class="docutils literal notranslate"><span class="pre">aveloxis</span> <span class="pre">migrate</span></code>. Each was written for one cohort, and each is held back only by its own predicate, so a step whose predicate keeps matching runs again at every migrate:</p>
 <ul class="simple">
-<li><p><strong>v0.24.1 reset</strong> — fixes the silent-data-loss cohort from the v0.24.0 deps.dev URL-encoding bug. Predicate: <code class="docutils literal notranslate"><span class="pre">distribution_last_run</span> <span class="pre">IS</span> <span class="pre">NOT</span> <span class="pre">NULL</span> <span class="pre">AND</span> <span class="pre">NOT</span> <span class="pre">EXISTS</span> <span class="pre">(any</span> <span class="pre">deps.dev</span> <span class="pre">row</span> <span class="pre">in</span> <span class="pre">repo_distribution)</span></code>.</p></li>
-<li><p><strong>v0.25.0 reset</strong> — clears failure-tracking columns for repos sidelined under the pre-v0.25.0 strict scanner contract. Predicate: <code class="docutils literal notranslate"><span class="pre">distribution_failed_attempts</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>.</p></li>
+<li><p><strong>v0.24.1 reset</strong> — fixes the silent-data-loss cohort from the v0.24.0 deps.dev URL-encoding bug. Predicate: <code class="docutils literal notranslate"><span class="pre">distribution_last_run</span> <span class="pre">IS</span> <span class="pre">NOT</span> <span class="pre">NULL</span> <span class="pre">AND</span> <span class="pre">NOT</span> <span class="pre">EXISTS</span> <span class="pre">(any</span> <span class="pre">deps.dev</span> <span class="pre">row</span> <span class="pre">in</span> <span class="pre">repo_distribution)</span></code>. On a database that never holds a deps.dev row, this clears every last-run time at every migrate. The v0.25.3 repair below then gives a last-run time back to each repository that holds rows, so the worker claims again only the repositories that hold none.</p></li>
+<li><p><strong>v0.25.0 reset</strong> — clears failure-tracking columns for repos sidelined under the pre-v0.25.0 strict scanner contract. Predicate: <code class="docutils literal notranslate"><span class="pre">distribution_failed_attempts</span> <span class="pre">&gt;</span> <span class="pre">0</span></code>. This matches at every migrate: each upgrade sets the failure count of every repository the worker had set aside after failed scans to 0 and clears its last-run time. The v0.25.3 repair gives the time back to those that hold rows; the others are claimed again.</p></li>
 <li><p><strong>v0.25.3 repair</strong> — stamps <code class="docutils literal notranslate"><span class="pre">distribution_last_run</span> <span class="pre">=</span> <span class="pre">MAX(data_collection_date)</span></code> for the v0.25.0/v0.25.1 transition cohort whose scans rolled back on the 23505 rotation bug. Predicate: <code class="docutils literal notranslate"><span class="pre">distribution_last_run</span> <span class="pre">IS</span> <span class="pre">NULL</span> <span class="pre">AND</span> <span class="pre">EXISTS</span> <span class="pre">(row</span> <span class="pre">in</span> <span class="pre">either</span> <span class="pre">distribution</span> <span class="pre">table)</span></code>.</p></li>
 </ul>
 </section>

@@ -160,6 +160,29 @@ A **partial** expression index (`… (LOWER(gh_login)) WHERE gh_login != ''`) do
 
 For indexes in `schema.sql` (fresh installs), use `CREATE INDEX IF NOT EXISTS ...` — fresh installs run inside the base-schema transaction, so blocking-during-build isn't a concern.
 
+### How to write the statement so that the step-order tests read it
+
+Two tests read the migrate's source to order its steps: `TestMigrateStepOrderGolden` (the golden `scripts/migrate_step_order.txt`) and `TestMigrationStepsReferenceColumnsOnlyAfterTheyAreAdded` (no step names a column before the step that adds it). They read an index build only when the call is written as they expect.
+
+**The call itself.** It is a call of `execCreateIndexConcurrently` whose first arguments are spelled `ctx, pg, logger, errs` (or `&errs`), and whose schema and index name are **double-quoted string literals at the call**, as in the first example of this section. A build whose index name or schema is a constant or a variable is not read, and nothing reports it, whatever its statement looks like. Write the name out, even when a constant for it exists.
+
+**The statement.** It is written in one of two ways:
+
+- **A raw literal at the call**, as in the first example of this section. Prefer this.
+- **A package constant passed by name**, for a statement that is used in more than one place. The constant must be one raw literal, declared on a line of its own as `const name = ` followed by the backquoted statement. Write the whole statement in that one literal.
+
+Any other constant or variable passed by name makes both tests fail, with an error that names the index and the name and says the statement "cannot be read whole". That covers a name declared inside a `const ( ... )` block, a typed constant, a double-quoted constant, a variable, and a constant built from pieces with `+`. The fix is to make it one raw literal on its own line.
+
+Some spellings are **not read at all, and nothing reports it**:
+
+- a schema or an index name that is not a string literal at the call (above);
+- a function call as the statement, such as `reposTrgmIndexSQL(schema)` in the trigram example above;
+- a concatenation at the call that starts with a name;
+- a selector, such as the `idx.sql` of a list of indexes built in a loop;
+- a name in parentheses.
+
+An index built that way has no line in the golden, and the column check does not see the columns it names. A statement that starts with a raw literal and goes on with `+` is read only as far as that first literal. If you must use one of these forms, check by hand that every column the statement names is added before the step runs. No test checks that order for an index the reader does not read. The fresh-database migrate (`TestRunMigrationsOnFreshDB`) does not: on a fresh database the base schema has already created the column, so a step that runs before its `addColumnIfMissing` passes there. The failure shows only on a database that predates the column.
+
 ## Adding a backfill
 
 Backfill = a one-shot UPDATE that brings existing rows in line with new column semantics.
@@ -301,11 +324,15 @@ The rule:
    comment naming the dependency. `TestMigrationStepsReferenceColumnsOnlyAfterTheyAreAdded` catches column adds
    only; indexes, backfills and seeds are the author's responsibility and the reviewer's.
 3. **Stages are never reordered, and an existing step moves only with the step-order golden**
-   (`scripts/migrate_step_order.txt`, the execution-ordered list of every step label, column add and
-   CONCURRENTLY index; its test requires the file to equal today's execution order exactly, naming the first
-   position that differs — a new step is added at its line, a removed step deletes its line, a moved step fails
-   until the golden is regenerated) **and a fresh-empty-database migrate** (`TestRunMigrationsOnFreshDB`) in the same change. A "tidy" move between stages
-   is a reorder.
+   (`scripts/migrate_step_order.txt`) **and a fresh-empty-database migrate** (`TestRunMigrationsOnFreshDB`) in the
+   same change. A "tidy" move between stages is a reorder. The golden's test requires the file to equal today's
+   execution order exactly, naming the first position that differs: a new step is added at its line, a removed
+   step deletes its line, and a moved step fails until the golden is regenerated. The golden is the
+   execution-ordered list of the steps its reader can read: a step whose SQL is a raw literal at the call, a
+   column add with a literal table and column, and a CONCURRENTLY index whose statement is written in one of
+   the two ways under
+   [How to write the statement so that the step-order tests read it](#how-to-write-the-statement-so-that-the-step-order-tests-read-it).
+   A step in another spelling has no line in the golden.
 4. Renaming a stage function to match its subject is a later pure move (G3-proven), never part of a step change.
 
 ## Materialized views

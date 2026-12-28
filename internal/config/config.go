@@ -1086,6 +1086,32 @@ type CollectionConfig struct {
 	// Default false until the small-DB canary sizes the wave.
 	GitHubActionsDeps bool `json:"github_actions_deps"`
 
+	// OwnPackageNamesCompare (0.30.5; MEASURE ONLY): with true, each
+	// analysis also reads, from the clone, the package name every
+	// name-bearing manifest declares for itself (package.json, pom.xml,
+	// Cargo.toml and the rest of the distribution worker's manifest
+	// types), compares those names with the rows the distribution worker
+	// stored for the repository (repo_distribution_manifest), and logs the
+	// counts in ONE INFO line per analysed repository ("own package names:
+	// the analysis compared with the distribution worker"). Nothing is
+	// stored and nothing reads the result: no finding, no own-package list
+	// and no stored name changes. Default false: the child process that
+	// reads a clone is then asked exactly as before, and no line is
+	// written. The cost of true, for each analysis, after its three passes
+	// over the clone are complete: the clone is walked again for the poms
+	// and again for the names (and the Maven reader indexes it once more
+	// when a pom declares a dependency); every pom.xml is read a second
+	// time and the Maven trees are settled a second time, from the clone's
+	// files alone; each name-bearing manifest whose type has a name reader
+	// is read once more for its name; and the repository's distribution
+	// rows are read from the database in one statement. All of the
+	// reading is inside the limits the manifest reader already has
+	// (manifest_read_cpu_seconds, manifest_read_memory_mb), which the
+	// passes have drawn on first: a clone whose reading they stop gets a
+	// WARN and no line, and its analysis is unchanged. A bool whose zero
+	// value is its default: the field is the one layer.
+	OwnPackageNamesCompare bool `json:"own_package_names_compare"`
+
 	// SkipLargestPercent (v0.27.35): TEMPORARY throughput lever —
 	// exclude the fleet's top-N% repos (by forge-reported commit count
 	// OR PR count, either qualifies) from collection claims so a
